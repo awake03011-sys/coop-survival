@@ -8,11 +8,36 @@
   </head>
   <body>
     <div id="game"></div>
+
     <div id="hud" hidden>
-      <span>방 코드 <b id="room-code">----</b></span>
-      <span id="player-count">1/4</span>
-      <button id="copy-link" type="button">초대 링크 복사</button>
+      <div class="hud-row">
+        <span>방 코드 <b id="room-code">----</b></span>
+        <span id="player-count">1/4</span>
+        <button id="copy-link" type="button">초대 링크 복사</button>
+      </div>
+      <div class="hud-row stock">
+        <span title="목재">🪵 목재 <b id="stock-wood">0</b></span>
+        <span title="돌">🪨 돌 <b id="stock-stone">0</b></span>
+      </div>
     </div>
+
+    <div id="help" class="desktop-only" hidden>
+      이동 WASD/방향키 · 채집 Space · 건설 B (1/2/3 선택, 클릭/Space 설치, Esc 취소)
+    </div>
+
+    <div id="build-bar" hidden>
+      <button type="button" data-kind="wood_wall"><span class="key">1</span>나무 벽<small>🪵 5</small></button>
+      <button type="button" data-kind="stone_wall"><span class="key">2</span>돌 벽<small>🪨 5</small></button>
+      <button type="button" data-kind="campfire"><span class="key">3</span>모닥불<small>🪵 10</small></button>
+    </div>
+
+    <div id="controls" hidden>
+      <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span></button>
+      <button id="btn-action" class="touch-only" type="button" aria-label="채집">⚒️</button>
+    </div>
+
+    <div id="toast" hidden></div>
+
     <div id="overlay">
       <p id="overlay-text">서버에 접속 중…</p>
       <a id="overlay-action" href="/" hidden>새 방 만들기</a>

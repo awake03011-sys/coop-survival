@@ -77,3 +77,184 @@ body {
   border-radius: 8px;
   text-decoration: none;
 }
+
+/* ───────── 2단계: 자원 / 건설 UI ───────── */
+
+#hud {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hud-row.stock {
+  font-size: 15px;
+}
+
+.hud-row.stock b {
+  display: inline-block;
+  min-width: 2ch;
+}
+
+.bump {
+  animation: bump 0.25s ease-out;
+}
+
+@keyframes bump {
+  50% {
+    transform: scale(1.4);
+    color: #ffe066;
+  }
+}
+
+#help {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  opacity: 0.75;
+  background: rgba(0, 0, 0, 0.4);
+  padding: 4px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+  z-index: 10;
+}
+
+#build-bar {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+}
+
+#build-bar[hidden],
+#controls[hidden],
+#help[hidden],
+#toast[hidden] {
+  display: none;
+}
+
+#build-bar button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 78px;
+  padding: 8px 10px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#build-bar button small {
+  opacity: 0.85;
+}
+
+#build-bar button.selected {
+  border-color: #ffd34d;
+  background: rgba(80, 60, 0, 0.75);
+}
+
+#build-bar button.unaffordable small {
+  color: #ff8a80;
+}
+
+.key {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+#controls {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  z-index: 10;
+}
+
+#controls button {
+  position: relative;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+  cursor: pointer;
+  touch-action: none;
+}
+
+#btn-build {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+}
+
+#btn-build.active {
+  background: rgba(255, 200, 40, 0.6);
+  border-color: #ffd34d;
+}
+
+#btn-action {
+  width: 84px;
+  height: 84px;
+  font-size: 34px;
+}
+
+#btn-action.pressed {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+#btn-action .label {
+  display: block;
+  font-size: 13px;
+}
+
+#toast {
+  position: fixed;
+  top: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(200, 40, 40, 0.85);
+  font-size: 14px;
+  z-index: 15;
+}
+
+body.touch .desktop-only,
+body:not(.touch) .touch-only {
+  display: none !important;
+}
+
+body.touch .key {
+  display: none;
+}
+
+/* 모바일: 건물 선택 바를 조이스틱/버튼 위로 올림 */
+body.touch #build-bar {
+  bottom: 140px;
+  gap: 6px;
+}
+
+body.touch #build-bar button {
+  min-width: 64px;
+  padding: 6px 8px;
+  font-size: 12px;
+}

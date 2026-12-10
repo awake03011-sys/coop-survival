@@ -1,28 +1,29 @@
 import Phaser from "phaser";
-import { INTERPOLATION_DELAY_MS, PLAYER_COLORS, PLAYER_RADIUS } from "../config";
+import { PLAYER_RADIUS } from "../../../shared/src/constants";
+import { INTERPOLATION_DELAY_MS, PLAYER_COLORS } from "../config";
 
 type Snapshot = { t: number; x: number; y: number };
 
 const MAX_SNAPSHOTS = 30;
-const LOCAL_SMOOTHING = 18; // 클수록 서버 위치를 빨리 따라감
 
 /**
  * 플레이어 한 명의 화면 표시.
- * 서버가 보내준 위치를 스냅샷으로 쌓아두고, 그 사이를 보간해서 부드럽게 그린다.
+ * - 다른 플레이어: 서버 위치를 스냅샷으로 쌓아두고 약간 과거 시점을 보간해서 그림
+ * - 내 플레이어: 예측 위치를 GameScene 이 직접 넣어줌 (setDisplayPosition)
  */
 export class PlayerView {
   readonly container: Phaser.GameObjects.Container;
   private eye: Phaser.GameObjects.Arc;
   private snapshots: Snapshot[] = [];
-  private facing = new Phaser.Math.Vector2(0, 1);
+  readonly facing = new Phaser.Math.Vector2(0, 1);
 
   constructor(
-    scene: Phaser.Scene,
+    private scene: Phaser.Scene,
     x: number,
     y: number,
     color: number,
     name: string,
-    private readonly isLocal: boolean,
+    readonly isLocal: boolean,
   ) {
     const fill = PLAYER_COLORS[color % PLAYER_COLORS.length];
 
@@ -39,38 +40,65 @@ export class PlayerView {
       })
       .setOrigin(0.5, 1);
 
-    this.container = scene.add.container(x, y, [shadow, body, this.eye, label]).setDepth(10);
+    this.container = scene.add.container(x, y, [shadow, body, this.eye, label]);
     this.pushSnapshot(x, y);
+    this.updateDepth();
   }
 
-  /** 서버에서 새 위치가 도착했을 때 호출 */
+  /** 서버에서 새 위치가 도착했을 때 호출 (원격 플레이어용) */
   pushSnapshot(x: number, y: number) {
     this.snapshots.push({ t: performance.now(), x, y });
     if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
   }
 
-  update(deltaMs: number) {
+  /** 원격 플레이어: 스냅샷 보간 */
+  updateRemote() {
     const prevX = this.container.x;
     const prevY = this.container.y;
+    const pos = this.sample(performance.now() - INTERPOLATION_DELAY_MS);
+    this.container.setPosition(pos.x, pos.y);
+    this.updateDepth();
+    const dx = pos.x - prevX;
+    const dy = pos.y - prevY;
+    if (Math.hypot(dx, dy) > 0.2) this.setFacing(dx, dy);
+  }
 
-    if (this.isLocal) {
-      // 내 캐릭터: 최신 서버 위치로 빠르게 수렴 (지연을 최소화)
-      const latest = this.snapshots[this.snapshots.length - 1];
-      const k = 1 - Math.exp((-LOCAL_SMOOTHING * deltaMs) / 1000);
-      this.container.x += (latest.x - this.container.x) * k;
-      this.container.y += (latest.y - this.container.y) * k;
-    } else {
-      // 다른 플레이어: 약간 과거 시점을 두 스냅샷 사이에서 선형 보간
-      const pos = this.sample(performance.now() - INTERPOLATION_DELAY_MS);
-      this.container.setPosition(pos.x, pos.y);
-    }
+  /** 내 플레이어: 예측 위치로 바로 이동 */
+  setDisplayPosition(x: number, y: number) {
+    this.container.setPosition(x, y);
+    this.updateDepth();
+  }
 
-    this.container.setDepth(10 + this.container.y / 10000);
-    this.updateFacing(this.container.x - prevX, this.container.y - prevY);
+  setFacing(dx: number, dy: number) {
+    if (dx === 0 && dy === 0) return;
+    this.facing.set(dx, dy).normalize();
+    this.eye.setPosition(this.facing.x * PLAYER_RADIUS * 0.55, this.facing.y * PLAYER_RADIUS * 0.55);
+  }
+
+  /** 공격 모션: 바라보는 방향으로 호 이펙트 */
+  swing() {
+    const angle = Math.atan2(this.facing.y, this.facing.x);
+    const fx = this.scene.add
+      .image(this.container.x + this.facing.x * 14, this.container.y + this.facing.y * 14, "swing")
+      .setRotation(angle)
+      .setDepth(this.container.depth + 0.001)
+      .setScale(0.6);
+    this.scene.tweens.add({
+      targets: fx,
+      scale: 1.1,
+      alpha: 0,
+      rotation: angle + 0.6,
+      duration: 180,
+      onComplete: () => fx.destroy(),
+    });
   }
 
   destroy() {
     this.container.destroy();
+  }
+
+  private updateDepth() {
+    this.container.setDepth(10 + this.container.y / 10000 + 0.00001);
   }
 
   private sample(renderTime: number): { x: number; y: number } {
@@ -81,19 +109,12 @@ export class PlayerView {
       const a = s[i - 1];
       const b = s[i];
       if (renderTime >= a.t && renderTime <= b.t) {
-        // 오래된 스냅샷 정리
-        if (i > 2) s.splice(0, i - 2);
+        if (i > 2) s.splice(0, i - 2); // 오래된 스냅샷 정리
         const span = b.t - a.t || 1;
         const alpha = (renderTime - a.t) / span;
         return { x: a.x + (b.x - a.x) * alpha, y: a.y + (b.y - a.y) * alpha };
       }
     }
     return s[s.length - 1];
-  }
-
-  private updateFacing(dx: number, dy: number) {
-    if (Math.hypot(dx, dy) < 0.2) return;
-    this.facing.set(dx, dy).normalize();
-    this.eye.setPosition(this.facing.x * PLAYER_RADIUS * 0.55, this.facing.y * PLAYER_RADIUS * 0.55);
   }
 }

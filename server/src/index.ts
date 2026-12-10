@@ -15,8 +15,12 @@ app.get("/health", (_req, res) => {
 });
 
 // 프로덕션: 빌드된 클라이언트(client/dist)를 같은 서버에서 서빙
-const clientDist = path.resolve(__dirname, "../../client/dist");
-if (fs.existsSync(clientDist)) {
+// (tsx 로 src 에서 실행할 때와, 빌드된 dist/server/src 에서 실행할 때 위치가 다름)
+const clientDist = [
+  path.resolve(__dirname, "../../client/dist"),
+  path.resolve(__dirname, "../../../../client/dist"),
+].find((dir) => fs.existsSync(path.join(dir, "index.html")));
+if (clientDist) {
   app.use(express.static(clientDist));
   console.log(`Serving client from ${clientDist}`);
 }
