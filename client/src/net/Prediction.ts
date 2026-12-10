@@ -22,7 +22,8 @@ export class Prediction {
   private pending: PendingInput[] = [];
   private seq = 0;
 
-  constructor(x: number, y: number, private world: CollisionWorld) {
+  /** isGhost: 유령이면 벽을 통과하는 이동 (서버와 같은 규칙) */
+  constructor(x: number, y: number, private world: CollisionWorld, private isGhost: () => boolean) {
     this.current = { x, y };
     this.previous = { x, y };
   }
@@ -34,7 +35,7 @@ export class Prediction {
 
     const msg = { seq: ++this.seq, x: input.x, y: input.y };
     this.pending.push(msg);
-    this.current = moveStep(this.current.x, this.current.y, msg, TICK_DT, this.world);
+    this.current = moveStep(this.current.x, this.current.y, msg, TICK_DT, this.world, this.isGhost());
     return msg;
   }
 
@@ -43,7 +44,8 @@ export class Prediction {
     this.pending = this.pending.filter((p) => p.seq > lastSeq);
 
     let pos: Vec2 = { x: serverX, y: serverY };
-    for (const p of this.pending) pos = moveStep(pos.x, pos.y, p, TICK_DT, this.world);
+    const ghost = this.isGhost();
+    for (const p of this.pending) pos = moveStep(pos.x, pos.y, p, TICK_DT, this.world, ghost);
 
     const dx = this.current.x - pos.x;
     const dy = this.current.y - pos.y;

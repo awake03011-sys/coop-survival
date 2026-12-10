@@ -1,11 +1,11 @@
-import { MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, TILE_SIZE } from "./constants";
+import { GHOST_SPEED, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, TILE_SIZE } from "./constants";
 
 /** 이동 충돌 판정에 필요한 월드 정보 (서버/클라이언트가 각자 상태로 구현) */
 export interface CollisionWorld {
   /** 이 타일에 통과 불가 건물이 있는가 */
   isSolidTile(tx: number, ty: number): boolean;
-  /** 원형 장애물(살아있는 나무/돌)을 하나씩 넘겨준다 */
-  forEachObstacle(cb: (x: number, y: number, r: number) => void): void;
+  /** (x, y) 주변 range 안의 원형 장애물(살아있는 나무/돌)을 넘겨준다 */
+  forEachObstacleNear(x: number, y: number, range: number, cb: (ox: number, oy: number, or: number) => void): void;
 }
 
 export interface Vec2 {
@@ -26,24 +26,47 @@ export function clampInput(ix: number, iy: number): Vec2 {
 }
 
 /**
- * 한 틱 동안의 이동. 서버와 클라이언트 예측이 정확히 같은 함수를 쓴다.
- * 이동 후 벽(타일 AABB)과 원형 장애물에서 밀어내는 방식이라 벽을 따라 미끄러진다.
+ * 플레이어 한 틱 이동. 서버와 클라이언트 예측이 정확히 같은 함수를 쓴다.
+ * 유령(ghost)은 장애물을 통과하고 조금 빠르다.
  */
-export function moveStep(x: number, y: number, input: Vec2, dt: number, world: CollisionWorld): Vec2 {
-  const { x: ix, y: iy } = clampInput(input.x, input.y);
-  const pos = { x: x + ix * PLAYER_SPEED * dt, y: y + iy * PLAYER_SPEED * dt };
+export function moveStep(x: number, y: number, input: Vec2, dt: number, world: CollisionWorld, ghost = false): Vec2 {
+  const v = clampInput(input.x, input.y);
+  const speed = ghost ? GHOST_SPEED : PLAYER_SPEED;
+  return moveCircle(x, y, v.x * speed * dt, v.y * speed * dt, PLAYER_RADIUS, world, !ghost);
+}
 
-  for (let iter = 0; iter < 3; iter++) {
-    resolveTiles(pos, world);
-    world.forEachObstacle((ox, oy, or) => resolveCircle(pos, ox, oy, or));
-    pos.x = clamp(pos.x, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
-    pos.y = clamp(pos.y, PLAYER_RADIUS, MAP_SIZE - PLAYER_RADIUS);
+/**
+ * 반지름 r 인 원을 (dx, dy) 만큼 옮기고 벽(타일 AABB)/원형 장애물에서 밀어낸다.
+ * 밀어내기 방식이라 벽을 따라 미끄러진다. 플레이어와 몬스터가 함께 쓴다.
+ */
+export function moveCircle(
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  r: number,
+  world: CollisionWorld,
+  collide = true,
+): Vec2 {
+  const pos = { x: x + dx, y: y + dy };
+  if (collide) {
+    for (let iter = 0; iter < 3; iter++) {
+      resolveTiles(pos, r, world);
+      world.forEachObstacleNear(pos.x, pos.y, r + 32, (ox, oy, or) => resolveCircle(pos, r, ox, oy, or));
+      clampToMap(pos, r);
+    }
+  } else {
+    clampToMap(pos, r);
   }
   return pos;
 }
 
-function resolveTiles(pos: Vec2, world: CollisionWorld) {
-  const r = PLAYER_RADIUS;
+function clampToMap(pos: Vec2, r: number) {
+  pos.x = clamp(pos.x, r, MAP_SIZE - r);
+  pos.y = clamp(pos.y, r, MAP_SIZE - r);
+}
+
+function resolveTiles(pos: Vec2, r: number, world: CollisionWorld) {
   const minTx = Math.floor((pos.x - r) / TILE_SIZE);
   const maxTx = Math.floor((pos.x + r) / TILE_SIZE);
   const minTy = Math.floor((pos.y - r) / TILE_SIZE);
@@ -82,8 +105,8 @@ function resolveTiles(pos: Vec2, world: CollisionWorld) {
   }
 }
 
-function resolveCircle(pos: Vec2, ox: number, oy: number, or: number) {
-  const min = PLAYER_RADIUS + or;
+function resolveCircle(pos: Vec2, r: number, ox: number, oy: number, or: number) {
+  const min = r + or;
   const dx = pos.x - ox;
   const dy = pos.y - oy;
   const d2 = dx * dx + dy * dy;
@@ -108,4 +131,11 @@ export function circleIntersectsTile(x: number, y: number, r: number, tx: number
   const dx = x - clamp(x, bx, bx + TILE_SIZE);
   const dy = y - clamp(y, by, by + TILE_SIZE);
   return dx * dx + dy * dy < r * r;
+}
+
+/** 원과 타일 사이 가장 가까운 거리 (겹치면 0) */
+export function distanceToTile(x: number, y: number, tx: number, ty: number): number {
+  const bx = tx * TILE_SIZE;
+  const by = ty * TILE_SIZE;
+  return Math.hypot(x - clamp(x, bx, bx + TILE_SIZE), y - clamp(y, by, by + TILE_SIZE));
 }

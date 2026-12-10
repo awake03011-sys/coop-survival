@@ -6,6 +6,11 @@ export interface InputMessage {
   x: number;
   y: number;
 }
+export interface AttackMessage {
+  /** 조준 방향 (정규화된 벡터) */
+  ax: number;
+  ay: number;
+}
 export interface BuildMessage {
   kind: BuildingKind;
   tx: number;
@@ -15,6 +20,8 @@ export interface BuildMessage {
 // 서버 → 클라이언트
 export interface SwingEvent {
   id: string;
+  ax: number;
+  ay: number;
 }
 export interface HarvestEvent {
   nodeId: string;
@@ -24,4 +31,15 @@ export interface HarvestEvent {
 }
 export interface BuildErrorEvent {
   reason: string;
+}
+export interface MonsterHitEvent {
+  id: string;
+  by: string;
+  damage: number;
+}
+export interface MonsterAttackEvent {
+  id: string;
+  /** 공격 대상 위치 (모션 방향) */
+  x: number;
+  y: number;
 }

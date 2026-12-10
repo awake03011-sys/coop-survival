@@ -53,4 +53,10 @@ export class ResourceView {
       onComplete: () => this.main.setAngle(0),
     });
   }
+
+  destroy() {
+    this.shakeTween?.stop();
+    this.main.destroy();
+    this.remains.destroy();
+  }
 }

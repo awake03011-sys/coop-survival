@@ -52,7 +52,7 @@ export class Controls {
   setBuildMode(on: boolean, selected: BuildingKind) {
     this.bar.hidden = !on;
     this.buildBtn.classList.toggle("active", on);
-    this.actionBtn.innerHTML = on ? "🧱<span class=\"label\">설치</span>" : "⚒️";
+    this.actionBtn.innerHTML = on ? "🧱<span class=\"label\">설치</span>" : "⚔️";
     this.setSelected(selected);
   }
 
