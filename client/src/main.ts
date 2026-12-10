@@ -4,6 +4,7 @@ import { getServerUrl } from "./config";
 import { GameScene } from "./scenes/GameScene";
 import { LocalStorageProgressStore } from "./progress/ProgressStore";
 import { Progression } from "./progress/Progression";
+import { lastClass, setupClassPicker } from "./ui/classPicker";
 import { setupHud } from "./ui/hud";
 import { setupRebirth } from "./ui/rebirth";
 
@@ -25,7 +26,7 @@ function showError(message: string) {
 async function connect(progression: Progression): Promise<Room> {
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
-  const options = { levels: progression.levels };
+  const options = { levels: progression.levels, cls: lastClass() };
   const params = new URLSearchParams(window.location.search);
   const code = params.get("room")?.trim().toUpperCase();
 
@@ -65,6 +66,7 @@ async function start() {
   overlay.hidden = true;
   setupHud(room);
   setupRebirth(room, progression);
+  setupClassPicker(room);
 
   room.onLeave((code) => {
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");

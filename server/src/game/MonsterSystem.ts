@@ -1,4 +1,5 @@
 import {
+  blocksMover,
   MAP_SIZE,
   MAX_MONSTERS,
   MONSTER_REACH,
@@ -26,6 +27,8 @@ export interface MonsterContext {
   buildingIdAt(tx: number, ty: number): string | undefined;
   damageBuilding(id: string, amount: number): void;
   damagePlayer(sessionId: string, amount: number): void;
+  /** 몬스터가 죽음. by: 플레이어 sessionId 또는 건물 id */
+  onKilled(kind: MonsterKind, by: string): void;
   broadcast(type: string, message: unknown): void;
 }
 
@@ -84,6 +87,11 @@ export class MonsterSystem {
     for (const id of [...this.monsters.keys()]) this.remove(id);
   }
 
+  /** 테스트용: 지정 위치에 몬스터 하나 */
+  spawnAt(kind: MonsterKind, x: number, y: number) {
+    this.spawn({ kind, hp: MONSTERS[kind].hp }, { x, y });
+  }
+
   /** 범위 안 몬스터 후보 */
   forEachNear(x: number, y: number, range: number, cb: (id: string, m: { x: number; y: number; radius: number }) => void) {
     this.grid.query(x, y, range, (m) => {
@@ -101,6 +109,7 @@ export class MonsterSystem {
 
     if (m.schema.hp === 0) {
       this.remove(id);
+      this.ctx.onKilled(m.kind, by);
       return true;
     }
     // 넉백 (늑대는 가벼워서 더 밀림)
@@ -135,7 +144,10 @@ export class MonsterSystem {
     this.flowTimer -= dtMs;
     if (this.flowDirty || this.flowTimer <= 0) {
       const buildings: { tx: number; ty: number; hp: number }[] = [];
-      state.buildings.forEach((b) => buildings.push(b));
+      // 함정처럼 몬스터가 밟고 지나가는 건물은 길을 막지 않는다
+      state.buildings.forEach((b) => {
+        if (blocksMover(b.kind, "monster")) buildings.push(b);
+      });
       this.flow.setCells(this.ctx.blockedCells(), buildings);
       this.flow.compute(targets.map((t) => t.p));
       this.flowTimer = FLOW_INTERVAL_MS;
@@ -266,13 +278,13 @@ export class MonsterSystem {
   }
 
   /** 맵 가장자리 랜덤 위치에 스폰 */
-  private spawn({ kind, hp }: { kind: MonsterKind; hp: number }) {
+  private spawn({ kind, hp }: { kind: MonsterKind; hp: number }, at?: { x: number; y: number }) {
     const def = MONSTERS[kind];
     const edge = Math.floor(Math.random() * 4);
     const t = Math.random() * MAP_SIZE;
     const inset = def.radius + 2;
-    let x = edge === 0 ? t : edge === 1 ? MAP_SIZE - inset : edge === 2 ? t : inset;
-    let y = edge === 0 ? inset : edge === 1 ? t : edge === 2 ? MAP_SIZE - inset : t;
+    let x = at ? at.x : edge === 0 ? t : edge === 1 ? MAP_SIZE - inset : edge === 2 ? t : inset;
+    let y = at ? at.y : edge === 0 ? inset : edge === 1 ? t : edge === 2 ? MAP_SIZE - inset : t;
     const p = moveCircle(x, y, 0, 0, def.radius, this.ctx.world);
     x = p.x;
     y = p.y;

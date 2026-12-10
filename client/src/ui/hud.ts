@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { MAX_PLAYERS } from "../../../shared/src/constants";
+import { MAX_PLAYERS, RESOURCE_TYPE_IDS, RESOURCE_TYPES } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -21,9 +21,34 @@ export function setupHud(room: Room) {
   $(state).players.onRemove(updateCount);
   updateCount();
 
-  // ── 창고 ──
-  $(state).listen("wood", (v: number, prev: number) => setStock($id("stock-wood"), v, prev));
-  $(state).listen("stone", (v: number, prev: number) => setStock($id("stock-stone"), v, prev));
+  // ── 창고 (자원 데이터로 자동 생성) ──
+  const row = $id("stock-row");
+  const cells = new Map<string, HTMLElement>();
+  for (const id of RESOURCE_TYPE_IDS) {
+    const def = RESOURCE_TYPES[id];
+    const span = document.createElement("span");
+    span.title = def.label;
+    span.dataset.res = id;
+    span.append(`${def.icon} `);
+    const b = document.createElement("b");
+    b.id = `stock-${id}`;
+    b.textContent = "0";
+    span.append(b);
+    row.append(span);
+    cells.set(id, span);
+    $(state).listen(id, (v: number, prev: number) => {
+      setStock(b, v, prev);
+      span.classList.toggle("full", v >= state.storageCap);
+    });
+  }
+  const cap = document.createElement("span");
+  cap.className = "cap";
+  cap.title = "자원 종류별 최대 보관량 (창고를 지으면 늘어나요)";
+  row.append(cap);
+  $(state).listen("storageCap", (v: number) => {
+    cap.textContent = `📦${v}`;
+    cells.forEach((span, id) => span.classList.toggle("full", state[id] >= v));
+  });
 
   // ── 낮/밤 ──
   const updatePhase = () => {

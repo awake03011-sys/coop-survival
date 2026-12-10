@@ -17,6 +17,8 @@ export class PlayerView {
   /** 이름 옆 작은 환생 레벨 */
   private levelText: Phaser.GameObjects.Text;
   private maxHp = PLAYER_MAX_HP;
+  /** 직업 아이콘 (이름 앞) */
+  private classIcon = "";
   private hp = PLAYER_MAX_HP;
   private bar: HealthBar;
   private interp: Interpolator;
@@ -94,6 +96,17 @@ export class PlayerView {
     this.eye.setPosition(this.facing.x * PLAYER_RADIUS * 0.55, this.facing.y * PLAYER_RADIUS * 0.55);
   }
 
+  private labelText() {
+    return `${this.classIcon ? this.classIcon + " " : ""}${this.name}${this.isLocal ? " (나)" : ""}`;
+  }
+
+  /** 직업 아이콘 */
+  setClass(icon: string) {
+    this.classIcon = icon;
+    if (!this.ghost) this.label.setText(this.labelText());
+    this.layoutLabel();
+  }
+
   /** 환생 능력치 레벨 합계 (0 이면 표시 안 함) */
   setLevel(level: number) {
     this.levelText.setText(level > 0 ? `Lv.${level}` : "");
@@ -126,7 +139,7 @@ export class PlayerView {
     } else {
       this.container.setAlpha(1);
       this.body.setStrokeStyle(3, this.isLocal ? 0xffffff : 0x222222);
-      this.label.setText(this.isLocal ? `${this.name} (나)` : this.name);
+      this.label.setText(this.labelText());
     }
     this.layoutLabel();
   }

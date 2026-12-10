@@ -1,0 +1,98 @@
+// ───────────────────────── 직업 데이터 ─────────────────────────
+// 직업은 판마다 고를 수 있고, 같은 직업을 여러 명이 골라도 된다.
+// 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
+
+export type ClassId = "warrior" | "hunter" | "builder" | "gatherer";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura";
+
+export interface SkillDef {
+  id: SkillId;
+  name: string;
+  icon: string;
+  description: string;
+  cooldownMs: number;
+  /** 효과 범위 (px) */
+  radius?: number;
+  damage?: number;
+  heal?: number;
+  /** 건물 최대 체력 대비 수리 비율 */
+  repairRatio?: number;
+  /** 화살 세례: 화살 수 / 퍼지는 각도 / 사거리 */
+  arrows?: number;
+  spreadDeg?: number;
+  range?: number;
+}
+
+export interface ClassDef {
+  name: string;
+  icon: string;
+  description: string;
+  /** 최대 체력 추가 */
+  hpBonus: number;
+  /** 근접 공격 피해 배율 */
+  meleeMul: number;
+  /** 채집량 배율 */
+  gatherMul: number;
+  /** 건설 비용 배율 */
+  buildCostMul: number;
+  /** 건설 속도 배율 */
+  buildSpeedMul: number;
+  /** 몬스터 사냥 시 식량 배율 */
+  huntFoodMul: number;
+  /** 원거리 활 (사거리 안 몬스터를 쏨) */
+  bow?: { range: number; damage: number };
+  /** 건물 수리 (공격 버튼으로 내 팀 건물을 때리면 수리, 목재 소모) */
+  repair?: { amount: number; woodCost: number };
+  /** 식량으로 회복식 만들기 */
+  canCook?: boolean;
+  skill: SkillDef;
+}
+
+export const CLASSES: Record<ClassId, ClassDef> = {
+  warrior: {
+    name: "전사", icon: "🗡️", description: "체력 +50, 근접 피해 ×1.5",
+    hpBonus: 50, meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    skill: {
+      id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터 모두에게 큰 피해 + 밀쳐내기",
+      cooldownMs: 8000, radius: 80, damage: 30,
+    },
+  },
+  hunter: {
+    name: "사냥꾼", icon: "🏹", description: "활로 멀리서 공격, 사냥 식량 ×2",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 2,
+    bow: { range: 300, damage: 10 },
+    skill: {
+      id: "volley", name: "화살 세례", icon: "🎯", description: "조준 방향으로 화살 7발",
+      cooldownMs: 10000, arrows: 7, spreadDeg: 50, range: 320, damage: 14,
+    },
+  },
+  builder: {
+    name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×2.5, 건물 수리",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 2.5, huntFoodMul: 1,
+    repair: { amount: 25, woodCost: 1 },
+    skill: {
+      id: "mass_repair", name: "긴급 보수", icon: "🧰", description: "주변 건물을 최대 체력의 35% 수리",
+      cooldownMs: 20000, radius: 160, repairRatio: 0.35,
+    },
+  },
+  gatherer: {
+    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 식량으로 회복식 요리",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    canCook: true,
+    skill: {
+      id: "heal_aura", name: "약초 치료", icon: "💚", description: "나와 주변 동료 체력 40 회복",
+      cooldownMs: 18000, radius: 130, heal: 40,
+    },
+  },
+};
+
+export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
+export const DEFAULT_CLASS: ClassId = "warrior";
+
+export function isClassId(v: unknown): v is ClassId {
+  return typeof v === "string" && v in CLASSES;
+}
+
+export function classOf(id: string | undefined): ClassDef {
+  return CLASSES[isClassId(id) ? id : DEFAULT_CLASS];
+}

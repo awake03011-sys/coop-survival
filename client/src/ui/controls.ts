@@ -1,32 +1,64 @@
-import { BuildingKind, Stock } from "../../../shared/src/constants";
-import { canAfford } from "../../../shared/src/placement";
+import {
+  BUILDING_CATEGORIES,
+  BuildingCategory,
+  BuildingKind,
+  BUILDINGS,
+  buildingsIn,
+  formatStock,
+  Stock,
+} from "../../../shared/src/constants";
+import { canAfford, lockReason } from "../../../shared/src/placement";
 import { buildCost } from "../../../shared/src/rebirth";
 
+const $id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+export interface BuildCostInfo {
+  stock: Stock;
+  discountLevel: number;
+  classCostMul: number;
+  completed: ReadonlySet<string>;
+}
+
 /**
- * 화면 버튼 (HTML): 건설 모드 토글, 건물 선택 바, 모바일 채집/설치 버튼.
+ * 화면 버튼 (HTML): 건설 모드 / 카테고리별 건물 바 / 스킬·먹기·요리 / 모바일 공격 버튼.
+ * 건물 바는 shared/src/data/buildings.ts 데이터로 자동 생성된다.
  * 게임 로직은 GameScene 이 콜백으로 처리한다.
  */
 export class Controls {
   /** 모바일 액션 버튼을 누르고 있는지 */
   actionHeld = false;
+  category: BuildingCategory = "defense";
 
-  private buildBtn = document.getElementById("btn-build") as HTMLButtonElement;
-  private actionBtn = document.getElementById("btn-action") as HTMLButtonElement;
-  private bar = document.getElementById("build-bar")!;
-  private kindButtons = Array.from(this.bar.querySelectorAll<HTMLButtonElement>("button[data-kind]"));
+  private buildBtn = $id<HTMLButtonElement>("btn-build");
+  private actionBtn = $id<HTMLButtonElement>("btn-action");
+  private skillBtn = $id<HTMLButtonElement>("btn-skill");
+  private eatBtn = $id<HTMLButtonElement>("btn-eat");
+  private cookBtn = $id<HTMLButtonElement>("btn-cook");
+  private bar = $id("build-bar");
+  private tabs = $id("build-tabs");
+  private items = $id("build-items");
+  private info = $id("build-info");
+  private itemButtons = new Map<BuildingKind, HTMLButtonElement>();
+  private selected: BuildingKind = "wood_wall";
+  private lastCostKey = "";
 
-  constructor(handlers: {
-    onToggleBuild: () => void;
-    onSelectKind: (kind: BuildingKind) => void;
-    onActionPress: () => void;
-  }) {
-    document.getElementById("controls")!.hidden = false;
-    document.getElementById("help")!.hidden = false;
+  constructor(
+    private handlers: {
+      onToggleBuild: () => void;
+      onSelectKind: (kind: BuildingKind) => void;
+      onActionPress: () => void;
+      onSkill: () => void;
+      onEat: () => void;
+      onCook: () => void;
+    },
+  ) {
+    $id("controls").hidden = false;
+    $id("help").hidden = false;
 
-    this.buildBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      handlers.onToggleBuild();
-    });
+    press(this.buildBtn, handlers.onToggleBuild);
+    press(this.skillBtn, handlers.onSkill);
+    press(this.eatBtn, handlers.onEat);
+    press(this.cookBtn, handlers.onCook);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -42,12 +74,34 @@ export class Controls {
     this.actionBtn.addEventListener("pointercancel", release);
     this.actionBtn.addEventListener("pointerleave", release);
 
-    for (const btn of this.kindButtons) {
-      btn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        handlers.onSelectKind(btn.dataset.kind as BuildingKind);
-      });
+    for (const cat of BUILDING_CATEGORIES) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.dataset.cat = cat.id;
+      tab.textContent = `${cat.icon} ${cat.name}`;
+      press(tab, () => this.setCategory(cat.id, true));
+      this.tabs.append(tab);
     }
+    this.renderItems();
+  }
+
+  /** 지금 카테고리의 건물들 (숫자키 1~N 순서) */
+  get kindsInCategory(): BuildingKind[] {
+    return buildingsIn(this.category);
+  }
+
+  setCategory(cat: BuildingCategory, selectFirst = false) {
+    if (this.category !== cat) {
+      this.category = cat;
+      this.renderItems();
+    }
+    if (selectFirst) this.handlers.onSelectKind(this.kindsInCategory[0]);
+  }
+
+  /** Tab 키: 다음 카테고리 */
+  nextCategory() {
+    const i = BUILDING_CATEGORIES.findIndex((c) => c.id === this.category);
+    this.setCategory(BUILDING_CATEGORIES[(i + 1) % BUILDING_CATEGORIES.length].id, true);
   }
 
   setBuildMode(on: boolean, selected: BuildingKind) {
@@ -58,26 +112,83 @@ export class Controls {
   }
 
   setSelected(kind: BuildingKind) {
-    for (const btn of this.kindButtons) btn.classList.toggle("selected", btn.dataset.kind === kind);
+    this.selected = kind;
+    if (BUILDINGS[kind].category !== this.category) this.setCategory(BUILDINGS[kind].category);
+    for (const [k, btn] of this.itemButtons) btn.classList.toggle("selected", k === kind);
+    this.lastCostKey = ""; // 설명 갱신
   }
 
-  private shownDiscount = -1;
+  /** 매 프레임: 비용/잠금 표시 (바뀐 게 있을 때만 DOM 수정) */
+  updateBuildInfo(info: BuildCostInfo) {
+    const { stock, discountLevel, classCostMul, completed } = info;
+    const key = [this.category, this.selected, discountLevel, classCostMul, [...completed].sort().join(","), Object.values(stock).join(",")].join("|");
+    if (key === this.lastCostKey) return;
+    this.lastCostKey = key;
 
-  /** 매 프레임: 살 수 있는지 표시 + (건설 할인 레벨이 바뀌었으면) 비용 표시 갱신 */
-  updateAffordable(stock: Stock, discountLevel: number) {
-    for (const btn of this.kindButtons) {
-      const kind = btn.dataset.kind as BuildingKind;
-      btn.classList.toggle("unaffordable", !canAfford(kind, stock, discountLevel));
+    for (const [kind, btn] of this.itemButtons) {
+      const locked = !!lockReason(kind, completed);
+      btn.classList.toggle("locked", locked);
+      btn.classList.toggle("unaffordable", !locked && !canAfford(kind, stock, discountLevel, classCostMul));
+      btn.querySelector("small")!.textContent = locked ? "🔒" : formatStock(buildCost(kind, discountLevel, classCostMul));
     }
-    if (discountLevel === this.shownDiscount) return;
-    this.shownDiscount = discountLevel;
-    for (const btn of this.kindButtons) {
-      const cost = buildCost(btn.dataset.kind as BuildingKind, discountLevel);
-      const parts: string[] = [];
-      if (cost.wood) parts.push(`🪵 ${cost.wood}`);
-      if (cost.stone) parts.push(`🪨 ${cost.stone}`);
-      const small = btn.querySelector("small");
-      if (small) small.textContent = parts.join(" ") + (discountLevel > 0 ? " 🔨" : "");
-    }
+    tabsMarkSelected(this.tabs, this.category);
+
+    const def = BUILDINGS[this.selected];
+    const lock = lockReason(this.selected, completed);
+    const cost = formatStock(buildCost(this.selected, discountLevel, classCostMul));
+    this.info.textContent = `${def.icon} ${def.name} · ${def.description} · ${lock ? `🔒 ${lock}` : cost}`;
+    this.info.classList.toggle("locked", !!lock);
   }
+
+  /** 스킬 버튼: 아이콘 + 남은 쿨타임 (0~1) */
+  setSkill(icon: string, name: string, remainingMs: number, totalMs: number) {
+    if (this.skillBtn.dataset.icon !== icon) {
+      this.skillBtn.dataset.icon = icon;
+      this.skillBtn.querySelector(".icon")!.textContent = icon;
+      this.skillBtn.title = `${name} (Q)`;
+    }
+    const ratio = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    this.skillBtn.style.setProperty("--cd", String(ratio));
+    this.skillBtn.classList.toggle("cooling", ratio > 0);
+    const sec = this.skillBtn.querySelector(".cd-text")!;
+    const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
+    if (sec.textContent !== text) sec.textContent = text;
+  }
+
+  setMeals(count: number, canCook: boolean) {
+    const b = this.eatBtn.querySelector("b")!;
+    if (b.textContent !== String(count)) b.textContent = String(count);
+    this.eatBtn.classList.toggle("empty", count <= 0);
+    this.cookBtn.hidden = !canCook;
+  }
+
+  private renderItems() {
+    this.items.innerHTML = "";
+    this.itemButtons.clear();
+    this.kindsInCategory.forEach((kind, i) => {
+      const def = BUILDINGS[kind];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.kind = kind;
+      btn.innerHTML = `<span class="key">${i + 1}</span><span class="b-icon">${def.icon}</span><span class="b-name"></span><small></small>`;
+      btn.querySelector(".b-name")!.textContent = def.name;
+      press(btn, () => this.handlers.onSelectKind(kind));
+      this.items.append(btn);
+      this.itemButtons.set(kind, btn);
+    });
+    for (const [k, btn] of this.itemButtons) btn.classList.toggle("selected", k === this.selected);
+    this.lastCostKey = "";
+  }
+}
+
+function tabsMarkSelected(tabs: HTMLElement, cat: string) {
+  for (const t of Array.from(tabs.children) as HTMLElement[]) t.classList.toggle("selected", t.dataset.cat === cat);
+}
+
+function press(el: HTMLElement, cb: () => void) {
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    cb();
+  });
 }
