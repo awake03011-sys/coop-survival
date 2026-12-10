@@ -104,7 +104,7 @@ export class MonsterSystem {
     const m = this.monsters.get(id);
     if (!m) return false;
     m.schema.hp = Math.max(0, m.schema.hp - amount);
-    const event: MonsterHitEvent = { id, by, damage: amount };
+    const event: MonsterHitEvent = { id, by, damage: amount, killed: m.schema.hp === 0 };
     this.ctx.broadcast("monsterHit", event);
 
     if (m.schema.hp === 0) {

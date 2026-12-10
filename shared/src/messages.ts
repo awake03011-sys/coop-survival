@@ -38,6 +38,8 @@ export interface MonsterHitEvent {
   id: string;
   by: string;
   damage: number;
+  /** 이 공격으로 죽었는지 (사망 효과음/파티클) */
+  killed?: boolean;
 }
 export interface MonsterAttackEvent {
   id: string;
