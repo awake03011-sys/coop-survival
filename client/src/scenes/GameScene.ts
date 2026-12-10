@@ -28,6 +28,7 @@ import type {
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { validatePlacement } from "../../../shared/src/placement";
+import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { Prediction } from "../net/Prediction";
 import { createTextures, GRASS_VARIANTS } from "../textures";
 import { Controls } from "../ui/controls";
@@ -159,7 +160,12 @@ export class GameScene extends Phaser.Scene {
     this.updateHighlight();
     this.updateBuildPreview();
     this.updateNight(time, darkness);
-    this.controls.updateAffordable({ wood: this.room.state.wood, stone: this.room.state.stone });
+    this.controls.updateAffordable({ wood: this.room.state.wood, stone: this.room.state.stone }, this.myLevels().discount);
+  }
+
+  /** 서버가 적용한 내 환생 능력치 */
+  private myLevels() {
+    return levelsFromArray(this.localPlayer?.levels);
   }
 
   // ───────────────────────── 입력 ─────────────────────────
@@ -276,13 +282,15 @@ export class GameScene extends Phaser.Scene {
       if (isLocal) {
         this.localView = view;
         this.localPlayer = player;
-        this.prediction = new Prediction(player.x, player.y, this.world, () => !!player.dead);
+        this.prediction = new Prediction(player.x, player.y, this.world, () => !!player.dead, () => speedFor(this.myLevels().speed));
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
       } else {
         $(player).onChange(() => view.pushSnapshot(player.x, player.y));
       }
+      $(player).listen("maxHp", (maxHp: number) => view.setMaxHp(maxHp));
       $(player).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, prev));
+      $(player).listen("level", (level: number) => view.setLevel(level));
       $(player).listen("dead", (dead: boolean) => {
         view.setGhost(dead);
         if (isLocal && dead) this.setBuildMode(false);
@@ -552,6 +560,7 @@ export class GameScene extends Phaser.Scene {
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: { wood: state.wood, stone: state.stone },
+      discountLevel: this.myLevels().discount,
     });
   }
 

@@ -10,8 +10,6 @@ import {
   isBuildingKind,
   MAP_SIZE,
   MAX_PLAYERS,
-  PLAYER_DAMAGE,
-  PLAYER_MAX_HP,
   PLAYER_RADIUS,
   RESOURCES,
   refundFor,
@@ -25,6 +23,21 @@ import type { BuildingKind } from "../../../shared/src/constants";
 import type { HarvestEvent, SwingEvent } from "../../../shared/src/messages";
 import { CollisionWorld, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { validatePlacement } from "../../../shared/src/placement";
+import {
+  buildCost,
+  computeReward,
+  damageFor,
+  emptyLevels,
+  gatherMultiplier,
+  maxHpFor,
+  RebirthReward,
+  speedFor,
+  STAT_IDS,
+  startBonusFor,
+  StatLevels,
+  totalLevel,
+  validateLevels,
+} from "../../../shared/src/rebirth";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { config } from "../config";
 import { FlowField } from "../game/FlowField";
@@ -41,7 +54,18 @@ const MAX_QUEUED_INPUTS = 10;
 const SPAWN_CLEAR_RADIUS = 120;
 
 type QueuedInput = { seq: number; x: number; y: number };
-type PlayerRuntime = { queue: QueuedInput[]; lastQueuedSeq: number; lastAttackAt: number; regen: number };
+type PlayerRuntime = {
+  queue: QueuedInput[];
+  lastQueuedSeq: number;
+  lastAttackAt: number;
+  regen: number;
+  /** 지금 적용 중인 환생 능력치 (서버 검증 완료) */
+  levels: StatLevels;
+  /** 판 도중에 바꾼 능력치: 다음 판부터 적용 */
+  pending?: StatLevels;
+  /** 채집량 배율의 소수점 누적분 */
+  gatherFrac: number;
+};
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
 export class GameRoom extends Room<GameState> {
@@ -59,6 +83,8 @@ export class GameRoom extends Room<GameState> {
   private nextBuildingId = 1;
   private nextResourceId = 1;
   private restartTimer = 0;
+  /** 판 번호 (환생 보상 중복 방지용 id) */
+  private gameNumber = 0;
 
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
@@ -97,6 +123,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("attack", (client, msg: unknown) => this.handleAttack(client, msg));
     this.onMessage("build", (client, msg: unknown) => this.handleBuild(client, msg));
     this.onMessage("demolish", (client, msg: unknown) => this.handleDemolish(client, msg));
+    this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
+    this.onMessage("ready", (client) => this.handleReady(client));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -105,17 +133,34 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client) {
+  onJoin(client: Client, options?: { levels?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = `P${player.color + 1}`;
-    player.hp = PLAYER_MAX_HP;
     const spawn = this.findSpawnPoint();
     player.x = spawn.x;
     player.y = spawn.y;
 
+    // 환생 능력치: 최대치를 넘는 등 잘못된 값이면 통째로 거부하고 0 레벨로 시작
+    let levels = emptyLevels();
+    if (options?.levels !== undefined) {
+      const checked = validateLevels(options.levels);
+      if (checked.ok) levels = checked.levels;
+      else {
+        client.send("statsRejected", { reason: checked.reason });
+        console.log(`[room ${this.roomId}] ${client.sessionId} stats rejected: ${checked.reason}`);
+      }
+    }
+    const rt: PlayerRuntime = { queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0, levels, gatherFrac: 0 };
+    this.applyLevels(player, rt, levels);
+    player.hp = player.maxHp;
+    // 판 첫날 낮에 들어오면 시작 자원 보너스도 넣어준다
+    if (!this.state.gameOver && this.state.day === config.startDay && this.state.phase === "day") {
+      this.addStock(startBonusFor(levels.startRes));
+    }
+
     this.state.players.set(client.sessionId, player);
-    this.runtime.set(client.sessionId, { queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0 });
+    this.runtime.set(client.sessionId, rt);
     this.monsters.markDirty();
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
@@ -143,7 +188,7 @@ export class GameRoom extends Room<GameState> {
       if (!rt) return;
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead);
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed));
         player.x = next.x;
         player.y = next.y;
         player.lastSeq = input.seq;
@@ -173,12 +218,12 @@ export class GameRoom extends Room<GameState> {
     if (this.state.phase === "day") {
       this.state.players.forEach((p, id) => {
         const rt = this.runtime.get(id);
-        if (!rt || p.dead || p.hp >= PLAYER_MAX_HP) return;
+        if (!rt || p.dead || p.hp >= p.maxHp) return;
         rt.regen += DAY_REGEN_PER_SEC * TICK_DT;
         if (rt.regen >= 1) {
           const add = Math.floor(rt.regen);
           rt.regen -= add;
-          p.hp = Math.min(PLAYER_MAX_HP, p.hp + add);
+          p.hp = Math.min(p.maxHp, p.hp + add);
         }
       });
     }
@@ -226,7 +271,7 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((p) => {
       if (!p.dead) return;
       p.dead = false;
-      p.hp = PLAYER_MAX_HP;
+      p.hp = p.maxHp;
       this.unstick(p); // 유령일 때 벽 안에 있었으면 가까운 빈칸으로
     });
   }
@@ -240,18 +285,29 @@ export class GameRoom extends Room<GameState> {
     this.respawnAt.clear();
     this.generateResources();
 
+    this.gameNumber++;
     this.state.wood = config.startResources;
     this.state.stone = config.startResources;
     this.state.gameOver = false;
     this.state.restartIn = 0;
     this.startDay(config.startDay);
 
-    this.state.players.forEach((p) => {
+    this.state.players.forEach((p, id) => {
+      const rt = this.runtime.get(id);
+      if (rt) {
+        // 판 도중에 바꾼 환생 능력치는 새 판부터
+        if (rt.pending) this.applyLevels(p, rt, rt.pending);
+        rt.pending = undefined;
+        rt.gatherFrac = 0;
+        this.addStock(startBonusFor(rt.levels.startRes));
+      }
       const spawn = this.findSpawnPoint();
       p.x = spawn.x;
       p.y = spawn.y;
-      p.hp = PLAYER_MAX_HP;
+      p.hp = p.maxHp;
       p.dead = false;
+      p.kills = 0;
+      p.ready = false;
     });
     this.monsters.markDirty();
   }
@@ -268,6 +324,20 @@ export class GameRoom extends Room<GameState> {
     p.y = spot.y;
   }
 
+  private applyLevels(p: Player, rt: PlayerRuntime, levels: StatLevels) {
+    rt.levels = levels;
+    p.levels.clear();
+    for (const id of STAT_IDS) p.levels.push(levels[id]);
+    p.level = totalLevel(levels);
+    p.maxHp = maxHpFor(levels.hp);
+    p.hp = Math.min(p.hp, p.maxHp);
+  }
+
+  private addStock(amount: number) {
+    this.state.wood += amount;
+    this.state.stone += amount;
+  }
+
   private checkGameOver() {
     if (this.state.gameOver || this.state.players.size === 0) return;
     let anyAlive = false;
@@ -281,6 +351,22 @@ export class GameRoom extends Room<GameState> {
     this.restartTimer = RESTART_DELAY_MS;
     this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
     console.log(`[room ${this.roomId}] game over on day ${this.state.day}`);
+    this.sendRewards();
+  }
+
+  /** 게임 오버: 생존 일수 · 처치 수에 따라 환생 포인트 지급 (저장은 각 클라이언트가) */
+  private sendRewards() {
+    const players = [...this.state.players.values()];
+    const teamAverage = players.reduce((sum, p) => sum + p.level, 0) / Math.max(1, players.length);
+    for (const client of this.clients) {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) continue;
+      const reward: RebirthReward = {
+        rewardId: `${this.roomId}-${this.gameNumber}-${client.sessionId}`,
+        ...computeReward(this.state.survivedDays, p.kills, p.level, Math.round(teamAverage * 10) / 10),
+      };
+      client.send("rebirthReward", reward);
+    }
   }
 
   private damagePlayer(sessionId: string, amount: number) {
@@ -364,7 +450,10 @@ export class GameRoom extends Room<GameState> {
       hits.push({ id, dx: dx / (d || 1), dy: dy / (d || 1) });
     });
     if (hits.length > 0) {
-      for (const h of hits) this.monsters.damage(h.id, PLAYER_DAMAGE, client.sessionId, h.dx, h.dy);
+      const damage = damageFor(rt.levels.damage);
+      for (const h of hits) {
+        if (this.monsters.damage(h.id, damage, client.sessionId, h.dx, h.dy)) player.kills++;
+      }
       return;
     }
 
@@ -386,9 +475,13 @@ export class GameRoom extends Room<GameState> {
     const { id, node } = target;
     const def = RESOURCES[node.kind as ResourceKind];
     node.hp = Math.max(0, node.hp - 1);
-    this.state[def.gives] += def.perHit;
+    // 채집량 능력치: 소수점은 모아 뒀다가 1이 되면 지급
+    rt.gatherFrac += def.perHit * gatherMultiplier(rt.levels.gather);
+    const amount = Math.floor(rt.gatherFrac + 1e-9);
+    rt.gatherFrac -= amount;
+    this.state[def.gives] += amount;
 
-    const event: HarvestEvent = { nodeId: id, by: client.sessionId, resource: def.gives, amount: def.perHit };
+    const event: HarvestEvent = { nodeId: id, by: client.sessionId, resource: def.gives, amount };
     this.broadcast("harvest", event);
 
     if (node.hp === 0) {
@@ -402,12 +495,45 @@ export class GameRoom extends Room<GameState> {
   private handleDebug(client: Client, msg: unknown) {
     const action = (msg as { action?: string } | null)?.action;
     if (action === "skipPhase") this.state.phaseLeft = TICK_MS;
-    else if (action === "suicide") this.damagePlayer(client.sessionId, PLAYER_MAX_HP);
+    else if (action === "suicide") this.damagePlayer(client.sessionId, 255);
+    else if (action === "kills") {
+      const p = this.state.players.get(client.sessionId);
+      const n = Number((msg as { n?: unknown }).n);
+      if (p && Number.isInteger(n) && n > 0) p.kills += n;
+    }
+  }
+
+  /** 환생 화면에서 능력치를 바꿨을 때. 게임 오버 중이면 바로, 판 도중이면 다음 판부터 적용 */
+  private handleSetStats(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    const rt = this.runtime.get(client.sessionId);
+    if (!player || !rt) return;
+    const checked = validateLevels((msg as { levels?: unknown } | null)?.levels);
+    if (!checked.ok) return client.send("statsRejected", { reason: checked.reason });
+    if (this.state.gameOver) {
+      rt.pending = undefined;
+      this.applyLevels(player, rt, checked.levels);
+    } else {
+      rt.pending = checked.levels;
+    }
+  }
+
+  /** 게임 오버 화면 "바로 시작": 모두 누르면 기다리지 않고 새 판 */
+  private handleReady(client: Client) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || !this.state.gameOver) return;
+    player.ready = true;
+    let all = true;
+    this.state.players.forEach((p) => {
+      if (!p.ready) all = false;
+    });
+    if (all) this.restartTimer = 0;
   }
 
   private handleBuild(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
-    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const rt = this.runtime.get(client.sessionId);
+    if (!player || !rt || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
     const { kind, tx, ty } = msg as Record<string, unknown>;
     if (!isBuildingKind(kind) || typeof tx !== "number" || typeof ty !== "number") return;
 
@@ -417,6 +543,7 @@ export class GameRoom extends Room<GameState> {
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: player,
       stock: { wood: this.state.wood, stone: this.state.stone },
+      discountLevel: rt.levels.discount,
     });
     if (error) {
       client.send("buildError", { reason: error });
@@ -424,8 +551,9 @@ export class GameRoom extends Room<GameState> {
     }
 
     const def = BUILDINGS[kind];
-    this.state.wood -= def.cost.wood ?? 0;
-    this.state.stone -= def.cost.stone ?? 0;
+    const cost = buildCost(kind, rt.levels.discount);
+    this.state.wood -= cost.wood ?? 0;
+    this.state.stone -= cost.stone ?? 0;
 
     const building = new Building();
     building.kind = kind;

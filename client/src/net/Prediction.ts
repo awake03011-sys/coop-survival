@@ -23,7 +23,14 @@ export class Prediction {
   private seq = 0;
 
   /** isGhost: 유령이면 벽을 통과하는 이동 (서버와 같은 규칙) */
-  constructor(x: number, y: number, private world: CollisionWorld, private isGhost: () => boolean) {
+  /** getSpeed: 서버가 적용한 내 이동속도 (환생 능력치) */
+  constructor(
+    x: number,
+    y: number,
+    private world: CollisionWorld,
+    private isGhost: () => boolean,
+    private getSpeed: () => number,
+  ) {
     this.current = { x, y };
     this.previous = { x, y };
   }
@@ -35,7 +42,7 @@ export class Prediction {
 
     const msg = { seq: ++this.seq, x: input.x, y: input.y };
     this.pending.push(msg);
-    this.current = moveStep(this.current.x, this.current.y, msg, TICK_DT, this.world, this.isGhost());
+    this.current = moveStep(this.current.x, this.current.y, msg, TICK_DT, this.world, this.isGhost(), this.getSpeed());
     return msg;
   }
 
@@ -45,7 +52,8 @@ export class Prediction {
 
     let pos: Vec2 = { x: serverX, y: serverY };
     const ghost = this.isGhost();
-    for (const p of this.pending) pos = moveStep(pos.x, pos.y, p, TICK_DT, this.world, ghost);
+    const speed = this.getSpeed();
+    for (const p of this.pending) pos = moveStep(pos.x, pos.y, p, TICK_DT, this.world, ghost, speed);
 
     const dx = this.current.x - pos.x;
     const dy = this.current.y - pos.y;

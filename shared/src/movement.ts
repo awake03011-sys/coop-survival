@@ -29,9 +29,18 @@ export function clampInput(ix: number, iy: number): Vec2 {
  * 플레이어 한 틱 이동. 서버와 클라이언트 예측이 정확히 같은 함수를 쓴다.
  * 유령(ghost)은 장애물을 통과하고 조금 빠르다.
  */
-export function moveStep(x: number, y: number, input: Vec2, dt: number, world: CollisionWorld, ghost = false): Vec2 {
+export function moveStep(
+  x: number,
+  y: number,
+  input: Vec2,
+  dt: number,
+  world: CollisionWorld,
+  ghost = false,
+  /** 살아있을 때 속도 (환생 능력치 반영) */
+  aliveSpeed = PLAYER_SPEED,
+): Vec2 {
   const v = clampInput(input.x, input.y);
-  const speed = ghost ? GHOST_SPEED : PLAYER_SPEED;
+  const speed = ghost ? Math.max(GHOST_SPEED, aliveSpeed) : aliveSpeed;
   return moveCircle(x, y, v.x * speed * dt, v.y * speed * dt, PLAYER_RADIUS, world, !ghost, "player");
 }
 

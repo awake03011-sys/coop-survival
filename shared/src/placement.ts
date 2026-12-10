@@ -1,6 +1,5 @@
 import {
   BUILD_RANGE,
-  BUILDINGS,
   BuildingKind,
   MAP_TILES,
   PLAYER_RADIUS,
@@ -10,6 +9,7 @@ import {
   TILE_SIZE,
 } from "./constants";
 import { circleIntersectsTile } from "./movement";
+import { buildCost } from "./rebirth";
 
 export interface PlacementContext {
   isOccupied(tx: number, ty: number): boolean;
@@ -18,10 +18,12 @@ export interface PlacementContext {
   players: Iterable<{ x: number; y: number }>;
   builder: { x: number; y: number };
   stock: Stock;
+  /** 짓는 사람의 건설 할인 레벨 (환생 능력치) */
+  discountLevel?: number;
 }
 
-export function canAfford(kind: BuildingKind, stock: Stock): boolean {
-  const cost = BUILDINGS[kind].cost;
+export function canAfford(kind: BuildingKind, stock: Stock, discountLevel = 0): boolean {
+  const cost = buildCost(kind, discountLevel);
   return (cost.wood ?? 0) <= stock.wood && (cost.stone ?? 0) <= stock.stone;
 }
 
@@ -47,6 +49,6 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
     if (circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return "플레이어가 서 있어요";
   }
 
-  if (!canAfford(kind, ctx.stock)) return "자원이 부족해요";
+  if (!canAfford(kind, ctx.stock, ctx.discountLevel)) return "자원이 부족해요";
   return null;
 }
