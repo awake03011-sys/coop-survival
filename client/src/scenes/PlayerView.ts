@@ -11,8 +11,9 @@ import { HealthBar } from "./HealthBar";
  */
 export class PlayerView {
   readonly container: Phaser.GameObjects.Container;
-  private body: Phaser.GameObjects.Arc;
-  private eye: Phaser.GameObjects.Arc;
+  private body: Phaser.GameObjects.Image;
+  private ring?: Phaser.GameObjects.Image;
+  private eye: Phaser.GameObjects.Image;
   private label: Phaser.GameObjects.Text;
   /** 이름 옆 작은 환생 레벨 */
   private levelText: Phaser.GameObjects.Text;
@@ -37,9 +38,11 @@ export class PlayerView {
     const fill = PLAYER_COLORS[color % PLAYER_COLORS.length];
     this.fillColor = fill;
 
-    const shadow = scene.add.ellipse(0, PLAYER_RADIUS - 2, PLAYER_RADIUS * 1.8, PLAYER_RADIUS * 0.7, 0x000000, 0.25);
-    this.body = scene.add.circle(0, 0, PLAYER_RADIUS, fill).setStrokeStyle(3, isLocal ? 0xffffff : 0x222222);
-    this.eye = scene.add.circle(0, PLAYER_RADIUS * 0.5, 4, 0xffffff).setStrokeStyle(1.5, 0x222222);
+    // 그림은 assets/textures.ts (player, player_ring, player_eye, shadow)
+    const shadow = scene.add.image(0, PLAYER_RADIUS - 2, "shadow").setDisplaySize(PLAYER_RADIUS * 1.8, PLAYER_RADIUS * 0.7);
+    this.body = scene.add.image(0, 0, "player").setTint(fill);
+    if (isLocal) this.ring = scene.add.image(0, 0, "player_ring");
+    this.eye = scene.add.image(0, PLAYER_RADIUS * 0.5, "player_eye");
     this.bar = new HealthBar(scene, 0, -PLAYER_RADIUS - 6, 28);
     this.bar.set(1);
     this.label = scene.add
@@ -62,7 +65,7 @@ export class PlayerView {
       })
       .setOrigin(0, 1);
 
-    this.container = scene.add.container(x, y, [shadow, this.body, this.eye, ...this.bar.objects, this.label, this.levelText]);
+    this.container = scene.add.container(x, y, [shadow, this.body, ...(this.ring ? [this.ring] : []), this.eye, ...this.bar.objects, this.label, this.levelText]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -123,8 +126,8 @@ export class PlayerView {
     this.bar.set(hp / this.maxHp, !this.ghost);
     if (prevHp !== undefined && hp < prevHp && !this.ghost) {
       // 맞으면 빨갛게 번쩍
-      this.body.setFillStyle(0xffffff);
-      this.scene.time.delayedCall(80, () => this.body.setFillStyle(this.fillColor));
+      this.body.setTintFill(0xffffff);
+      this.scene.time.delayedCall(80, () => this.body.setTint(this.fillColor));
     }
   }
 
@@ -133,12 +136,12 @@ export class PlayerView {
     this.ghost = ghost;
     if (ghost) {
       this.container.setAlpha(0.45);
-      this.body.setStrokeStyle(2, 0xffffff, 0.6);
+      this.ring?.setAlpha(0.6);
       this.label.setText(`👻 ${this.name}${this.isLocal ? " (나)" : ""}`);
       this.bar.set(0, false);
     } else {
       this.container.setAlpha(1);
-      this.body.setStrokeStyle(3, this.isLocal ? 0xffffff : 0x222222);
+      this.ring?.setAlpha(1);
       this.label.setText(this.labelText());
     }
     this.layoutLabel();

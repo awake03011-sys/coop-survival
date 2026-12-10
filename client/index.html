@@ -28,6 +28,7 @@
       <div class="hp-bar"><div id="hp-fill"></div></div>
       <b id="hp-text">100</b>
       <button id="btn-rebirth" type="button" title="환생 (영구 능력치)">⭐ <b id="rebirth-points">0</b></button>
+      <button id="btn-settings" class="icon-btn" type="button" title="설정" aria-label="설정" data-open-settings>⚙️</button>
     </div>
 
     <div id="announce" hidden></div>
@@ -84,10 +85,57 @@
       </div>
     </div>
 
+    <div id="tutorial" hidden>
+      <div class="tut-head"><span id="tutorial-step">튜토리얼</span><button id="tutorial-skip" type="button">건너뛰기</button></div>
+      <p id="tutorial-text"></p>
+    </div>
+
     <div id="toast" hidden></div>
 
+    <div id="title" hidden>
+      <div class="title-card">
+        <div class="title-logo">
+          <span class="title-fire">🔥</span>
+          <h1>Coop Survival</h1>
+          <p class="title-sub">밤을 버텨라 · 최대 4명 협동 생존</p>
+        </div>
+        <p id="title-invite" hidden></p>
+        <label class="title-label" for="title-name">닉네임</label>
+        <input id="title-name" type="text" autocomplete="nickname" enterkeyhint="go" spellcheck="false" />
+        <button id="title-create" class="title-btn primary" type="button">🏕️ 방 만들기</button>
+        <div class="title-join-row">
+          <input id="title-code" type="text" placeholder="방 코드" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go" />
+          <button id="title-join" class="title-btn" type="button">참가</button>
+        </div>
+        <p id="title-error" hidden></p>
+        <button class="title-btn ghost" type="button" data-open-settings>⚙️ 설정</button>
+      </div>
+    </div>
+
+    <div id="settings-modal" hidden>
+      <div class="modal-card settings-card">
+        <h2>⚙️ 설정</h2>
+        <label class="set-row">
+          <span>🔊 효과음</span>
+          <input id="set-sfx" type="range" min="0" max="100" step="5" />
+          <b id="set-sfx-val">70%</b>
+        </label>
+        <label class="set-row">
+          <span>🎵 배경음</span>
+          <input id="set-music" type="range" min="0" max="100" step="5" />
+          <b id="set-music-val">40%</b>
+        </label>
+        <label class="set-row check">
+          <span>📳 화면 흔들림</span>
+          <input id="set-shake" type="checkbox" />
+        </label>
+        <button id="set-tutorial" class="title-btn ghost" type="button">튜토리얼 다시 보기</button>
+        <button id="settings-close" class="title-btn primary" type="button">닫기</button>
+      </div>
+    </div>
+
     <div id="overlay">
-      <p id="overlay-text">서버에 접속 중…</p>
+      <p id="overlay-text">불러오는 중…</p>
       <a id="overlay-action" href="/" hidden>새 방 만들기</a>
     </div>
     <script type="module" src="/src/main.ts"></script>

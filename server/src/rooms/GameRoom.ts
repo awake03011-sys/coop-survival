@@ -34,6 +34,7 @@ import {
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type { FloatEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent } from "../../../shared/src/messages";
 import { CollisionWorld, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
+import { sanitizeName } from "../../../shared/src/names";
 import { validatePlacement } from "../../../shared/src/placement";
 import {
   buildCost,
@@ -171,10 +172,10 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
-    player.name = `P${player.color + 1}`;
+    player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
     const spawn = this.findSpawnPoint();
     player.x = spawn.x;
     player.y = spawn.y;
@@ -801,7 +802,11 @@ export class GameRoom extends Room<GameState> {
   /** 테스트용 (DEBUG_COMMANDS=1 일 때만) */
   private handleDebug(client: Client, msg: unknown) {
     const action = (msg as { action?: string } | null)?.action;
-    if (action === "skipPhase") this.state.phaseLeft = TICK_MS;
+    if (action === "skipPhase") {
+      // { action: "skipPhase", ms: 12000 } 이면 지금 단계를 그만큼만 남김 (밤 경고 테스트)
+      const ms = Number((msg as { ms?: unknown }).ms);
+      this.state.phaseLeft = Number.isFinite(ms) && ms > 0 ? Math.min(ms, this.state.phaseDuration) : TICK_MS;
+    }
     else if (action === "suicide") this.damagePlayer(client.sessionId, 255);
     else if (action === "kills") {
       const p = this.state.players.get(client.sessionId);

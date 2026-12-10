@@ -1,0 +1,202 @@
+import { audio } from "./engine";
+
+/**
+ * 효과음 (모두 코드로 합성).
+ * 소리 하나 = 짧은 음(tone) 과 노이즈(noise) 몇 개를 겹친 것. 숫자만 바꿔서 느낌을 조절할 수 있다.
+ */
+
+type Wave = OscillatorType;
+
+interface ToneOpts {
+  type?: Wave;
+  freq: number;
+  /** 끝 주파수 (지정하면 미끄러지듯 변함) */
+  to?: number;
+  dur: number;
+  vol?: number;
+  attack?: number;
+  delay?: number;
+  /** 저역 통과 필터 주파수 */
+  lowpass?: number;
+}
+
+interface NoiseOpts {
+  dur: number;
+  vol?: number;
+  filter?: BiquadFilterType;
+  freq?: number;
+  to?: number;
+  q?: number;
+  attack?: number;
+  delay?: number;
+}
+
+function envelope(gain: GainNode, start: number, attack: number, dur: number, vol: number) {
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(vol, start + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+}
+
+function tone(o: ToneOpts, volMul: number) {
+  const ctx = audio.ctx!;
+  const start = ctx.currentTime + (o.delay ?? 0);
+  const osc = ctx.createOscillator();
+  osc.type = o.type ?? "sine";
+  osc.frequency.setValueAtTime(o.freq, start);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, start + o.dur);
+  const gain = ctx.createGain();
+  envelope(gain, start, o.attack ?? 0.005, o.dur, Math.max(0.0002, (o.vol ?? 0.3) * volMul));
+  let node: AudioNode = osc;
+  if (o.lowpass) {
+    const f = ctx.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = o.lowpass;
+    osc.connect(f);
+    node = f;
+  }
+  node.connect(gain).connect(audio.sfxBus!);
+  osc.start(start);
+  osc.stop(start + o.dur + 0.05);
+}
+
+function noise(o: NoiseOpts, volMul: number) {
+  const ctx = audio.ctx!;
+  const buf = audio.noise!;
+  const start = ctx.currentTime + (o.delay ?? 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const offset = Math.random() * (buf.duration - o.dur - 0.05);
+  const filter = ctx.createBiquadFilter();
+  filter.type = o.filter ?? "bandpass";
+  filter.frequency.setValueAtTime(o.freq ?? 1000, start);
+  if (o.to) filter.frequency.exponentialRampToValueAtTime(o.to, start + o.dur);
+  filter.Q.value = o.q ?? 1;
+  const gain = ctx.createGain();
+  envelope(gain, start, o.attack ?? 0.003, o.dur, Math.max(0.0002, (o.vol ?? 0.3) * volMul));
+  src.connect(filter).connect(gain).connect(audio.sfxBus!);
+  src.start(start, Math.max(0, offset), o.dur + 0.05);
+}
+
+/** 같은 소리가 너무 빨리 겹치지 않게 (포탑 여러 개 등) */
+const lastPlayed = new Map<string, number>();
+function play(name: string, minGapMs: number, volMul: number, fn: (v: number) => void) {
+  if (!audio.ready || volMul <= 0.01) return;
+  const now = performance.now();
+  if (now - (lastPlayed.get(name) ?? -Infinity) < minGapMs) return;
+  lastPlayed.set(name, now);
+  fn(volMul);
+}
+
+/** 효과음 목록. vol: 거리 등에 따른 추가 배율 (0~1) */
+export const sfx = {
+  /** 나무 베기: 둔탁한 "턱" */
+  chopWood(vol = 1) {
+    play("chopWood", 40, vol, (v) => {
+      tone({ type: "sine", freq: 190, to: 80, dur: 0.12, vol: 0.5 }, v);
+      noise({ dur: 0.07, freq: 900, q: 2, vol: 0.35 }, v);
+    });
+  },
+  /** 돌/광석 캐기: 단단한 "깡" */
+  mineStone(vol = 1, metallic = false) {
+    play("mineStone", 40, vol, (v) => {
+      tone({ type: "square", freq: metallic ? 1500 : 1100, to: metallic ? 1300 : 700, dur: metallic ? 0.18 : 0.06, vol: 0.12, lowpass: 3000 }, v);
+      if (metallic) tone({ type: "sine", freq: 2400, dur: 0.25, vol: 0.08 }, v);
+      noise({ dur: 0.06, filter: "highpass", freq: 2200, vol: 0.3 }, v);
+    });
+  },
+  /** 휘두르기 (내 공격) */
+  swing(vol = 1) {
+    play("swing", 60, vol, (v) => noise({ dur: 0.12, freq: 500, to: 2200, q: 1.5, vol: 0.12, attack: 0.03 }, v));
+  },
+  /** 몬스터 피격: "퍽" */
+  monsterHit(vol = 1) {
+    play("monsterHit", 35, vol, (v) => {
+      noise({ dur: 0.09, filter: "lowpass", freq: 1400, vol: 0.45 }, v);
+      tone({ type: "square", freq: 200, to: 90, dur: 0.09, vol: 0.15, lowpass: 1200 }, v);
+    });
+  },
+  /** 몬스터 사망: 낮게 꺼지는 소리 + 먼지 */
+  monsterDie(vol = 1) {
+    play("monsterDie", 60, vol, (v) => {
+      tone({ type: "sawtooth", freq: 320, to: 55, dur: 0.45, vol: 0.2, lowpass: 900 }, v);
+      noise({ dur: 0.35, filter: "lowpass", freq: 1200, to: 200, vol: 0.3, delay: 0.03 }, v);
+    });
+  },
+  /** 내가 맞음 */
+  playerHurt(vol = 1) {
+    play("playerHurt", 80, vol, (v) => {
+      tone({ type: "square", freq: 170, to: 70, dur: 0.18, vol: 0.2, lowpass: 900 }, v);
+      noise({ dur: 0.12, filter: "lowpass", freq: 700, vol: 0.35 }, v);
+    });
+  },
+  /** 건물 설치 시작: 망치 "탁" */
+  buildPlace(vol = 1) {
+    play("buildPlace", 50, vol, (v) => {
+      tone({ type: "triangle", freq: 420, to: 300, dur: 0.06, vol: 0.25 }, v);
+      noise({ dur: 0.04, freq: 1800, q: 3, vol: 0.2 }, v);
+    });
+  },
+  /** 건설 완료: 밝은 3음 */
+  buildDone(vol = 1) {
+    play("buildDone", 120, vol, (v) => {
+      [523.25, 659.25, 783.99].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.22, vol: 0.22, delay: i * 0.07 }, v));
+      tone({ type: "sine", freq: 1567.98, dur: 0.4, vol: 0.06, delay: 0.21 }, v);
+    });
+  },
+  /** 화살 발사 */
+  shoot(vol = 1) {
+    play("shoot", 50, vol, (v) => noise({ dur: 0.08, filter: "highpass", freq: 2500, to: 5000, vol: 0.15 }, v));
+  },
+  /** 스킬 사용: 위로 올라가는 반짝임 */
+  skill(vol = 1) {
+    play("skill", 100, vol, (v) => {
+      tone({ type: "triangle", freq: 330, to: 990, dur: 0.28, vol: 0.2 }, v);
+      tone({ type: "sine", freq: 1320, dur: 0.35, vol: 0.07, delay: 0.12 }, v);
+      noise({ dur: 0.25, freq: 3000, to: 6000, vol: 0.06 }, v);
+    });
+  },
+  /** 회복 / 먹기 */
+  heal(vol = 1) {
+    play("heal", 120, vol, (v) => {
+      tone({ type: "sine", freq: 660, dur: 0.12, vol: 0.18 }, v);
+      tone({ type: "sine", freq: 880, dur: 0.18, vol: 0.18, delay: 0.08 }, v);
+    });
+  },
+  /** 곧 밤 (낮 10초 남음): 종 두 번 */
+  nightSoon() {
+    play("nightSoon", 2000, 1, (v) => {
+      for (const d of [0, 0.45]) {
+        tone({ type: "sine", freq: 880, dur: 0.9, vol: 0.18, delay: d }, v);
+        tone({ type: "sine", freq: 1760 * 1.003, dur: 0.6, vol: 0.05, delay: d }, v);
+      }
+    });
+  },
+  /** 밤 시작 경고: 낮고 불안한 뿔나팔 */
+  nightStart() {
+    play("nightStart", 2000, 1, (v) => {
+      tone({ type: "sawtooth", freq: 110, dur: 1.6, vol: 0.22, attack: 0.25, lowpass: 600 }, v);
+      tone({ type: "sawtooth", freq: 116.5, dur: 1.6, vol: 0.16, attack: 0.3, lowpass: 500 }, v);
+      tone({ type: "sawtooth", freq: 82.4, dur: 1.2, vol: 0.18, attack: 0.2, lowpass: 400, delay: 0.9 }, v);
+      noise({ dur: 1.4, filter: "lowpass", freq: 300, vol: 0.12, attack: 0.4 }, v);
+    });
+  },
+  /** 아침: 올라가는 밝은 화음 */
+  dawn() {
+    play("dawn", 2000, 1, (v) => {
+      [392, 493.88, 587.33, 783.99].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.6, vol: 0.15, delay: i * 0.12 }, v));
+    });
+  },
+  /** 버튼 누름 */
+  click() {
+    play("click", 30, 1, (v) => tone({ type: "sine", freq: 700, to: 900, dur: 0.05, vol: 0.12 }, v));
+  },
+  /** 튜토리얼 단계 완료 */
+  ding() {
+    play("ding", 100, 1, (v) => {
+      tone({ type: "sine", freq: 987.77, dur: 0.3, vol: 0.16 }, v);
+      tone({ type: "sine", freq: 1318.51, dur: 0.4, vol: 0.12, delay: 0.09 }, v);
+    });
+  },
+};
+
+export type SfxName = keyof typeof sfx;

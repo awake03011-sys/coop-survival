@@ -1,0 +1,96 @@
+import { sanitizeName } from "../../shared/src/names";
+
+/** 이 기기에 저장되는 설정 (localStorage) */
+export interface Settings {
+  /** 효과음 볼륨 0~1 */
+  sfxVolume: number;
+  /** 배경음 볼륨 0~1 */
+  musicVolume: number;
+  /** 화면 흔들림 */
+  shake: boolean;
+}
+
+const SETTINGS_KEY = "coop-survival.settings";
+const NAME_KEY = "coop-survival.name";
+const TUTORIAL_KEY = "coop-survival.tutorialDone";
+
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true };
+
+type Listener = (s: Settings) => void;
+const listeners = new Set<Listener>();
+let current: Settings = load();
+
+function load(): Settings {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}");
+    return {
+      sfxVolume: clamp01(raw.sfxVolume, DEFAULTS.sfxVolume),
+      musicVolume: clamp01(raw.musicVolume, DEFAULTS.musicVolume),
+      shake: typeof raw.shake === "boolean" ? raw.shake : DEFAULTS.shake,
+    };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+function clamp01(v: unknown, fallback: number) {
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+}
+
+export function getSettings(): Readonly<Settings> {
+  return current;
+}
+
+export function updateSettings(patch: Partial<Settings>) {
+  current = { ...current, ...patch };
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(current));
+  } catch {
+    // 저장 못 해도 이번 접속 동안은 적용
+  }
+  listeners.forEach((l) => l(current));
+}
+
+/** 설정이 바뀔 때마다 호출 (처음 한 번 바로 호출) */
+export function onSettingsChange(listener: Listener) {
+  listeners.add(listener);
+  listener(current);
+  return () => listeners.delete(listener);
+}
+
+// ── 닉네임 ──
+
+export function getNickname(): string {
+  try {
+    return sanitizeName(window.localStorage.getItem(NAME_KEY) ?? "");
+  } catch {
+    return "";
+  }
+}
+
+export function setNickname(name: string) {
+  try {
+    window.localStorage.setItem(NAME_KEY, sanitizeName(name));
+  } catch {
+    // 무시
+  }
+}
+
+// ── 튜토리얼 ──
+
+export function isTutorialDone(): boolean {
+  try {
+    return window.localStorage.getItem(TUTORIAL_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setTutorialDone(done: boolean) {
+  try {
+    if (done) window.localStorage.setItem(TUTORIAL_KEY, "1");
+    else window.localStorage.removeItem(TUTORIAL_KEY);
+  } catch {
+    // 무시
+  }
+}

@@ -35,8 +35,13 @@ import type {
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { validatePlacement } from "../../../shared/src/placement";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
+import { music } from "../audio/music";
+import { sfx } from "../audio/sfx";
+import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
-import { createTextures, GRASS_VARIANTS } from "../textures";
+import { getSettings } from "../settings";
+import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
+import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
 import { showToast } from "../ui/hud";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
@@ -54,6 +59,23 @@ type KeyName =
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
 
+/** 밤이 오기 몇 ms 전에 경고할지 */
+const NIGHT_WARNING_MS = 10_000;
+/** 효과음이 들리는 거리: 이 안은 최대 크기, FADE 만큼 더 가면 0 */
+const HEAR_FULL = 220;
+const HEAR_FADE = 600;
+
+/** 파티클 색 */
+const MONSTER_COLORS: Record<string, number[]> = {
+  zombie: [0x6b9b4e, 0x3d5f30, 0x8fbf6a],
+  wolf: [0x8a8a96, 0x6e6e78, 0xb0b0bc],
+};
+const HARVEST_COLORS: Record<string, number[]> = {
+  tree: [0x8b5a2b, 0xa47148, 0x3b8a35, 0x4fa547],
+  rock: [0x7d7d85, 0x9a9aa3, 0x5e5e66],
+  ore_vein: [0x4a4650, 0x625d6b, 0xc8743a, 0xe8a060],
+};
+
 export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
   private resources = new Map<string, ResourceView>();
@@ -65,6 +87,8 @@ export class GameScene extends Phaser.Scene {
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
   private skillReadyAt = 0;
   private skillTotalMs = 0;
+  /** 이번 낮에 "곧 밤" 경고를 했는지 */
+  private nightWarned = false;
 
   private keys?: Keys;
   private joystick!: VirtualJoystick;
@@ -116,6 +140,10 @@ export class GameScene extends Phaser.Scene {
   /** 내가 지금 행동(공격/건설)할 수 있는가 */
   private get canAct() {
     return !!this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver;
+  }
+
+  preload() {
+    preloadAssets(this);
   }
 
   create() {
@@ -321,8 +349,16 @@ export class GameScene extends Phaser.Scene {
     if (!this.prediction) return;
     const input = this.readMoveInput();
     this.lastInput = input;
+    const before = this.prediction.position;
+    const bx = before.x;
+    const by = before.y;
     const msg = this.prediction.step(input);
-    if (msg) this.room.send("input", msg);
+    if (msg) {
+      this.room.send("input", msg);
+      const after = this.prediction.position;
+      const distance = Math.hypot(after.x - bx, after.y - by);
+      if (distance > 0) gameEvents.emit("moved", { distance });
+    }
   }
 
   // ───────────────────────── 상태 동기화 ─────────────────────────
@@ -346,11 +382,31 @@ export class GameScene extends Phaser.Scene {
         $(player).onChange(() => view.pushSnapshot(player.x, player.y));
       }
       $(player).listen("maxHp", (maxHp: number) => view.setMaxHp(maxHp));
-      $(player).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, prev));
+      $(player).listen("hp", (hp: number, prev: number | undefined) => {
+        view.setHp(hp, prev);
+        if (prev === undefined || player.dead) return;
+        const c = view.container;
+        if (hp < prev) {
+          // 맞음: 데미지 숫자 + 빨간 파티클, 나라면 화면 흔들림 + 소리
+          this.damageNumber(c.x, c.y - 26, prev - hp, isLocal ? "#ff4d4d" : "#ff9a9a", isLocal);
+          this.effects.burst(c.x, c.y, { tint: [0xff3b30, 0xc0392b, PLAYER_COLORS[player.color % 4]], count: isLocal ? 10 : 6, speed: [60, 170], lifespan: 380, scale: [0.9, 0] });
+          if (isLocal) {
+            sfx.playerHurt();
+            this.shake(140, 0.006);
+          }
+        } else if (isLocal && hp - prev >= 5) {
+          sfx.heal();
+        }
+      });
       $(player).listen("level", (level: number) => view.setLevel(level));
       $(player).listen("cls", (cls: string) => view.setClass(classOf(cls).icon));
-      $(player).listen("dead", (dead: boolean) => {
+      $(player).listen("dead", (dead: boolean, prev: boolean | undefined) => {
         view.setGhost(dead);
+        if (dead && prev === false) {
+          sfx.monsterDie(this.hearVolume(view.container.x, view.container.y));
+          this.effects.burst(view.container.x, view.container.y, { texture: "puff", tint: 0xdddddd, count: 10, speed: [30, 90], lifespan: 700, scale: [0.8, 1.6] });
+          if (isLocal) this.shake(300, 0.01);
+        }
         if (isLocal && dead) this.setBuildMode(false);
       });
     });
@@ -379,7 +435,21 @@ export class GameScene extends Phaser.Scene {
       this.buildings.set(id, view);
       this.tileBuildings.set(`${b.tx},${b.ty}`, { id, kind: b.kind, owner: b.owner });
       $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
-      $(b).listen("progress", (progress: number) => view.setProgress(progress));
+      $(b).listen("progress", (progress: number, prev: number | undefined) => {
+        view.setProgress(progress);
+        if (prev !== undefined && prev < 100 && progress >= 100) {
+          // 건설 완료: 반짝 + 소리
+          sfx.buildDone(this.hearVolume(view.cx, view.cy));
+          this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [0xffe066, 0xffffff], count: 12, speed: [50, 130], lifespan: 550, scale: [1, 0] });
+        }
+      });
+      if (b.progress < 100 && b.owner === this.room.sessionId) {
+        sfx.buildPlace();
+        gameEvents.emit("built", { kind: b.kind });
+      }
+      if (b.progress < 100) {
+        this.effects.burst(view.cx, view.cy + 10, { texture: "puff", tint: 0xc8b89a, count: 6, speed: [20, 60], lifespan: 500, scale: [0.5, 1.1], angle: [180, 360] });
+      }
     });
 
     $(state).buildings.onRemove((b: any, id: string) => {
@@ -404,11 +474,36 @@ export class GameScene extends Phaser.Scene {
 
     $(state).listen("gameOver", (over: boolean) => {
       if (over) this.setBuildMode(false);
+      this.updateMusic();
+    });
+
+    // ── 낮/밤 소리: 밤 10초 전 경고, 밤 시작, 아침 ──
+    $(state).listen("phase", (phase: string, prev: string | undefined) => {
+      this.updateMusic();
+      if (phase === "day") this.nightWarned = false;
+      if (prev === undefined || state.gameOver) return;
+      if (phase === "night") {
+        sfx.nightStart();
+        this.shake(400, 0.004);
+      } else if (state.day > 1 || prev === "night") sfx.dawn();
+    });
+    $(state).listen("phaseLeft", (left: number) => {
+      if (state.phase !== "day" || state.gameOver || this.nightWarned) return;
+      if (left > 0 && left <= NIGHT_WARNING_MS) {
+        this.nightWarned = true;
+        sfx.nightSoon();
+        showToast(`🌙 ${Math.ceil(left / 1000)}초 뒤 밤이 와요! 불 근처로 모이세요`);
+      }
     });
   }
 
   private listenToMessages() {
-    this.room.onMessage("swing", (e: SwingEvent) => this.players.get(e.id)?.swing(e.ax, e.ay));
+    this.room.onMessage("swing", (e: SwingEvent) => {
+      const p = this.players.get(e.id);
+      if (!p) return;
+      p.swing(e.ax, e.ay);
+      sfx.swing(this.hearVolume(p.container.x, p.container.y) * 0.6);
+    });
 
     this.room.onMessage("harvest", (e: HarvestEvent) => {
       const view = this.resources.get(e.nodeId);
@@ -416,11 +511,27 @@ export class GameScene extends Phaser.Scene {
       view.hit();
       const mine = e.by === this.room.sessionId;
       const label = RESOURCE_TYPES[e.resource].label;
+      // 소리 + 조각 파티클
+      const vol = this.hearVolume(view.x, view.y);
+      if (view.kind === "tree") sfx.chopWood(vol);
+      else sfx.mineStone(vol, view.kind === "ore_vein");
+      this.effects.burst(view.x, view.y - (view.kind === "tree" ? 24 : 8), {
+        texture: "chip",
+        tint: HARVEST_COLORS[view.kind] ?? HARVEST_COLORS.rock,
+        count: mine ? 7 : 4,
+        speed: [60, 160],
+        lifespan: 550,
+        scale: [0.8, 0.3],
+        gravityY: 380,
+        angle: [200, 340],
+      });
+      if (mine && e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
       this.floatText(view.x, view.y - 30, e.full ? `창고 가득! (${label})` : `+${e.amount} ${label}`, mine, e.full ? "#ffb347" : undefined);
     });
 
     this.room.onMessage("shot", (e: ShotEvent) => {
       this.effects.arrow(e.x1, e.y1, e.x2, e.y2);
+      sfx.shoot(this.hearVolume(e.x1, e.y1));
       this.buildings.get(e.by)?.recoil();
     });
 
@@ -432,6 +543,11 @@ export class GameScene extends Phaser.Scene {
       }
       const cls = classOf(this.room.state.players.get(e.id)?.cls);
       this.effects.skill(e.skill, e.x, e.y, cls.skill.radius ?? 0);
+      sfx.skill(this.hearVolume(e.x, e.y));
+      if (mine) {
+        gameEvents.emit("skill", { skill: e.skill });
+        if (e.skill === "whirlwind") this.shake(160, 0.005);
+      }
       const p = this.players.get(e.id);
       if (p) this.floatText(p.container.x, p.container.y - 40, `${cls.skill.icon} ${cls.skill.name}!`, mine, "#9ad0ff");
     });
@@ -444,7 +560,19 @@ export class GameScene extends Phaser.Scene {
       const view = this.monsters.get(e.id);
       if (!view) return;
       view.hit();
-      this.floatText(view.x, view.y - 22, `-${e.damage}`, e.by === this.room.sessionId, "#ff6b6b");
+      const mine = e.by === this.room.sessionId;
+      this.damageNumber(view.x, view.y - 22, e.damage, mine ? "#ffe066" : "#ff9a9a", mine);
+      const vol = this.hearVolume(view.x, view.y);
+      const colors = MONSTER_COLORS[view.kind] ?? [0xffffff];
+      this.effects.burst(view.x, view.y, { texture: "spark", tint: [0xffffff, 0xfff2a8], count: 3, speed: [80, 180], lifespan: 220, scale: [1, 0.2] });
+      if (e.killed) {
+        sfx.monsterDie(vol);
+        this.effects.burst(view.x, view.y, { tint: colors, count: 16, speed: [60, 220], lifespan: 600, scale: [1.2, 0], gravityY: 120 });
+        if (mine) this.shake(90, 0.003);
+      } else {
+        sfx.monsterHit(vol);
+        this.effects.burst(view.x, view.y, { tint: colors, count: 4, speed: [40, 120], lifespan: 350, scale: [0.8, 0] });
+      }
     });
 
     this.room.onMessage("monsterAttack", (e: MonsterAttackEvent) => this.monsters.get(e.id)?.attack(e.x, e.y));
@@ -478,6 +606,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.localView.swing(aim.x, aim.y);
+    sfx.swing();
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
   }
 
@@ -635,6 +764,7 @@ export class GameScene extends Phaser.Scene {
     this.touchTarget = undefined;
     this.pendingDemolish = undefined;
     this.controls.setBuildMode(on, this.selectedKind);
+    gameEvents.emit("buildMode", { on });
   }
 
   private selectKind(kind: BuildingKind) {
@@ -744,6 +874,52 @@ export class GameScene extends Phaser.Scene {
 
   private worldToTile(x: number, y: number): Tile {
     return { tx: Math.floor(x / TILE_SIZE), ty: Math.floor(y / TILE_SIZE) };
+  }
+
+  /** 화면 흔들림 (설정에서 끌 수 있음) */
+  private shake(durationMs: number, intensity: number) {
+    if (!getSettings().shake) return;
+    this.cameras.main.shake(durationMs, intensity);
+  }
+
+  /** 내 캐릭터에서 먼 소리는 작게 (0~1) */
+  private hearVolume(x: number, y: number) {
+    const me = this.localView?.container;
+    if (!me) return 1;
+    const d = Math.hypot(x - me.x, y - me.y);
+    return Math.max(0, Math.min(1, 1 - (d - HEAR_FULL) / HEAR_FADE));
+  }
+
+  /** 배경음 분위기: 낮/밤, 게임 오버면 조용히 */
+  private updateMusic() {
+    const s = this.room.state;
+    music.setMood(s.gameOver ? "off" : s.phase === "night" ? "night" : "day");
+  }
+
+  /** 데미지 숫자: 튀어오르며 커졌다 작아짐 */
+  private damageNumber(x: number, y: number, amount: number, color: string, big: boolean) {
+    const t = this.add
+      .text(x + Phaser.Math.Between(-8, 8), y, String(amount), {
+        fontSize: big ? "18px" : "13px",
+        fontStyle: "bold",
+        color,
+        stroke: "#000000",
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(961)
+      .setScale(big ? 1.6 : 1.2);
+    this.tweens.add({ targets: t, scale: 1, duration: 140, ease: "Back.Out" });
+    this.tweens.add({
+      targets: t,
+      y: y - 34,
+      x: t.x + Phaser.Math.Between(-10, 10),
+      alpha: 0,
+      delay: 200,
+      duration: 650,
+      ease: "Cubic.In",
+      onComplete: () => t.destroy(),
+    });
   }
 
   private floatText(x: number, y: number, text: string, mine: boolean, color?: string) {

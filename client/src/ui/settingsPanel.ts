@@ -1,0 +1,57 @@
+import { sfx } from "../audio/sfx";
+import { onSettingsChange, setTutorialDone, updateSettings } from "../settings";
+
+const $id = (id: string) => document.getElementById(id)!;
+
+/** 설정 창 (타이틀과 게임 중 ⚙️ 버튼에서 열림) */
+export function setupSettingsPanel() {
+  const modal = $id("settings-modal");
+  const sfxRange = $id("set-sfx") as HTMLInputElement;
+  const musicRange = $id("set-music") as HTMLInputElement;
+  const shakeBox = $id("set-shake") as HTMLInputElement;
+  const sfxVal = $id("set-sfx-val");
+  const musicVal = $id("set-music-val");
+  const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
+
+  onSettingsChange((s) => {
+    sfxRange.value = String(Math.round(s.sfxVolume * 100));
+    musicRange.value = String(Math.round(s.musicVolume * 100));
+    sfxVal.textContent = `${Math.round(s.sfxVolume * 100)}%`;
+    musicVal.textContent = `${Math.round(s.musicVolume * 100)}%`;
+    shakeBox.checked = s.shake;
+  });
+
+  sfxRange.addEventListener("input", () => updateSettings({ sfxVolume: Number(sfxRange.value) / 100 }));
+  // 효과음 크기는 놓았을 때 한 번 들려준다
+  sfxRange.addEventListener("change", () => sfx.buildDone());
+  musicRange.addEventListener("input", () => updateSettings({ musicVolume: Number(musicRange.value) / 100 }));
+  shakeBox.addEventListener("change", () => updateSettings({ shake: shakeBox.checked }));
+
+  tutorialBtn.addEventListener("click", () => {
+    setTutorialDone(false);
+    window.dispatchEvent(new Event("tutorial:restart"));
+    tutorialBtn.textContent = "튜토리얼을 다시 켰어요 (1일차 낮)";
+    setTimeout(() => (tutorialBtn.textContent = "튜토리얼 다시 보기"), 2000);
+  });
+
+  const close = () => {
+    modal.hidden = true;
+    sfx.click();
+  };
+  $id("settings-close").addEventListener("click", close);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) close();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.hidden) close();
+  });
+
+  for (const btn of document.querySelectorAll<HTMLElement>("[data-open-settings]")) {
+    btn.addEventListener("click", () => openSettings());
+  }
+}
+
+export function openSettings() {
+  sfx.click();
+  $id("settings-modal").hidden = false;
+}

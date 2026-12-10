@@ -4,9 +4,16 @@ import { getServerUrl } from "./config";
 import { GameScene } from "./scenes/GameScene";
 import { LocalStorageProgressStore } from "./progress/ProgressStore";
 import { Progression } from "./progress/Progression";
+import { audio } from "./audio/engine";
+import { music } from "./audio/music";
+import { sfx } from "./audio/sfx";
+import { getNickname } from "./settings";
 import { lastClass, setupClassPicker } from "./ui/classPicker";
 import { setupHud } from "./ui/hud";
 import { setupRebirth } from "./ui/rebirth";
+import { setupSettingsPanel } from "./ui/settingsPanel";
+import { normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
+import { setupTutorial } from "./ui/tutorial";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -16,21 +23,23 @@ const overlay = document.getElementById("overlay")!;
 const overlayText = document.getElementById("overlay-text")!;
 const overlayAction = document.getElementById("overlay-action") as HTMLAnchorElement;
 
+/** 게임 중 연결이 끊겼을 때 (타이틀로 돌아가는 링크) */
 function showError(message: string) {
   overlay.hidden = false;
   overlayText.textContent = message;
-  overlayAction.href = window.location.pathname; // ?room 없이 → 새 방
+  overlayAction.href = window.location.pathname;
+  overlayAction.textContent = "타이틀로";
   overlayAction.hidden = false;
 }
 
-async function connect(progression: Progression): Promise<Room> {
+async function connect(progression: Progression, choice: TitleChoice): Promise<Room> {
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
-  const options = { levels: progression.levels, cls: lastClass() };
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname() };
   const params = new URLSearchParams(window.location.search);
-  const code = params.get("room")?.trim().toUpperCase();
 
-  if (code) {
+  if (choice.mode === "join") {
+    const code = choice.code;
     try {
       return await client.joinById(code, options);
     } catch (err) {
@@ -42,6 +51,7 @@ async function connect(progression: Progression): Promise<Room> {
   const room = await client.create("game", options);
   // 주소창을 ?room=CODE 로 바꿔서 그대로 공유할 수 있게
   params.set("room", room.roomId);
+  params.delete("quick");
   window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
   return room;
 }
@@ -50,12 +60,33 @@ async function start() {
   // 진행 상황 저장소: 나중에 계정/스팀 저장으로 바꿀 때는 이 줄만 바꾸면 된다
   const progression = await Progression.load(new LocalStorageProgressStore());
 
-  let room: Room;
-  try {
-    room = await connect(progression);
-  } catch (err) {
-    showError(err instanceof Error ? err.message : "서버에 접속할 수 없어요.");
-    return;
+  setupSettingsPanel();
+
+  // 타이틀 → 접속. 실패하면 이유를 보여주며 타이틀로 돌아간다
+  // (?quick=1 이면 타이틀 없이 바로: 개발/자동 테스트용)
+  const params = new URLSearchParams(window.location.search);
+  const inviteCode = normalizeRoomCode(params.get("room") ?? "") || undefined;
+  let choice: TitleChoice | undefined = params.has("quick")
+    ? inviteCode
+      ? { mode: "join", code: inviteCode }
+      : { mode: "create" }
+    : undefined;
+  let error: string | undefined;
+  let room: Room | undefined;
+  while (!room) {
+    if (!choice) {
+      overlay.hidden = true;
+      choice = await showTitle({ inviteCode, error });
+    }
+    overlay.hidden = false;
+    overlayText.textContent = "서버에 접속 중…";
+    overlayAction.hidden = true;
+    try {
+      room = await connect(progression, choice);
+    } catch (err) {
+      error = err instanceof Error ? err.message : "서버에 접속할 수 없어요.";
+      choice = undefined;
+    }
   }
 
   // 첫 상태(맵 크기 등)를 받은 뒤 게임 시작
@@ -67,6 +98,7 @@ async function start() {
   setupHud(room);
   setupRebirth(room, progression);
   setupClassPicker(room);
+  setupTutorial(room);
 
   room.onLeave((code) => {
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");
@@ -87,7 +119,7 @@ async function start() {
 
   // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
   if (new URLSearchParams(window.location.search).has("debug")) {
-    Object.assign(window, { __game: { room, game, progression } });
+    Object.assign(window, { __game: { room, game, progression, audio, music, sfx } });
   }
 }
 
