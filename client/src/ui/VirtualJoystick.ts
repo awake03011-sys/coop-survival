@@ -7,7 +7,7 @@ const DEAD_ZONE = 0.15;
 
 /**
  * 모바일용 가상 조이스틱.
- * 화면 왼쪽 절반을 터치하면 그 위치에 조이스틱이 나타나고, 드래그 방향/거리로 이동 벡터(-1~1)를 만든다.
+ * 화면 왼쪽 절반을 (손가락으로) 터치하면 그 위치에 조이스틱이 나타나고, 드래그 방향/거리로 이동 벡터(-1~1)를 만든다.
  * 터치 기기에서는 손을 떼고 있을 때도 왼쪽 아래에 반투명하게 표시된다.
  */
 export class VirtualJoystick {
@@ -21,7 +21,7 @@ export class VirtualJoystick {
   private readonly showWhenIdle: boolean;
 
   constructor(private scene: Phaser.Scene) {
-    this.showWhenIdle = scene.sys.game.device.input.touch;
+    this.showWhenIdle = window.matchMedia("(pointer: coarse)").matches;
 
     this.base = scene.add
       .circle(0, 0, RADIUS, 0xffffff, 0.15)
@@ -73,6 +73,7 @@ export class VirtualJoystick {
 
   private onDown(pointer: Phaser.Input.Pointer) {
     if (this.pointerId !== null) return;
+    if (!pointer.wasTouch) return; // 마우스 클릭은 건설 등에 사용
     if (pointer.x > this.scene.scale.width / 2) return; // 왼쪽 절반만
 
     this.pointerId = pointer.id;

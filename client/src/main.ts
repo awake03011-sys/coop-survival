@@ -4,6 +4,10 @@ import { getServerUrl } from "./config";
 import { GameScene } from "./scenes/GameScene";
 import { setupHud } from "./ui/hud";
 
+/** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
+const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
+document.body.classList.toggle("touch", isTouchDevice);
+
 const overlay = document.getElementById("overlay")!;
 const overlayText = document.getElementById("overlay-text")!;
 const overlayAction = document.getElementById("overlay-action") as HTMLAnchorElement;
@@ -57,7 +61,7 @@ async function start() {
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");
   });
 
-  new Phaser.Game({
+  const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: "game",
     backgroundColor: "#1b2a1b",
@@ -69,6 +73,11 @@ async function start() {
     input: { activePointers: 3 },
     scene: [new GameScene(room)],
   });
+
+  // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
+  if (new URLSearchParams(window.location.search).has("debug")) {
+    Object.assign(window, { __game: { room, game } });
+  }
 }
 
 start();
