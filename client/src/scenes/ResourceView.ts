@@ -1,6 +1,13 @@
 import Phaser from "phaser";
 
-/** 나무/돌 하나의 화면 표시 */
+/** 자원 종류별 텍스처 (살아있을 때 / 캐낸 뒤) */
+const LOOKS: Record<string, { main: string; remains: string }> = {
+  tree: { main: "tree", remains: "stump" },
+  rock: { main: "rock", remains: "rubble" },
+  ore_vein: { main: "ore_vein", remains: "ore_vein_remains" },
+};
+
+/** 나무/돌/철광석 하나의 화면 표시 */
 export class ResourceView {
   private main: Phaser.GameObjects.Image;
   private remains: Phaser.GameObjects.Image;
@@ -14,11 +21,12 @@ export class ResourceView {
     alive: boolean,
   ) {
     const isTree = kind === "tree";
+    const look = LOOKS[kind] ?? LOOKS.rock;
     // 원점을 밑동에 맞춰 y 정렬(깊이)이 자연스럽게
     this.main = scene.add
-      .image(x, y + (isTree ? 6 : 10), isTree ? "tree" : "rock")
+      .image(x, y + (isTree ? 6 : 10), look.main)
       .setOrigin(0.5, isTree ? 74 / 80 : 34 / 40);
-    this.remains = scene.add.image(x, y + 6, isTree ? "stump" : "rubble").setOrigin(0.5, 20 / 24);
+    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, 20 / 24);
 
     const depth = 10 + y / 10000;
     this.main.setDepth(depth);

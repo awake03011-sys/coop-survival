@@ -128,6 +128,125 @@ export function createTextures(scene: Phaser.Scene) {
   g.fillStyle(0xff3030).fillCircle(3, 3, 2).fillCircle(10, 3, 2);
   g.generateTexture("eyes", 13, 6);
 
+  // ───────── 5단계: 철광석 / 새 건물 / 화살 ─────────
+
+  // ── 철광석 (48x40): 어두운 바위 + 녹슨 주황 광맥 ──
+  g.clear();
+  g.fillStyle(0x000000, 0.25).fillEllipse(24, 34, 40, 10);
+  g.fillStyle(0x4a4650).fillPoints(
+    [
+      { x: 6, y: 32 }, { x: 5, y: 18 }, { x: 14, y: 7 }, { x: 28, y: 5 },
+      { x: 41, y: 12 }, { x: 44, y: 26 }, { x: 38, y: 34 }, { x: 12, y: 35 },
+    ].map((p) => new Phaser.Math.Vector2(p.x, p.y)),
+    true,
+  );
+  g.fillStyle(0x625d6b).fillTriangle(14, 9, 28, 7, 20, 20);
+  g.fillStyle(0xc8743a).fillCircle(16, 24, 3).fillCircle(30, 16, 3.5).fillCircle(34, 27, 2.5).fillCircle(22, 14, 2);
+  g.fillStyle(0xe8a060).fillCircle(29, 15, 1.3).fillCircle(15, 23, 1.2);
+  g.generateTexture("ore_vein", 48, 40);
+
+  g.clear();
+  g.fillStyle(0x4a4650).fillCircle(8, 14, 4).fillCircle(18, 12, 5).fillCircle(24, 17, 3);
+  g.fillStyle(0xc8743a).fillCircle(18, 12, 1.5);
+  g.generateTexture("ore_vein_remains", 32, 24);
+
+  // ── 철 벽 (32x40) ──
+  g.clear();
+  g.fillStyle(0x5f6b78).fillRect(0, 0, 32, 40);
+  g.fillStyle(0x8492a1).fillRect(0, 0, 32, 8);
+  g.lineStyle(2, 0x3a424c).strokeRect(1, 1, 30, 38).lineBetween(0, 8, 32, 8).lineBetween(16, 8, 16, 40).lineBetween(0, 24, 32, 24);
+  g.fillStyle(0xc0cad6);
+  for (const [x, y] of [[4, 12], [28, 12], [4, 28], [28, 28], [12, 12], [20, 28]]) g.fillCircle(x, y, 1.6);
+  g.generateTexture("iron_wall", 32, 40);
+
+  // ── 가시 함정 (32x32, 바닥) ──
+  g.clear();
+  g.fillStyle(0x6b4a2b, 0.9).fillRoundedRect(2, 2, 28, 28, 4);
+  g.lineStyle(1, 0x3f2812).strokeRoundedRect(2, 2, 28, 28, 4);
+  g.fillStyle(0xcfd6de);
+  for (const [x, y] of [[8, 9], [16, 9], [24, 9], [12, 17], [20, 17], [8, 25], [16, 25], [24, 25]]) {
+    g.fillTriangle(x - 3, y + 3, x + 3, y + 3, x, y - 4);
+  }
+  g.generateTexture("spike_trap", 32, 32);
+
+  // ── 화살 포탑 (32x40): 나무 탑 + 위의 석궁 ──
+  g.clear();
+  g.fillStyle(0x6b4423).fillRect(6, 14, 20, 26);
+  g.lineStyle(2, 0x3f2812).lineBetween(6, 14, 26, 40).lineBetween(26, 14, 6, 40).strokeRect(6, 14, 20, 26);
+  g.fillStyle(0x8b5a2b).fillRect(2, 8, 28, 8);
+  g.fillStyle(0x5f6b78).fillRect(9, 2, 14, 7);
+  g.lineStyle(2, 0xd9c08a).lineBetween(4, 4, 28, 4);
+  g.generateTexture("arrow_turret", 32, 40);
+
+  // ── 작업대 (32x40): 나무 책상 + 망치/톱 ──
+  g.clear();
+  g.fillStyle(0x000000, 0.2).fillEllipse(16, 37, 30, 6);
+  g.fillStyle(0x6b4423).fillRect(4, 24, 4, 14).fillRect(24, 24, 4, 14);
+  g.fillStyle(0xa0693a).fillRect(1, 16, 30, 9);
+  g.fillStyle(0x8b5a2b).fillRect(1, 22, 30, 3);
+  g.fillStyle(0x777777).fillRect(6, 12, 10, 3);
+  g.fillStyle(0x6b4423).fillRect(14, 10, 2, 8);
+  g.fillStyle(0xbbbbbb).fillTriangle(19, 16, 29, 16, 29, 11);
+  g.generateTexture("workbench", 32, 40);
+
+  // ── 화로 (32x40): 돌 화덕 + 주황 입구 ──
+  g.clear();
+  g.fillStyle(0x6e6e76).fillRoundedRect(2, 6, 28, 34, 10);
+  g.fillStyle(0x8a8a93).fillRoundedRect(4, 6, 24, 8, 6);
+  g.fillStyle(0x2a1a10).fillRoundedRect(9, 22, 14, 12, 5);
+  g.fillStyle(0xff8a2a).fillRoundedRect(11, 26, 10, 8, 4);
+  g.fillStyle(0xffd24a).fillCircle(16, 31, 2.5);
+  g.fillStyle(0x55555c).fillRect(12, 0, 8, 7);
+  g.generateTexture("furnace", 32, 40);
+
+  // ── 농장 (32x32, 바닥): 흙 이랑 + 새싹 ──
+  g.clear();
+  g.fillStyle(0x7a5232).fillRect(1, 1, 30, 30);
+  g.fillStyle(0x5e3e25);
+  for (const y of [6, 14, 22]) g.fillRect(1, y, 30, 3);
+  g.fillStyle(0x6fcf4a);
+  for (const y of [4, 12, 20, 28]) for (const x of [6, 14, 22]) g.fillTriangle(x, y, x + 4, y, x + 2, y - 4);
+  g.lineStyle(1, 0x4a3018).strokeRect(1, 1, 30, 30);
+  g.generateTexture("farm", 32, 32);
+
+  // ── 창고 (32x40): 큰 나무 상자 ──
+  g.clear();
+  g.fillStyle(0x9a6a36).fillRect(1, 8, 30, 32);
+  g.fillStyle(0xb88447).fillRect(1, 4, 30, 8);
+  g.lineStyle(2, 0x5c3a1a).strokeRect(1, 4, 30, 36).lineBetween(1, 12, 31, 12).lineBetween(1, 12, 31, 40).lineBetween(31, 12, 1, 40);
+  g.fillStyle(0xd9c08a).fillRect(13, 9, 6, 5);
+  g.generateTexture("storage", 32, 40);
+
+  // ── 침대 (32x32, 바닥): 나무 틀 + 이불 + 베개 ──
+  g.clear();
+  g.fillStyle(0x6b4423).fillRoundedRect(3, 1, 26, 30, 4);
+  g.fillStyle(0xf2f2f2).fillRoundedRect(6, 3, 20, 7, 3);
+  g.fillStyle(0x4f7fd8).fillRoundedRect(5, 11, 22, 18, 3);
+  g.fillStyle(0x6f9bea).fillRect(5, 11, 22, 3);
+  g.generateTexture("bed", 32, 32);
+
+  // ── 치료소 (32x40): 흰 천막 + 초록 십자 ──
+  g.clear();
+  g.fillStyle(0x000000, 0.2).fillEllipse(16, 37, 30, 6);
+  g.fillStyle(0xeeeeee).fillTriangle(16, 2, 1, 38, 31, 38);
+  g.fillStyle(0xcccccc).fillTriangle(16, 2, 16, 38, 31, 38);
+  g.fillStyle(0x3fcf6a).fillRect(13, 18, 6, 16).fillRect(8, 23, 16, 6);
+  g.generateTexture("healer", 32, 40);
+
+  // ── 화살 (24x6) ──
+  g.clear();
+  g.lineStyle(2, 0xd9c08a).lineBetween(0, 3, 18, 3);
+  g.fillStyle(0xcfd6de).fillTriangle(17, 0, 24, 3, 17, 6);
+  g.fillStyle(0xffffff).fillTriangle(0, 0, 4, 3, 0, 6);
+  g.generateTexture("arrow", 24, 6);
+
+  // ── 기본 상자 (텍스처가 없는 새 건물용) ──
+  g.clear();
+  g.fillStyle(0x777777).fillRect(0, 8, 32, 32);
+  g.fillStyle(0x999999).fillRect(0, 0, 32, 10);
+  g.lineStyle(2, 0x444444).strokeRect(1, 1, 30, 38);
+  g.generateTexture("building_default", 32, 40);
+
   // ── 연기/먼지 ──
   g.clear();
   g.fillStyle(0xdddddd, 0.8).fillCircle(8, 8, 8);

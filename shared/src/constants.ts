@@ -24,7 +24,6 @@ export const DAY_REGEN_PER_SEC = 2;
 
 /** 빛 반경 (밤) */
 export const PLAYER_LIGHT_RADIUS = 150;
-export const CAMPFIRE_LIGHT_RADIUS = 420;
 
 /** 공격(채집) 쿨다운 */
 export const ATTACK_COOLDOWN_MS = 350;
@@ -34,72 +33,13 @@ export const ATTACK_REACH = 34;
 /** 캐릭터 중심 ~ 설치할 타일 중심 최대 거리 */
 export const BUILD_RANGE = TILE_SIZE * 5;
 
-export type ResourceType = "wood" | "stone";
-export type Stock = Record<ResourceType, number>;
+// 자원·건물·직업 정의는 표 형태 데이터 파일로 분리했다 (숫자만 바꿔 밸런스 조정)
+export * from "./data/resources";
+export * from "./data/buildings";
+export * from "./data/classes";
 
-export type ResourceKind = "tree" | "rock";
-export interface ResourceDef {
-  name: string;
-  /** 충돌 반지름 (나무는 줄기만) */
-  radius: number;
-  hp: number;
-  gives: ResourceType;
-  /** 한 번 때릴 때 얻는 양 */
-  perHit: number;
-  respawnMs: number;
-  /** 맵에 배치할 개수 */
-  count: number;
-}
-
-export const RESOURCES: Record<ResourceKind, ResourceDef> = {
-  tree: { name: "나무", radius: 11, hp: 4, gives: "wood", perHit: 2, respawnMs: 30_000, count: 70 },
-  rock: { name: "돌", radius: 15, hp: 5, gives: "stone", perHit: 2, respawnMs: 45_000, count: 40 },
-};
-
-export type BuildingKind = "wood_wall" | "stone_wall" | "door" | "campfire";
-export interface BuildingDef {
-  name: string;
-  cost: Partial<Stock>;
-  maxHp: number;
-  /** true 면 플레이어는 통과 (몬스터는 못 지나가고 부숨) */
-  playerPassable?: boolean;
-  /** 모닥불 빛 반경 (px) */
-  lightRadius?: number;
-}
-
-export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
-  wood_wall: { name: "나무 벽", cost: { wood: 5 }, maxHp: 150 },
-  stone_wall: { name: "돌 벽", cost: { stone: 5 }, maxHp: 400 },
-  door: { name: "문", cost: { wood: 8 }, maxHp: 150, playerPassable: true },
-  campfire: { name: "모닥불", cost: { wood: 10 }, maxHp: 60, lightRadius: CAMPFIRE_LIGHT_RADIUS },
-};
-
-export const BUILDING_KINDS = Object.keys(BUILDINGS) as BuildingKind[];
-
-/** 철거하면 돌려받는 비율 */
-export const DEMOLISH_REFUND = 0.5;
-
-/** 철거 환불량 (내림) */
-export function refundFor(kind: BuildingKind): Stock {
-  const cost = BUILDINGS[kind].cost;
-  return {
-    wood: Math.floor((cost.wood ?? 0) * DEMOLISH_REFUND),
-    stone: Math.floor((cost.stone ?? 0) * DEMOLISH_REFUND),
-  };
-}
-
-/** 이 건물이 이동하는 쪽(플레이어/몬스터)을 막는가 */
-export type Mover = "player" | "monster";
-export function blocksMover(kind: string, mover: Mover): boolean {
-  if (mover === "player") return !BUILDINGS[kind as BuildingKind]?.playerPassable;
-  return true;
-}
-
-export const RESOURCE_LABEL: Record<ResourceType, string> = { wood: "목재", stone: "돌" };
-
-export function isBuildingKind(v: unknown): v is BuildingKind {
-  return typeof v === "string" && v in BUILDINGS;
-}
+/** 건설 직후 체력 비율 (다 지어질수록 최대 체력까지 오름) */
+export const CONSTRUCTION_START_HP = 0.2;
 
 // ───────────────────────── 낮/밤 ─────────────────────────
 
@@ -126,11 +66,13 @@ export interface MonsterDef {
   /** 건물에 주는 피해 */
   buildingDamage: number;
   attackCooldownMs: number;
+  /** 잡았을 때 팀 창고에 들어오는 식량 (사냥) */
+  food: number;
 }
 
 export const MONSTERS: Record<MonsterKind, MonsterDef> = {
-  zombie: { name: "좀비", radius: 13, speed: 58, hp: 60, damage: 12, buildingDamage: 8, attackCooldownMs: 1000 },
-  wolf: { name: "늑대", radius: 11, speed: 135, hp: 24, damage: 7, buildingDamage: 3, attackCooldownMs: 650 },
+  zombie: { name: "좀비", radius: 13, speed: 58, hp: 60, damage: 12, buildingDamage: 8, attackCooldownMs: 1000, food: 0 },
+  wolf: { name: "늑대", radius: 11, speed: 135, hp: 24, damage: 7, buildingDamage: 3, attackCooldownMs: 650, food: 3 },
 };
 
 /** 몬스터 공격 사거리 (가장자리 사이 거리) */

@@ -1,70 +1,99 @@
 import Phaser from "phaser";
-import { BuildingKind, CAMPFIRE_LIGHT_RADIUS, TILE_SIZE } from "../../../shared/src/constants";
+import { BuildingKind, BUILDINGS, TILE_SIZE } from "../../../shared/src/constants";
 import { HealthBar } from "./HealthBar";
+
+/** 바닥에 납작하게 깔리는 건물 (32x32, 타일 가운데). 나머지는 32x40 으로 위로 솟음 */
+export const FLAT_BUILDINGS = new Set<string>(["campfire", "spike_trap", "farm", "bed"]);
 
 /** 건물 하나의 화면 표시 */
 export class BuildingView {
   private objects: Phaser.GameObjects.GameObject[] = [];
   private main: Phaser.GameObjects.Image;
   private bar: HealthBar;
+  /** 건설 진행 막대 (파랑) */
+  private progressBar: HealthBar;
+  /** 완성돼야 보이는 효과 (불꽃, 빛) */
+  private activeFx: Phaser.GameObjects.GameObject[] = [];
   readonly cx: number;
   readonly cy: number;
+  complete = true;
 
   constructor(private scene: Phaser.Scene, readonly kind: BuildingKind, tx: number, ty: number) {
     const x = tx * TILE_SIZE;
     const y = ty * TILE_SIZE;
     this.cx = x + TILE_SIZE / 2;
     this.cy = y + TILE_SIZE / 2;
-    const depth = 10 + (y + TILE_SIZE) / 10000;
+    // 함정/농장은 땅바닥이라 사람/몬스터 아래에
+    const depth = kind === "spike_trap" || kind === "farm" ? 3 : 10 + (y + TILE_SIZE) / 10000;
+    const texture = scene.textures.exists(kind) ? kind : "building_default";
 
-    if (kind === "campfire") {
-      this.main = scene.add.image(this.cx, this.cy, "campfire").setDepth(depth);
-
-      const flame = scene.add.image(this.cx, this.cy + 2, "flame").setOrigin(0.5, 1).setDepth(depth + 0.0001);
-      scene.tweens.add({
-        targets: flame,
-        scaleY: { from: 0.85, to: 1.2 },
-        scaleX: { from: 1.05, to: 0.9 },
-        duration: 180,
-        yoyo: true,
-        repeat: -1,
-        ease: "Sine.InOut",
-      });
-
-      // 주변을 데우는 빛 (가산 혼합). 밤에는 NightOverlay 가 이 자리의 어둠을 지운다.
-      const glow = scene.add
-        .image(this.cx, this.cy, "glow")
-        .setDisplaySize(CAMPFIRE_LIGHT_RADIUS * 1.3, CAMPFIRE_LIGHT_RADIUS * 1.3)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(5);
-      scene.tweens.add({
-        targets: glow,
-        alpha: { from: 0.7, to: 1 },
-        duration: 220,
-        yoyo: true,
-        repeat: -1,
-        ease: "Sine.InOut",
-      });
-
-      this.objects.push(this.main, flame, glow);
+    if (FLAT_BUILDINGS.has(kind)) {
+      this.main = scene.add.image(this.cx, this.cy, texture).setDepth(depth);
     } else {
-      // 벽/문: 32x40 텍스처, 바닥이 타일 아래쪽에 맞게
-      this.main = scene.add.image(x, y + TILE_SIZE, kind).setOrigin(0, 1).setDepth(depth);
-      this.main.setScale(0.6);
-      scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
-      this.objects.push(this.main);
+      this.main = scene.add.image(x, y + TILE_SIZE, texture).setOrigin(0, 1).setDepth(depth);
     }
+    this.main.setScale(0.6);
+    scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
+    this.objects.push(this.main);
+
+    if (kind === "campfire" || kind === "furnace") this.createFire(depth);
 
     this.bar = new HealthBar(scene, this.cx, y - 12, 26, 0x4cd964);
     this.bar.bg.setDepth(depth + 0.001);
     this.bar.fill.setDepth(depth + 0.002);
     this.bar.set(1);
+    this.progressBar = new HealthBar(scene, this.cx, y - 7, 26, 0x5ab4ff, true);
+    this.progressBar.bg.setDepth(depth + 0.001);
+    this.progressBar.fill.setDepth(depth + 0.002);
+    this.progressBar.set(1);
+  }
+
+  /** 불꽃 + 주변 빛 (모닥불, 화로) */
+  private createFire(depth: number) {
+    const def = BUILDINGS[this.kind];
+    const campfire = this.kind === "campfire";
+    const flame = this.scene.add
+      .image(this.cx, campfire ? this.cy + 2 : this.cy + 8, "flame")
+      .setOrigin(0.5, 1)
+      .setScale(campfire ? 1 : 0.6)
+      .setDepth(depth + 0.0001);
+    this.scene.tweens.add({
+      targets: flame,
+      scaleY: { from: (campfire ? 1 : 0.6) * 0.85, to: (campfire ? 1 : 0.6) * 1.2 },
+      duration: 180,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.InOut",
+    });
+    // 주변을 데우는 빛 (가산 혼합). 밤에는 NightOverlay 가 이 자리의 어둠을 지운다.
+    const r = (def.light ?? 100) * 1.3;
+    const glow = this.scene.add
+      .image(this.cx, this.cy, "glow")
+      .setDisplaySize(r, r)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(5);
+    this.scene.tweens.add({ targets: glow, alpha: { from: 0.7, to: 1 }, duration: 220, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    this.activeFx.push(flame, glow);
+    this.objects.push(flame, glow);
+  }
+
+  /** 건설 진행도 (0~100). 짓는 중에는 반투명 + 파란 막대, 기능 효과는 꺼짐 */
+  setProgress(progress: number) {
+    this.complete = progress >= 100;
+    this.main.setAlpha(this.complete ? 1 : 0.35 + (progress / 100) * 0.4);
+    this.progressBar.set(progress / 100, !this.complete);
+    for (const o of this.activeFx) (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.complete);
   }
 
   /** 문: 플레이어가 지나가는 중이면 열린 것처럼 반투명 */
   setOpen(open: boolean) {
-    if (this.kind !== "door") return;
+    if (this.kind !== "door" || !this.complete) return;
     this.main.setAlpha(open ? 0.35 : 1);
+  }
+
+  /** 포탑이 쏠 때 살짝 반동 */
+  recoil() {
+    this.scene.tweens.add({ targets: this.main, scaleY: 0.92, duration: 60, yoyo: true });
   }
 
   setHp(hp: number, maxHp: number, prevHp?: number) {
@@ -83,7 +112,7 @@ export class BuildingView {
       const p = this.scene.add
         .image(this.cx + Phaser.Math.Between(-10, 10), this.cy + Phaser.Math.Between(-10, 10), "puff")
         .setDepth(50)
-        .setTint(this.kind === "stone_wall" ? 0xaaaaaa : 0xb08050);
+        .setTint(this.kind === "stone_wall" || this.kind === "iron_wall" ? 0xaaaaaa : 0xb08050);
       this.scene.tweens.add({
         targets: p,
         y: p.y - 14,
@@ -96,5 +125,6 @@ export class BuildingView {
     }
     this.objects.forEach((o) => o.destroy());
     this.bar.destroy();
+    this.progressBar.destroy();
   }
 }

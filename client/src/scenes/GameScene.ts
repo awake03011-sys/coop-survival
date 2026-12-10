@@ -4,26 +4,32 @@ import {
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
   BUILD_RANGE,
-  BUILDING_KINDS,
   BuildingKind,
+  BUILDINGS,
   blocksMover,
-  CAMPFIRE_LIGHT_RADIUS,
+  classOf,
+  formatStock,
   MONSTERS,
   MonsterKind,
   PLAYER_LIGHT_RADIUS,
   PLAYER_RADIUS,
-  RESOURCE_LABEL,
+  RESOURCE_TYPE_IDS,
+  RESOURCE_TYPES,
   RESOURCES,
   ResourceKind,
   refundFor,
+  Stock,
   TICK_MS,
   TILE_SIZE,
 } from "../../../shared/src/constants";
 import type {
   BuildErrorEvent,
+  FloatEvent,
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
+  ShotEvent,
+  SkillEvent,
   SwingEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
@@ -34,7 +40,8 @@ import { createTextures, GRASS_VARIANTS } from "../textures";
 import { Controls } from "../ui/controls";
 import { showToast } from "../ui/hud";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
-import { BuildingView } from "./BuildingView";
+import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
+import { Effects } from "./Effects";
 import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
@@ -42,7 +49,8 @@ import { ResourceView } from "./ResourceView";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "esc" | "one" | "two" | "three" | "four";
+  | "space" | "b" | "esc" | "q" | "e" | "c" | "tab"
+  | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
 
@@ -53,6 +61,10 @@ export class GameScene extends Phaser.Scene {
   private monsters = new Map<string, MonsterView>();
   /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
   private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
+  private effects!: Effects;
+  /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
+  private skillReadyAt = 0;
+  private skillTotalMs = 0;
 
   private keys?: Keys;
   private joystick!: VirtualJoystick;
@@ -113,6 +125,7 @@ export class GameScene extends Phaser.Scene {
     this.createMap(mapWidth, mapHeight);
     this.createBuildPreview();
     this.night = new NightOverlay(this);
+    this.effects = new Effects(this);
 
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
     this.cameras.main.setRoundPixels(true);
@@ -160,7 +173,35 @@ export class GameScene extends Phaser.Scene {
     this.updateHighlight();
     this.updateBuildPreview();
     this.updateNight(time, darkness);
-    this.controls.updateAffordable({ wood: this.room.state.wood, stone: this.room.state.stone }, this.myLevels().discount);
+    this.updateControls();
+  }
+
+  /** 건설 바 비용/잠금, 스킬 쿨타임, 회복식 버튼 */
+  private updateControls() {
+    const cls = classOf(this.localPlayer?.cls);
+    this.controls.updateBuildInfo({
+      stock: this.stock(),
+      discountLevel: this.myLevels().discount,
+      classCostMul: cls.buildCostMul,
+      completed: this.completedKinds(),
+    });
+    this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
+    this.controls.setMeals(this.room.state.meal ?? 0, !!cls.canCook);
+  }
+
+  private stock(): Stock {
+    const s = {} as Stock;
+    for (const id of RESOURCE_TYPE_IDS) s[id] = this.room.state[id] ?? 0;
+    return s;
+  }
+
+  /** 완성된 건물 종류 (기술 단계) */
+  private completedKinds(): Set<string> {
+    const set = new Set<string>();
+    this.room.state.buildings.forEach((b: any) => {
+      if (b.progress >= 100) set.add(b.kind);
+    });
+    return set;
   }
 
   /** 서버가 적용한 내 환생 능력치 */
@@ -177,8 +218,9 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, esc: K.ESC,
-          one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR,
+          space: K.SPACE, b: K.B, esc: K.ESC, q: K.Q, e: K.E, c: K.C, tab: K.TAB,
+          one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
+          six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
         true, // 스페이스로 페이지가 스크롤되지 않게
       ) as Keys;
@@ -188,9 +230,21 @@ export class GameScene extends Phaser.Scene {
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
       });
-      ([this.keys.one, this.keys.two, this.keys.three, this.keys.four] as const).forEach((key, i) =>
-        key.on("down", () => this.selectKind(BUILDING_KINDS[i])),
+      // 숫자키: 지금 카테고리 안에서 선택, Tab: 다음 카테고리
+      const k = this.keys;
+      [k.one, k.two, k.three, k.four, k.five, k.six, k.seven, k.eight, k.nine].forEach((key, i) =>
+        key.on("down", () => {
+          const kind = this.controls.kindsInCategory[i];
+          if (kind) this.selectKind(kind);
+        }),
       );
+      k.tab.on("down", () => {
+        if (!this.buildMode) this.setBuildMode(true);
+        this.controls.nextCategory();
+      });
+      k.q.on("down", () => this.trySkill());
+      k.e.on("down", () => this.room.send("eat"));
+      k.c.on("down", () => this.room.send("cook"));
     }
 
     this.joystick = new VirtualJoystick(this);
@@ -201,6 +255,9 @@ export class GameScene extends Phaser.Scene {
         if (this.buildMode) this.tryPlace();
         else this.tryAttack();
       },
+      onSkill: () => this.trySkill(),
+      onEat: () => this.room.send("eat"),
+      onCook: () => this.room.send("cook"),
     });
 
     // 우클릭은 철거에 쓰므로 브라우저 메뉴를 끈다
@@ -291,6 +348,7 @@ export class GameScene extends Phaser.Scene {
       $(player).listen("maxHp", (maxHp: number) => view.setMaxHp(maxHp));
       $(player).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, prev));
       $(player).listen("level", (level: number) => view.setLevel(level));
+      $(player).listen("cls", (cls: string) => view.setClass(classOf(cls).icon));
       $(player).listen("dead", (dead: boolean) => {
         view.setGhost(dead);
         if (isLocal && dead) this.setBuildMode(false);
@@ -321,6 +379,7 @@ export class GameScene extends Phaser.Scene {
       this.buildings.set(id, view);
       this.tileBuildings.set(`${b.tx},${b.ty}`, { id, kind: b.kind, owner: b.owner });
       $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
+      $(b).listen("progress", (progress: number) => view.setProgress(progress));
     });
 
     $(state).buildings.onRemove((b: any, id: string) => {
@@ -355,8 +414,31 @@ export class GameScene extends Phaser.Scene {
       const view = this.resources.get(e.nodeId);
       if (!view) return;
       view.hit();
-      this.floatText(view.x, view.y - 30, `+${e.amount} ${RESOURCE_LABEL[e.resource]}`, e.by === this.room.sessionId);
+      const mine = e.by === this.room.sessionId;
+      const label = RESOURCE_TYPES[e.resource].label;
+      this.floatText(view.x, view.y - 30, e.full ? `창고 가득! (${label})` : `+${e.amount} ${label}`, mine, e.full ? "#ffb347" : undefined);
     });
+
+    this.room.onMessage("shot", (e: ShotEvent) => {
+      this.effects.arrow(e.x1, e.y1, e.x2, e.y2);
+      this.buildings.get(e.by)?.recoil();
+    });
+
+    this.room.onMessage("skill", (e: SkillEvent) => {
+      const mine = e.id === this.room.sessionId;
+      if (mine) {
+        this.skillReadyAt = performance.now() + e.cooldownMs;
+        this.skillTotalMs = e.cooldownMs;
+      }
+      const cls = classOf(this.room.state.players.get(e.id)?.cls);
+      this.effects.skill(e.skill, e.x, e.y, cls.skill.radius ?? 0);
+      const p = this.players.get(e.id);
+      if (p) this.floatText(p.container.x, p.container.y - 40, `${cls.skill.icon} ${cls.skill.name}!`, mine, "#9ad0ff");
+    });
+
+    this.room.onMessage("skillError", (e: BuildErrorEvent) => showToast(e.reason));
+
+    this.room.onMessage("float", (e: FloatEvent) => this.floatText(e.x, e.y, e.text, e.by === this.room.sessionId, e.color));
 
     this.room.onMessage("monsterHit", (e: MonsterHitEvent) => {
       const view = this.monsters.get(e.id);
@@ -399,14 +481,37 @@ export class GameScene extends Phaser.Scene {
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
   }
 
-  private findMonsterTarget(): MonsterView | undefined {
+  /** 직업 스킬 (Q / 모바일 버튼). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */
+  private trySkill() {
+    if (!this.canAct || !this.localView) return;
+    const left = this.skillReadyAt - performance.now();
+    if (left > 0) {
+      showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
+      return;
+    }
+    const pointer = this.input.activePointer;
+    let aim = this.mouseActive && !pointer.wasTouch ? this.aimAtPointer(pointer) : undefined;
+    if (!aim) {
+      const me = this.localView.container;
+      const target = this.findMonsterTarget(400);
+      if (target) {
+        const d = Math.hypot(target.x - me.x, target.y - me.y) || 1;
+        aim = { x: (target.x - me.x) / d, y: (target.y - me.y) / d };
+      } else aim = { x: this.localView.facing.x, y: this.localView.facing.y };
+    }
+    this.room.send("skill", { ax: round2(aim.x), ay: round2(aim.y) });
+  }
+
+  private findMonsterTarget(maxRange?: number): MonsterView | undefined {
     if (!this.prediction) return;
     const me = this.prediction.position;
     let best: MonsterView | undefined;
     let bestDist = Infinity;
     this.monsters.forEach((m) => {
       const d = Math.hypot(m.x - me.x, m.y - me.y);
-      if (d <= PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH && d < bestDist) {
+      const bow = classOf(this.localPlayer?.cls).bow;
+      const range = maxRange ?? (bow ? bow.range : PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH);
+      if (d <= range && d < bestDist) {
         bestDist = d;
         best = m;
       }
@@ -448,7 +553,8 @@ export class GameScene extends Phaser.Scene {
     }
     const lights: Light[] = [];
     this.buildings.forEach((b) => {
-      if (b.kind === "campfire") lights.push({ x: b.cx, y: b.cy, radius: CAMPFIRE_LIGHT_RADIUS, flicker: true, bright: true });
+      const light = BUILDINGS[b.kind]?.light;
+      if (light && b.complete) lights.push({ x: b.cx, y: b.cy, radius: light, flicker: true, bright: light >= 200 });
     });
     this.players.forEach((p) => {
       const c = p.container;
@@ -487,11 +593,7 @@ export class GameScene extends Phaser.Scene {
   private refundText(tile: Tile) {
     const b = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
     if (!b) return "";
-    const r = refundFor(b.kind as BuildingKind);
-    const parts = [];
-    if (r.wood) parts.push(`${RESOURCE_LABEL.wood} +${r.wood}`);
-    if (r.stone) parts.push(`${RESOURCE_LABEL.stone} +${r.stone}`);
-    return parts.join(", ");
+    return formatStock(refundFor(b.kind as BuildingKind), "+") || "환불 없음";
   }
 
   private tryDemolish(tile: Tile) {
@@ -559,8 +661,10 @@ export class GameScene extends Phaser.Scene {
       resources: state.resources.values(),
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
-      stock: { wood: state.wood, stone: state.stone },
+      stock: this.stock(),
       discountLevel: this.myLevels().discount,
+      classCostMul: classOf(this.localPlayer?.cls).buildCostMul,
+      completed: this.completedKinds(),
     });
   }
 
@@ -626,10 +730,11 @@ export class GameScene extends Phaser.Scene {
 
     this.preview.setPosition(x, y).setFillStyle(color, 0.3).setStrokeStyle(2, color, 0.9);
 
-    if (this.selectedKind === "campfire") {
-      this.previewGhost.setTexture("campfire").setOrigin(0.5).setPosition(x + TILE_SIZE / 2, y + TILE_SIZE / 2);
+    const texture = this.textures.exists(this.selectedKind) ? this.selectedKind : "building_default";
+    if (FLAT_BUILDINGS.has(this.selectedKind)) {
+      this.previewGhost.setTexture(texture).setOrigin(0.5).setPosition(x + TILE_SIZE / 2, y + TILE_SIZE / 2);
     } else {
-      this.previewGhost.setTexture(this.selectedKind).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
+      this.previewGhost.setTexture(texture).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
     }
     this.previewGhost.setTint(error ? 0xff8080 : 0xffffff);
     this.previewText.setPosition(x + TILE_SIZE / 2, y + TILE_SIZE + 2).setText(error ?? "");

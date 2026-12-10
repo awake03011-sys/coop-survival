@@ -20,6 +20,10 @@ export class Player extends Schema {
   @type("uint16") kills = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;
+  /** 직업 (shared/src/data/classes.ts) */
+  @type("string") cls = "warrior";
+  /** 접속 직후 아직 직업을 고르는 중 (이때는 직업을 바꿀 수 있음) */
+  @type("boolean") picking = true;
 }
 
 export class ResourceNode extends Schema {
@@ -38,6 +42,8 @@ export class Building extends Schema {
   @type("uint16") maxHp = 0;
   /** 지은 사람 sessionId (철거 권한) */
   @type("string") owner = "";
+  /** 건설 진행도 0~100 (100 이면 완성, 기능 작동) */
+  @type("uint8") progress = 100;
 }
 
 export class Monster extends Schema {
@@ -52,9 +58,15 @@ export class Monster extends Schema {
 export class GameState extends Schema {
   @type("uint16") mapWidth = 0;
   @type("uint16") mapHeight = 0;
-  /** 팀 공용 창고 */
+  /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;
   @type("uint32") stone = 0;
+  @type("uint32") ore = 0;
+  @type("uint32") iron = 0;
+  @type("uint32") food = 0;
+  @type("uint32") meal = 0;
+  /** 자원 종류별 최대 보관량 (창고로 늘어남) */
+  @type("uint32") storageCap = 0;
 
   /** 낮/밤 */
   @type("uint16") day = 1;

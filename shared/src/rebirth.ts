@@ -1,6 +1,6 @@
 // 환생(영구 성장) 규칙. 클라이언트(상점 화면/예측)와 서버(적용/검증)가 함께 쓴다.
 
-import { BUILDINGS, BuildingKind, PLAYER_DAMAGE, PLAYER_MAX_HP, PLAYER_SPEED, Stock } from "./constants";
+import { BUILDINGS, BuildingKind, PLAYER_DAMAGE, PLAYER_MAX_HP, PLAYER_SPEED, ResourceType, Stock } from "./constants";
 
 export type StatId = "hp" | "speed" | "damage" | "gather" | "discount" | "startRes";
 
@@ -99,13 +99,13 @@ export function startBonusFor(startResLevel: number): number {
   return startResLevel * 10;
 }
 
-/** 할인 적용된 건설 비용 (반올림, 최소 1) */
-export function buildCost(kind: BuildingKind, discountLevel = 0): Partial<Stock> {
-  const base = BUILDINGS[kind].cost;
-  const mul = 1 - discountLevel * 0.06;
+/** 할인 적용된 건설 비용 (환생 할인 × 직업 배율, 반올림, 최소 1) */
+export function buildCost(kind: BuildingKind, discountLevel = 0, classMul = 1): Partial<Stock> {
+  const mul = (1 - discountLevel * 0.06) * classMul;
   const cost: Partial<Stock> = {};
-  if (base.wood) cost.wood = Math.max(1, Math.round(base.wood * mul));
-  if (base.stone) cost.stone = Math.max(1, Math.round(base.stone * mul));
+  for (const [id, amount] of Object.entries(BUILDINGS[kind].cost) as [ResourceType, number][]) {
+    cost[id] = Math.max(1, Math.round(amount * mul));
+  }
   return cost;
 }
 

@@ -1,5 +1,8 @@
 import {
   BUILD_RANGE,
+  BUILDINGS,
+  canPay,
+  missingRequirements,
   BuildingKind,
   MAP_TILES,
   PLAYER_RADIUS,
@@ -20,11 +23,29 @@ export interface PlacementContext {
   stock: Stock;
   /** 짓는 사람의 건설 할인 레벨 (환생 능력치) */
   discountLevel?: number;
+  /** 짓는 사람 직업의 건설 비용 배율 */
+  classCostMul?: number;
+  /** 완성된 건물 종류 (기술 단계 확인) */
+  completed: ReadonlySet<string>;
 }
 
-export function canAfford(kind: BuildingKind, stock: Stock, discountLevel = 0): boolean {
-  const cost = buildCost(kind, discountLevel);
-  return (cost.wood ?? 0) <= stock.wood && (cost.stone ?? 0) <= stock.stone;
+export function canAfford(kind: BuildingKind, stock: Stock, discountLevel = 0, classCostMul = 1): boolean {
+  return canPay(stock, buildCost(kind, discountLevel, classCostMul));
+}
+
+/** 기술 단계 때문에 못 지으면 이유 */
+export function lockReason(kind: BuildingKind, completed: ReadonlySet<string>): string | null {
+  const missing = missingRequirements(kind, completed);
+  if (missing.length === 0) return null;
+  const names = missing.map((k) => BUILDINGS[k].name).join(", ");
+  return `${names}${objectParticle(names)} 먼저 지어야 해요`;
+}
+
+/** 받침에 따라 을/를 */
+function objectParticle(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return "을(를)";
+  return code % 28 === 0 ? "를" : "을";
 }
 
 /** 설치 가능 여부. 가능하면 null, 아니면 이유(한국어)를 돌려준다. 서버/클라이언트 공용. */
@@ -35,6 +56,9 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
 
   const cx = (tx + 0.5) * TILE_SIZE;
   const cy = (ty + 0.5) * TILE_SIZE;
+  const locked = lockReason(kind, ctx.completed);
+  if (locked) return locked;
+
   if (Math.hypot(ctx.builder.x - cx, ctx.builder.y - cy) > BUILD_RANGE) return "너무 멀어요";
 
   if (ctx.isOccupied(tx, ty)) return "이미 건물이 있어요";
@@ -49,6 +73,6 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
     if (circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return "플레이어가 서 있어요";
   }
 
-  if (!canAfford(kind, ctx.stock, ctx.discountLevel)) return "자원이 부족해요";
+  if (!canAfford(kind, ctx.stock, ctx.discountLevel, ctx.classCostMul)) return "자원이 부족해요";
   return null;
 }

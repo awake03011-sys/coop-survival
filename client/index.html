@@ -20,10 +20,7 @@
         <span id="phase-time">3:00</span>
         <span id="monster-count" hidden></span>
       </div>
-      <div class="hud-row stock">
-        <span title="목재">🪵 목재 <b id="stock-wood">0</b></span>
-        <span title="돌">🪨 돌 <b id="stock-stone">0</b></span>
-      </div>
+      <div class="hud-row stock" id="stock-row"></div>
     </div>
 
     <div id="hp" hidden>
@@ -42,6 +39,7 @@
       <p id="gameover-day"></p>
       <p class="big">생존한 날 <b id="gameover-survived">0</b>일</p>
       <div id="reward" hidden></div>
+      <div id="gameover-class" class="class-row"></div>
       <div id="gameover-rebirth" class="rebirth-panel"></div>
       <div class="gameover-actions">
         <button id="btn-ready" type="button">바로 시작</button>
@@ -57,19 +55,33 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      이동 WASD/방향키 · 공격/채집 Space 또는 마우스 클릭 · 건설 B (1~4 선택, 클릭/Space 설치, 우클릭 철거, Esc 취소)
+      이동 WASD · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 건설 B (Tab 분류, 1~6 선택, 클릭 설치, 우클릭 철거, Esc 취소)
     </div>
 
     <div id="build-bar" hidden>
-      <button type="button" data-kind="wood_wall"><span class="key">1</span>나무 벽<small>🪵 5</small></button>
-      <button type="button" data-kind="stone_wall"><span class="key">2</span>돌 벽<small>🪨 5</small></button>
-      <button type="button" data-kind="door"><span class="key">3</span>문<small>🪵 8</small></button>
-      <button type="button" data-kind="campfire"><span class="key">4</span>모닥불<small>🪵 10</small></button>
+      <div id="build-tabs"></div>
+      <div id="build-items"></div>
+      <div id="build-info"></div>
     </div>
 
     <div id="controls" hidden>
-      <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span></button>
-      <button id="btn-action" class="touch-only" type="button" aria-label="공격/채집">⚔️</button>
+      <div class="ctl-col">
+        <button id="btn-cook" type="button" aria-label="요리" hidden>🍳<span class="key">C</span><small>요리</small></button>
+        <button id="btn-eat" type="button" aria-label="회복식 먹기">🍲<b>0</b><span class="key">E</span></button>
+        <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span></button>
+      </div>
+      <div class="ctl-col">
+        <button id="btn-skill" type="button" aria-label="스킬"><span class="icon">🌀</span><span class="cd-text"></span><span class="key">Q</span></button>
+        <button id="btn-action" class="touch-only" type="button" aria-label="공격/채집">⚔️</button>
+      </div>
+    </div>
+
+    <div id="class-modal" hidden>
+      <div class="modal-card">
+        <h2>직업을 고르세요</h2>
+        <p class="rebirth-note">판마다 바꿀 수 있어요 · 같은 직업도 OK · 환생 능력치는 직업과 별개로 적용</p>
+        <div id="class-cards" class="class-cards"></div>
+      </div>
     </div>
 
     <div id="toast" hidden></div>
