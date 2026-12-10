@@ -92,9 +92,39 @@ export function createTextures(scene: Phaser.Scene) {
   g.strokePath();
   g.generateTexture("swing", 48, 48);
 
+  // ── 좀비 (36x36): 초록 몸 + 앞으로 뻗은 팔. 오른쪽을 보는 모양 ──
+  g.clear();
+  g.fillStyle(0x000000, 0.25).fillEllipse(18, 30, 26, 8);
+  g.fillStyle(0x4a7a3a).fillRect(20, 9, 14, 6).fillRect(20, 21, 14, 6); // 팔
+  g.fillStyle(0x6b9b4e).fillCircle(17, 18, 13);
+  g.lineStyle(2, 0x2f4f24).strokeCircle(17, 18, 13);
+  g.fillStyle(0x3d5f30).fillCircle(12, 12, 3).fillCircle(10, 22, 2);
+  g.generateTexture("zombie", 36, 36);
+
+  // ── 늑대 (40x28): 회색 길쭉한 몸 + 귀 + 꼬리. 오른쪽을 보는 모양 ──
+  g.clear();
+  g.fillStyle(0x000000, 0.25).fillEllipse(20, 24, 32, 7);
+  g.fillStyle(0x6e6e78).fillTriangle(2, 10, 10, 12, 8, 18); // 꼬리
+  g.fillStyle(0x8a8a96).fillEllipse(19, 15, 28, 16);
+  g.fillStyle(0x9d9daa).fillCircle(31, 12, 7);
+  g.fillStyle(0x6e6e78).fillTriangle(27, 7, 31, 1, 33, 7).fillTriangle(32, 7, 36, 2, 37, 9);
+  g.fillStyle(0x3a3a40).fillCircle(38, 13, 2); // 코
+  g.generateTexture("wolf", 40, 28);
+
+  // ── 어둠 속에서도 보이는 빨간 눈 ──
+  g.clear();
+  g.fillStyle(0xff3030).fillCircle(3, 3, 2).fillCircle(10, 3, 2);
+  g.generateTexture("eyes", 13, 6);
+
+  // ── 연기/먼지 ──
+  g.clear();
+  g.fillStyle(0xdddddd, 0.8).fillCircle(8, 8, 8);
+  g.generateTexture("puff", 16, 16);
+
   g.destroy();
 
   createGlow(scene);
+  createLight(scene);
 }
 
 function createGrass(scene: Phaser.Scene) {
@@ -132,6 +162,20 @@ function createGlow(scene: Phaser.Scene) {
   grad.addColorStop(0, "rgba(255, 210, 120, 0.85)");
   grad.addColorStop(0.35, "rgba(255, 170, 70, 0.4)");
   grad.addColorStop(1, "rgba(255, 140, 40, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  tex.refresh();
+}
+
+/** 밤 어둠을 지우는 붓: 가운데는 완전히, 가장자리로 갈수록 부드럽게 */
+function createLight(scene: Phaser.Scene) {
+  const size = 256;
+  const tex = scene.textures.createCanvas("light", size, size)!;
+  const ctx = tex.getContext();
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, "rgba(255,255,255,1)");
+  grad.addColorStop(0.45, "rgba(255,255,255,0.85)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   tex.refresh();

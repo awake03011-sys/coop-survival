@@ -6,6 +6,10 @@ import {
   BUILD_RANGE,
   BUILDING_KINDS,
   BuildingKind,
+  CAMPFIRE_LIGHT_RADIUS,
+  MONSTERS,
+  MonsterKind,
+  PLAYER_LIGHT_RADIUS,
   PLAYER_RADIUS,
   RESOURCE_LABEL,
   RESOURCES,
@@ -13,7 +17,13 @@ import {
   TICK_MS,
   TILE_SIZE,
 } from "../../../shared/src/constants";
-import type { BuildErrorEvent, HarvestEvent, SwingEvent } from "../../../shared/src/messages";
+import type {
+  BuildErrorEvent,
+  HarvestEvent,
+  MonsterAttackEvent,
+  MonsterHitEvent,
+  SwingEvent,
+} from "../../../shared/src/messages";
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { validatePlacement } from "../../../shared/src/placement";
 import { Prediction } from "../net/Prediction";
@@ -22,6 +32,8 @@ import { Controls } from "../ui/controls";
 import { showToast } from "../ui/hud";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView } from "./BuildingView";
+import { MonsterView } from "./MonsterView";
+import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
 import { ResourceView } from "./ResourceView";
 
@@ -33,20 +45,23 @@ export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
   private resources = new Map<string, ResourceView>();
   private buildings = new Map<string, BuildingView>();
+  private monsters = new Map<string, MonsterView>();
   /** "tx,ty" 가 있으면 통과 불가 */
   private solidTiles = new Set<string>();
 
   private keys?: Keys;
   private joystick!: VirtualJoystick;
   private controls!: Controls;
+  private night!: NightOverlay;
 
   // 내 캐릭터 예측
   private prediction?: Prediction;
   private localView?: PlayerView;
+  private localPlayer?: any;
   private accumulator = 0;
   private lastInput: Vec2 = { x: 0, y: 0 };
 
-  // 채집
+  // 공격/채집
   private lastAttackAt = 0;
   private highlighted?: ResourceView;
 
@@ -63,9 +78,11 @@ export class GameScene extends Phaser.Scene {
 
   private world: CollisionWorld = {
     isSolidTile: (tx, ty) => this.solidTiles.has(`${tx},${ty}`),
-    forEachObstacle: (cb) => {
+    forEachObstacleNear: (x, y, range, cb) => {
       this.room.state.resources.forEach((n: any) => {
-        if (n.alive) cb(n.x, n.y, RESOURCES[n.kind as ResourceKind].radius);
+        if (!n.alive) return;
+        const r = RESOURCES[n.kind as ResourceKind].radius;
+        if (Math.abs(n.x - x) <= range + r && Math.abs(n.y - y) <= range + r) cb(n.x, n.y, r);
       });
     },
   };
@@ -74,12 +91,18 @@ export class GameScene extends Phaser.Scene {
     super("game");
   }
 
+  /** 내가 지금 행동(공격/건설)할 수 있는가 */
+  private get canAct() {
+    return !!this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver;
+  }
+
   create() {
     const { mapWidth, mapHeight } = this.room.state;
 
     createTextures(this);
     this.createMap(mapWidth, mapHeight);
     this.createBuildPreview();
+    this.night = new NightOverlay(this);
 
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
     this.cameras.main.setRoundPixels(true);
@@ -89,7 +112,7 @@ export class GameScene extends Phaser.Scene {
     this.listenToMessages();
   }
 
-  update(_time: number, delta: number) {
+  update(time: number, delta: number) {
     // ── 고정 틱(20Hz)마다 입력 전송 + 예측 이동 ──
     this.accumulator = Math.min(this.accumulator + delta, 250);
     while (this.accumulator >= TICK_MS) {
@@ -108,13 +131,22 @@ export class GameScene extends Phaser.Scene {
     this.players.forEach((view) => {
       if (!view.isLocal) view.updateRemote();
     });
+    const now = performance.now();
+    this.monsters.forEach((m) => m.update(now));
 
-    // ── 행동 ──
-    const actionHeld = (this.keys?.space.isDown ?? false) || this.controls.actionHeld;
-    if (!this.buildMode && actionHeld) this.tryAttack();
+    // ── 행동: Space / 모바일 버튼 / 마우스 왼쪽 버튼 누르고 있기 ──
+    if (!this.buildMode && this.canAct) {
+      const pointer = this.input.activePointer;
+      if (!pointer.wasTouch && pointer.leftButtonDown() && this.mouseActive) {
+        this.tryAttack(this.aimAtPointer(pointer));
+      } else if ((this.keys?.space.isDown ?? false) || this.controls.actionHeld) {
+        this.tryAttack();
+      }
+    }
 
     this.updateHighlight();
     this.updateBuildPreview();
+    this.updateNight(time);
     this.controls.updateAffordable({ wood: this.room.state.wood, stone: this.room.state.stone });
   }
 
@@ -153,26 +185,38 @@ export class GameScene extends Phaser.Scene {
       },
     });
 
-    // 마우스: 가리킨 타일에 미리보기, 클릭으로 설치
+    // 마우스: 건설 모드면 가리킨 칸에 미리보기/클릭 설치, 아니면 클릭한 방향으로 공격
     this.input.on("pointermove", (p: Phaser.Input.Pointer) => {
       if (p.wasTouch) return;
       this.mouseActive = true;
       this.mouseTile = this.worldToTile(p.worldX, p.worldY);
     });
     this.input.on("pointerdown", (p: Phaser.Input.Pointer) => {
-      if (!this.buildMode) return;
       if (p.wasTouch) {
-        // 터치: 화면 오른쪽을 탭하면 그 타일을 설치 위치로 지정 (왼쪽은 조이스틱)
+        // 터치: 건설 모드에서 화면 오른쪽을 탭하면 그 칸을 설치 위치로 지정 (왼쪽은 조이스틱)
         this.mouseActive = false;
-        if (p.x > this.scale.width / 2) this.touchTarget = this.worldToTile(p.worldX, p.worldY);
+        if (this.buildMode && p.x > this.scale.width / 2) this.touchTarget = this.worldToTile(p.worldX, p.worldY);
         return;
       }
-      if (p.leftButtonDown()) {
+      this.mouseActive = true;
+      if (!p.leftButtonDown()) return;
+      if (this.buildMode) {
         this.mouseTile = this.worldToTile(p.worldX, p.worldY);
         this.tryPlace();
+      } else {
+        this.tryAttack(this.aimAtPointer(p));
       }
     });
     this.input.on("gameout", () => (this.mouseActive = false));
+  }
+
+  private aimAtPointer(p: Phaser.Input.Pointer): Vec2 | undefined {
+    if (!this.localView) return;
+    p.updateWorldPoint(this.cameras.main);
+    const dx = p.worldX - this.localView.container.x;
+    const dy = p.worldY - this.localView.container.y;
+    const d = Math.hypot(dx, dy);
+    return d > 1 ? { x: dx / d, y: dy / d } : undefined;
   }
 
   private readMoveInput(): Vec2 {
@@ -202,28 +246,35 @@ export class GameScene extends Phaser.Scene {
 
   private listenToState() {
     const $ = getStateCallbacks(this.room);
+    const state = this.room.state;
 
-    $(this.room.state).players.onAdd((player: any, sessionId: string) => {
+    $(state).players.onAdd((player: any, sessionId: string) => {
       const isLocal = sessionId === this.room.sessionId;
       const view = new PlayerView(this, player.x, player.y, player.color, player.name, isLocal);
       this.players.set(sessionId, view);
 
       if (isLocal) {
         this.localView = view;
-        this.prediction = new Prediction(player.x, player.y, this.world);
+        this.localPlayer = player;
+        this.prediction = new Prediction(player.x, player.y, this.world, () => !!player.dead);
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
       } else {
         $(player).onChange(() => view.pushSnapshot(player.x, player.y));
       }
+      $(player).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, prev));
+      $(player).listen("dead", (dead: boolean) => {
+        view.setGhost(dead);
+        if (isLocal && dead) this.setBuildMode(false);
+      });
     });
 
-    $(this.room.state).players.onRemove((_player: any, sessionId: string) => {
+    $(state).players.onRemove((_player: any, sessionId: string) => {
       this.players.get(sessionId)?.destroy();
       this.players.delete(sessionId);
     });
 
-    $(this.room.state).resources.onAdd((node: any, id: string) => {
+    $(state).resources.onAdd((node: any, id: string) => {
       const view = new ResourceView(this, node.kind, node.x, node.y, node.alive);
       this.resources.set(id, view);
       $(node).listen("alive", (alive: boolean, prev: boolean | undefined) => {
@@ -231,20 +282,46 @@ export class GameScene extends Phaser.Scene {
       });
     });
 
-    $(this.room.state).buildings.onAdd((b: any, id: string) => {
-      this.buildings.set(id, new BuildingView(this, b.kind, b.tx, b.ty));
-      this.solidTiles.add(`${b.tx},${b.ty}`);
+    $(state).resources.onRemove((_node: any, id: string) => {
+      if (this.highlighted === this.resources.get(id)) this.highlighted = undefined;
+      this.resources.get(id)?.destroy();
+      this.resources.delete(id);
     });
 
-    $(this.room.state).buildings.onRemove((b: any, id: string) => {
+    $(state).buildings.onAdd((b: any, id: string) => {
+      const view = new BuildingView(this, b.kind, b.tx, b.ty);
+      this.buildings.set(id, view);
+      this.solidTiles.add(`${b.tx},${b.ty}`);
+      $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
+    });
+
+    $(state).buildings.onRemove((b: any, id: string) => {
       this.buildings.get(id)?.destroy();
       this.buildings.delete(id);
       this.solidTiles.delete(`${b.tx},${b.ty}`);
     });
+
+    $(state).monsters.onAdd((m: any, id: string) => {
+      const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y);
+      this.monsters.set(id, view);
+      $(m).onChange(() => {
+        view.pushSnapshot(m.x, m.y);
+        view.setHp(m.hp, m.maxHp);
+      });
+    });
+
+    $(state).monsters.onRemove((_m: any, id: string) => {
+      this.monsters.get(id)?.destroy();
+      this.monsters.delete(id);
+    });
+
+    $(state).listen("gameOver", (over: boolean) => {
+      if (over) this.setBuildMode(false);
+    });
   }
 
   private listenToMessages() {
-    this.room.onMessage("swing", (e: SwingEvent) => this.players.get(e.id)?.swing());
+    this.room.onMessage("swing", (e: SwingEvent) => this.players.get(e.id)?.swing(e.ax, e.ay));
 
     this.room.onMessage("harvest", (e: HarvestEvent) => {
       const view = this.resources.get(e.nodeId);
@@ -253,23 +330,60 @@ export class GameScene extends Phaser.Scene {
       this.floatText(view.x, view.y - 30, `+${e.amount} ${RESOURCE_LABEL[e.resource]}`, e.by === this.room.sessionId);
     });
 
+    this.room.onMessage("monsterHit", (e: MonsterHitEvent) => {
+      const view = this.monsters.get(e.id);
+      if (!view) return;
+      view.hit();
+      this.floatText(view.x, view.y - 22, `-${e.damage}`, e.by === this.room.sessionId, "#ff6b6b");
+    });
+
+    this.room.onMessage("monsterAttack", (e: MonsterAttackEvent) => this.monsters.get(e.id)?.attack(e.x, e.y));
+
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
   }
 
-  // ───────────────────────── 채집 ─────────────────────────
+  // ───────────────────────── 공격 / 채집 ─────────────────────────
 
-  private tryAttack() {
+  /**
+   * 공격. aim 이 없으면 (키보드/모바일) 사거리 안 몬스터 → 자원 → 바라보는 방향 순으로 자동 조준.
+   * 실제 판정은 서버가 한다.
+   */
+  private tryAttack(aim?: Vec2) {
+    if (!this.canAct || !this.localView) return;
     const now = performance.now();
     if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS) return;
     this.lastAttackAt = now;
 
-    // 근처 자원이 있으면 그쪽을 바라보고 휘두름 (판정은 서버가 함)
-    const target = this.findHarvestTarget();
-    if (target && this.localView) {
-      this.localView.setFacing(target.x - this.localView.container.x, target.y - this.localView.container.y);
+    if (!aim) {
+      const me = this.localView.container;
+      const target = this.findMonsterTarget() ?? this.findHarvestTarget();
+      if (target) {
+        const dx = target.x - me.x;
+        const dy = target.y - me.y;
+        const d = Math.hypot(dx, dy) || 1;
+        aim = { x: dx / d, y: dy / d };
+      } else {
+        aim = { x: this.localView.facing.x, y: this.localView.facing.y };
+      }
     }
-    this.localView?.swing();
-    this.room.send("attack");
+
+    this.localView.swing(aim.x, aim.y);
+    this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
+  }
+
+  private findMonsterTarget(): MonsterView | undefined {
+    if (!this.prediction) return;
+    const me = this.prediction.position;
+    let best: MonsterView | undefined;
+    let bestDist = Infinity;
+    this.monsters.forEach((m) => {
+      const d = Math.hypot(m.x - me.x, m.y - me.y);
+      if (d <= PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH && d < bestDist) {
+        bestDist = d;
+        best = m;
+      }
+    });
+    return best;
   }
 
   /** 서버와 같은 규칙으로 사거리 안 가장 가까운 자원 */
@@ -290,16 +404,38 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateHighlight() {
-    const target = this.buildMode ? undefined : this.findHarvestTarget();
+    const target = this.buildMode || !this.canAct ? undefined : this.findHarvestTarget();
     if (target === this.highlighted) return;
     this.highlighted?.setHighlight(false);
     target?.setHighlight(true);
     this.highlighted = target;
   }
 
+  // ───────────────────────── 밤 ─────────────────────────
+
+  private updateNight(time: number) {
+    const s = this.room.state;
+    const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
+    if (darkness <= 0.01) {
+      this.night.update(0, [], time);
+      return;
+    }
+    const lights: Light[] = [];
+    this.buildings.forEach((b) => {
+      if (b.kind === "campfire") lights.push({ x: b.cx, y: b.cy, radius: CAMPFIRE_LIGHT_RADIUS, flicker: true });
+    });
+    this.players.forEach((p) => {
+      const c = p.container;
+      if (!p.isGhost) lights.push({ x: c.x, y: c.y, radius: PLAYER_LIGHT_RADIUS });
+      else if (p.isLocal) lights.push({ x: c.x, y: c.y, radius: PLAYER_LIGHT_RADIUS * 0.6 });
+    });
+    this.night.update(darkness, lights, time);
+  }
+
   // ───────────────────────── 건설 ─────────────────────────
 
   private setBuildMode(on: boolean) {
+    if (on && !this.canAct) return;
     this.buildMode = on;
     this.touchTarget = undefined;
     this.controls.setBuildMode(on, this.selectedKind);
@@ -327,13 +463,14 @@ export class GameScene extends Phaser.Scene {
     return validatePlacement(this.selectedKind, tile.tx, tile.ty, {
       isOccupied: (x, y) => this.solidTiles.has(`${x},${y}`),
       resources: state.resources.values(),
-      players: state.players.values(),
+      players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: { wood: state.wood, stone: state.stone },
     });
   }
 
   private tryPlace() {
+    if (!this.canAct) return;
     const tile = this.getTargetTile();
     if (!tile) return;
     const error = this.validate(tile);
@@ -392,17 +529,17 @@ export class GameScene extends Phaser.Scene {
     return { tx: Math.floor(x / TILE_SIZE), ty: Math.floor(y / TILE_SIZE) };
   }
 
-  private floatText(x: number, y: number, text: string, mine: boolean) {
+  private floatText(x: number, y: number, text: string, mine: boolean, color?: string) {
     const t = this.add
       .text(x, y, text, {
         fontSize: mine ? "15px" : "12px",
         fontStyle: "bold",
-        color: mine ? "#ffe066" : "#ffffff",
+        color: color ?? (mine ? "#ffe066" : "#ffffff"),
         stroke: "#000000",
         strokeThickness: 3,
       })
       .setOrigin(0.5)
-      .setDepth(50);
+      .setDepth(960); // 밤에도 보이게 어둠 위
     this.tweens.add({ targets: t, y: y - 28, alpha: 0, duration: 800, ease: "Cubic.Out", onComplete: () => t.destroy() });
   }
 

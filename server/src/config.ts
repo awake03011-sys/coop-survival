@@ -1,0 +1,21 @@
+import { DAY_MS, NIGHT_MS } from "../../shared/src/constants";
+
+/**
+ * 환경변수로 바꿀 수 있는 설정 (주로 테스트용).
+ * 예) DAY_SECONDS=10 NIGHT_SECONDS=60 npm run dev
+ */
+function num(name: string, fallback: number) {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
+export const config = {
+  dayMs: num("DAY_SECONDS", DAY_MS / 1000) * 1000,
+  nightMs: num("NIGHT_SECONDS", NIGHT_MS / 1000) * 1000,
+  /** 시작 시 창고 자원 (기본 0) */
+  startResources: num("START_RESOURCES", 0),
+  /** 시작 일차 (기본 1, 몬스터 웨이브 테스트용) */
+  startDay: num("START_DAY", 1),
+  /** 테스트용 치트 메시지 허용 (낮/밤 건너뛰기, 스스로 쓰러지기). 배포 환경에서는 켜지 마세요. */
+  debugCommands: process.env.DEBUG_COMMANDS === "1",
+};

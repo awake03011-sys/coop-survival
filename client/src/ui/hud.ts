@@ -1,25 +1,84 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { MAX_PLAYERS } from "../../../shared/src/constants";
+import { MAX_PLAYERS, PLAYER_MAX_HP } from "../../../shared/src/constants";
+
+const $id = (id: string) => document.getElementById(id)!;
 
 export function setupHud(room: Room) {
-  const hud = document.getElementById("hud")!;
-  const codeEl = document.getElementById("room-code")!;
-  const countEl = document.getElementById("player-count")!;
-  const copyBtn = document.getElementById("copy-link") as HTMLButtonElement;
-  const woodEl = document.getElementById("stock-wood")!;
-  const stoneEl = document.getElementById("stock-stone")!;
+  const hud = $id("hud");
+  const countEl = $id("player-count");
+  const copyBtn = $id("copy-link") as HTMLButtonElement;
 
   hud.hidden = false;
-  codeEl.textContent = room.roomId;
+  $id("hp").hidden = false;
+  $id("room-code").textContent = room.roomId;
 
   const $ = getStateCallbacks(room);
-  const updateCount = () => (countEl.textContent = `${room.state.players.size}/${MAX_PLAYERS}`);
-  $(room.state).players.onAdd(updateCount);
-  $(room.state).players.onRemove(updateCount);
+  const state = room.state;
+
+  // ── 인원 ──
+  const updateCount = () => (countEl.textContent = `${state.players.size}/${MAX_PLAYERS}`);
+  $(state).players.onAdd(updateCount);
+  $(state).players.onRemove(updateCount);
   updateCount();
 
-  $(room.state).listen("wood", (v: number, prev: number) => setStock(woodEl, v, prev));
-  $(room.state).listen("stone", (v: number, prev: number) => setStock(stoneEl, v, prev));
+  // ── 창고 ──
+  $(state).listen("wood", (v: number, prev: number) => setStock($id("stock-wood"), v, prev));
+  $(state).listen("stone", (v: number, prev: number) => setStock($id("stock-stone"), v, prev));
+
+  // ── 낮/밤 ──
+  const updatePhase = () => {
+    const night = state.phase === "night";
+    $id("phase-label").textContent = `${night ? "🌙" : "☀️"} ${state.day}일차 ${night ? "밤" : "낮"}`;
+    const sec = Math.ceil(state.phaseLeft / 1000);
+    $id("phase-time").textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    hud.classList.toggle("night", night);
+  };
+  $(state).listen("phaseLeft", updatePhase);
+  $(state).listen("day", updatePhase);
+  $(state).listen("phase", (phase: string, prev: string | undefined) => {
+    updatePhase();
+    if (prev === undefined || state.gameOver) return;
+    if (phase === "night") announce(`🌙 ${state.day}일차 밤`, "몬스터가 몰려옵니다! 모닥불 근처로 모이세요");
+    else announce(`☀️ ${state.day}일차 아침`, "살아남았어요! 몬스터가 사라졌어요");
+  });
+
+  const monsterEl = $id("monster-count");
+  const updateMonsters = () => {
+    const n = state.monsters.size;
+    monsterEl.hidden = n === 0;
+    monsterEl.textContent = `👹 ${n}`;
+  };
+  $(state).monsters.onAdd(updateMonsters);
+  $(state).monsters.onRemove(updateMonsters);
+
+  // ── 내 체력 / 유령 ──
+  $(state).players.onAdd((player: any, sessionId: string) => {
+    if (sessionId !== room.sessionId) return;
+    $(player).listen("hp", (hp: number, prev: number | undefined) => {
+      setHp(hp);
+      if (prev !== undefined && hp < prev) hurtFlash();
+    });
+    $(player).listen("dead", (dead: boolean) => {
+      $id("ghost-banner").hidden = !dead || state.gameOver;
+    });
+  });
+
+  // ── 게임 오버 ──
+  const updateGameOver = () => {
+    const over = state.gameOver;
+    $id("gameover").hidden = !over;
+    if (!over) return;
+    $id("ghost-banner").hidden = true;
+    $id("announce").hidden = true;
+    $id("gameover-day").textContent = `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+    $id("gameover-survived").textContent = String(state.survivedDays);
+    $id("gameover-restart").textContent = `${state.restartIn}초 뒤 새 판이 시작돼요`;
+  };
+  $(state).listen("gameOver", (over: boolean, prev: boolean | undefined) => {
+    updateGameOver();
+    if (!over && prev) announce("새 판 시작!", "1일차 낮");
+  });
+  $(state).listen("restartIn", updateGameOver);
 
   copyBtn.addEventListener("click", async () => {
     const url = `${window.location.origin}${window.location.pathname}?room=${room.roomId}`;
@@ -30,6 +89,34 @@ export function setupHud(room: Room) {
       window.prompt("이 링크를 친구에게 보내세요", url);
     }
   });
+}
+
+function setHp(hp: number) {
+  const ratio = hp / PLAYER_MAX_HP;
+  const fill = $id("hp-fill");
+  fill.style.width = `${ratio * 100}%`;
+  fill.style.backgroundColor = ratio > 0.5 ? "#4cd964" : ratio > 0.25 ? "#ffcc00" : "#ff3b30";
+  $id("hp-text").textContent = String(hp);
+}
+
+let hurtTimer: number | undefined;
+function hurtFlash() {
+  const el = $id("hurt-vignette");
+  el.classList.add("on");
+  window.clearTimeout(hurtTimer);
+  hurtTimer = window.setTimeout(() => el.classList.remove("on"), 120);
+}
+
+function announce(title: string, sub: string) {
+  const el = $id("announce");
+  el.innerHTML = "";
+  el.append(title);
+  const small = document.createElement("small");
+  small.textContent = sub;
+  el.append(small);
+  el.hidden = true;
+  void el.offsetWidth; // 애니메이션 재시작
+  el.hidden = false;
 }
 
 function setStock(el: HTMLElement, value: number, prev: number | undefined) {
@@ -49,7 +136,7 @@ function flash(btn: HTMLButtonElement, text: string) {
 
 let toastTimer: number | undefined;
 export function showToast(message: string) {
-  const el = document.getElementById("toast")!;
+  const el = $id("toast");
   el.textContent = message;
   el.hidden = false;
   window.clearTimeout(toastTimer);

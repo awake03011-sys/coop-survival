@@ -8,6 +8,9 @@ export class Player extends Schema {
   @type("string") name = "";
   /** 서버가 마지막으로 처리한 입력 번호 (클라이언트 예측 보정용) */
   @type("uint32") lastSeq = 0;
+  @type("uint8") hp = 100;
+  /** 쓰러져서 유령 상태 */
+  @type("boolean") dead = false;
 }
 
 export class ResourceNode extends Schema {
@@ -22,6 +25,17 @@ export class Building extends Schema {
   @type("string") kind = "wood_wall";
   @type("uint16") tx = 0;
   @type("uint16") ty = 0;
+  @type("uint16") hp = 0;
+  @type("uint16") maxHp = 0;
+}
+
+export class Monster extends Schema {
+  @type("string") kind = "zombie";
+  /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수) */
+  @type("int16") x = 0;
+  @type("int16") y = 0;
+  @type("uint16") hp = 0;
+  @type("uint16") maxHp = 0;
 }
 
 export class GameState extends Schema {
@@ -30,7 +44,20 @@ export class GameState extends Schema {
   /** 팀 공용 창고 */
   @type("uint32") wood = 0;
   @type("uint32") stone = 0;
+
+  /** 낮/밤 */
+  @type("uint16") day = 1;
+  @type("string") phase = "day";
+  @type("uint32") phaseLeft = 0; // ms
+  @type("uint32") phaseDuration = 0; // ms
+
+  /** 전멸 */
+  @type("boolean") gameOver = false;
+  @type("uint16") survivedDays = 0;
+  @type("uint8") restartIn = 0; // s
+
   @type({ map: Player }) players = new MapSchema<Player>();
   @type({ map: ResourceNode }) resources = new MapSchema<ResourceNode>();
   @type({ map: Building }) buildings = new MapSchema<Building>();
+  @type({ map: Monster }) monsters = new MapSchema<Monster>();
 }

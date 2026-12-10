@@ -1,37 +1,43 @@
 import Phaser from "phaser";
-import { PLAYER_RADIUS } from "../../../shared/src/constants";
-import { INTERPOLATION_DELAY_MS, PLAYER_COLORS } from "../config";
-
-type Snapshot = { t: number; x: number; y: number };
-
-const MAX_SNAPSHOTS = 30;
+import { PLAYER_MAX_HP, PLAYER_RADIUS } from "../../../shared/src/constants";
+import { PLAYER_COLORS } from "../config";
+import { Interpolator } from "../net/Interpolator";
+import { HealthBar } from "./HealthBar";
 
 /**
  * 플레이어 한 명의 화면 표시.
- * - 다른 플레이어: 서버 위치를 스냅샷으로 쌓아두고 약간 과거 시점을 보간해서 그림
+ * - 다른 플레이어: 서버 위치를 보간해서 그림
  * - 내 플레이어: 예측 위치를 GameScene 이 직접 넣어줌 (setDisplayPosition)
  */
 export class PlayerView {
   readonly container: Phaser.GameObjects.Container;
+  private body: Phaser.GameObjects.Arc;
   private eye: Phaser.GameObjects.Arc;
-  private snapshots: Snapshot[] = [];
+  private label: Phaser.GameObjects.Text;
+  private bar: HealthBar;
+  private interp: Interpolator;
   readonly facing = new Phaser.Math.Vector2(0, 1);
+  private ghost = false;
+  private readonly fillColor: number;
 
   constructor(
     private scene: Phaser.Scene,
     x: number,
     y: number,
     color: number,
-    name: string,
+    private name: string,
     readonly isLocal: boolean,
   ) {
     const fill = PLAYER_COLORS[color % PLAYER_COLORS.length];
+    this.fillColor = fill;
 
     const shadow = scene.add.ellipse(0, PLAYER_RADIUS - 2, PLAYER_RADIUS * 1.8, PLAYER_RADIUS * 0.7, 0x000000, 0.25);
-    const body = scene.add.circle(0, 0, PLAYER_RADIUS, fill).setStrokeStyle(3, isLocal ? 0xffffff : 0x222222);
+    this.body = scene.add.circle(0, 0, PLAYER_RADIUS, fill).setStrokeStyle(3, isLocal ? 0xffffff : 0x222222);
     this.eye = scene.add.circle(0, PLAYER_RADIUS * 0.5, 4, 0xffffff).setStrokeStyle(1.5, 0x222222);
-    const label = scene.add
-      .text(0, -PLAYER_RADIUS - 6, isLocal ? `${name} (나)` : name, {
+    this.bar = new HealthBar(scene, 0, -PLAYER_RADIUS - 6, 28);
+    this.bar.set(1);
+    this.label = scene.add
+      .text(0, -PLAYER_RADIUS - 11, isLocal ? `${name} (나)` : name, {
         fontSize: "12px",
         fontFamily: "sans-serif",
         color: "#ffffff",
@@ -40,22 +46,21 @@ export class PlayerView {
       })
       .setOrigin(0.5, 1);
 
-    this.container = scene.add.container(x, y, [shadow, body, this.eye, label]);
-    this.pushSnapshot(x, y);
+    this.container = scene.add.container(x, y, [shadow, this.body, this.eye, ...this.bar.objects, this.label]);
+    this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
 
   /** 서버에서 새 위치가 도착했을 때 호출 (원격 플레이어용) */
   pushSnapshot(x: number, y: number) {
-    this.snapshots.push({ t: performance.now(), x, y });
-    if (this.snapshots.length > MAX_SNAPSHOTS) this.snapshots.shift();
+    this.interp.push(x, y);
   }
 
   /** 원격 플레이어: 스냅샷 보간 */
   updateRemote() {
     const prevX = this.container.x;
     const prevY = this.container.y;
-    const pos = this.sample(performance.now() - INTERPOLATION_DELAY_MS);
+    const pos = this.interp.sample();
     this.container.setPosition(pos.x, pos.y);
     this.updateDepth();
     const dx = pos.x - prevX;
@@ -75,8 +80,37 @@ export class PlayerView {
     this.eye.setPosition(this.facing.x * PLAYER_RADIUS * 0.55, this.facing.y * PLAYER_RADIUS * 0.55);
   }
 
-  /** 공격 모션: 바라보는 방향으로 호 이펙트 */
-  swing() {
+  setHp(hp: number, prevHp?: number) {
+    this.bar.set(hp / PLAYER_MAX_HP, !this.ghost);
+    if (prevHp !== undefined && hp < prevHp && !this.ghost) {
+      // 맞으면 빨갛게 번쩍
+      this.body.setFillStyle(0xffffff);
+      this.scene.time.delayedCall(80, () => this.body.setFillStyle(this.fillColor));
+    }
+  }
+
+  /** 유령 상태: 반투명, 장애물 통과 */
+  setGhost(ghost: boolean) {
+    this.ghost = ghost;
+    if (ghost) {
+      this.container.setAlpha(0.45);
+      this.body.setStrokeStyle(2, 0xffffff, 0.6);
+      this.label.setText(`👻 ${this.name}${this.isLocal ? " (나)" : ""}`);
+      this.bar.set(0, false);
+    } else {
+      this.container.setAlpha(1);
+      this.body.setStrokeStyle(3, this.isLocal ? 0xffffff : 0x222222);
+      this.label.setText(this.isLocal ? `${this.name} (나)` : this.name);
+    }
+  }
+
+  get isGhost() {
+    return this.ghost;
+  }
+
+  /** 공격 모션: (ax, ay) 방향으로 호 이펙트 */
+  swing(ax = this.facing.x, ay = this.facing.y) {
+    if (ax !== 0 || ay !== 0) this.setFacing(ax, ay);
     const angle = Math.atan2(this.facing.y, this.facing.x);
     const fx = this.scene.add
       .image(this.container.x + this.facing.x * 14, this.container.y + this.facing.y * 14, "swing")
@@ -98,23 +132,6 @@ export class PlayerView {
   }
 
   private updateDepth() {
-    this.container.setDepth(10 + this.container.y / 10000 + 0.00001);
-  }
-
-  private sample(renderTime: number): { x: number; y: number } {
-    const s = this.snapshots;
-    if (s.length === 1 || renderTime <= s[0].t) return s[0];
-
-    for (let i = s.length - 1; i > 0; i--) {
-      const a = s[i - 1];
-      const b = s[i];
-      if (renderTime >= a.t && renderTime <= b.t) {
-        if (i > 2) s.splice(0, i - 2); // 오래된 스냅샷 정리
-        const span = b.t - a.t || 1;
-        const alpha = (renderTime - a.t) / span;
-        return { x: a.x + (b.x - a.x) * alpha, y: a.y + (b.y - a.y) * alpha };
-      }
-    }
-    return s[s.length - 1];
+    this.container.setDepth(this.ghost ? 800 : 10 + this.container.y / 10000 + 0.00001);
   }
 }

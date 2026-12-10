@@ -1,21 +1,30 @@
 import { Client, Room, matchMaker } from "@colyseus/core";
 import {
+  ATTACK_ARC_COS,
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
   BUILDINGS,
+  DAY_REGEN_PER_SEC,
   isBuildingKind,
   MAP_SIZE,
   MAX_PLAYERS,
+  PLAYER_DAMAGE,
+  PLAYER_MAX_HP,
   PLAYER_RADIUS,
   RESOURCES,
   ResourceKind,
+  RESTART_DELAY_MS,
   TICK_DT,
   TICK_MS,
   TILE_SIZE,
 } from "../../../shared/src/constants";
-import type { HarvestEvent } from "../../../shared/src/messages";
-import { CollisionWorld, clampInput, moveStep } from "../../../shared/src/movement";
+import type { HarvestEvent, SwingEvent } from "../../../shared/src/messages";
+import { CollisionWorld, clampInput, moveCircle, moveStep } from "../../../shared/src/movement";
 import { validatePlacement } from "../../../shared/src/placement";
+import { SpatialGrid } from "../../../shared/src/spatial";
+import { config } from "../config";
+import { FlowField } from "../game/FlowField";
+import { MonsterSystem } from "../game/MonsterSystem";
 import { Building, GameState, Player, ResourceNode } from "./schema";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
@@ -28,7 +37,8 @@ const MAX_QUEUED_INPUTS = 10;
 const SPAWN_CLEAR_RADIUS = 120;
 
 type QueuedInput = { seq: number; x: number; y: number };
-type PlayerRuntime = { queue: QueuedInput[]; lastQueuedSeq: number; lastAttackAt: number };
+type PlayerRuntime = { queue: QueuedInput[]; lastQueuedSeq: number; lastAttackAt: number; regen: number };
+type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
 export class GameRoom extends Room<GameState> {
   maxClients = MAX_PLAYERS;
@@ -39,16 +49,31 @@ export class GameRoom extends Room<GameState> {
   private occupancy = new Map<string, string>();
   /** 죽은 자원 노드의 재생 시각 */
   private respawnAt = new Map<string, number>();
+  /** 자원 위치 색인 (충돌 검사 최적화) */
+  private resourceGrid = new SpatialGrid<ResourceEntry>(TILE_SIZE * 4);
+  private resourceEntries: ResourceEntry[] = [];
   private nextBuildingId = 1;
+  private nextResourceId = 1;
+  private restartTimer = 0;
 
   private world: CollisionWorld = {
     isSolidTile: (tx, ty) => this.occupancy.has(`${tx},${ty}`),
-    forEachObstacle: (cb) => {
-      this.state.resources.forEach((n) => {
-        if (n.alive) cb(n.x, n.y, RESOURCES[n.kind as ResourceKind].radius);
+    forEachObstacleNear: (x, y, range, cb) => {
+      this.resourceGrid.query(x, y, range, (e) => {
+        if (e.node.alive) cb(e.x, e.y, e.r);
       });
     },
   };
+
+  private monsters = new MonsterSystem({
+    state: this.state,
+    world: this.world,
+    blockedCells: () => this.blockedCells(),
+    buildingIdAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`),
+    damageBuilding: (id, amount) => this.damageBuilding(id, amount),
+    damagePlayer: (id, amount) => this.damagePlayer(id, amount),
+    broadcast: (type, message) => this.broadcast(type, message),
+  });
 
   async onCreate() {
     // 친구 초대용 짧은 방 코드 (예: ABCD) 를 roomId 로 사용
@@ -56,14 +81,18 @@ export class GameRoom extends Room<GameState> {
 
     this.state.mapWidth = MAP_SIZE;
     this.state.mapHeight = MAP_SIZE;
-    this.generateResources();
+    this.newGame();
 
     this.setPatchRate(TICK_MS);
     this.setSimulationInterval(() => this.update(), TICK_MS);
 
     this.onMessage("input", (client, msg: unknown) => this.handleInput(client, msg));
-    this.onMessage("attack", (client) => this.handleAttack(client));
+    this.onMessage("attack", (client, msg: unknown) => this.handleAttack(client, msg));
     this.onMessage("build", (client, msg: unknown) => this.handleBuild(client, msg));
+    if (config.debugCommands) {
+      this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
+      console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
+    }
 
     console.log(`[room ${this.roomId}] created`);
   }
@@ -72,18 +101,22 @@ export class GameRoom extends Room<GameState> {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = `P${player.color + 1}`;
+    player.hp = PLAYER_MAX_HP;
     const spawn = this.findSpawnPoint();
     player.x = spawn.x;
     player.y = spawn.y;
 
     this.state.players.set(client.sessionId, player);
-    this.runtime.set(client.sessionId, { queue: [], lastQueuedSeq: 0, lastAttackAt: 0 });
+    this.runtime.set(client.sessionId, { queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0 });
+    this.monsters.markDirty();
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
+    this.monsters.markDirty();
+    this.checkGameOver();
     console.log(`[room ${this.roomId}] ${client.sessionId} left`);
   }
 
@@ -94,21 +127,54 @@ export class GameRoom extends Room<GameState> {
   // ───────────────────────── 시뮬레이션 ─────────────────────────
 
   private update() {
+    const now = Date.now();
+
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     this.state.players.forEach((player, sessionId) => {
       const rt = this.runtime.get(sessionId);
       if (!rt) return;
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world);
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead);
         player.x = next.x;
         player.y = next.y;
         player.lastSeq = input.seq;
       }
     });
 
-    // 2) 자원 재생
-    const now = Date.now();
+    // 2) 전멸 → 잠시 뒤 새 판
+    if (this.state.gameOver) {
+      this.restartTimer -= TICK_MS;
+      this.state.restartIn = Math.max(0, Math.ceil(this.restartTimer / 1000));
+      if (this.restartTimer <= 0) this.newGame();
+      return;
+    }
+
+    // 3) 낮/밤
+    this.state.phaseLeft = Math.max(0, this.state.phaseLeft - TICK_MS);
+    if (this.state.phaseLeft === 0) {
+      if (this.state.phase === "day") this.startNight();
+      else this.startDay(this.state.day + 1);
+    }
+
+    // 4) 몬스터
+    this.monsters.update(TICK_MS, now);
+
+    // 5) 낮 체력 회복
+    if (this.state.phase === "day") {
+      this.state.players.forEach((p, id) => {
+        const rt = this.runtime.get(id);
+        if (!rt || p.dead || p.hp >= PLAYER_MAX_HP) return;
+        rt.regen += DAY_REGEN_PER_SEC * TICK_DT;
+        if (rt.regen >= 1) {
+          const add = Math.floor(rt.regen);
+          rt.regen -= add;
+          p.hp = Math.min(PLAYER_MAX_HP, p.hp + add);
+        }
+      });
+    }
+
+    // 6) 자원 재생
     this.respawnAt.forEach((at, id) => {
       if (now < at) return;
       const node = this.state.resources.get(id);
@@ -119,6 +185,9 @@ export class GameRoom extends Room<GameState> {
       this.state.players.forEach((p) => {
         if (Math.hypot(p.x - node.x, p.y - node.y) < def.radius + PLAYER_RADIUS + 2) blocked = true;
       });
+      this.monsters.forEachNear(node.x, node.y, 48, (_id, m) => {
+        if (Math.hypot(m.x - node.x, m.y - node.y) < def.radius + m.radius + 2) blocked = true;
+      });
       if (blocked) {
         this.respawnAt.set(id, now + 2000); // 누가 서 있으면 잠시 뒤 다시 시도
         return;
@@ -126,7 +195,101 @@ export class GameRoom extends Room<GameState> {
       node.hp = def.hp;
       node.alive = true;
       this.respawnAt.delete(id);
+      this.monsters.markDirty();
     });
+  }
+
+  private startNight() {
+    this.state.phase = "night";
+    this.state.phaseDuration = config.nightMs;
+    this.state.phaseLeft = config.nightMs;
+    const wave = this.monsters.startWave(this.state.day, this.state.players.size);
+    console.log(`[room ${this.roomId}] day ${this.state.day} night: ${wave.count} monsters`);
+  }
+
+  private startDay(day: number) {
+    this.state.day = day;
+    this.state.phase = "day";
+    this.state.phaseDuration = config.dayMs;
+    this.state.phaseLeft = config.dayMs;
+    // 아침: 몬스터는 사라지고, 쓰러진 플레이어는 부활
+    this.monsters.clearAll();
+    this.state.players.forEach((p) => {
+      if (!p.dead) return;
+      p.dead = false;
+      p.hp = PLAYER_MAX_HP;
+      const safe = moveCircle(p.x, p.y, 0, 0, PLAYER_RADIUS, this.world);
+      p.x = safe.x;
+      p.y = safe.y;
+    });
+  }
+
+  /** 새 판: 맵/건물/자원/몬스터 초기화 */
+  private newGame() {
+    this.monsters.clearAll();
+    for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
+    this.occupancy.clear();
+    for (const id of [...this.state.resources.keys()]) this.state.resources.delete(id);
+    this.respawnAt.clear();
+    this.generateResources();
+
+    this.state.wood = config.startResources;
+    this.state.stone = config.startResources;
+    this.state.gameOver = false;
+    this.state.restartIn = 0;
+    this.startDay(config.startDay);
+
+    this.state.players.forEach((p) => {
+      const spawn = this.findSpawnPoint();
+      p.x = spawn.x;
+      p.y = spawn.y;
+      p.hp = PLAYER_MAX_HP;
+      p.dead = false;
+    });
+    this.monsters.markDirty();
+  }
+
+  private checkGameOver() {
+    if (this.state.gameOver || this.state.players.size === 0) return;
+    let anyAlive = false;
+    this.state.players.forEach((p) => {
+      if (!p.dead) anyAlive = true;
+    });
+    if (anyAlive) return;
+
+    this.state.gameOver = true;
+    this.state.survivedDays = this.state.day - 1;
+    this.restartTimer = RESTART_DELAY_MS;
+    this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
+    console.log(`[room ${this.roomId}] game over on day ${this.state.day}`);
+  }
+
+  private damagePlayer(sessionId: string, amount: number) {
+    const p = this.state.players.get(sessionId);
+    if (!p || p.dead || this.state.gameOver) return;
+    p.hp = Math.max(0, p.hp - amount);
+    if (p.hp === 0) {
+      p.dead = true;
+      this.monsters.markDirty();
+      this.checkGameOver();
+    }
+  }
+
+  private damageBuilding(id: string, amount: number) {
+    const b = this.state.buildings.get(id);
+    if (!b) return;
+    b.hp = Math.max(0, b.hp - amount);
+    if (b.hp === 0) {
+      this.state.buildings.delete(id);
+      this.occupancy.delete(`${b.tx},${b.ty}`);
+    }
+    this.monsters.markDirty();
+  }
+
+  private *blockedCells(): Iterable<number> {
+    for (const e of this.resourceEntries) {
+      if (e.node.alive) yield FlowField.index(Math.floor(e.x / TILE_SIZE), Math.floor(e.y / TILE_SIZE));
+    }
   }
 
   // ───────────────────────── 메시지 처리 ─────────────────────────
@@ -143,32 +306,60 @@ export class GameRoom extends Room<GameState> {
     if (rt.queue.length > MAX_QUEUED_INPUTS) rt.queue.shift(); // 과도한 입력(스피드핵) 방지
   }
 
-  private handleAttack(client: Client) {
+  /** 공격: 조준 방향 부채꼴 안의 몬스터를 모두 때리고, 없으면 자원 채집 */
+  private handleAttack(client: Client, msg: unknown) {
     const rt = this.runtime.get(client.sessionId);
     const player = this.state.players.get(client.sessionId);
-    if (!rt || !player) return;
+    if (!rt || !player || player.dead || this.state.gameOver) return;
 
     const now = Date.now();
     if (now - rt.lastAttackAt < ATTACK_COOLDOWN_MS * 0.8) return; // 네트워크 지터 감안
     rt.lastAttackAt = now;
 
-    this.broadcast("swing", { id: client.sessionId }, { except: client });
+    const raw = (typeof msg === "object" && msg !== null ? msg : {}) as Record<string, unknown>;
+    const aim = clampInput(Number(raw.ax), Number(raw.ay));
+    const aimLen = Math.hypot(aim.x, aim.y);
+    const hasAim = aimLen > 0.1;
+    if (hasAim) {
+      aim.x /= aimLen;
+      aim.y /= aimLen;
+    }
 
-    // 사거리 안에서 가장 가까운 살아있는 자원
-    let target: { id: string; node: ResourceNode } | null = null;
+    const swing: SwingEvent = { id: client.sessionId, ax: aim.x, ay: aim.y };
+    this.broadcast("swing", swing, { except: client });
+
+    // 1) 몬스터
+    const hits: { id: string; dx: number; dy: number }[] = [];
+    this.monsters.forEachNear(player.x, player.y, PLAYER_RADIUS + 20 + ATTACK_REACH, (id, m) => {
+      const dx = m.x - player.x;
+      const dy = m.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > PLAYER_RADIUS + m.radius + ATTACK_REACH) return;
+      const close = d < PLAYER_RADIUS + m.radius + 2;
+      if (hasAim && !close && (dx * aim.x + dy * aim.y) / (d || 1) < ATTACK_ARC_COS) return;
+      hits.push({ id, dx: dx / (d || 1), dy: dy / (d || 1) });
+    });
+    if (hits.length > 0) {
+      for (const h of hits) this.monsters.damage(h.id, PLAYER_DAMAGE, client.sessionId, h.dx, h.dy);
+      return;
+    }
+
+    // 2) 자원: 사거리 안(조준 방향 앞쪽) 가장 가까운 것
+    let target: ResourceEntry | undefined;
     let bestDist = Infinity;
-    this.state.resources.forEach((node, id) => {
-      if (!node.alive) return;
-      const def = RESOURCES[node.kind as ResourceKind];
-      const d = Math.hypot(node.x - player.x, node.y - player.y);
-      if (d <= PLAYER_RADIUS + def.radius + ATTACK_REACH && d < bestDist) {
-        bestDist = d;
-        target = { id, node };
-      }
+    this.resourceGrid.query(player.x, player.y, PLAYER_RADIUS + 20 + ATTACK_REACH, (e) => {
+      if (!e.node.alive) return;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > PLAYER_RADIUS + e.r + ATTACK_REACH || d >= bestDist) return;
+      if (hasAim && (dx * aim.x + dy * aim.y) / (d || 1) < 0) return;
+      bestDist = d;
+      target = e;
     });
     if (!target) return;
 
-    const { id, node } = target as { id: string; node: ResourceNode };
+    const { id, node } = target;
     const def = RESOURCES[node.kind as ResourceKind];
     node.hp = Math.max(0, node.hp - 1);
     this.state[def.gives] += def.perHit;
@@ -179,19 +370,27 @@ export class GameRoom extends Room<GameState> {
     if (node.hp === 0) {
       node.alive = false;
       this.respawnAt.set(id, now + def.respawnMs);
+      this.monsters.markDirty();
     }
+  }
+
+  /** 테스트용 (DEBUG_COMMANDS=1 일 때만) */
+  private handleDebug(client: Client, msg: unknown) {
+    const action = (msg as { action?: string } | null)?.action;
+    if (action === "skipPhase") this.state.phaseLeft = TICK_MS;
+    else if (action === "suicide") this.damagePlayer(client.sessionId, PLAYER_MAX_HP);
   }
 
   private handleBuild(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
-    if (!player || typeof msg !== "object" || msg === null) return;
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
     const { kind, tx, ty } = msg as Record<string, unknown>;
     if (!isBuildingKind(kind) || typeof tx !== "number" || typeof ty !== "number") return;
 
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
       resources: this.state.resources.values(),
-      players: this.state.players.values(),
+      players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: player,
       stock: { wood: this.state.wood, stone: this.state.stone },
     });
@@ -200,17 +399,20 @@ export class GameRoom extends Room<GameState> {
       return;
     }
 
-    const cost = BUILDINGS[kind].cost;
-    this.state.wood -= cost.wood ?? 0;
-    this.state.stone -= cost.stone ?? 0;
+    const def = BUILDINGS[kind];
+    this.state.wood -= def.cost.wood ?? 0;
+    this.state.stone -= def.cost.stone ?? 0;
 
     const building = new Building();
     building.kind = kind;
     building.tx = tx;
     building.ty = ty;
+    building.hp = def.maxHp;
+    building.maxHp = def.maxHp;
     const id = `b${this.nextBuildingId++}`;
     this.state.buildings.set(id, building);
     this.occupancy.set(`${tx},${ty}`, id);
+    this.monsters.markDirty();
   }
 
   // ───────────────────────── 맵 생성 ─────────────────────────
@@ -218,27 +420,34 @@ export class GameRoom extends Room<GameState> {
   /** 나무/돌을 랜덤 배치. 상태에 들어가므로 모든 클라이언트가 같은 맵을 본다. */
   private generateResources() {
     const center = MAP_SIZE / 2;
-    const margin = TILE_SIZE;
-    const placed: { x: number; y: number; r: number }[] = [];
-    let nextId = 1;
+    const margin = TILE_SIZE * 2; // 가장자리는 몬스터 스폰 공간으로 비움
+    this.resourceGrid.clear();
+    this.resourceEntries = [];
 
     for (const kind of Object.keys(RESOURCES) as ResourceKind[]) {
       const def = RESOURCES[kind];
       let made = 0;
       for (let attempt = 0; made < def.count && attempt < def.count * 50; attempt++) {
-        const x = margin + Math.random() * (MAP_SIZE - margin * 2);
-        const y = margin + Math.random() * (MAP_SIZE - margin * 2);
+        const x = Math.round(margin + Math.random() * (MAP_SIZE - margin * 2));
+        const y = Math.round(margin + Math.random() * (MAP_SIZE - margin * 2));
         if (Math.hypot(x - center, y - center) < SPAWN_CLEAR_RADIUS) continue;
         // 자원끼리 겹치지 않고 사이로 지나갈 틈을 둔다
-        if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < p.r + def.radius + PLAYER_RADIUS * 2 + 6)) continue;
+        const gap = (e: ResourceEntry) => Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6;
+        if (this.resourceEntries.some(gap)) continue;
+        // 한 칸에 자원 하나 (길찾기 격자와 맞추기 위해)
+        const tile = (e: { x: number; y: number }) => `${Math.floor(e.x / TILE_SIZE)},${Math.floor(e.y / TILE_SIZE)}`;
+        if (this.resourceEntries.some((e) => tile(e) === tile({ x, y }))) continue;
 
         const node = new ResourceNode();
         node.kind = kind;
-        node.x = Math.round(x);
-        node.y = Math.round(y);
+        node.x = x;
+        node.y = y;
         node.hp = def.hp;
-        this.state.resources.set(`r${nextId++}`, node);
-        placed.push({ x: node.x, y: node.y, r: def.radius });
+        const id = `r${this.nextResourceId++}`;
+        this.state.resources.set(id, node);
+        const entry = { id, node, x, y, r: def.radius };
+        this.resourceEntries.push(entry);
+        this.resourceGrid.insert(entry);
         made++;
       }
     }
@@ -277,3 +486,4 @@ export class GameRoom extends Room<GameState> {
     throw new Error("방 코드를 만들 수 없습니다");
   }
 }
+
