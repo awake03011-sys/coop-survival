@@ -6,6 +6,7 @@ import {
   BUILD_RANGE,
   BUILDING_KINDS,
   BuildingKind,
+  blocksMover,
   CAMPFIRE_LIGHT_RADIUS,
   MONSTERS,
   MonsterKind,
@@ -14,6 +15,7 @@ import {
   RESOURCE_LABEL,
   RESOURCES,
   ResourceKind,
+  refundFor,
   TICK_MS,
   TILE_SIZE,
 } from "../../../shared/src/constants";
@@ -37,7 +39,9 @@ import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
 import { ResourceView } from "./ResourceView";
 
-type KeyName = "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d" | "space" | "b" | "esc" | "one" | "two" | "three";
+type KeyName =
+  | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
+  | "space" | "b" | "esc" | "one" | "two" | "three" | "four";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
 
@@ -46,8 +50,8 @@ export class GameScene extends Phaser.Scene {
   private resources = new Map<string, ResourceView>();
   private buildings = new Map<string, BuildingView>();
   private monsters = new Map<string, MonsterView>();
-  /** "tx,ty" 가 있으면 통과 불가 */
-  private solidTiles = new Set<string>();
+  /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
+  private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
 
   private keys?: Keys;
   private joystick!: VirtualJoystick;
@@ -71,13 +75,18 @@ export class GameScene extends Phaser.Scene {
   private mouseTile?: Tile;
   private mouseActive = false;
   private touchTarget?: Tile;
+  /** 모바일 철거: 같은 건물을 3초 안에 한 번 더 탭하면 철거 */
+  private pendingDemolish?: { tile: Tile; until: number };
   private preview!: Phaser.GameObjects.Rectangle;
   private previewGhost!: Phaser.GameObjects.Image;
   private previewText!: Phaser.GameObjects.Text;
   private rangeCircle!: Phaser.GameObjects.Arc;
 
   private world: CollisionWorld = {
-    isSolidTile: (tx, ty) => this.solidTiles.has(`${tx},${ty}`),
+    isSolidTile: (tx, ty, mover) => {
+      const b = this.tileBuildings.get(`${tx},${ty}`);
+      return !!b && blocksMover(b.kind, mover);
+    },
     forEachObstacleNear: (x, y, range, cb) => {
       this.room.state.resources.forEach((n: any) => {
         if (!n.alive) return;
@@ -132,7 +141,10 @@ export class GameScene extends Phaser.Scene {
       if (!view.isLocal) view.updateRemote();
     });
     const now = performance.now();
-    this.monsters.forEach((m) => m.update(now));
+    const s = this.room.state;
+    const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
+    this.monsters.forEach((m) => m.update(now, darkness));
+    this.updateDoors();
 
     // ── 행동: Space / 모바일 버튼 / 마우스 왼쪽 버튼 누르고 있기 ──
     if (!this.buildMode && this.canAct) {
@@ -146,7 +158,7 @@ export class GameScene extends Phaser.Scene {
 
     this.updateHighlight();
     this.updateBuildPreview();
-    this.updateNight(time);
+    this.updateNight(time, darkness);
     this.controls.updateAffordable({ wood: this.room.state.wood, stone: this.room.state.stone });
   }
 
@@ -160,7 +172,7 @@ export class GameScene extends Phaser.Scene {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
           space: K.SPACE, b: K.B, esc: K.ESC,
-          one: K.ONE, two: K.TWO, three: K.THREE,
+          one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR,
         },
         true, // 스페이스로 페이지가 스크롤되지 않게
       ) as Keys;
@@ -170,7 +182,7 @@ export class GameScene extends Phaser.Scene {
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
       });
-      ([this.keys.one, this.keys.two, this.keys.three] as const).forEach((key, i) =>
+      ([this.keys.one, this.keys.two, this.keys.three, this.keys.four] as const).forEach((key, i) =>
         key.on("down", () => this.selectKind(BUILDING_KINDS[i])),
       );
     }
@@ -185,7 +197,10 @@ export class GameScene extends Phaser.Scene {
       },
     });
 
-    // 마우스: 건설 모드면 가리킨 칸에 미리보기/클릭 설치, 아니면 클릭한 방향으로 공격
+    // 우클릭은 철거에 쓰므로 브라우저 메뉴를 끈다
+    this.input.mouse?.disableContextMenu();
+
+    // 마우스: 건설 모드면 가리킨 칸에 미리보기/클릭 설치/우클릭 철거, 아니면 클릭한 방향으로 공격
     this.input.on("pointermove", (p: Phaser.Input.Pointer) => {
       if (p.wasTouch) return;
       this.mouseActive = true;
@@ -194,11 +209,16 @@ export class GameScene extends Phaser.Scene {
     this.input.on("pointerdown", (p: Phaser.Input.Pointer) => {
       if (p.wasTouch) {
         // 터치: 건설 모드에서 화면 오른쪽을 탭하면 그 칸을 설치 위치로 지정 (왼쪽은 조이스틱)
+        //       내 건물을 탭하면 철거 준비, 한 번 더 탭하면 철거
         this.mouseActive = false;
-        if (this.buildMode && p.x > this.scale.width / 2) this.touchTarget = this.worldToTile(p.worldX, p.worldY);
+        if (this.buildMode && p.x > this.scale.width / 2) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
         return;
       }
       this.mouseActive = true;
+      if (p.rightButtonDown()) {
+        if (this.buildMode) this.tryDemolish(this.worldToTile(p.worldX, p.worldY));
+        return;
+      }
       if (!p.leftButtonDown()) return;
       if (this.buildMode) {
         this.mouseTile = this.worldToTile(p.worldX, p.worldY);
@@ -291,14 +311,14 @@ export class GameScene extends Phaser.Scene {
     $(state).buildings.onAdd((b: any, id: string) => {
       const view = new BuildingView(this, b.kind, b.tx, b.ty);
       this.buildings.set(id, view);
-      this.solidTiles.add(`${b.tx},${b.ty}`);
+      this.tileBuildings.set(`${b.tx},${b.ty}`, { id, kind: b.kind, owner: b.owner });
       $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
     });
 
     $(state).buildings.onRemove((b: any, id: string) => {
       this.buildings.get(id)?.destroy();
       this.buildings.delete(id);
-      this.solidTiles.delete(`${b.tx},${b.ty}`);
+      this.tileBuildings.delete(`${b.tx},${b.ty}`);
     });
 
     $(state).monsters.onAdd((m: any, id: string) => {
@@ -413,16 +433,14 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────────────────── 밤 ─────────────────────────
 
-  private updateNight(time: number) {
-    const s = this.room.state;
-    const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
+  private updateNight(time: number, darkness: number) {
     if (darkness <= 0.01) {
       this.night.update(0, [], time);
       return;
     }
     const lights: Light[] = [];
     this.buildings.forEach((b) => {
-      if (b.kind === "campfire") lights.push({ x: b.cx, y: b.cy, radius: CAMPFIRE_LIGHT_RADIUS, flicker: true });
+      if (b.kind === "campfire") lights.push({ x: b.cx, y: b.cy, radius: CAMPFIRE_LIGHT_RADIUS, flicker: true, bright: true });
     });
     this.players.forEach((p) => {
       const c = p.container;
@@ -432,12 +450,80 @@ export class GameScene extends Phaser.Scene {
     this.night.update(darkness, lights, time);
   }
 
+  /** 문 위에 플레이어가 있으면 열린 모습 */
+  private updateDoors() {
+    this.buildings.forEach((b) => {
+      if (b.kind !== "door") return;
+      let open = false;
+      this.players.forEach((p) => {
+        const c = p.container;
+        if (Math.abs(c.x - b.cx) < TILE_SIZE / 2 + PLAYER_RADIUS && Math.abs(c.y - b.cy) < TILE_SIZE / 2 + PLAYER_RADIUS) open = true;
+      });
+      b.setOpen(open);
+    });
+  }
+
   // ───────────────────────── 건설 ─────────────────────────
+
+  /** 철거 가능하면 null, 아니면 이유 */
+  private demolishError(tile: Tile): string | null {
+    const b = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!b) return "철거할 건물이 없어요";
+    if (b.owner !== this.room.sessionId && this.room.state.players.has(b.owner)) return "다른 사람이 지은 건물이에요";
+    const me = this.prediction!.position;
+    const d = Math.hypot(me.x - (tile.tx + 0.5) * TILE_SIZE, me.y - (tile.ty + 0.5) * TILE_SIZE);
+    if (d > BUILD_RANGE) return "너무 멀어요";
+    return null;
+  }
+
+  private refundText(tile: Tile) {
+    const b = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!b) return "";
+    const r = refundFor(b.kind as BuildingKind);
+    const parts = [];
+    if (r.wood) parts.push(`${RESOURCE_LABEL.wood} +${r.wood}`);
+    if (r.stone) parts.push(`${RESOURCE_LABEL.stone} +${r.stone}`);
+    return parts.join(", ");
+  }
+
+  private tryDemolish(tile: Tile) {
+    if (!this.canAct || !this.prediction) return;
+    const error = this.demolishError(tile);
+    if (error) {
+      showToast(error);
+      return;
+    }
+    this.room.send("demolish", { tx: tile.tx, ty: tile.ty });
+    this.pendingDemolish = undefined;
+  }
+
+  /** 모바일 건설 모드 탭: 빈칸이면 설치 위치 지정, 내 건물이면 두 번 탭해서 철거 */
+  private onBuildTap(tile: Tile) {
+    const key = `${tile.tx},${tile.ty}`;
+    if (!this.tileBuildings.has(key)) {
+      this.touchTarget = tile;
+      this.pendingDemolish = undefined;
+      return;
+    }
+    const p = this.pendingDemolish;
+    if (p && p.tile.tx === tile.tx && p.tile.ty === tile.ty && performance.now() < p.until) {
+      this.tryDemolish(tile);
+      return;
+    }
+    const error = this.demolishError(tile);
+    if (error) {
+      showToast(error);
+      return;
+    }
+    this.pendingDemolish = { tile, until: performance.now() + 3000 };
+    showToast(`한 번 더 탭하면 철거 (${this.refundText(tile)})`);
+  }
 
   private setBuildMode(on: boolean) {
     if (on && !this.canAct) return;
     this.buildMode = on;
     this.touchTarget = undefined;
+    this.pendingDemolish = undefined;
     this.controls.setBuildMode(on, this.selectedKind);
   }
 
@@ -461,7 +547,7 @@ export class GameScene extends Phaser.Scene {
   private validate(tile: Tile): string | null {
     const state = this.room.state;
     return validatePlacement(this.selectedKind, tile.tx, tile.ty, {
-      isOccupied: (x, y) => this.solidTiles.has(`${x},${y}`),
+      isOccupied: (x, y) => this.tileBuildings.has(`${x},${y}`),
       resources: state.resources.values(),
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
@@ -508,10 +594,27 @@ export class GameScene extends Phaser.Scene {
 
     const x = tile.tx * TILE_SIZE;
     const y = tile.ty * TILE_SIZE;
+    this.rangeCircle.setPosition(this.localView.container.x, this.localView.container.y);
+
+    // 건물 위를 가리키면 철거 안내
+    const pending = this.pendingDemolish && performance.now() < this.pendingDemolish.until ? this.pendingDemolish.tile : undefined;
+    const demolishTile = pending ?? (this.mouseActive && this.tileBuildings.has(`${tile.tx},${tile.ty}`) ? tile : undefined);
+    if (demolishTile) {
+      const dx = demolishTile.tx * TILE_SIZE;
+      const dy = demolishTile.ty * TILE_SIZE;
+      const err = this.demolishError(demolishTile);
+      this.previewGhost.setVisible(false);
+      this.preview.setPosition(dx, dy).setFillStyle(0xff8800, 0.25).setStrokeStyle(2, 0xff8800, 0.9);
+      const hint = pending ? "한 번 더 탭: 철거" : "우클릭: 철거";
+      this.previewText
+        .setPosition(dx + TILE_SIZE / 2, dy + TILE_SIZE + 2)
+        .setText(err ?? `${hint} (${this.refundText(demolishTile)})`);
+      return;
+    }
+
     const error = this.validate(tile);
     const color = error ? 0xff4d4d : 0x5cff5c;
 
-    this.rangeCircle.setPosition(this.localView.container.x, this.localView.container.y);
     this.preview.setPosition(x, y).setFillStyle(color, 0.3).setStrokeStyle(2, color, 0.9);
 
     if (this.selectedKind === "campfire") {

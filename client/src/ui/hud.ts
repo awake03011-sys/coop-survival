@@ -35,11 +35,16 @@ export function setupHud(room: Room) {
   };
   $(state).listen("phaseLeft", updatePhase);
   $(state).listen("day", updatePhase);
+  // 새 판이 시작될 때도 phase 가 바뀌므로, 같은 패치에서 gameOver 가 풀렸으면 아침 안내는 생략
+  let restartedAt = -Infinity;
   $(state).listen("phase", (phase: string, prev: string | undefined) => {
     updatePhase();
     if (prev === undefined || state.gameOver) return;
-    if (phase === "night") announce(`🌙 ${state.day}일차 밤`, "몬스터가 몰려옵니다! 모닥불 근처로 모이세요");
-    else announce(`☀️ ${state.day}일차 아침`, "살아남았어요! 몬스터가 사라졌어요");
+    setTimeout(() => {
+      if (performance.now() - restartedAt < 1000) return;
+      if (phase === "night") announce(`🌙 ${state.day}일차 밤`, "몬스터가 몰려옵니다! 모닥불 근처로 모이세요");
+      else announce(`☀️ ${state.day}일차 아침`, "살아남았어요! 몬스터가 사라졌어요");
+    }, 0);
   });
 
   const monsterEl = $id("monster-count");
@@ -76,7 +81,10 @@ export function setupHud(room: Room) {
   };
   $(state).listen("gameOver", (over: boolean, prev: boolean | undefined) => {
     updateGameOver();
-    if (!over && prev) announce("새 판 시작!", "1일차 낮");
+    if (!over && prev) {
+      restartedAt = performance.now();
+      announce("새 판 시작!", `${state.day}일차 낮`);
+    }
   });
   $(state).listen("restartIn", updateGameOver);
 

@@ -23,8 +23,8 @@ export const ATTACK_ARC_COS = 0.35;
 export const DAY_REGEN_PER_SEC = 2;
 
 /** 빛 반경 (밤) */
-export const PLAYER_LIGHT_RADIUS = 110;
-export const CAMPFIRE_LIGHT_RADIUS = 210;
+export const PLAYER_LIGHT_RADIUS = 150;
+export const CAMPFIRE_LIGHT_RADIUS = 420;
 
 /** 공격(채집) 쿨다운 */
 export const ATTACK_COOLDOWN_MS = 350;
@@ -56,11 +56,13 @@ export const RESOURCES: Record<ResourceKind, ResourceDef> = {
   rock: { name: "돌", radius: 15, hp: 5, gives: "stone", perHit: 2, respawnMs: 45_000, count: 40 },
 };
 
-export type BuildingKind = "wood_wall" | "stone_wall" | "campfire";
+export type BuildingKind = "wood_wall" | "stone_wall" | "door" | "campfire";
 export interface BuildingDef {
   name: string;
   cost: Partial<Stock>;
   maxHp: number;
+  /** true 면 플레이어는 통과 (몬스터는 못 지나가고 부숨) */
+  playerPassable?: boolean;
   /** 모닥불 빛 반경 (px) */
   lightRadius?: number;
 }
@@ -68,10 +70,30 @@ export interface BuildingDef {
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   wood_wall: { name: "나무 벽", cost: { wood: 5 }, maxHp: 150 },
   stone_wall: { name: "돌 벽", cost: { stone: 5 }, maxHp: 400 },
+  door: { name: "문", cost: { wood: 8 }, maxHp: 150, playerPassable: true },
   campfire: { name: "모닥불", cost: { wood: 10 }, maxHp: 60, lightRadius: CAMPFIRE_LIGHT_RADIUS },
 };
 
 export const BUILDING_KINDS = Object.keys(BUILDINGS) as BuildingKind[];
+
+/** 철거하면 돌려받는 비율 */
+export const DEMOLISH_REFUND = 0.5;
+
+/** 철거 환불량 (내림) */
+export function refundFor(kind: BuildingKind): Stock {
+  const cost = BUILDINGS[kind].cost;
+  return {
+    wood: Math.floor((cost.wood ?? 0) * DEMOLISH_REFUND),
+    stone: Math.floor((cost.stone ?? 0) * DEMOLISH_REFUND),
+  };
+}
+
+/** 이 건물이 이동하는 쪽(플레이어/몬스터)을 막는가 */
+export type Mover = "player" | "monster";
+export function blocksMover(kind: string, mover: Mover): boolean {
+  if (mover === "player") return !BUILDINGS[kind as BuildingKind]?.playerPassable;
+  return true;
+}
 
 export const RESOURCE_LABEL: Record<ResourceType, string> = { wood: "목재", stone: "돌" };
 
@@ -86,8 +108,8 @@ export const DAY_MS = 3 * 60_000;
 export const NIGHT_MS = 2 * 60_000;
 /** 해질녘/새벽에 어두워지고 밝아지는 시간 */
 export const TWILIGHT_MS = 12_000;
-/** 밤 최대 어둡기 (0~1) */
-export const NIGHT_DARKNESS = 0.88;
+/** 밤 최대 어둡기 (0~1). 폰 화면에서도 지형과 나무 윤곽이 보이는 정도 */
+export const NIGHT_DARKNESS = 0.62;
 /** 전멸 후 새 판까지 */
 export const RESTART_DELAY_MS = 10_000;
 
