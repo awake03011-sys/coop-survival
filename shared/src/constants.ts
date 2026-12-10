@@ -110,8 +110,8 @@ export const NIGHT_MS = 2 * 60_000;
 export const TWILIGHT_MS = 12_000;
 /** 밤 최대 어둡기 (0~1). 폰 화면에서도 지형과 나무 윤곽이 보이는 정도 */
 export const NIGHT_DARKNESS = 0.62;
-/** 전멸 후 새 판까지 */
-export const RESTART_DELAY_MS = 10_000;
+/** 전멸 후 새 판까지 (환생 화면에서 능력치를 찍을 시간. 모두 "바로 시작" 을 누르면 즉시) */
+export const RESTART_DELAY_MS = 30_000;
 
 // ───────────────────────── 몬스터 ─────────────────────────
 

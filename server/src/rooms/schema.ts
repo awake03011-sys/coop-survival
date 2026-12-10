@@ -1,4 +1,4 @@
-import { MapSchema, Schema, type } from "@colyseus/schema";
+import { ArraySchema, MapSchema, Schema, type } from "@colyseus/schema";
 
 export class Player extends Schema {
   @type("number") x = 0;
@@ -9,8 +9,17 @@ export class Player extends Schema {
   /** 서버가 마지막으로 처리한 입력 번호 (클라이언트 예측 보정용) */
   @type("uint32") lastSeq = 0;
   @type("uint8") hp = 100;
+  @type("uint8") maxHp = 100;
   /** 쓰러져서 유령 상태 */
   @type("boolean") dead = false;
+  /** 환생 능력치 레벨 (shared/src/rebirth.ts 의 STAT_IDS 순서). 서버가 검증해서 적용한 값 */
+  @type(["uint8"]) levels = new ArraySchema<number>();
+  /** 능력치 레벨 합계 (이름 옆 표시) */
+  @type("uint16") level = 0;
+  /** 이번 판 몬스터 처치 수 */
+  @type("uint16") kills = 0;
+  /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
+  @type("boolean") ready = false;
 }
 
 export class ResourceNode extends Schema {

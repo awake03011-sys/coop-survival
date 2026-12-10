@@ -14,6 +14,10 @@ export class PlayerView {
   private body: Phaser.GameObjects.Arc;
   private eye: Phaser.GameObjects.Arc;
   private label: Phaser.GameObjects.Text;
+  /** 이름 옆 작은 환생 레벨 */
+  private levelText: Phaser.GameObjects.Text;
+  private maxHp = PLAYER_MAX_HP;
+  private hp = PLAYER_MAX_HP;
   private bar: HealthBar;
   private interp: Interpolator;
   readonly facing = new Phaser.Math.Vector2(0, 1);
@@ -45,8 +49,18 @@ export class PlayerView {
         strokeThickness: 3,
       })
       .setOrigin(0.5, 1);
+    this.levelText = scene.add
+      .text(0, -PLAYER_RADIUS - 12, "", {
+        fontSize: "10px",
+        fontFamily: "sans-serif",
+        fontStyle: "bold",
+        color: "#ffd34d",
+        stroke: "#000000",
+        strokeThickness: 3,
+      })
+      .setOrigin(0, 1);
 
-    this.container = scene.add.container(x, y, [shadow, this.body, this.eye, ...this.bar.objects, this.label]);
+    this.container = scene.add.container(x, y, [shadow, this.body, this.eye, ...this.bar.objects, this.label, this.levelText]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -80,8 +94,20 @@ export class PlayerView {
     this.eye.setPosition(this.facing.x * PLAYER_RADIUS * 0.55, this.facing.y * PLAYER_RADIUS * 0.55);
   }
 
+  /** 환생 능력치 레벨 합계 (0 이면 표시 안 함) */
+  setLevel(level: number) {
+    this.levelText.setText(level > 0 ? `Lv.${level}` : "");
+    this.layoutLabel();
+  }
+
+  setMaxHp(maxHp: number) {
+    this.maxHp = Math.max(1, maxHp);
+    if (!this.ghost) this.bar.set(this.hp / this.maxHp, true);
+  }
+
   setHp(hp: number, prevHp?: number) {
-    this.bar.set(hp / PLAYER_MAX_HP, !this.ghost);
+    this.hp = hp;
+    this.bar.set(hp / this.maxHp, !this.ghost);
     if (prevHp !== undefined && hp < prevHp && !this.ghost) {
       // 맞으면 빨갛게 번쩍
       this.body.setFillStyle(0xffffff);
@@ -102,6 +128,15 @@ export class PlayerView {
       this.body.setStrokeStyle(3, this.isLocal ? 0xffffff : 0x222222);
       this.label.setText(this.isLocal ? `${this.name} (나)` : this.name);
     }
+    this.layoutLabel();
+  }
+
+  /** 이름 + 레벨을 한 줄 가운데 정렬 */
+  private layoutLabel() {
+    const gap = this.levelText.text ? 3 : 0;
+    const total = this.label.width + gap + this.levelText.width;
+    this.label.setX(-total / 2 + this.label.width / 2);
+    this.levelText.setX(-total / 2 + this.label.width + gap);
   }
 
   get isGhost() {

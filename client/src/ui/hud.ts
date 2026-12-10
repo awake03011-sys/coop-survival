@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { MAX_PLAYERS, PLAYER_MAX_HP } from "../../../shared/src/constants";
+import { MAX_PLAYERS } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -59,8 +59,9 @@ export function setupHud(room: Room) {
   // ── 내 체력 / 유령 ──
   $(state).players.onAdd((player: any, sessionId: string) => {
     if (sessionId !== room.sessionId) return;
+    $(player).listen("maxHp", () => setHp(player.hp, player.maxHp));
     $(player).listen("hp", (hp: number, prev: number | undefined) => {
-      setHp(hp);
+      setHp(hp, player.maxHp);
       if (prev !== undefined && hp < prev) hurtFlash();
     });
     $(player).listen("dead", (dead: boolean) => {
@@ -99,8 +100,8 @@ export function setupHud(room: Room) {
   });
 }
 
-function setHp(hp: number) {
-  const ratio = hp / PLAYER_MAX_HP;
+function setHp(hp: number, maxHp: number) {
+  const ratio = Math.min(1, hp / Math.max(1, maxHp));
   const fill = $id("hp-fill");
   fill.style.width = `${ratio * 100}%`;
   fill.style.backgroundColor = ratio > 0.5 ? "#4cd964" : ratio > 0.25 ? "#ffcc00" : "#ff3b30";

@@ -30,6 +30,7 @@
       <span>❤️</span>
       <div class="hp-bar"><div id="hp-fill"></div></div>
       <b id="hp-text">100</b>
+      <button id="btn-rebirth" type="button" title="환생 (영구 능력치)">⭐ <b id="rebirth-points">0</b></button>
     </div>
 
     <div id="announce" hidden></div>
@@ -40,7 +41,19 @@
       <h1>전멸했어요</h1>
       <p id="gameover-day"></p>
       <p class="big">생존한 날 <b id="gameover-survived">0</b>일</p>
-      <p id="gameover-restart">곧 새 판이 시작돼요</p>
+      <div id="reward" hidden></div>
+      <div id="gameover-rebirth" class="rebirth-panel"></div>
+      <div class="gameover-actions">
+        <button id="btn-ready" type="button">바로 시작</button>
+        <p id="gameover-restart">곧 새 판이 시작돼요</p>
+      </div>
+    </div>
+
+    <div id="rebirth-modal" hidden>
+      <div class="modal-card">
+        <div id="modal-rebirth" class="rebirth-panel"></div>
+        <button id="rebirth-close" type="button">닫기</button>
+      </div>
     </div>
 
     <div id="help" class="desktop-only" hidden>

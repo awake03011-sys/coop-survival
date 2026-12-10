@@ -235,7 +235,7 @@ body {
   border-radius: 8px;
   background: rgba(200, 40, 40, 0.85);
   font-size: 14px;
-  z-index: 15;
+  z-index: 21;
 }
 
 body.touch .desktop-only,
@@ -392,6 +392,10 @@ body.touch #build-bar button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
+  padding: 12px;
+  box-sizing: border-box;
+  touch-action: pan-y;
   gap: 6px;
   background: rgba(30, 0, 0, 0.75);
   text-align: center;
@@ -428,4 +432,188 @@ body.touch #hp {
 
 body.touch .hp-bar {
   width: 80px;
+}
+
+/* ───────── 환생 ───────── */
+
+#btn-rebirth {
+  margin-left: 4px;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 13px;
+  background: rgba(255, 211, 77, 0.25);
+  color: #ffd34d;
+  cursor: pointer;
+}
+
+#btn-rebirth.has-points {
+  background: #ffd34d;
+  color: #3a2a00;
+  animation: rebirth-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes rebirth-pulse {
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 211, 77, 0.35);
+  }
+}
+
+#reward {
+  margin: 4px 0 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(255, 211, 77, 0.15);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+#reward b {
+  color: #ffd34d;
+}
+
+#reward[hidden],
+#rebirth-modal[hidden] {
+  display: none;
+}
+
+.rebirth-panel {
+  width: min(420px, 100%);
+  text-align: left;
+}
+
+.rebirth-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 6px 2px;
+  font-size: 15px;
+}
+
+.rebirth-head b {
+  color: #ffd34d;
+  font-size: 20px;
+}
+
+.rebirth-note {
+  margin: 0 2px 6px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.stat-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stat-name small {
+  margin-left: 6px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.stat-pips {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.stat-pips i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.stat-pips i.on {
+  background: #ffd34d;
+}
+
+.stat-effect {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.stat-buy {
+  min-width: 64px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 700;
+  background: #ffd34d;
+  color: #3a2a00;
+  cursor: pointer;
+}
+
+.stat-buy:disabled {
+  background: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.5);
+  cursor: default;
+}
+
+.gameover-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+#btn-ready,
+#rebirth-close {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 22px;
+  font: inherit;
+  font-weight: 700;
+  background: #4caf50;
+  color: #fff;
+  cursor: pointer;
+}
+
+#btn-ready:disabled {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+#rebirth-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 19;
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.modal-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: #1f2a1f;
+  touch-action: pan-y;
+}
+
+body.touch #gameover h1 {
+  font-size: 30px;
 }

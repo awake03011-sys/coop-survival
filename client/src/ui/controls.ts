@@ -1,5 +1,6 @@
 import { BuildingKind, Stock } from "../../../shared/src/constants";
 import { canAfford } from "../../../shared/src/placement";
+import { buildCost } from "../../../shared/src/rebirth";
 
 /**
  * 화면 버튼 (HTML): 건설 모드 토글, 건물 선택 바, 모바일 채집/설치 버튼.
@@ -60,10 +61,23 @@ export class Controls {
     for (const btn of this.kindButtons) btn.classList.toggle("selected", btn.dataset.kind === kind);
   }
 
-  updateAffordable(stock: Stock) {
+  private shownDiscount = -1;
+
+  /** 매 프레임: 살 수 있는지 표시 + (건설 할인 레벨이 바뀌었으면) 비용 표시 갱신 */
+  updateAffordable(stock: Stock, discountLevel: number) {
     for (const btn of this.kindButtons) {
       const kind = btn.dataset.kind as BuildingKind;
-      btn.classList.toggle("unaffordable", !canAfford(kind, stock));
+      btn.classList.toggle("unaffordable", !canAfford(kind, stock, discountLevel));
+    }
+    if (discountLevel === this.shownDiscount) return;
+    this.shownDiscount = discountLevel;
+    for (const btn of this.kindButtons) {
+      const cost = buildCost(btn.dataset.kind as BuildingKind, discountLevel);
+      const parts: string[] = [];
+      if (cost.wood) parts.push(`🪵 ${cost.wood}`);
+      if (cost.stone) parts.push(`🪨 ${cost.stone}`);
+      const small = btn.querySelector("small");
+      if (small) small.textContent = parts.join(" ") + (discountLevel > 0 ? " 🔨" : "");
     }
   }
 }
