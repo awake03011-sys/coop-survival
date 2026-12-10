@@ -3,7 +3,9 @@ import {
   ATTACK_ARC_COS,
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
+  BUILD_RANGE,
   BUILDINGS,
+  blocksMover,
   DAY_REGEN_PER_SEC,
   isBuildingKind,
   MAP_SIZE,
@@ -12,14 +14,16 @@ import {
   PLAYER_MAX_HP,
   PLAYER_RADIUS,
   RESOURCES,
+  refundFor,
   ResourceKind,
   RESTART_DELAY_MS,
   TICK_DT,
   TICK_MS,
   TILE_SIZE,
 } from "../../../shared/src/constants";
+import type { BuildingKind } from "../../../shared/src/constants";
 import type { HarvestEvent, SwingEvent } from "../../../shared/src/messages";
-import { CollisionWorld, clampInput, moveCircle, moveStep } from "../../../shared/src/movement";
+import { CollisionWorld, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { validatePlacement } from "../../../shared/src/placement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { config } from "../config";
@@ -45,8 +49,8 @@ export class GameRoom extends Room<GameState> {
   state = new GameState();
 
   private runtime = new Map<string, PlayerRuntime>();
-  /** "tx,ty" → building id */
-  private occupancy = new Map<string, string>();
+  /** "tx,ty" → 건물 id / 종류 */
+  private occupancy = new Map<string, { id: string; kind: string }>();
   /** 죽은 자원 노드의 재생 시각 */
   private respawnAt = new Map<string, number>();
   /** 자원 위치 색인 (충돌 검사 최적화) */
@@ -57,7 +61,10 @@ export class GameRoom extends Room<GameState> {
   private restartTimer = 0;
 
   private world: CollisionWorld = {
-    isSolidTile: (tx, ty) => this.occupancy.has(`${tx},${ty}`),
+    isSolidTile: (tx, ty, mover) => {
+      const b = this.occupancy.get(`${tx},${ty}`);
+      return !!b && blocksMover(b.kind, mover);
+    },
     forEachObstacleNear: (x, y, range, cb) => {
       this.resourceGrid.query(x, y, range, (e) => {
         if (e.node.alive) cb(e.x, e.y, e.r);
@@ -69,7 +76,7 @@ export class GameRoom extends Room<GameState> {
     state: this.state,
     world: this.world,
     blockedCells: () => this.blockedCells(),
-    buildingIdAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`),
+    buildingIdAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.id,
     damageBuilding: (id, amount) => this.damageBuilding(id, amount),
     damagePlayer: (id, amount) => this.damagePlayer(id, amount),
     broadcast: (type, message) => this.broadcast(type, message),
@@ -89,6 +96,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("input", (client, msg: unknown) => this.handleInput(client, msg));
     this.onMessage("attack", (client, msg: unknown) => this.handleAttack(client, msg));
     this.onMessage("build", (client, msg: unknown) => this.handleBuild(client, msg));
+    this.onMessage("demolish", (client, msg: unknown) => this.handleDemolish(client, msg));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -140,6 +148,7 @@ export class GameRoom extends Room<GameState> {
         player.y = next.y;
         player.lastSeq = input.seq;
       }
+      this.unstick(player);
     });
 
     // 2) 전멸 → 잠시 뒤 새 판
@@ -218,9 +227,7 @@ export class GameRoom extends Room<GameState> {
       if (!p.dead) return;
       p.dead = false;
       p.hp = PLAYER_MAX_HP;
-      const safe = moveCircle(p.x, p.y, 0, 0, PLAYER_RADIUS, this.world);
-      p.x = safe.x;
-      p.y = safe.y;
+      this.unstick(p); // 유령일 때 벽 안에 있었으면 가까운 빈칸으로
     });
   }
 
@@ -247,6 +254,18 @@ export class GameRoom extends Room<GameState> {
       p.dead = false;
     });
     this.monsters.markDirty();
+  }
+
+  /**
+   * 살아있는 플레이어가 건물/자원에 끼어 있으면 가장 가까운 빈칸으로 밀어낸다.
+   * (보통 이동 중 충돌 처리로 겹치지 않지만, 유령 상태로 벽 안에 있다가 부활하는 등의 경우 대비.
+   *  좁은 틈에서 살짝 눌리는 정도(6px 이하)는 무시)
+   */
+  private unstick(p: Player) {
+    if (p.dead || !isStuck(p.x, p.y, PLAYER_RADIUS, this.world, "player", 6)) return;
+    const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
+    p.x = spot.x;
+    p.y = spot.y;
   }
 
   private checkGameOver() {
@@ -279,10 +298,15 @@ export class GameRoom extends Room<GameState> {
     const b = this.state.buildings.get(id);
     if (!b) return;
     b.hp = Math.max(0, b.hp - amount);
-    if (b.hp === 0) {
-      this.state.buildings.delete(id);
-      this.occupancy.delete(`${b.tx},${b.ty}`);
-    }
+    if (b.hp === 0) this.removeBuilding(id);
+    this.monsters.markDirty();
+  }
+
+  private removeBuilding(id: string) {
+    const b = this.state.buildings.get(id);
+    if (!b) return;
+    this.state.buildings.delete(id);
+    this.occupancy.delete(`${b.tx},${b.ty}`);
     this.monsters.markDirty();
   }
 
@@ -409,10 +433,34 @@ export class GameRoom extends Room<GameState> {
     building.ty = ty;
     building.hp = def.maxHp;
     building.maxHp = def.maxHp;
+    building.owner = client.sessionId;
     const id = `b${this.nextBuildingId++}`;
     this.state.buildings.set(id, building);
-    this.occupancy.set(`${tx},${ty}`, id);
+    this.occupancy.set(`${tx},${ty}`, { id, kind });
     this.monsters.markDirty();
+  }
+
+  /** 철거: 내 건물(또는 지은 사람이 나간 건물)만, 재료 50% 환불 */
+  private handleDemolish(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const { tx, ty } = msg as Record<string, unknown>;
+    if (typeof tx !== "number" || typeof ty !== "number") return;
+
+    const entry = this.occupancy.get(`${tx},${ty}`);
+    const b = entry && this.state.buildings.get(entry.id);
+    if (!entry || !b) return client.send("buildError", { reason: "철거할 건물이 없어요" });
+    if (b.owner !== client.sessionId && this.state.players.has(b.owner)) {
+      return client.send("buildError", { reason: "다른 사람이 지은 건물이에요" });
+    }
+    const cx = (tx + 0.5) * TILE_SIZE;
+    const cy = (ty + 0.5) * TILE_SIZE;
+    if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
+
+    const refund = refundFor(b.kind as BuildingKind);
+    this.state.wood += refund.wood;
+    this.state.stone += refund.stone;
+    this.removeBuilding(entry.id);
   }
 
   // ───────────────────────── 맵 생성 ─────────────────────────

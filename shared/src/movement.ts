@@ -1,9 +1,9 @@
-import { GHOST_SPEED, MAP_SIZE, PLAYER_RADIUS, PLAYER_SPEED, TILE_SIZE } from "./constants";
+import { GHOST_SPEED, MAP_SIZE, MAP_TILES, Mover, PLAYER_RADIUS, PLAYER_SPEED, TILE_SIZE } from "./constants";
 
 /** 이동 충돌 판정에 필요한 월드 정보 (서버/클라이언트가 각자 상태로 구현) */
 export interface CollisionWorld {
-  /** 이 타일에 통과 불가 건물이 있는가 */
-  isSolidTile(tx: number, ty: number): boolean;
+  /** 이 타일의 건물이 mover 를 막는가 (문은 플레이어만 통과) */
+  isSolidTile(tx: number, ty: number, mover: Mover): boolean;
   /** (x, y) 주변 range 안의 원형 장애물(살아있는 나무/돌)을 넘겨준다 */
   forEachObstacleNear(x: number, y: number, range: number, cb: (ox: number, oy: number, or: number) => void): void;
 }
@@ -32,7 +32,7 @@ export function clampInput(ix: number, iy: number): Vec2 {
 export function moveStep(x: number, y: number, input: Vec2, dt: number, world: CollisionWorld, ghost = false): Vec2 {
   const v = clampInput(input.x, input.y);
   const speed = ghost ? GHOST_SPEED : PLAYER_SPEED;
-  return moveCircle(x, y, v.x * speed * dt, v.y * speed * dt, PLAYER_RADIUS, world, !ghost);
+  return moveCircle(x, y, v.x * speed * dt, v.y * speed * dt, PLAYER_RADIUS, world, !ghost, "player");
 }
 
 /**
@@ -47,11 +47,12 @@ export function moveCircle(
   r: number,
   world: CollisionWorld,
   collide = true,
+  mover: Mover = "monster",
 ): Vec2 {
   const pos = { x: x + dx, y: y + dy };
   if (collide) {
     for (let iter = 0; iter < 3; iter++) {
-      resolveTiles(pos, r, world);
+      resolveTiles(pos, r, world, mover);
       world.forEachObstacleNear(pos.x, pos.y, r + 32, (ox, oy, or) => resolveCircle(pos, r, ox, oy, or));
       clampToMap(pos, r);
     }
@@ -66,7 +67,7 @@ function clampToMap(pos: Vec2, r: number) {
   pos.y = clamp(pos.y, r, MAP_SIZE - r);
 }
 
-function resolveTiles(pos: Vec2, r: number, world: CollisionWorld) {
+function resolveTiles(pos: Vec2, r: number, world: CollisionWorld, mover: Mover) {
   const minTx = Math.floor((pos.x - r) / TILE_SIZE);
   const maxTx = Math.floor((pos.x + r) / TILE_SIZE);
   const minTy = Math.floor((pos.y - r) / TILE_SIZE);
@@ -74,7 +75,7 @@ function resolveTiles(pos: Vec2, r: number, world: CollisionWorld) {
 
   for (let ty = minTy; ty <= maxTy; ty++) {
     for (let tx = minTx; tx <= maxTx; tx++) {
-      if (!world.isSolidTile(tx, ty)) continue;
+      if (!world.isSolidTile(tx, ty, mover)) continue;
       const bx = tx * TILE_SIZE;
       const by = ty * TILE_SIZE;
       const cx = clamp(pos.x, bx, bx + TILE_SIZE);
@@ -90,16 +91,23 @@ function resolveTiles(pos: Vec2, r: number, world: CollisionWorld) {
         pos.x += dx * push;
         pos.y += dy * push;
       } else {
-        // 중심이 타일 안에 들어온 경우: 가장 가까운 면 쪽으로 밀어냄
-        const left = pos.x - bx;
-        const right = bx + TILE_SIZE - pos.x;
-        const top = pos.y - by;
-        const bottom = by + TILE_SIZE - pos.y;
-        const m = Math.min(left, right, top, bottom);
-        if (m === left) pos.x = bx - r;
-        else if (m === right) pos.x = bx + TILE_SIZE + r;
-        else if (m === top) pos.y = by - r;
-        else pos.y = by + TILE_SIZE + r;
+        // 중심이 타일 안에 들어온 경우: 옆 칸이 비어 있는 면 중 가장 가까운 쪽으로 밀어냄
+        // (벽이 줄지어 있을 때 양옆 벽 사이를 핑퐁하지 않도록. 사방이 막혔으면 그대로 두고 findFreeSpot 에 맡김)
+        const faces: [number, boolean, () => void][] = [
+          [pos.x - bx, world.isSolidTile(tx - 1, ty, mover), () => (pos.x = bx - r)],
+          [bx + TILE_SIZE - pos.x, world.isSolidTile(tx + 1, ty, mover), () => (pos.x = bx + TILE_SIZE + r)],
+          [pos.y - by, world.isSolidTile(tx, ty - 1, mover), () => (pos.y = by - r)],
+          [by + TILE_SIZE - pos.y, world.isSolidTile(tx, ty + 1, mover), () => (pos.y = by + TILE_SIZE + r)],
+        ];
+        let best: (() => void) | null = null;
+        let bestDist = Infinity;
+        for (const [dist, blocked, apply] of faces) {
+          if (!blocked && dist < bestDist) {
+            bestDist = dist;
+            best = apply;
+          }
+        }
+        best?.();
       }
     }
   }
@@ -138,4 +146,43 @@ export function distanceToTile(x: number, y: number, tx: number, ty: number): nu
   const bx = tx * TILE_SIZE;
   const by = ty * TILE_SIZE;
   return Math.hypot(x - clamp(x, bx, bx + TILE_SIZE), y - clamp(y, by, by + TILE_SIZE));
+}
+
+/** 반지름 r 인 원이 (x, y) 에서 장애물과 겹치는가 (penetration 허용치 이하는 무시) */
+export function isStuck(x: number, y: number, r: number, world: CollisionWorld, mover: Mover = "player", tolerance = 1): boolean {
+  // 중심이 막힌 칸 안이면 무조건 끼인 것
+  if (world.isSolidTile(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE), mover)) return true;
+  const p = moveCircle(x, y, 0, 0, r, world, true, mover);
+  return Math.hypot(p.x - x, p.y - y) > tolerance;
+}
+
+/**
+ * 건물 등에 끼었을 때 빠져나갈 가장 가까운 빈자리.
+ * 지금 칸에서 바깥쪽으로 칸 중심을 차례로 검사해, 아무것과도 겹치지 않는 첫 자리를 돌려준다.
+ */
+export function findFreeSpot(x: number, y: number, r: number, world: CollisionWorld, mover: Mover = "player"): Vec2 {
+  const tx0 = Math.floor(x / TILE_SIZE);
+  const ty0 = Math.floor(y / TILE_SIZE);
+  let best: Vec2 | null = null;
+  let bestD = Infinity;
+  for (let ring = 0; ring <= 12; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue; // 이번 고리만
+        const tx = tx0 + dx;
+        const ty = ty0 + dy;
+        if (tx < 0 || ty < 0 || tx >= MAP_TILES || ty >= MAP_TILES) continue;
+        const cx = (tx + 0.5) * TILE_SIZE;
+        const cy = (ty + 0.5) * TILE_SIZE;
+        if (isStuck(cx, cy, r, world, mover, 0.01)) continue;
+        const d = Math.hypot(cx - x, cy - y);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: cx, y: cy };
+        }
+      }
+    }
+    if (best) return best; // 가장 가까운 고리에서 찾으면 끝
+  }
+  return { x, y };
 }

@@ -67,6 +67,18 @@ export function createTextures(scene: Phaser.Scene) {
   g.lineBetween(16, 8, 16, 19).lineBetween(8, 19, 8, 30).lineBetween(24, 19, 24, 30).lineBetween(16, 30, 16, 40);
   g.generateTexture("stone_wall", 32, 40);
 
+  // ── 문 (32x40): 진한 틀 + 가로 판자 + 손잡이 ──
+  g.clear();
+  g.fillStyle(0x4a2f17).fillRect(0, 0, 32, 40); // 틀
+  g.fillStyle(0xb07a45).fillRect(4, 6, 24, 34); // 문짝
+  g.fillStyle(0xc68d55).fillRect(4, 6, 24, 4);
+  g.lineStyle(2, 0x7a4f27);
+  for (const y of [14, 22, 30]) g.lineBetween(4, y, 28, y);
+  g.lineBetween(6, 12, 26, 36); // 대각 보강
+  g.fillStyle(0xf2d16b).fillCircle(23, 25, 2.2); // 손잡이
+  g.lineStyle(2, 0x2e1d0e).strokeRect(1, 1, 30, 38);
+  g.generateTexture("door", 32, 40);
+
   // ── 모닥불 받침 (돌 + 장작) ──
   g.clear();
   g.fillStyle(0x000000, 0.25).fillEllipse(16, 24, 30, 10);

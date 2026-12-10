@@ -27,6 +27,8 @@ export class Building extends Schema {
   @type("uint16") ty = 0;
   @type("uint16") hp = 0;
   @type("uint16") maxHp = 0;
+  /** 지은 사람 sessionId (철거 권한) */
+  @type("string") owner = "";
 }
 
 export class Monster extends Schema {

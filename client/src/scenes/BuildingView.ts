@@ -34,7 +34,7 @@ export class BuildingView {
       // 주변을 데우는 빛 (가산 혼합). 밤에는 NightOverlay 가 이 자리의 어둠을 지운다.
       const glow = scene.add
         .image(this.cx, this.cy, "glow")
-        .setDisplaySize(CAMPFIRE_LIGHT_RADIUS * 1.6, CAMPFIRE_LIGHT_RADIUS * 1.6)
+        .setDisplaySize(CAMPFIRE_LIGHT_RADIUS * 1.3, CAMPFIRE_LIGHT_RADIUS * 1.3)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(5);
       scene.tweens.add({
@@ -48,7 +48,7 @@ export class BuildingView {
 
       this.objects.push(this.main, flame, glow);
     } else {
-      // 벽: 32x40 텍스처, 바닥이 타일 아래쪽에 맞게
+      // 벽/문: 32x40 텍스처, 바닥이 타일 아래쪽에 맞게
       this.main = scene.add.image(x, y + TILE_SIZE, kind).setOrigin(0, 1).setDepth(depth);
       this.main.setScale(0.6);
       scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
@@ -59,6 +59,12 @@ export class BuildingView {
     this.bar.bg.setDepth(depth + 0.001);
     this.bar.fill.setDepth(depth + 0.002);
     this.bar.set(1);
+  }
+
+  /** 문: 플레이어가 지나가는 중이면 열린 것처럼 반투명 */
+  setOpen(open: boolean) {
+    if (this.kind !== "door") return;
+    this.main.setAlpha(open ? 0.35 : 1);
   }
 
   setHp(hp: number, maxHp: number, prevHp?: number) {

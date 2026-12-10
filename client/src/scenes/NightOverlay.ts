@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { NIGHT_DARKNESS, TWILIGHT_MS } from "../../../shared/src/constants";
 
-export type Light = { x: number; y: number; radius: number; flicker?: boolean };
+/** bright: 가운데를 한 번 더 지워 더 밝게 (모닥불). 여러 빛은 지우기가 겹쳐서 자연스럽게 합쳐진다 */
+export type Light = { x: number; y: number; radius: number; flicker?: boolean; bright?: boolean };
 
 /** 어둠은 경계가 부드러워서 저해상도로 그린 뒤 늘려도 티가 안 난다 */
 const SCALE = 4;
@@ -72,6 +73,9 @@ export class NightOverlay {
       const sy = l.y - oy;
       if (sx < -r || sy < -r || sx > w + r || sy > h + r) continue; // 화면 밖
       this.rt.stamp("light", undefined, sx / SCALE, sy / SCALE, { scale: (r * 2) / 256 / SCALE, erase: true });
+      if (l.bright) {
+        this.rt.stamp("light", undefined, sx / SCALE, sy / SCALE, { scale: r / 256 / SCALE, erase: true });
+      }
     }
   }
 }

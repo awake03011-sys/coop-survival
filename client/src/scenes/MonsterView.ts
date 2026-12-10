@@ -7,6 +7,8 @@ import { HealthBar } from "./HealthBar";
 export class MonsterView {
   private body: Phaser.GameObjects.Image;
   private eyes: Phaser.GameObjects.Image;
+  /** 밤에 어둠 위로 보이는 희미한 실루엣 */
+  private silhouette: Phaser.GameObjects.Image;
   private bar: HealthBar;
   private container: Phaser.GameObjects.Container;
   private interp: Interpolator;
@@ -22,6 +24,7 @@ export class MonsterView {
     this.container = scene.add.container(x, y, [this.body, ...this.bar.objects]);
     // 눈은 밤의 어둠 위에 그려서 어둠 속에서도 보이게
     this.eyes = scene.add.image(x, y, "eyes").setDepth(950).setAlpha(0.9);
+    this.silhouette = scene.add.image(x, y, kind).setTintFill(0xaab8e8).setDepth(940).setAlpha(0);
 
     // 등장 연출
     this.container.setAlpha(0);
@@ -43,7 +46,8 @@ export class MonsterView {
     this.bar.set(hp / maxHp);
   }
 
-  update(now: number) {
+  /** darkness: 현재 밤 어둡기 (0~1). 어두울수록 실루엣이 진해진다 */
+  update(now: number, darkness = 0) {
     const prevX = this.container.x;
     const pos = this.interp.sample(now);
     const x = pos.x + this.lunge.x;
@@ -61,6 +65,12 @@ export class MonsterView {
     const eyeOffsetX = this.kind === "wolf" ? 11 : 4;
     const eyeOffsetY = this.kind === "wolf" ? -4 : -8;
     this.eyes.setPosition(x + (this.facingRight ? eyeOffsetX : -eyeOffsetX), y + eyeOffsetY);
+
+    const silAlpha = darkness * 0.45 * this.container.alpha;
+    this.silhouette.setVisible(silAlpha > 0.01);
+    if (silAlpha > 0.01) {
+      this.silhouette.setPosition(x, y).setFlipX(!this.facingRight).setAngle(wobble).setAlpha(silAlpha);
+    }
   }
 
   /** 공격 모션: 대상 쪽으로 살짝 튀어나갔다 돌아옴 */
@@ -89,5 +99,6 @@ export class MonsterView {
     this.scene.tweens.add({ targets: puff, scale: 2.2, alpha: 0, duration: 400, onComplete: () => puff.destroy() });
     this.container.destroy();
     this.eyes.destroy();
+    this.silhouette.destroy();
   }
 }
