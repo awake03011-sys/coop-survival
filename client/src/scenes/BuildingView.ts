@@ -70,14 +70,14 @@ export class BuildingView {
       repeat: -1,
       ease: "Sine.InOut",
     });
-    // 주변을 데우는 빛 (가산 혼합). 밤에는 NightOverlay 가 이 자리의 어둠을 지운다.
+    // 주변을 데우는 은은한 빛 (가산 혼합). 밝기 자체는 NightOverlay 가 어둠을 지워서 만든다 → 너무 하얗게 뜨지 않게 약하게
     const r = (def.light ?? 100) * 1.3;
     const glow = this.scene.add
       .image(this.cx, this.cy, "glow")
       .setDisplaySize(r, r)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(5);
-    this.scene.tweens.add({ targets: glow, alpha: { from: 0.7, to: 1 }, duration: 220, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    this.scene.tweens.add({ targets: glow, alpha: { from: 0.22, to: 0.32 }, duration: 220, yoyo: true, repeat: -1, ease: "Sine.InOut" });
     this.activeFx.push(flame, glow);
     this.objects.push(flame, glow);
   }
@@ -89,7 +89,7 @@ export class BuildingView {
       .image(this.cx, this.cy, "glow")
       .setDisplaySize(r, r)
       .setTint(tint)
-      .setAlpha(0.8)
+      .setAlpha(0.25)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(5);
     this.activeFx.push(glow);

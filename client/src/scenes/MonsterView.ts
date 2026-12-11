@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { MONSTERS, MonsterKind } from "../../../shared/src/constants";
+import { ELITE, MONSTERS, MonsterKind } from "../../../shared/src/constants";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
 
@@ -27,6 +27,10 @@ export class MonsterView {
   private look: (typeof LOOKS)[string];
   readonly boss: boolean;
   private slowed = false;
+  /** 엘리트 변종: 크고 금빛으로 빛남 */
+  elite = false;
+  private aura?: Phaser.GameObjects.Image;
+  private ring?: Phaser.GameObjects.Graphics;
 
   constructor(private scene: Phaser.Scene, readonly kind: MonsterKind, x: number, y: number) {
     const def = MONSTERS[kind];
@@ -136,12 +140,48 @@ export class MonsterView {
     });
   }
 
+  /** 엘리트: 몸을 키우고, 뒤에 금빛 후광 + 금빛 몸빛 */
+  setElite(elite: boolean) {
+    if (elite === this.elite || this.boss) return;
+    this.elite = elite;
+    const s = elite ? ELITE.sizeMul : 1;
+    this.scene.tweens.killTweensOf(this.body);
+    this.body.setScale(s);
+    this.silhouette.setScale(s);
+    this.eyes.setScale((this.look.eyeScale ?? 1) * (elite ? 1.25 : 1)).setTint(elite ? 0xffd040 : 0xffffff);
+    const r = MONSTERS[this.kind].radius;
+    // 체력바를 커진 몸 위로
+    this.bar.objects.forEach((o) => ((o as unknown as Phaser.GameObjects.Components.Transform).y = -r * s - 8));
+    if (elite && !this.aura) {
+      // 금빛 후광 (밝은 곳에서도 보이게 진하게) + 발밑 금색 고리
+      this.aura = this.scene.add.image(0, 0, "glow").setTint(0xffb020).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 5.5, r * 5.5).setAlpha(1);
+      const ring = this.scene.add.graphics();
+      const rr = r * s + 5;
+      ring.lineStyle(5, 0x8a5a00, 0.6).strokeCircle(0, 0, rr);
+      ring.lineStyle(2.5, 0xffd84a, 1).strokeCircle(0, 0, rr);
+      this.ring = ring;
+      this.container.addAt(this.aura, 0);
+      this.container.addAt(ring, 1);
+      this.scene.tweens.add({ targets: this.aura, alpha: 0.55, scale: this.aura.scale * 0.85, duration: 600, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      this.scene.tweens.add({ targets: ring, alpha: 0.45, duration: 600, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    } else if (!elite && this.aura) {
+      this.scene.tweens.killTweensOf([this.aura, this.ring]);
+      this.aura.destroy();
+      this.ring?.destroy();
+      this.aura = undefined;
+      this.ring = undefined;
+    }
+    this.applyTint();
+  }
+
   private applyTint() {
     if (this.slowed) this.body.setTint(0x8ab8ff);
+    else if (this.elite) this.body.setTint(0xffe0a0);
     else this.body.clearTint();
   }
 
   destroy() {
+    if (this.aura) this.scene.tweens.killTweensOf([this.aura, this.ring]);
     // 사라지는 연기
     const puff = this.scene.add.image(this.container.x, this.container.y, "puff").setDepth(this.container.depth);
     this.scene.tweens.add({ targets: puff, scale: 2.2, alpha: 0, duration: 400, onComplete: () => puff.destroy() });

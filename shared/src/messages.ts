@@ -110,6 +110,24 @@ export interface BossSpawnEvent {
   id: string;
   kind: string;
 }
+/** 대규모 습격: warning (inMs 뒤 dir 방향에서 몰려옴) → start (한꺼번에 나타남) */
+export interface RaidEvent {
+  stage: "warning" | "start";
+  inMs: number;
+  /** 플레이어 무리에서 습격이 오는 방향 (단위 벡터, 화면 기준 y 는 아래가 +) */
+  dirX: number;
+  dirY: number;
+  count: number;
+}
+/** 엘리트 몬스터 처치 (by: 잡은 플레이어 또는 건물 id) */
+export interface EliteKilledEvent {
+  x: number;
+  y: number;
+  kind: string;
+  by: string;
+  reward: Partial<Record<ResourceType, number>>;
+  bonusKills: number;
+}
 export interface BossDefeatedEvent {
   kind: string;
   reward: Partial<Record<ResourceType, number>>;

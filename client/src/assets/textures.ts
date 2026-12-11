@@ -466,6 +466,25 @@ export const CANVAS_TEXTURES: Record<string, CanvasTexture> = {
   glow: { width: 256, height: 256, draw: (ctx) => radial(ctx, 256, ["rgba(255, 210, 120, 0.85)", "rgba(255, 170, 70, 0.4)", "rgba(255, 140, 40, 0)"], [0, 0.35, 1]) },
   /** 밤 어둠을 지우는 붓: 가운데는 완전히, 가장자리로 갈수록 부드럽게 */
   light: { width: 256, height: 256, draw: (ctx) => radial(ctx, 256, ["rgba(255,255,255,1)", "rgba(255,255,255,0.85)", "rgba(255,255,255,0)"], [0, 0.45, 1]) },
+  /**
+   * 건물 불빛 붓 (모닥불·조명탑 등): 반경의 72% 까지는 어둠을 완전히 지우고(낮처럼 밝음), 가장자리만 부드럽게.
+   * 가장자리는 smoothstep 모양으로 여러 단계를 넣어 띠가 보이지 않게 한다.
+   */
+  light_solid: {
+    width: 256,
+    height: 256,
+    draw: (ctx) => {
+      const stops: number[] = [0, 0.72];
+      const colors = ["rgba(255,255,255,1)", "rgba(255,255,255,1)"];
+      for (let i = 1; i <= 8; i++) {
+        const t = i / 8;
+        const a = 1 - t * t * (3 - 2 * t);
+        stops.push(0.72 + 0.28 * t);
+        colors.push(`rgba(255,255,255,${a.toFixed(3)})`);
+      }
+      radial(ctx, 256, colors, stops);
+    },
+  },
 };
 
 function radial(ctx: CanvasRenderingContext2D, size: number, colors: string[], stops: number[]) {

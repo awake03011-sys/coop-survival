@@ -23,7 +23,7 @@ export const STATS: Record<StatId, StatDef> = {
   hp: { name: "체력", icon: "❤️", maxLevel: 10, baseCost: 1, effect: "최대 체력", value: (lv) => `${maxHpFor(lv)}` },
   speed: { name: "이동속도", icon: "👟", maxLevel: 5, baseCost: 2, effect: "이동속도", value: (lv) => `+${lv * 3}%` },
   damage: { name: "공격력", icon: "⚔️", maxLevel: 8, baseCost: 2, effect: "한 번 공격 피해", value: (lv) => `${damageFor(lv)}` },
-  gather: { name: "채집량", icon: "🪓", maxLevel: 5, baseCost: 2, effect: "채집량", value: (lv) => `+${lv * 20}%` },
+  gather: { name: "채집량", icon: "🍀", maxLevel: 5, baseCost: 2, effect: "채집량", value: (lv) => `+${lv * 20}%` },
   discount: { name: "건설 할인", icon: "🔨", maxLevel: 5, baseCost: 2, effect: "건설 비용", value: (lv) => `-${lv * 6}%` },
   startRes: { name: "시작 자원", icon: "🎒", maxLevel: 5, baseCost: 1, effect: "판 시작 목재·돌", value: (lv) => `+${startBonusFor(lv)}` },
 };

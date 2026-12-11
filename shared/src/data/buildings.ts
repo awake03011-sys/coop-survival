@@ -65,7 +65,8 @@ export interface BuildingDef {
   turret?: { range: number; damage: number; cooldownMs: number; projectile?: "arrow" | "cannon" | "magic"; splash?: number; chain?: { count: number; range: number } };
   production?: { intervalMs: number; gives: Partial<Record<ResourceType, number>>; consumes?: Partial<Record<ResourceType, number>>; dayOnly?: boolean };
   smelter?: boolean;
-  harvester?: { radius: number; intervalMs: number };
+  /** mul: 한 번 캘 때 채집량 배율 (사람이 캐는 것보다 적게) */
+  harvester?: { radius: number; intervalMs: number; mul: number };
   forge?: boolean;
   vision?: { radius: number; zoom: number };
   storage?: number;
@@ -76,7 +77,7 @@ export interface BuildingDef {
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   // ── 벽 ──
   wood_wall: {
-    name: "나무 벽", icon: "🪵", category: "defense", description: "기본 벽",
+    name: "나무 벽", icon: "🚧", category: "defense", description: "기본 벽",
     cost: { wood: 5 }, maxHp: 150, buildTime: 1.5,
   },
   stone_wall: {
@@ -92,7 +93,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     cost: { iron: 3, stone: 2 }, maxHp: 900, buildTime: 4, requires: ["furnace"],
   },
   gold_wall: {
-    name: "금 벽", icon: "🟨", category: "defense", description: "가장 튼튼한 벽 (보스도 오래 버팀)",
+    name: "금 벽", icon: "🏰", category: "defense", description: "가장 튼튼한 벽 (보스도 오래 버팀)",
     cost: { gold: 3, stone: 6 }, maxHp: 1800, buildTime: 5, requires: ["blacksmith"],
   },
 
@@ -147,8 +148,8 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     production: { intervalMs: 5000, gives: { food: 1 }, dayOnly: true },
   },
   storage: {
-    name: "창고", icon: "📦", category: "production", description: "자원 보관량 +200",
-    cost: { wood: 25, stone: 10 }, maxHp: 250, buildTime: 4, storage: 200,
+    name: "창고", icon: "📦", category: "production", description: "자원 보관량 +100",
+    cost: { wood: 25, stone: 10 }, maxHp: 250, buildTime: 4, storage: 100,
   },
   blacksmith: {
     name: "대장간", icon: "⚒️", category: "production", description: "근처에서 팀 무기 강화 (F), 4단계 열림",
@@ -156,9 +157,9 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     forge: true,
   },
   auto_harvester: {
-    name: "자동 채집기", icon: "⚙️", category: "production", description: "주변 자원을 3초마다 캠",
+    name: "자동 채집기", icon: "⚙️", category: "production", description: "주변 자원을 6초마다 조금씩 캠",
     cost: { wood: 10, iron: 6, copper: 4 }, maxHp: 200, buildTime: 5, requires: ["furnace"],
-    harvester: { radius: 110, intervalMs: 3000 },
+    harvester: { radius: 110, intervalMs: 6000, mul: 0.6 },
   },
 
   // ── 생존 ──

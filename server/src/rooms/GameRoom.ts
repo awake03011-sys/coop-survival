@@ -15,6 +15,8 @@ import {
   EDGE_MARGIN,
   FORGE_RANGE,
   isBossKind,
+  ELITE,
+  eliteReward,
   isPerkId,
   PERK_IDS,
   PERKS,
@@ -47,7 +49,7 @@ import {
   TILE_SIZE,
 } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
-import type { BossDefeatedEvent, FloatEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent } from "../../../shared/src/messages";
+import type { BossDefeatedEvent, EliteKilledEvent, FloatEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent } from "../../../shared/src/messages";
 import { CollisionWorld, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
@@ -149,7 +151,7 @@ export class GameRoom extends Room<GameState> {
     },
     damageBuilding: (id, amount) => this.damageBuilding(id, amount),
     damagePlayer: (id, amount) => this.damagePlayer(id, amount),
-    onKilled: (kind, by, x, y) => this.onMonsterKilled(kind, by, x, y),
+    onKilled: (kind, by, x, y, elite) => this.onMonsterKilled(kind, by, x, y, elite),
     broadcast: (type, message) => this.broadcast(type, message),
   });
 
@@ -166,7 +168,7 @@ export class GameRoom extends Room<GameState> {
       this.monsters.markDirty();
     },
     broadcast: (type, message) => this.broadcast(type, message),
-    harvestNear: (x, y, radius, by) => this.harvestNear(x, y, radius, by),
+    harvestNear: (x, y, radius, by, mul, frac) => this.harvestNear(x, y, radius, by, mul, frac),
   });
 
   async onCreate() {
@@ -343,8 +345,12 @@ export class GameRoom extends Room<GameState> {
     this.state.phaseDuration = config.nightMs;
     this.state.phaseLeft = config.nightMs;
     this.resetNightReady();
-    const wave = this.monsters.startWave(this.state.day, this.state.players.size);
-    console.log(`[room ${this.roomId}] day ${this.state.day} night: ${wave.count} monsters${wave.boss ? ` + boss ${wave.boss}` : ""}`);
+    const wave = this.monsters.startWave(this.state.day, this.state.players.size, config.nightMs);
+    console.log(
+      `[room ${this.roomId}] day ${this.state.day} night: ${wave.count} monsters + raid ${wave.raidCount}` +
+        ` (hp x${wave.hpMultiplier.toFixed(2)}, dmg x${wave.damageMultiplier.toFixed(2)}, speed x${wave.speedMultiplier.toFixed(2)}, elite ${Math.round(wave.eliteChance * 100)}%)` +
+        `${wave.boss ? ` + boss ${wave.boss}` : ""}`,
+    );
   }
 
   private startDay(day: number) {
@@ -481,12 +487,22 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 사냥: 몬스터를 잡으면 식량. 잡은 사람은 처치 수 +1. 보스는 큰 보상 */
-  private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number) {
+  private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean) {
     const p = this.state.players.get(by);
     if (p) p.kills++;
-    const food = Math.round(MONSTERS[kind].food * (p ? classOf(p.cls).huntFoodMul : 1));
+    const food = Math.round(MONSTERS[kind].food * (p ? classOf(p.cls).huntFoodMul : 1) * (elite ? ELITE.foodMul : 1));
     if (food > 0) this.gain({ food });
+    if (elite) this.onEliteKilled(kind, by, x, y);
     if (isBossKind(kind)) this.onBossKilled(kind, x, y);
+  }
+
+  /** 엘리트 처치: 팀 창고에 자원 (보관 한도 안에서) + 잡은 사람 처치 수 보너스 */
+  private onEliteKilled(kind: MonsterKind, by: string, x: number, y: number) {
+    const got = this.gain(eliteReward(this.state.day));
+    const p = this.state.players.get(by);
+    if (p) p.kills += ELITE.bonusKills;
+    const e: EliteKilledEvent = { x: Math.round(x), y: Math.round(y), kind, by, reward: got, bonusKills: p ? ELITE.bonusKills : 0 };
+    this.broadcast("eliteKilled", e);
   }
 
   /** 보스 처치: 팀 창고에 희귀 자원(보관 한도 무시) + 모두 처치 수 + 능력 선택 하나 더 */
@@ -775,7 +791,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 자동 채집기: 반경 안 가장 가까운 살아있는 자원을 한 번 캠 */
-  private harvestNear(x: number, y: number, radius: number, by: string): boolean {
+  private harvestNear(x: number, y: number, radius: number, by: string, mul: number, frac: { gatherFrac: number }): boolean {
     let best: ResourceEntry | null = null;
     let bestDist = Infinity;
     this.resourceGrid.query(x, y, radius + 20, (e) => {
@@ -787,7 +803,7 @@ export class GameRoom extends Room<GameState> {
       }
     });
     if (!best) return false;
-    this.hitNode(best, by, 1, { gatherFrac: 0 }, Date.now());
+    this.hitNode(best, by, mul, frac, Date.now());
     return true;
   }
 
@@ -965,12 +981,16 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "spawn") {
       // { action: "spawn", kind: "zombie", dx: 60, dy: 0 } — 내 위치 기준
       const p = this.state.players.get(client.sessionId);
-      const m = msg as { kind?: unknown; dx?: unknown; dy?: unknown };
+      const m = msg as { kind?: unknown; dx?: unknown; dy?: unknown; elite?: unknown };
       const kind = (typeof m.kind === "string" && m.kind in MONSTERS ? m.kind : "zombie") as MonsterKind;
+      const elite = m.elite === true;
       // n 마리를 주면 웨이브처럼 화면 밖 링에 (성능 테스트)
       const n = Math.min(300, Math.max(1, Number((msg as { n?: unknown }).n) || 1));
-      if (n > 1) for (let i = 0; i < n; i++) this.monsters.spawnRandom(kind);
-      else if (p) this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0));
+      if (n > 1) for (let i = 0; i < n; i++) this.monsters.spawnRandom(kind, elite);
+      else if (p) this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), elite);
+    } else if (action === "raid") {
+      // 대규모 습격을 지금 경고 → 몇 초 뒤 습격 (밤에만)
+      if (this.state.phase === "night") this.monsters.raidNow();
     } else if (action === "hurtBuildings") {
       // 모든 건물 체력 절반 (수리 테스트)
       this.state.buildings.forEach((b) => (b.hp = Math.max(1, Math.floor(b.hp / 2))));
@@ -1080,7 +1100,7 @@ export class GameRoom extends Room<GameState> {
       const { node } = entry;
       if (node.alive && node.hp > 0) {
         const def = RESOURCES[node.kind as ResourceKind];
-        rt.gatherFrac += node.hp * def.perHit * gatherMultiplier(rt.levels.gather) * cls.gatherMul;
+        rt.gatherFrac += node.hp * def.perHit * gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather);
         const amount = Math.floor(rt.gatherFrac + 1e-9);
         rt.gatherFrac -= amount;
         const got = this.gain({ [def.gives]: amount })[def.gives] ?? 0;

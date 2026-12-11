@@ -13,6 +13,7 @@ const COLORS = {
   gold_vein: "#f2c230",
   crystal_node: "#7fd0ff",
   boss: "#ff2fd0",
+  elite: "#ffc93a",
   building: "#d9c08a",
   wall: "#bfae8a",
   light: "#ffb347",
@@ -102,13 +103,23 @@ export class Minimap {
     g.lineWidth = 0.8 * dpr;
     const mr = 2.2 * dpr;
     const bosses: any[] = [];
+    const elites: any[] = [];
     state.monsters.forEach((m: any) => {
       if (MONSTERS[m.kind as MonsterKind]?.boss) return void bosses.push(m);
+      if (m.elite) return void elites.push(m);
       g.beginPath();
       g.arc(m.x * sx, m.y * sy, mr, 0, Math.PI * 2);
       g.fill();
       g.stroke();
     });
+    // 엘리트: 조금 큰 금색 점
+    g.fillStyle = COLORS.elite;
+    for (const m of elites) {
+      g.beginPath();
+      g.arc(m.x * sx, m.y * sy, mr * 1.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
     // 보스: 크게 깜빡이는 분홍 점
     for (const b of bosses) {
       g.fillStyle = COLORS.boss;
