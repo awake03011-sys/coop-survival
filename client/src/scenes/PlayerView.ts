@@ -16,7 +16,7 @@ export class PlayerView {
   private body: Phaser.GameObjects.Sprite;
   /** 발밑 색 고리 (플레이어 색), 내 캐릭터는 흰 테두리 */
   private ring: Phaser.GameObjects.Graphics;
-  private sheet = PLAYER_SHEETS.none;
+  private sheet = PLAYER_SHEETS.warrior;
   private dir: Dir = "down";
   /** 이 시각까지는 걷는 중으로 봄 (프레임마다 깜빡이지 않게) */
   private movingUntil = 0;
@@ -134,9 +134,9 @@ export class PlayerView {
     }
   }
 
-  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer, 없으면 기본) */
+  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer) */
   setSprite(cls: string | undefined) {
-    const sheet = PLAYER_SHEETS[cls ?? ""] ?? PLAYER_SHEETS.none;
+    const sheet = PLAYER_SHEETS[cls ?? ""] ?? PLAYER_SHEETS.warrior;
     if (sheet === this.sheet || !this.scene.textures.exists(sheet)) return;
     this.sheet = sheet;
     this.body.anims.stop();

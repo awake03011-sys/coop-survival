@@ -29,7 +29,6 @@ OUT = os.path.join(ROOT, "client", "public", "assets")
 # 몬스터 시트: 16x16 칸, 4열(방향) x 4행(걷기)
 SHEETS = {
     # 플레이어 (직업별)
-    "sprites/players/none.png": "Actor/Character/Boy/SpriteSheet.png",
     "sprites/players/warrior.png": "Actor/Character/Knight/SpriteSheet.png",
     "sprites/players/hunter.png": "Actor/Character/Hunter/SpriteSheet.png",
     "sprites/players/builder.png": "Actor/Character/Samurai/SpriteSheet.png",

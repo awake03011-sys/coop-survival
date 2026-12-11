@@ -20,9 +20,8 @@ export function dirOf(dx: number, dy: number): Dir {
 
 const FRAME = 16;
 
-/** 플레이어 직업별 캐릭터 (none = 직업 고르기 전) */
+/** 플레이어 직업별 캐릭터 */
 export const PLAYER_SHEETS: Record<string, string> = {
-  none: "pl_none",
   warrior: "pl_warrior",
   hunter: "pl_hunter",
   builder: "pl_builder",
