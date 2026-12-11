@@ -7,7 +7,8 @@ import { Progression } from "./progress/Progression";
 import { audio } from "./audio/engine";
 import { music } from "./audio/music";
 import { sfx } from "./audio/sfx";
-import { getNickname } from "./settings";
+import { getNickname, getPlayerId } from "./settings";
+import { setupSaveUi } from "./ui/saveGame";
 import { lastClass, setupClassPicker } from "./ui/classPicker";
 import { setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
@@ -37,7 +38,8 @@ function showError(message: string) {
 async function connect(progression: Progression, choice: TitleChoice): Promise<Room> {
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
-  const options = { levels: progression.levels, cls: lastClass(), name: getNickname() };
+  // pid: 저장된 판에 다시 들어올 때 내 직업·능력을 찾는 id (브라우저에 저장)
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId() };
   const params = new URLSearchParams(window.location.search);
 
   if (choice.mode === "join") {
@@ -45,8 +47,22 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
     try {
       return await client.joinById(code, options);
     } catch (err) {
-      console.error(err);
-      throw new Error(`방 "${code}" 에 들어갈 수 없어요. (없는 방이거나 4명이 꽉 찼어요)`);
+      // 열린 방이 없으면: 저장된 판이면 그 코드로 다시 연다 (서버가 재시작되었거나 모두 나갔던 방)
+      try {
+        return await client.create("game", { ...options, resume: code });
+      } catch (resumeErr) {
+        const msg = resumeErr instanceof Error ? resumeErr.message : "";
+        // 그사이 친구가 먼저 열었으면 그 방으로
+        if (msg.includes("이미 열려")) {
+          try {
+            return await client.joinById(code, options);
+          } catch {
+            /* 아래 오류로 */
+          }
+        }
+        console.error(err, resumeErr);
+        throw new Error(`방 "${code}" 에 들어갈 수 없어요. (없는 방이거나 4명이 꽉 찼어요)`);
+      }
     }
   }
 
@@ -103,6 +119,7 @@ async function start() {
   setupPerkPicker(room);
   setupBossBar(room);
   setupTutorial(room);
+  setupSaveUi(room);
 
   room.onLeave((code) => {
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");

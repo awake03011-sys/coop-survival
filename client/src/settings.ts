@@ -94,3 +94,28 @@ export function setTutorialDone(done: boolean) {
     // 무시
   }
 }
+
+// ── 10단계: 플레이어 id (저장된 판에 다시 들어올 때 나를 알아보는 용도) ──
+
+const PID_KEY = "coop-survival.pid";
+let memoryPid = "";
+
+export function getPlayerId(): string {
+  try {
+    let id = window.localStorage.getItem(PID_KEY) ?? "";
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(id)) {
+      id = randomId();
+      window.localStorage.setItem(PID_KEY, id);
+    }
+    return id;
+  } catch {
+    return (memoryPid ||= randomId());
+  }
+}
+
+function randomId() {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = new Uint8Array(20);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}

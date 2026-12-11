@@ -1,0 +1,83 @@
+// 10단계: 판 저장·이어하기 — 저장 파일 모양 (서버가 쓰고 읽음, 클라이언트는 목록용 SaveMeta 만 봄)
+
+/** 저장 형식 버전 (모양이 바뀌면 올리고, 옛 버전은 읽을 때 변환) */
+export const SAVE_VERSION = 1;
+
+/** 이어하기 목록에 보이는 요약 */
+export interface SaveMeta {
+  code: string;
+  day: number;
+  /** 저장 시각 (ms, Date.now) */
+  savedAt: number;
+  /** 팀원 이름 */
+  players: string[];
+  /** 모은 수호자의 핵 */
+  cores: number;
+}
+
+export interface SavedResource {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  hp: number;
+  alive: boolean;
+}
+
+export interface SavedBuilding {
+  id: string;
+  kind: string;
+  tx: number;
+  ty: number;
+  hp: number;
+  maxHp: number;
+  /** 1레벨 최대 체력 (업그레이드 배율의 기준) */
+  baseMaxHp: number;
+  level: number;
+  /** 0~1 건설 진행도 */
+  progress: number;
+  /** 지은 사람의 플레이어 id (접속할 때마다 바뀌는 sessionId 가 아니라 브라우저에 저장된 id) */
+  owner: string;
+}
+
+export interface SavedPlayer {
+  pid: string;
+  name: string;
+  cls: string;
+  /** 하루 생존 보상 (PERK_IDS 순서의 고른 횟수) */
+  perks: number[];
+  /** 아직 못 고른 능력 선택 (지금 선택지 포함) */
+  perkPending: number;
+  kills: number;
+  x: number;
+  y: number;
+  hp: number;
+  /** 환생 "불굴" 을 아직 안 썼는지 */
+  secondLife: boolean;
+}
+
+export interface SaveData {
+  version: number;
+  code: string;
+  savedAt: number;
+  day: number;
+  stock: Record<string, number>;
+  weaponLevel: number;
+  guardiansDown: number;
+  cores: number;
+  nextBuildingId: number;
+  nextResourceId: number;
+  resources: SavedResource[];
+  buildings: SavedBuilding[];
+  players: SavedPlayer[];
+}
+
+/** 브라우저 플레이어 id 모양 (서버가 검사) */
+export function isPlayerId(v: unknown): v is string {
+  return typeof v === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(v);
+}
+
+/** 방 코드 모양 (영문 대문자·숫자 4~8자) */
+export function isRoomCode(v: unknown): v is string {
+  return typeof v === "string" && /^[A-Z0-9]{4,8}$/.test(v);
+}

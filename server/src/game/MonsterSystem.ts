@@ -314,10 +314,12 @@ export class MonsterSystem {
   // ───────────────────────── 9단계: 둥지 · 끝판왕 ─────────────────────────
 
   /** 새 판: 네 모서리 둥지에 수호자 + 졸개 */
-  spawnNests() {
+  /** downMask: 이미 쓰러뜨린 둥지 (비트, 이어하기) */
+  spawnNests(downMask = 0) {
     const now = this.ctx.now();
-    this.nestRefillAt = NESTS.map(() => now + NEST.minionRespawnMs);
+    this.nestRefillAt = NESTS.map((_n, i) => ((downMask >> i) & 1 ? Infinity : now + NEST.minionRespawnMs));
     NESTS.forEach((nest, i) => {
+      if ((downMask >> i) & 1) return;
       const kind = nest.guardian;
       const id = this.spawn({ kind, hp: this.guardianHp(kind) }, { x: nest.x, y: nest.y });
       this.makeHome(this.monsters.get(id)!, i, NEST.aggroRadius, NEST.leashRadius);

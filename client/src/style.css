@@ -1884,3 +1884,45 @@ body.touch #upgrade-panel {
 body.touch .pause-card h1 {
   font-size: 26px;
 }
+
+/* ───────── 10단계: 이어하기 ───────── */
+
+#title-saves[hidden] {
+  display: none;
+}
+#title-saves {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#title-saves-note {
+  opacity: 0.7;
+  font-weight: normal;
+}
+#title-save-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.save-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  background: rgba(120, 200, 255, 0.16);
+  border: 1px solid rgba(120, 200, 255, 0.45);
+}
+.save-item .save-head {
+  font-weight: bold;
+  letter-spacing: 0.5px;
+}
+.save-item small {
+  opacity: 0.8;
+  font-size: 11px;
+}
+#pause-save:disabled {
+  opacity: 0.7;
+}
