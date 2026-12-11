@@ -8,8 +8,8 @@ export class Player extends Schema {
   @type("string") name = "";
   /** 서버가 마지막으로 처리한 입력 번호 (클라이언트 예측 보정용) */
   @type("uint32") lastSeq = 0;
-  @type("uint8") hp = 100;
-  @type("uint8") maxHp = 100;
+  @type("uint16") hp = 100;
+  @type("uint16") maxHp = 100;
   /** 쓰러져서 유령 상태 */
   @type("boolean") dead = false;
   /** 환생 능력치 레벨 (shared/src/rebirth.ts 의 STAT_IDS 순서). 서버가 검증해서 적용한 값 */
@@ -26,6 +26,12 @@ export class Player extends Schema {
   @type("boolean") picking = true;
   /** 낮에 "준비 완료" (전원이 누르면 바로 밤) */
   @type("boolean") nightReady = false;
+  /** 하루 생존 보상: 고른 횟수 (shared/src/data/perks.ts 의 PERK_IDS 순서). 이번 판 한정 */
+  @type(["uint8"]) perks = new ArraySchema<number>();
+  /** 지금 고를 수 있는 능력 선택지 (비어 있으면 고를 것 없음) */
+  @type(["string"]) perkOptions = new ArraySchema<string>();
+  /** 이번 선택 뒤에 더 남은 선택 횟수 */
+  @type("uint8") perkPending = 0;
 }
 
 export class ResourceNode extends Schema {
@@ -55,6 +61,8 @@ export class Monster extends Schema {
   @type("int16") y = 0;
   @type("uint16") hp = 0;
   @type("uint16") maxHp = 0;
+  /** 감속 함정에 걸려 느려진 상태 (파랗게 표시) */
+  @type("boolean") slowed = false;
 }
 
 export class GameState extends Schema {
@@ -67,6 +75,12 @@ export class GameState extends Schema {
   @type("uint32") iron = 0;
   @type("uint32") food = 0;
   @type("uint32") meal = 0;
+  @type("uint32") copper_ore = 0;
+  @type("uint32") copper = 0;
+  @type("uint32") gold_ore = 0;
+  @type("uint32") gold = 0;
+  @type("uint32") crystal_ore = 0;
+  @type("uint32") crystal = 0;
   /** 자원 종류별 최대 보관량 (창고로 늘어남) */
   @type("uint32") storageCap = 0;
 
@@ -78,6 +92,9 @@ export class GameState extends Schema {
   /** 낮 건너뛰기: 준비 완료를 누른 사람 / 눌러야 하는 사람 (살아있고 직업을 고른 플레이어) */
   @type("uint8") readyCount = 0;
   @type("uint8") readyNeeded = 0;
+
+  /** 대장간 무기 강화 단계 (팀 공용, 이번 판 한정) */
+  @type("uint8") weaponLevel = 0;
 
   /** 전멸 */
   @type("boolean") gameOver = false;

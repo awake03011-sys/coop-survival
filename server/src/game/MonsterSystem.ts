@@ -1,4 +1,10 @@
 import {
+  BOSS_DELAY_MS,
+  BossDef,
+  bossFor,
+  BossKind,
+  BossPattern,
+  BOSSES,
   blocksMover,
   DIFFICULTY,
   MAP_SIZE,
@@ -10,12 +16,19 @@ import {
   TILE_SIZE,
   waveFor,
 } from "../../../shared/src/constants";
-import type { MonsterAttackEvent, MonsterHitEvent } from "../../../shared/src/messages";
+import type {
+  BlastEvent,
+  BossCastEvent,
+  BossSpawnEvent,
+  MonsterAttackEvent,
+  MonsterHitEvent,
+  ProjectileEndEvent,
+  ProjectileEvent,
+} from "../../../shared/src/messages";
 import { CollisionWorld, distanceToTile, moveCircle } from "../../../shared/src/movement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { GameState, Monster, Player } from "../rooms/schema";
 import { FlowField } from "./FlowField";
-
 
 /** GameRoom 이 몬스터 시스템에 제공하는 기능 */
 export interface MonsterContext {
@@ -23,13 +36,28 @@ export interface MonsterContext {
   world: CollisionWorld;
   /** 나무/돌이 있어 지나갈 수 없는 칸 인덱스 */
   blockedCells(): Iterable<number>;
-  /** (tx, ty) 칸의 건물 id */
+  /** (tx, ty) 칸의 건물 id (몬스터를 막는 건물만) */
   buildingIdAt(tx: number, ty: number): string | undefined;
   damageBuilding(id: string, amount: number): void;
   damagePlayer(sessionId: string, amount: number): void;
   /** 몬스터가 죽음. by: 플레이어 sessionId 또는 건물 id */
-  onKilled(kind: MonsterKind, by: string): void;
+  onKilled(kind: MonsterKind, by: string, x: number, y: number): void;
   broadcast(type: string, message: unknown): void;
+}
+
+/** 보스가 지금 하고 있는 패턴 */
+type BossAction =
+  | { type: "slam"; p: Extract<BossPattern, { id: "slam" }>; at: number; x: number; y: number }
+  | { type: "boulders"; p: Extract<BossPattern, { id: "boulders" }>; at: number; spots: { x: number; y: number }[] }
+  | { type: "charge"; p: Extract<BossPattern, { id: "charge" }>; dashAt: number; until: number; dx: number; dy: number; hit: Set<string> }
+  | { type: "barrage"; p: Extract<BossPattern, { id: "barrage" }>; nextAt: number; wavesLeft: number };
+
+interface BossRuntime {
+  kind: BossKind;
+  def: BossDef;
+  nextPatternAt: number;
+  action?: BossAction;
+  lastPattern?: string;
 }
 
 interface MonsterRuntime {
@@ -40,11 +68,34 @@ interface MonsterRuntime {
   x: number;
   y: number;
   lastAttackAt: number;
+  /** 감속 함정 */
+  slowUntil: number;
+  slowMul: number;
+  /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
+  fleeing?: boolean;
+  boss?: BossRuntime;
+}
+
+interface Projectile {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** 남은 비행 거리 */
+  left: number;
+  damage: number;
 }
 
 const FLOW_INTERVAL_MS = 400;
 /** 이 거리 안이면 길찾기 대신 플레이어에게 곧장 */
 const DIRECT_CHASE_DIST = TILE_SIZE * 1.5;
+/** 투사체 판정 반경 (플레이어 몸 + 여유) */
+const PROJECTILE_HIT = PLAYER_RADIUS + 5;
+/** 투사체 이동 검사 간격 (px) */
+const PROJECTILE_STEP = 10;
+/** 보스가 패턴을 쓰기 시작하는 거리 (플레이어와) */
+const BOSS_ENGAGE_DIST = 650;
 
 export class MonsterSystem {
   private monsters = new Map<string, MonsterRuntime>();
@@ -56,8 +107,18 @@ export class MonsterSystem {
   private spawnTimer = 0;
   private spawnInterval = 1000;
   private nextId = 1;
+  private projectiles: Projectile[] = [];
+  private nextProjectileId = 1;
+  /** 오늘 밤 나올 보스 (밤 시작 후 BOSS_DELAY_MS 뒤) */
+  private bossPending?: { kind: BossKind; hp: number; inMs: number };
+  /** 오늘 밤 일반 몬스터 체력 배율 (보스 소환물에도 적용) */
+  private hpMultiplier = 1;
+  /** 보스는 나무/돌을 밟고 지나간다 (건물만 막힘) */
+  private bossWorld: CollisionWorld;
 
-  constructor(private ctx: MonsterContext) {}
+  constructor(private ctx: MonsterContext) {
+    this.bossWorld = { isSolidTile: ctx.world.isSolidTile, forEachObstacleNear: () => {} };
+  }
 
   get count() {
     return this.monsters.size;
@@ -70,24 +131,33 @@ export class MonsterSystem {
 
   startWave(day: number, playerCount: number) {
     const wave = waveFor(day, playerCount);
+    this.hpMultiplier = wave.hpMultiplier;
     this.spawnQueue = [];
     for (let i = 0; i < wave.count; i++) {
-      const kind: MonsterKind = Math.random() < wave.wolfRatio ? "wolf" : "zombie";
-      this.spawnQueue.push({ kind, hp: Math.round(MONSTERS[kind].hp * wave.hpMultiplier) });
+      let kind: MonsterKind = "zombie";
+      if (Math.random() < wave.wolfRatio) kind = "wolf";
+      else if (Math.random() < wave.skeletonRatio) kind = "skeleton";
+      this.spawnQueue.push({ kind, hp: this.scaledHp(kind) });
     }
     this.spawnInterval = Math.min(DIFFICULTY.maxSpawnIntervalMs, DIFFICULTY.spawnSpreadMs / Math.max(1, wave.count));
     this.spawnTimer = 0;
-    return wave;
+
+    const boss = bossFor(day);
+    this.bossPending = boss ? { kind: boss, hp: this.bossHp(boss), inMs: BOSS_DELAY_MS } : undefined;
+    return { ...wave, boss };
   }
 
   clearAll() {
     this.spawnQueue = [];
+    this.bossPending = undefined;
     for (const id of [...this.monsters.keys()]) this.remove(id);
+    for (const p of this.projectiles) this.endProjectile(p);
+    this.projectiles = [];
   }
 
   /** 테스트용: 지정 위치에 몬스터 하나 */
   spawnAt(kind: MonsterKind, x: number, y: number) {
-    this.spawn({ kind, hp: MONSTERS[kind].hp }, { x, y });
+    return this.spawn({ kind, hp: MONSTERS[kind].boss ? this.bossHp(kind as BossKind) : MONSTERS[kind].hp }, { x, y });
   }
 
   /** 테스트용: 웨이브처럼 화면 밖 링에 하나 (최대 수 제한 무시) */
@@ -96,32 +166,45 @@ export class MonsterSystem {
   }
 
   /** 범위 안 몬스터 후보 */
-  forEachNear(x: number, y: number, range: number, cb: (id: string, m: { x: number; y: number; radius: number }) => void) {
-    this.grid.query(x, y, range, (m) => {
-      if (this.monsters.has(m.id)) cb(m.id, { x: m.x, y: m.y, radius: m.def.radius });
+  forEachNear(x: number, y: number, range: number, cb: (id: string, m: { x: number; y: number; radius: number; boss: boolean }) => void) {
+    this.grid.query(x, y, range + 32, (m) => {
+      if (this.monsters.has(m.id)) cb(m.id, { x: m.x, y: m.y, radius: m.def.radius, boss: !!m.def.boss });
     });
   }
 
-  /** 몬스터에게 피해. 죽으면 true */
-  damage(id: string, amount: number, by: string, knockX: number, knockY: number): boolean {
+  /** 감속 함정 */
+  slow(id: string, mul: number, ms: number, now: number) {
     const m = this.monsters.get(id);
-    if (!m) return false;
-    m.schema.hp = Math.max(0, m.schema.hp - amount);
-    const event: MonsterHitEvent = { id, by, damage: amount, killed: m.schema.hp === 0 };
+    if (!m) return;
+    const boss = m.def.boss ? 0.5 : 1; // 보스는 덜 느려짐
+    m.slowMul = 1 - (1 - mul) * boss;
+    m.slowUntil = Math.max(m.slowUntil, now + ms);
+    m.schema.slowed = true;
+  }
+
+  /** 몬스터에게 피해. 실제로 깎인 체력과 사망 여부 */
+  damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
+    const m = this.monsters.get(id);
+    if (!m) return { dealt: 0, killed: false };
+    const dealt = Math.min(m.schema.hp, Math.max(0, Math.round(amount)));
+    m.schema.hp -= dealt;
+    const killed = m.schema.hp === 0;
+    const event: MonsterHitEvent = { id, by, damage: Math.round(amount), killed, crit: crit || undefined };
     this.ctx.broadcast("monsterHit", event);
 
-    if (m.schema.hp === 0) {
+    if (killed) {
       this.remove(id);
-      this.ctx.onKilled(m.kind, by);
-      return true;
+      this.ctx.onKilled(m.kind, by, m.x, m.y);
+      return { dealt, killed };
     }
-    // 넉백 (늑대는 가벼워서 더 밀림)
-    const k = m.kind === "wolf" ? 14 : 7;
-    const p = moveCircle(m.x, m.y, knockX * k, knockY * k, m.def.radius, this.ctx.world);
-    m.x = p.x;
-    m.y = p.y;
-    this.syncPosition(m);
-    return false;
+    const k = m.def.knockback;
+    if (k > 0) {
+      const p = moveCircle(m.x, m.y, knockX * k, knockY * k, m.def.radius, this.worldFor(m));
+      m.x = p.x;
+      m.y = p.y;
+      this.syncPosition(m);
+    }
+    return { dealt, killed };
   }
 
   update(dtMs: number, now: number) {
@@ -135,6 +218,19 @@ export class MonsterSystem {
         this.spawnTimer += this.spawnInterval;
       }
     }
+    if (this.bossPending) {
+      this.bossPending.inMs -= dtMs;
+      if (this.bossPending.inMs <= 0) {
+        const { kind, hp } = this.bossPending;
+        this.bossPending = undefined;
+        const id = this.spawn({ kind, hp });
+        const e: BossSpawnEvent = { id, kind };
+        this.ctx.broadcast("bossSpawn", e);
+      }
+    }
+
+    const dt = dtMs / 1000;
+    this.updateProjectiles(dt, now);
     if (this.monsters.size === 0) return;
 
     const targets: { id: string; p: Player }[] = [];
@@ -161,76 +257,133 @@ export class MonsterSystem {
     this.grid.clear();
     this.monsters.forEach((m) => this.grid.insert(m));
 
-    const dt = dtMs / 1000;
-    this.monsters.forEach((m) => this.think(m, targets, dt, now));
+    this.monsters.forEach((m) => {
+      if (m.slowUntil && now >= m.slowUntil) {
+        m.slowUntil = 0;
+        m.schema.slowed = false;
+      }
+      if (m.boss) this.thinkBoss(m, targets, dt, now);
+      else this.think(m, targets, dt, now);
+    });
+  }
+
+  // ───────────────────────── 일반 몬스터 ─────────────────────────
+
+  private nearestTarget(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
+    let target = targets[0];
+    let dist = Infinity;
+    for (const t of targets) {
+      const d = Math.hypot(t.p.x - m.x, t.p.y - m.y);
+      if (d < dist) {
+        dist = d;
+        target = t;
+      }
+    }
+    return { target, dist };
   }
 
   private think(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const { def } = m;
-
-    // 가장 가까운 살아있는 플레이어
-    let target = targets[0];
-    let targetDist = Infinity;
-    for (const t of targets) {
-      const d = Math.hypot(t.p.x - m.x, t.p.y - m.y);
-      if (d < targetDist) {
-        targetDist = d;
-        target = t;
-      }
-    }
-
+    const { target, dist: targetDist } = this.nearestTarget(m, targets);
     const reach = def.radius + PLAYER_RADIUS + MONSTER_REACH;
-    let dirX = 0;
-    let dirY = 0;
-    let step: ReturnType<FlowField["nextStep"]> = null;
 
     if (targetDist <= reach) {
+      // 근접 공격 (원거리 몬스터도 붙으면 때림)
       if (now - m.lastAttackAt >= def.attackCooldownMs) {
         m.lastAttackAt = now;
         this.ctx.damagePlayer(target.id, def.damage);
         this.emitAttack(m, target.p.x, target.p.y);
       }
-    } else {
-      let goalX = target.p.x;
-      let goalY = target.p.y;
-      if (targetDist > DIRECT_CHASE_DIST) {
-        step = this.flow.nextStep(Math.floor(m.x / TILE_SIZE), Math.floor(m.y / TILE_SIZE));
-        if (step) {
-          goalX = (step.tx + 0.5) * TILE_SIZE;
-          goalY = (step.ty + 0.5) * TILE_SIZE;
-        }
-      }
-      const gd = Math.hypot(goalX - m.x, goalY - m.y);
-      if (gd > 0.001) {
-        dirX = (goalX - m.x) / gd;
-        dirY = (goalY - m.y) / gd;
+      if (!def.ranged) {
+        this.move(m, 0, 0, dt, now, targets);
+        return;
       }
     }
 
-    // 몬스터끼리 겹치지 않게
+    // 원거리: 사거리 안 + 시야가 트였으면 멈춰서 쏘고, 너무 가까우면 도망
+    const r = def.ranged;
+    if (r && targetDist <= r.range && this.lineOfSight(m.x, m.y, target.p.x, target.p.y)) {
+      let dirX = 0;
+      let dirY = 0;
+      if (targetDist < r.flee) m.fleeing = true;
+      else if (targetDist > (r.flee + r.range) / 2) m.fleeing = false;
+      if (m.fleeing) {
+        const d = targetDist || 1;
+        dirX = (m.x - target.p.x) / d;
+        dirY = (m.y - target.p.y) / d;
+      } else if (now - m.lastAttackAt >= r.cooldownMs) {
+        m.lastAttackAt = now;
+        this.fireProjectile(m.x, m.y, target.p.x - m.x, target.p.y - m.y, r.speed, r.range + 40, r.damage, "bone");
+        this.emitAttack(m, target.p.x, target.p.y);
+      }
+      this.move(m, dirX, dirY, dt, now, targets, false);
+      return;
+    }
+
+    // 쫓아가기 (플로우 필드)
+    let goalX = target.p.x;
+    let goalY = target.p.y;
+    let step: ReturnType<FlowField["nextStep"]> = null;
+    if (targetDist > DIRECT_CHASE_DIST) {
+      step = this.flow.nextStep(Math.floor(m.x / TILE_SIZE), Math.floor(m.y / TILE_SIZE));
+      if (step) {
+        goalX = (step.tx + 0.5) * TILE_SIZE;
+        goalY = (step.ty + 0.5) * TILE_SIZE;
+      }
+    }
+    let dirX = 0;
+    let dirY = 0;
+    const gd = Math.hypot(goalX - m.x, goalY - m.y);
+    if (gd > 0.001) {
+      dirX = (goalX - m.x) / gd;
+      dirY = (goalY - m.y) / gd;
+    }
+    this.move(m, dirX, dirY, dt, now, targets, true, step);
+  }
+
+  /**
+   * 이동 + 몬스터끼리 밀어내기 + 플레이어와 겹치지 않기.
+   * attackBlocking: 길이 건물로 막혔으면 그 건물을 공격
+   */
+  private move(
+    m: MonsterRuntime,
+    dirX: number,
+    dirY: number,
+    dt: number,
+    now: number,
+    targets: { id: string; p: Player }[],
+    attackBlocking = true,
+    step: ReturnType<FlowField["nextStep"]> = null,
+    speedOverride?: number,
+  ) {
+    const { def } = m;
     let sepX = 0;
     let sepY = 0;
-    this.grid.query(m.x, m.y, def.radius * 2 + 4, (o) => {
+    this.grid.query(m.x, m.y, def.radius + 34, (o) => {
       if (o === m) return;
       const dx = m.x - o.x;
       const dy = m.y - o.y;
       const d = Math.hypot(dx, dy);
       const min = def.radius + o.def.radius;
       if (d >= min) return;
+      // 보스는 졸개에게 밀리지 않는다
+      const weight = m.def.boss ? 0 : o.def.boss ? 1 : 0.5;
       if (d < 0.001) {
         sepX += Math.random() - 0.5;
         sepY += Math.random() - 0.5;
       } else {
-        const push = ((min - d) / d) * 0.5;
+        const push = ((min - d) / d) * weight;
         sepX += dx * push;
         sepY += dy * push;
       }
     });
 
-    const want = def.speed * dt;
+    const speed = (speedOverride ?? def.speed) * (now < m.slowUntil ? m.slowMul : 1);
+    const want = speed * dt;
     const startX = m.x + sepX;
     const startY = m.y + sepY;
-    const p = moveCircle(startX, startY, dirX * want, dirY * want, def.radius, this.ctx.world);
+    const world = this.worldFor(m);
+    const p = moveCircle(startX, startY, dirX * want, dirY * want, def.radius, world);
 
     // 플레이어를 밀지는 않고, 몬스터만 비켜선다 (플레이어 예측과 어긋나지 않게)
     for (const t of targets) {
@@ -248,31 +401,289 @@ export class MonsterSystem {
     this.syncPosition(m);
 
     // ── 길이 건물로 막혔으면 건물 공격 ──
-    if (want > 0 && (dirX !== 0 || dirY !== 0)) {
-      const progress = (p.x - startX) * dirX + (p.y - startY) * dirY;
-      let buildingId: string | undefined;
-      let btx = 0;
-      let bty = 0;
-
-      if (step?.building) {
-        btx = step.tx;
-        bty = step.ty;
-        buildingId = this.ctx.buildingIdAt(btx, bty);
-      } else if (progress < want * 0.3) {
-        // 막혀서 못 가는 중: 앞에 건물이 있으면 그걸 부순다
-        btx = Math.floor((m.x + dirX * (def.radius + 8)) / TILE_SIZE);
-        bty = Math.floor((m.y + dirY * (def.radius + 8)) / TILE_SIZE);
-        buildingId = this.ctx.buildingIdAt(btx, bty);
+    if (!attackBlocking || want <= 0 || (dirX === 0 && dirY === 0)) return;
+    const progress = (p.x - startX) * dirX + (p.y - startY) * dirY;
+    let buildingId: string | undefined;
+    let btx = 0;
+    let bty = 0;
+    if (step?.building) {
+      btx = step.tx;
+      bty = step.ty;
+      buildingId = this.ctx.buildingIdAt(btx, bty);
+    } else if (progress < want * 0.3) {
+      // 막혀서 못 가는 중: 앞에 건물이 있으면 그걸 부순다
+      btx = Math.floor((m.x + dirX * (def.radius + 8)) / TILE_SIZE);
+      bty = Math.floor((m.y + dirY * (def.radius + 8)) / TILE_SIZE);
+      buildingId = this.ctx.buildingIdAt(btx, bty);
+    }
+    if (buildingId && distanceToTile(m.x, m.y, btx, bty) <= def.radius + MONSTER_REACH) {
+      if (now - m.lastAttackAt >= def.attackCooldownMs) {
+        m.lastAttackAt = now;
+        this.ctx.damageBuilding(buildingId, def.buildingDamage);
+        this.emitAttack(m, (btx + 0.5) * TILE_SIZE, (bty + 0.5) * TILE_SIZE);
       }
+    }
+  }
 
-      if (buildingId && distanceToTile(m.x, m.y, btx, bty) <= def.radius + MONSTER_REACH) {
-        if (now - m.lastAttackAt >= def.attackCooldownMs) {
-          m.lastAttackAt = now;
-          this.ctx.damageBuilding(buildingId, def.buildingDamage);
-          this.emitAttack(m, (btx + 0.5) * TILE_SIZE, (bty + 0.5) * TILE_SIZE);
+  /** 두 점 사이에 몬스터를 막는 건물이 없는지 (원거리 공격 가능 여부) */
+  private lineOfSight(x1: number, y1: number, x2: number, y2: number) {
+    // 투사체와 같은 직선 위의 점들 (투사체는 PROJECTILE_STEP 마다 검사하므로 그 절반 간격) → 벽 모서리를 스치는 경우도 놓치지 않음
+    const d = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const ux = (x2 - x1) / d;
+    const uy = (y2 - y1) / d;
+    for (let s = PROJECTILE_STEP / 2; s < d; s += PROJECTILE_STEP / 2) {
+      if (this.ctx.world.isSolidTile(Math.floor((x1 + ux * s) / TILE_SIZE), Math.floor((y1 + uy * s) / TILE_SIZE), "monster")) return false;
+    }
+    return true;
+  }
+
+  // ───────────────────────── 투사체 ─────────────────────────
+
+  private fireProjectile(x: number, y: number, dx: number, dy: number, speed: number, range: number, damage: number, kind: ProjectileEvent["kind"]) {
+    const d = Math.hypot(dx, dy) || 1;
+    const vx = (dx / d) * speed;
+    const vy = (dy / d) * speed;
+    const p: Projectile = { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage };
+    this.projectiles.push(p);
+    const e: ProjectileEvent = {
+      id: p.id,
+      x1: Math.round(x),
+      y1: Math.round(y),
+      x2: Math.round(x + (dx / d) * range),
+      y2: Math.round(y + (dy / d) * range),
+      speed,
+      kind,
+    };
+    this.ctx.broadcast("projectile", e);
+  }
+
+  private updateProjectiles(dt: number, _now: number) {
+    if (this.projectiles.length === 0) return;
+    const alive: { id: string; p: Player }[] = [];
+    this.ctx.state.players.forEach((p, id) => {
+      if (!p.dead) alive.push({ id, p });
+    });
+    this.projectiles = this.projectiles.filter((pr) => {
+      const speed = Math.hypot(pr.vx, pr.vy);
+      let dist = Math.min(pr.left, speed * dt);
+      pr.left -= dist;
+      // 빠르게 날아도 사이에 있는 플레이어/벽을 건너뛰지 않게 잘게 나눠서
+      while (dist > 0) {
+        const s = Math.min(PROJECTILE_STEP, dist);
+        dist -= s;
+        pr.x += (pr.vx / speed) * s;
+        pr.y += (pr.vy / speed) * s;
+        if (pr.x < 0 || pr.y < 0 || pr.x > MAP_SIZE || pr.y > MAP_SIZE) return false;
+        for (const t of alive) {
+          if (Math.hypot(t.p.x - pr.x, t.p.y - pr.y) <= PROJECTILE_HIT) {
+            this.ctx.damagePlayer(t.id, pr.damage);
+            this.endProjectile(pr);
+            return false;
+          }
+        }
+        if (this.ctx.world.isSolidTile(Math.floor(pr.x / TILE_SIZE), Math.floor(pr.y / TILE_SIZE), "monster")) {
+          this.endProjectile(pr);
+          return false;
+        }
+      }
+      return pr.left > 0;
+    });
+  }
+
+  private endProjectile(pr: Projectile) {
+    const e: ProjectileEndEvent = { id: pr.id, x: Math.round(pr.x), y: Math.round(pr.y) };
+    this.ctx.broadcast("projectileEnd", e);
+  }
+
+  // ───────────────────────── 보스 ─────────────────────────
+
+  private thinkBoss(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
+    const boss = m.boss!;
+    const { target, dist } = this.nearestTarget(m, targets);
+
+    if (boss.action) {
+      this.runBossAction(m, boss, targets, dt, now);
+      return;
+    }
+    if (now >= boss.nextPatternAt && dist <= BOSS_ENGAGE_DIST) {
+      this.startPattern(m, boss, target, targets, now);
+      if (boss.action) return;
+    }
+    // 패턴 사이에는 일반 몬스터처럼 쫓아가서 때림
+    this.think(m, targets, dt, now);
+  }
+
+  private startPattern(m: MonsterRuntime, boss: BossRuntime, target: { id: string; p: Player }, targets: { id: string; p: Player }[], now: number) {
+    // 같은 패턴이 연달아 나오지 않게
+    const choices = boss.def.patterns.filter((p) => p.id !== boss.lastPattern);
+    const p = choices[Math.floor(Math.random() * choices.length)] ?? boss.def.patterns[0];
+    boss.lastPattern = p.id;
+    const [lo, hi] = boss.def.patternEveryMs;
+    boss.nextPatternAt = now + lo + Math.random() * (hi - lo);
+    const cast: BossCastEvent = { id: m.id, pattern: p.id, name: p.name, x: Math.round(m.x), y: Math.round(m.y) };
+
+    switch (p.id) {
+      case "slam":
+        boss.action = { type: "slam", p, at: now + p.delayMs, x: m.x, y: m.y };
+        Object.assign(cast, { radius: p.radius, delayMs: p.delayMs });
+        break;
+      case "boulders": {
+        const spots: { x: number; y: number }[] = [];
+        const near = targets.filter((t) => Math.hypot(t.p.x - m.x, t.p.y - m.y) <= p.range);
+        for (let i = 0; i < p.count; i++) {
+          const t = near.length > 0 ? near[i % near.length] : target;
+          // 첫 바퀴는 발밑, 그다음은 주변에 흩뿌림
+          const spread = i < near.length ? 0 : 60 + Math.random() * 60;
+          const a = Math.random() * Math.PI * 2;
+          spots.push({ x: Math.round(t.p.x + Math.cos(a) * spread), y: Math.round(t.p.y + Math.sin(a) * spread) });
+        }
+        boss.action = { type: "boulders", p, at: now + p.delayMs, spots };
+        Object.assign(cast, { radius: p.radius, delayMs: p.delayMs, spots });
+        break;
+      }
+      case "charge": {
+        const d = Math.hypot(target.p.x - m.x, target.p.y - m.y) || 1;
+        const dx = (target.p.x - m.x) / d;
+        const dy = (target.p.y - m.y) / d;
+        boss.action = { type: "charge", p, dashAt: now + p.windupMs, until: now + p.windupMs + p.durationMs, dx, dy, hit: new Set() };
+        Object.assign(cast, {
+          delayMs: p.windupMs,
+          dx: Math.round(dx * 100) / 100,
+          dy: Math.round(dy * 100) / 100,
+          length: Math.round((p.speed * p.durationMs) / 1000),
+          radius: m.def.radius,
+        });
+        break;
+      }
+      case "barrage":
+        boss.action = { type: "barrage", p, nextAt: now + 500, wavesLeft: p.waves };
+        Object.assign(cast, { delayMs: 500 });
+        break;
+      case "summon": {
+        for (let i = 0; i < p.count; i++) {
+          const a = (i / p.count) * Math.PI * 2 + Math.random() * 0.5;
+          const d = m.def.radius + 40 + Math.random() * 30;
+          this.spawn({ kind: p.kind, hp: this.scaledHp(p.kind) }, { x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d });
+        }
+        boss.nextPatternAt = now + lo;
+        break;
+      }
+      case "blink": {
+        // 가장 멀리 있는 플레이어 근처로 (뒤에 숨은 사람도 노림)
+        let far = target;
+        let farDist = -1;
+        for (const t of targets) {
+          const d = Math.hypot(t.p.x - m.x, t.p.y - m.y);
+          if (d > farDist) {
+            farDist = d;
+            far = t;
+          }
+        }
+        const a = Math.random() * Math.PI * 2;
+        const pos = moveCircle(far.p.x + Math.cos(a) * p.distance, far.p.y + Math.sin(a) * p.distance, 0, 0, m.def.radius, this.bossWorld);
+        Object.assign(cast, { spots: [{ x: Math.round(pos.x), y: Math.round(pos.y) }] });
+        m.x = pos.x;
+        m.y = pos.y;
+        this.syncPosition(m);
+        boss.nextPatternAt = now + 1200; // 순간이동 직후 바로 다음 패턴
+        break;
+      }
+    }
+    this.ctx.broadcast("bossCast", cast);
+  }
+
+  private runBossAction(m: MonsterRuntime, boss: BossRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
+    const a = boss.action!;
+    switch (a.type) {
+      case "slam":
+        if (now < a.at) return;
+        this.blast(a.x, a.y, a.p.radius, a.p.damage, "slam", targets, a.p.buildingDamage);
+        boss.action = undefined;
+        return;
+      case "boulders":
+        if (now < a.at) return;
+        for (const s of a.spots) this.blast(s.x, s.y, a.p.radius, a.p.damage, "boulder", targets);
+        boss.action = undefined;
+        return;
+      case "barrage": {
+        if (now < a.nextAt) return;
+        const n = a.p.count;
+        const offset = a.wavesLeft % 2 === 0 ? 0 : Math.PI / n;
+        for (let i = 0; i < n; i++) {
+          const ang = offset + (i / n) * Math.PI * 2;
+          this.fireProjectile(m.x, m.y, Math.cos(ang), Math.sin(ang), a.p.speed, a.p.range, a.p.damage, "orb");
+        }
+        a.wavesLeft--;
+        a.nextAt = now + 650;
+        if (a.wavesLeft <= 0) boss.action = undefined;
+        return;
+      }
+      case "charge": {
+        if (now < a.dashAt) return; // 준비 동작 (멈춰 있음)
+        if (now >= a.until) {
+          boss.action = undefined;
+          return;
+        }
+        const want = a.p.speed * dt;
+        const p = moveCircle(m.x, m.y, a.dx * want, a.dy * want, m.def.radius, this.bossWorld);
+        const progress = (p.x - m.x) * a.dx + (p.y - m.y) * a.dy;
+        m.x = p.x;
+        m.y = p.y;
+        this.syncPosition(m);
+        for (const t of targets) {
+          if (a.hit.has(t.id)) continue;
+          if (Math.hypot(t.p.x - m.x, t.p.y - m.y) <= m.def.radius + PLAYER_RADIUS + 4) {
+            a.hit.add(t.id);
+            this.ctx.damagePlayer(t.id, a.p.damage);
+          }
+        }
+        // 벽에 부딪힘: 그 벽에 큰 피해를 주고 멈춤
+        if (progress < want * 0.3) {
+          const btx = Math.floor((m.x + a.dx * (m.def.radius + 8)) / TILE_SIZE);
+          const bty = Math.floor((m.y + a.dy * (m.def.radius + 8)) / TILE_SIZE);
+          const id = this.ctx.buildingIdAt(btx, bty);
+          if (id) this.ctx.damageBuilding(id, a.p.buildingDamage);
+          const e: BlastEvent = { x: Math.round(m.x + a.dx * m.def.radius), y: Math.round(m.y + a.dy * m.def.radius), radius: 40, kind: "slam" };
+          this.ctx.broadcast("blast", e);
+          boss.action = undefined;
+        }
+        return;
+      }
+    }
+  }
+
+  /** 범위 피해 (플레이어 + 선택적으로 건물) */
+  private blast(x: number, y: number, radius: number, damage: number, kind: BlastEvent["kind"], targets: { id: string; p: Player }[], buildingDamage = 0) {
+    for (const t of targets) {
+      if (Math.hypot(t.p.x - x, t.p.y - y) <= radius + PLAYER_RADIUS * 0.5) this.ctx.damagePlayer(t.id, damage);
+    }
+    if (buildingDamage > 0) {
+      const r = Math.ceil(radius / TILE_SIZE);
+      const tx0 = Math.floor(x / TILE_SIZE);
+      const ty0 = Math.floor(y / TILE_SIZE);
+      for (let ty = ty0 - r; ty <= ty0 + r; ty++) {
+        for (let tx = tx0 - r; tx <= tx0 + r; tx++) {
+          if (distanceToTile(x, y, tx, ty) > radius) continue;
+          const id = this.ctx.buildingIdAt(tx, ty);
+          if (id) this.ctx.damageBuilding(id, buildingDamage);
         }
       }
     }
+    const e: BlastEvent = { x: Math.round(x), y: Math.round(y), radius, kind };
+    this.ctx.broadcast("blast", e);
+  }
+
+  // ───────────────────────── 스폰 ─────────────────────────
+
+  private scaledHp(kind: MonsterKind) {
+    return Math.max(1, Math.round(MONSTERS[kind].hp * this.hpMultiplier));
+  }
+
+  private bossHp(kind: BossKind) {
+    const players = Math.max(1, this.ctx.state.players.size);
+    // 보스 체력: 그날 몬스터 체력 배율 × 보스 배율 (uint16 한도 안에서)
+    const wave = waveFor(this.ctx.state.day, players);
+    return Math.min(65000, Math.round(MONSTERS[kind].hp * BOSSES[kind].hpMul * wave.hpMultiplier));
   }
 
   private emitAttack(m: MonsterRuntime, x: number, y: number) {
@@ -309,24 +720,27 @@ export class MonsterSystem {
     return Math.random() < 0.5 ? { x: t, y: inset } : { x: inset, y: t };
   }
 
-  private spawn({ kind, hp }: { kind: MonsterKind; hp: number }, at?: { x: number; y: number }) {
+  private spawn({ kind, hp }: { kind: MonsterKind; hp: number }, at?: { x: number; y: number }): string {
     const def = MONSTERS[kind];
     const spot = at ?? this.pickSpawnPoint(def.radius);
-    let x = spot.x;
-    let y = spot.y;
-    const p = moveCircle(x, y, 0, 0, def.radius, this.ctx.world);
-    x = p.x;
-    y = p.y;
+    const boss = def.boss ? kind as BossKind : undefined;
+    const p = moveCircle(spot.x, spot.y, 0, 0, def.radius, boss ? this.bossWorld : this.ctx.world);
 
     const schema = new Monster();
     schema.kind = kind;
     schema.hp = hp;
     schema.maxHp = hp;
     const id = `m${this.nextId++}`;
-    const m: MonsterRuntime = { id, kind, def, schema, x, y, lastAttackAt: 0 };
+    const m: MonsterRuntime = { id, kind, def, schema, x: p.x, y: p.y, lastAttackAt: 0, slowUntil: 0, slowMul: 1 };
+    if (boss) m.boss = { kind: boss, def: BOSSES[boss], nextPatternAt: Date.now() + 2500 };
     this.syncPosition(m);
     this.monsters.set(id, m);
     this.ctx.state.monsters.set(id, schema);
+    return id;
+  }
+
+  private worldFor(m: MonsterRuntime) {
+    return m.boss ? this.bossWorld : this.ctx.world;
   }
 
   private remove(id: string) {

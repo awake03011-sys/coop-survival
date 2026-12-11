@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { MAX_PLAYERS, RESOURCE_TYPE_IDS, RESOURCE_TYPES } from "../../../shared/src/constants";
+import { MAX_PLAYERS, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -9,6 +9,10 @@ export function setupHud(room: Room) {
   const copyBtn = $id("copy-link") as HTMLButtonElement;
 
   hud.hidden = false;
+  // 폰 화면에서 HUD 아래 요소들의 기준 (창고 줄이 줄바꿈되면 HUD 가 길어짐)
+  const syncHudBottom = () => document.documentElement.style.setProperty("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
+  new ResizeObserver(syncHudBottom).observe(hud);
+  syncHudBottom();
   $id("hp").hidden = false;
   $id("room-code").textContent = room.roomId;
 
@@ -36,9 +40,12 @@ export function setupHud(room: Room) {
     span.append(b);
     row.append(span);
     cells.set(id, span);
+    // 상위 자원(구리·금·수정)은 0개면 숨김
+    if (def.hideWhenZero) span.hidden = true;
     $(state).listen(id, (v: number, prev: number) => {
       setStock(b, v, prev);
       span.classList.toggle("full", v >= state.storageCap);
+      if (def.hideWhenZero) span.hidden = v <= 0;
     });
   }
   const cap = document.createElement("span");
@@ -80,6 +87,13 @@ export function setupHud(room: Room) {
   };
   $(state).monsters.onAdd(updateMonsters);
   $(state).monsters.onRemove(updateMonsters);
+
+  // ── 무기 강화 단계 (대장간) ──
+  const weaponEl = $id("weapon-level");
+  $(state).listen("weaponLevel", (lv: number) => {
+    weaponEl.hidden = lv <= 0;
+    weaponEl.textContent = `⚒️${lv}강 +${weaponBonus(lv)}`;
+  });
 
   // ── 낮 건너뛰기: 준비 완료 (전원이 누르면 바로 밤) ──
   const readyBtn = $id("btn-ready-night") as HTMLButtonElement;
@@ -166,6 +180,11 @@ function hurtFlash() {
   el.classList.add("on");
   window.clearTimeout(hurtTimer);
   hurtTimer = window.setTimeout(() => el.classList.remove("on"), 120);
+}
+
+/** 화면 가운데 큰 안내 (보스 등장 등) */
+export function showAnnounce(title: string, sub: string) {
+  announce(title, sub);
 }
 
 function announce(title: string, sub: string) {

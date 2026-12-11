@@ -40,6 +40,8 @@ export interface MonsterHitEvent {
   id: string;
   by: string;
   damage: number;
+  /** 치명타 (능력) */
+  crit?: boolean;
   /** 이 공격으로 죽었는지 (사망 효과음/파티클) */
   killed?: boolean;
 }
@@ -58,6 +60,61 @@ export interface ShotEvent {
   y2: number;
   /** 쏜 사람 sessionId 또는 포탑 건물 id */
   by: string;
+  /** 모양: 화살(기본) / 대포알 / 마법 번개 */
+  kind?: "arrow" | "cannon" | "magic";
+}
+
+/** 적의 투사체 (해골 화살, 보스 탄막). 날아가는 동안 피할 수 있다 */
+export interface ProjectileEvent {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** px/s */
+  speed: number;
+  kind: "bone" | "orb";
+}
+/** 투사체가 중간에 멈춤 (맞았거나 벽에 막힘) */
+export interface ProjectileEndEvent {
+  id: number;
+  x: number;
+  y: number;
+}
+/** 보스 패턴 시작: 경고 표시 */
+export interface BossCastEvent {
+  id: string;
+  pattern: string;
+  name: string;
+  x: number;
+  y: number;
+  /** 경고 원 반경 */
+  radius?: number;
+  /** 이 시간 뒤에 터짐 */
+  delayMs?: number;
+  /** 여러 곳 (바위 던지기) */
+  spots?: { x: number; y: number }[];
+  /** 돌진 방향과 거리 */
+  dx?: number;
+  dy?: number;
+  length?: number;
+}
+/** 폭발/충격 (보스 내려찍기, 바위, 폭발 함정, 대포) */
+export interface BlastEvent {
+  x: number;
+  y: number;
+  radius: number;
+  kind: "slam" | "boulder" | "explosion" | "cannon";
+}
+export interface BossSpawnEvent {
+  id: string;
+  kind: string;
+}
+export interface BossDefeatedEvent {
+  kind: string;
+  reward: Partial<Record<ResourceType, number>>;
+  bonusKills: number;
+  bonusPerk: boolean;
 }
 /** 스킬 사용 (모두에게) */
 export interface SkillEvent {

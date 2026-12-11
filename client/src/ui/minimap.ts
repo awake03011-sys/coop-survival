@@ -1,5 +1,5 @@
 import { Room } from "colyseus.js";
-import { BUILDINGS } from "../../../shared/src/constants";
+import { BUILDINGS, MONSTERS, MonsterKind } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
 
 /** 미니맵 색 */
@@ -9,6 +9,10 @@ const COLORS = {
   tree: "#1d3f1a",
   rock: "#8a8a93",
   ore_vein: "#8a6440",
+  copper_vein: "#d9824a",
+  gold_vein: "#f2c230",
+  crystal_node: "#7fd0ff",
+  boss: "#ff2fd0",
   building: "#d9c08a",
   wall: "#bfae8a",
   light: "#ffb347",
@@ -88,7 +92,7 @@ export class Minimap {
     const cell = Math.max(2 * dpr, 32 * sx);
     state.buildings.forEach((b: any) => {
       const def = BUILDINGS[b.kind as keyof typeof BUILDINGS];
-      g.fillStyle = def?.light && b.progress >= 100 ? COLORS.light : def?.category === "defense" ? COLORS.wall : COLORS.building;
+      g.fillStyle = def?.light && b.progress >= 100 ? COLORS.light : def?.category === "defense" || def?.category === "trap" ? COLORS.wall : COLORS.building;
       g.fillRect(b.tx * 32 * sx, b.ty * 32 * sy, cell, cell);
     });
 
@@ -97,12 +101,24 @@ export class Minimap {
     g.strokeStyle = "rgba(0,0,0,0.7)";
     g.lineWidth = 0.8 * dpr;
     const mr = 2.2 * dpr;
+    const bosses: any[] = [];
     state.monsters.forEach((m: any) => {
+      if (MONSTERS[m.kind as MonsterKind]?.boss) return void bosses.push(m);
       g.beginPath();
       g.arc(m.x * sx, m.y * sy, mr, 0, Math.PI * 2);
       g.fill();
       g.stroke();
     });
+    // 보스: 크게 깜빡이는 분홍 점
+    for (const b of bosses) {
+      g.fillStyle = COLORS.boss;
+      g.strokeStyle = "#fff";
+      g.lineWidth = 1.2 * dpr;
+      g.beginPath();
+      g.arc(b.x * sx, b.y * sy, (4 + Math.sin(now / 150)) * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
 
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;

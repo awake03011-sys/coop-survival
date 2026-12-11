@@ -9,6 +9,8 @@ const SCALE = 4;
 /** 어둠을 다시 그리는 간격. 그 사이 카메라가 움직여도 되도록 화면보다 넉넉하게 그린다 */
 const REDRAW_MS = 33;
 const MARGIN = 96;
+/** 감시탑 시야 확장(줌 아웃)까지 덮을 수 있게 이 배율 기준으로 크기를 잡는다 */
+const MIN_ZOOM = 0.6;
 
 /**
  * 밤의 어둠. RenderTexture 를 어둡게 칠한 뒤, 빛(모닥불/플레이어) 자리만 부드럽게 지운다.
@@ -30,7 +32,7 @@ export class NightOverlay {
 
   private onResize() {
     const { width, height } = this.scene.scale;
-    this.rt.resize(Math.ceil((width + MARGIN * 2) / SCALE), Math.ceil((height + MARGIN * 2) / SCALE));
+    this.rt.resize(Math.ceil((width / MIN_ZOOM + MARGIN * 2) / SCALE), Math.ceil((height / MIN_ZOOM + MARGIN * 2) / SCALE));
     this.lastDraw = -Infinity;
   }
 
