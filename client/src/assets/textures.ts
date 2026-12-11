@@ -780,6 +780,8 @@ export const CANVAS_TEXTURES: Record<string, CanvasTexture> = {
   grass: { width: TILE_SIZE * GRASS_VARIANTS, height: TILE_SIZE, draw: drawGrass },
   /** 모닥불 빛: 가운데가 밝은 따뜻한 방사형 그라데이션 */
   glow: { width: 256, height: 256, draw: (ctx) => radial(ctx, 256, ["rgba(255, 210, 120, 0.85)", "rgba(255, 170, 70, 0.4)", "rgba(255, 140, 40, 0)"], [0, 0.35, 1]) },
+  /** 11단계: 밤에 빨갛게 빛나는 몬스터 눈 (가운데 밝고 둘레로 번짐) */
+  eye_glow: { width: 12, height: 12, draw: (ctx) => radial(ctx, 12, ["rgba(255,235,220,1)", "rgba(255,60,40,1)", "rgba(255,30,20,0.45)", "rgba(255,0,0,0)"], [0, 0.25, 0.5, 1]) },
   /** 밤 어둠을 지우는 붓: 가운데는 완전히, 가장자리로 갈수록 부드럽게 */
   light: { width: 256, height: 256, draw: (ctx) => radial(ctx, 256, ["rgba(255,255,255,1)", "rgba(255,255,255,0.85)", "rgba(255,255,255,0)"], [0, 0.45, 1]) },
   /**

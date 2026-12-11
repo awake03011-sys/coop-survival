@@ -620,7 +620,10 @@ export class GameScene extends Phaser.Scene {
         view.setChilled(chilled);
         if (isLocal && chilled && !prev) showToast("❄️ 얼어붙었어요! 잠시 느려져요");
       });
-      $(player).listen("cls", (cls: string) => view.setClass(classOf(cls).icon));
+      $(player).listen("cls", (cls: string) => {
+        view.setClass(classOf(cls).icon);
+        view.setSprite(cls);
+      });
       $(player).listen("dead", (dead: boolean, prev: boolean | undefined) => {
         view.setGhost(dead);
         if (dead && prev === false) {

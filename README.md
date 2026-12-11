@@ -64,6 +64,41 @@
 - 측정: 몬스터 80마리 + 벽 52개 + 플레이어 4명일 때 서버 한 틱 평균 약 2.4ms (매 틱 길찾기를 강제로 다시 계산한 최악 조건, 틱 간격 50ms)
 - 밤의 어둠은 1/4 해상도 RenderTexture 를 30Hz 로 다시 그려 가볍게 처리합니다 (`client/src/scenes/NightOverlay.ts`).
 
+## 11단계: 그래픽 교체 (Ninja Adventure)
+
+> 그래픽·사운드: **Ninja Adventure by pixel-boy (CC0)** — https://pixel-boy.itch.io/ninja-adventure-asset-pack
+> (게임 타이틀 화면과 설정 창 아래에도 표시됩니다. 라이선스 원문: `client/public/assets/LICENSE-ninja-adventure.txt`)
+
+### 무엇이 바뀌었나 (낮은 밝게, 몬스터는 무섭게)
+| 대상 | 팩의 그림 |
+| --- | --- |
+| 플레이어 (직업별) | 전사 Knight · 사냥꾼 Hunter · 건축가 Samurai · 채집가 NinjaGreen. 발밑 색 고리로 누가 누군지 구분 (내 캐릭터는 흰 테두리) |
+| 나무·돌·광석 | TilesetNature 의 나무 3종(둥근 나무·소나무·연두 나무가 섞여 자람), 그루터기, 회색 바위, 보석 박힌 바위(철광석·구리·수정). 금광석은 맞는 그림이 없어 예전 그림 유지 |
+| 바닥 | TilesetFloor 의 밝은 풀 타일 4종 |
+| 건물 | 나무 벽(말뚝 울타리), 돌 벽, 문, 작업대, 화로, 대장간, 창고(상자), 침구, 모닥불, 포탑 5종·감시탑·조명탑·회복 토템(TilesetTowers). 철/금 벽·함정·농장 등 맞는 그림이 없는 건 예전 그림 유지 |
+| 몬스터 | 좀비 DemonGreen · 늑대 Beast · 해골 궁수 Skeleton · 트롤 Bear · 자폭 박쥐 YellowsBat · 두더지 Mole · 독 거미 SpiderRed · 방패병 RedGladiator · 주술사 NinjaMageBlack · 슬라임 Slime2 · 거대 박쥐 BlueBat |
+| 보스 | 바위 골렘 DemonCyclop · 해골 군주 GiantSpirit · 화염 수호자 GiantFlam · 서리 수호자 GiantBlueSamurai · 맹독 수호자 GiantBamboo · 암흑 수호자 TenguBlue · 혼돈의 군주 GiantRedSamurai |
+
+### 애니메이션
+- **걷기**: 플레이어·몬스터 모두 4방향 걷기 (멈추면 서 있는 자세, 슬라임·박쥐 같은 짐승은 늘 꿈틀).
+- **공격**: 플레이어와 사람형 몬스터(좀비·해골·방패병·주술사)는 공격 자세, 짐승은 앞으로 튀어나가기, 맹독 수호자는 팩의 공격 애니메이션.
+- **피격**: 보스는 팩의 피격 애니메이션, 일반 몬스터는 하얗게 번쩍 + 움찔.
+- 감속 함정에 걸리면 애니메이션도 느려집니다.
+
+### 밤의 몬스터
+- 어두워질수록 몸이 **검붉은 색조**로 바뀌고, **빨갛게 빛나는 눈**이 어둠 위에 떠서 보입니다 (낮에는 눈빛 없음).
+- 모든 몬스터 발밑에 **그림자** (날아다니는 몹은 땅에 흐린 그림자).
+- **보스는 더 크게** 그리고, 몸 뒤로 **붉은 후광**이 맥박치듯 번집니다 (밤에 더 진하게).
+
+### 소리
+- 배경음: 낮 "Peaceful", 밤 "Tension" (팩 음악). 휘두르기·타격·피격·폭발·회복·스킬·화살·능력 획득 효과음도 팩 소리로 바꿨습니다.
+- **설정의 효과음/배경음 볼륨이 그대로 적용**됩니다. 파일을 못 불러오면 예전 생성음으로 대신합니다.
+
+### 에셋 파일 정리
+- 원본 팩은 저장소에 넣지 않고, **실제로 쓰는 파일만** `client/public/assets/` 에 있습니다 (71개, 약 2.4MB: 스프라이트 시트·소리 원본 복사 + 타일셋에서 잘라 키운 조각).
+- 다시 만들기: 원본 팩(`assets-upload` 브랜치의 `assets-src/ninja-adventure/`)을 받은 뒤 `python3 scripts/pack-assets.py <팩 폴더>` (어떤 파일·좌표를 쓰는지 스크립트에 모두 적혀 있음).
+- 코드: 스프라이트·애니메이션 목록은 `client/src/assets/sprites.ts`, 타일 조각 목록은 `client/src/assets/index.ts` 의 `PACK_TILES`.
+
 ## 10단계: 판 저장·이어하기
 
 ### 💾 저장

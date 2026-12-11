@@ -77,6 +77,34 @@ function noise(o: NoiseOpts, volMul: number) {
   src.start(start, Math.max(0, offset), o.dur + 0.05);
 }
 
+/**
+ * 11단계: Ninja Adventure 효과음 파일로 바꾼 소리 (이름 → 파일, 볼륨).
+ * 파일을 아직 못 불러왔거나 실패하면 아래 생성음으로 대신한다. 볼륨은 설정의 효과음 볼륨(sfxBus)을 그대로 따른다.
+ */
+const SAMPLES: Record<string, { url: string; vol: number }> = {
+  swing: { url: "assets/audio/sfx/swing.wav", vol: 0.45 },
+  monsterHit: { url: "assets/audio/sfx/monster_hit.wav", vol: 0.55 },
+  playerHurt: { url: "assets/audio/sfx/player_hurt.wav", vol: 0.7 },
+  explosion: { url: "assets/audio/sfx/explosion.wav", vol: 0.8 },
+  heal: { url: "assets/audio/sfx/heal.wav", vol: 0.55 },
+  powerUp: { url: "assets/audio/sfx/power_up.wav", vol: 0.6 },
+  skill: { url: "assets/audio/sfx/skill.wav", vol: 0.6 },
+  shoot: { url: "assets/audio/sfx/shoot.wav", vol: 0.35 },
+};
+audio.onUnlock(() => Object.values(SAMPLES).forEach((s) => void audio.load(s.url)));
+
+function playSample(buf: AudioBuffer, vol: number) {
+  const ctx = audio.ctx!;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  // 같은 소리가 반복돼도 덜 지루하게 음높이를 살짝 흔듦
+  src.playbackRate.value = 0.94 + Math.random() * 0.12;
+  const gain = ctx.createGain();
+  gain.gain.value = vol;
+  src.connect(gain).connect(audio.sfxBus!);
+  src.start();
+}
+
 /** 같은 소리가 너무 빨리 겹치지 않게 (포탑 여러 개 등) */
 const lastPlayed = new Map<string, number>();
 function play(name: string, minGapMs: number, volMul: number, fn: (v: number) => void) {
@@ -84,7 +112,10 @@ function play(name: string, minGapMs: number, volMul: number, fn: (v: number) =>
   const now = performance.now();
   if (now - (lastPlayed.get(name) ?? -Infinity) < minGapMs) return;
   lastPlayed.set(name, now);
-  fn(volMul);
+  const sample = SAMPLES[name];
+  const buf = sample && audio.buffer(sample.url);
+  if (buf) playSample(buf, sample.vol * volMul);
+  else fn(volMul);
 }
 
 /** 효과음 목록. vol: 거리 등에 따른 추가 배율 (0~1) */

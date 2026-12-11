@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { ASSET_FILES } from "../assets";
 
 /** 자원 종류별 텍스처 (살아있을 때 / 캐낸 뒤) */
 const LOOKS: Record<string, { main: string; remains: string }> = {
@@ -25,11 +26,19 @@ export class ResourceView {
   ) {
     const isTree = kind === "tree";
     const look = LOOKS[kind] ?? LOOKS.rock;
-    // 원점을 밑동에 맞춰 y 정렬(깊이)이 자연스럽게
+    let main = look.main;
+    // 나무는 자리마다 모양이 조금 다르게 (둥근 나무 / 소나무 / 연두 나무)
+    if (isTree) {
+      const roll = (Math.abs(Math.floor(x * 7 + y * 13)) % 10);
+      const variant = roll < 6 ? "tree" : roll < 8 ? "tree_2" : "tree_3";
+      if (scene.textures.exists(variant)) main = variant;
+    }
+    // 원점을 밑동에 맞춰 y 정렬(깊이)이 자연스럽게. 팩 그림은 아래쪽 끝이 밑동
+    const packed = !!ASSET_FILES[main];
     this.main = scene.add
-      .image(x, y + (isTree ? 6 : 10), look.main)
-      .setOrigin(0.5, isTree ? 74 / 80 : 34 / 40);
-    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, 20 / 24);
+      .image(x, y + (isTree ? 6 : 10), main)
+      .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40);
+    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] ? 0.9 : 20 / 24);
 
     const depth = 10 + y / 10000;
     this.main.setDepth(depth);

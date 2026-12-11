@@ -45,7 +45,8 @@ export class BuildingView {
     if (FLAT_BUILDINGS.has(kind)) {
       this.main = scene.add.image(this.cx, this.cy, texture).setDepth(depth);
     } else {
-      this.main = scene.add.image(x, y + TILE_SIZE, texture).setOrigin(0, 1).setDepth(depth);
+      // 가운데 아래 기준 (팩 그림은 폭이 32px 과 조금 다를 수 있음)
+      this.main = scene.add.image(this.cx, y + TILE_SIZE, texture).setOrigin(0.5, 1).setDepth(depth);
     }
     this.main.setScale(0.6);
     scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
