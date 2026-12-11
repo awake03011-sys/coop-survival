@@ -9,3 +9,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # 10단계 판 저장: Upstash Redis (무료) REST 주소와 토큰. Render 대시보드에서 값을 넣어 주세요
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false

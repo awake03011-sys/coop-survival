@@ -327,7 +327,8 @@ export class GameRoom extends Room<GameState> {
     if (firstDay) this.placeFreeBuildings(client.sessionId, player, levels.free_building);
     // 판 도중에 들어오면 지난 아침들의 능력 선택을 따라잡기로 (최대 5번)
     if (!this.state.gameOver && !back) this.offerPerks(player, Math.min(5, this.state.day - config.startDay));
-    if (back) client.send("resumed", { day: this.state.day });
+    // 클라이언트가 화면을 다 준비한 뒤 받도록 조금 늦게
+    if (back) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("resumed", { day: this.state.day }), 1000);
     this.monsters.markDirty();
     this.monsters.rescaleBosses();
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
