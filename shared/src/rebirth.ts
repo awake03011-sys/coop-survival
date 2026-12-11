@@ -2,11 +2,29 @@
 
 import { BUILDINGS, BuildingKind, PLAYER_DAMAGE, PLAYER_MAX_HP, PLAYER_SPEED, ResourceType, Stock } from "./constants";
 
-export type StatId = "hp" | "speed" | "damage" | "gather" | "discount" | "startRes";
+export type StatId =
+  | "hp" | "speed" | "damage" | "gather" | "discount" | "startRes"
+  // 8-B 특수 환생 스킬
+  | "boss_slayer" | "skill_master" | "execute"
+  | "second_life" | "night_shield" | "tough"
+  | "free_building" | "quick_build" | "sturdy"
+  | "bounty" | "treasure" | "lunchbox";
+
+export type StatCategory = "combat" | "survival" | "build" | "economy";
+
+export const STAT_CATEGORIES: { id: StatCategory; name: string; icon: string }[] = [
+  { id: "combat", name: "전투", icon: "⚔️" },
+  { id: "survival", name: "생존", icon: "❤️" },
+  { id: "build", name: "건설", icon: "🔨" },
+  { id: "economy", name: "경제", icon: "💰" },
+];
 
 export interface StatDef {
   name: string;
   icon: string;
+  category: StatCategory;
+  /** 특수 스킬 (기본 능력치가 아닌 것) — 화면에 설명 표시 */
+  special?: string;
   maxLevel: number;
   /** 다음 레벨 비용 = baseCost × (현재 레벨 + 1) */
   baseCost: number;
@@ -17,21 +35,92 @@ export interface StatDef {
 }
 
 /** 순서가 곧 네트워크 동기화 순서(ArraySchema 인덱스)이므로 바꾸지 말고 뒤에만 추가할 것 */
-export const STAT_IDS: StatId[] = ["hp", "speed", "damage", "gather", "discount", "startRes"];
+export const STAT_IDS: StatId[] = [
+  "hp", "speed", "damage", "gather", "discount", "startRes",
+  "boss_slayer", "skill_master", "execute",
+  "second_life", "night_shield", "tough",
+  "free_building", "quick_build", "sturdy",
+  "bounty", "treasure", "lunchbox",
+];
+
+/** 특수 환생 스킬 수치 (숫자만 바꾸면 밸런스 조정) */
+export const SPECIAL = {
+  /** 보스 피해 +레벨당 */
+  bossDamagePerLv: 0.15,
+  /** 직업 스킬 쿨타임 -레벨당 */
+  skillCooldownPerLv: 0.08,
+  /** 처형: 체력 threshold 이하 몬스터에게 피해 +레벨당 */
+  execute: { threshold: 0.3, perLv: 0.25 },
+  /** 불굴: 쓰러지면 한 판에 한 번 최대 체력 hpFrac 으로 즉시 부활 */
+  secondLife: { hpFrac: 0.5 },
+  /** 밤의 보호막: 밤마다 레벨당 보호막 (피해를 먼저 흡수) */
+  nightShieldPerLv: 15,
+  /** 단단한 몸: 받는 피해 -레벨당 */
+  toughPerLv: 0.04,
+  /** 시작 건물: 레벨당 랜덤 완성 건물 1개 (이 목록에서) */
+  freeBuildings: ["arrow_turret", "healer", "watchtower", "storage", "workbench", "farm", "spike_wall", "heal_totem"] as BuildingKind[],
+  /** 빠른 건설: 건설 속도 +레벨당 */
+  quickBuildPerLv: 0.15,
+  /** 튼튼한 건물: 내가 지은 건물 최대 체력 +레벨당 */
+  sturdyPerLv: 0.1,
+  /** 현상금: 처치 시 레벨당 확률로 목재·돌·철광석 중 하나 amount 개 */
+  bounty: { chancePerLv: 0.25, amount: 2 },
+  /** 보물 발견: 채집할 때 레벨당 확률로 희귀 광석 1 (5일차 전 구리광석, 이후 금광석) */
+  treasureChancePerLv: 0.04,
+  /** 도시락: 판 시작 회복식 레벨당 */
+  lunchboxPerLv: 2,
+} as const;
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export const STATS: Record<StatId, StatDef> = {
-  hp: { name: "체력", icon: "❤️", maxLevel: 10, baseCost: 1, effect: "최대 체력", value: (lv) => `${maxHpFor(lv)}` },
-  speed: { name: "이동속도", icon: "👟", maxLevel: 5, baseCost: 2, effect: "이동속도", value: (lv) => `+${lv * 3}%` },
-  damage: { name: "공격력", icon: "⚔️", maxLevel: 8, baseCost: 2, effect: "한 번 공격 피해", value: (lv) => `${damageFor(lv)}` },
-  gather: { name: "채집량", icon: "🍀", maxLevel: 5, baseCost: 2, effect: "채집량", value: (lv) => `+${lv * 20}%` },
-  discount: { name: "건설 할인", icon: "🔨", maxLevel: 5, baseCost: 2, effect: "건설 비용", value: (lv) => `-${lv * 6}%` },
-  startRes: { name: "시작 자원", icon: "🎒", maxLevel: 5, baseCost: 1, effect: "판 시작 목재·돌", value: (lv) => `+${startBonusFor(lv)}` },
+  hp: { name: "체력", icon: "❤️", category: "survival", maxLevel: 10, baseCost: 1, effect: "최대 체력", value: (lv) => `${maxHpFor(lv)}` },
+  speed: { name: "이동속도", icon: "👟", category: "survival", maxLevel: 5, baseCost: 2, effect: "이동속도", value: (lv) => `+${lv * 3}%` },
+  damage: { name: "공격력", icon: "⚔️", category: "combat", maxLevel: 8, baseCost: 2, effect: "한 번 공격 피해", value: (lv) => `${damageFor(lv)}` },
+  gather: { name: "채집량", icon: "🍀", category: "economy", maxLevel: 5, baseCost: 2, effect: "채집량", value: (lv) => `+${lv * 20}%` },
+  discount: { name: "건설 할인", icon: "🔨", category: "build", maxLevel: 5, baseCost: 2, effect: "건설 비용", value: (lv) => `-${lv * 6}%` },
+  startRes: { name: "시작 자원", icon: "🎒", category: "economy", maxLevel: 5, baseCost: 1, effect: "판 시작 목재·돌", value: (lv) => `+${startBonusFor(lv)}` },
+  // ── 특수: 전투 ──
+  boss_slayer: { name: "보스 사냥꾼", icon: "🐉", category: "combat", maxLevel: 3, baseCost: 3, special: "보스에게 주는 피해 증가",
+    effect: "보스 피해", value: (lv) => `+${pct(lv * SPECIAL.bossDamagePerLv)}` },
+  skill_master: { name: "숙련", icon: "⏱️", category: "combat", maxLevel: 3, baseCost: 3, special: "직업 스킬 쿨타임 감소",
+    effect: "스킬 쿨타임", value: (lv) => `-${pct(lv * SPECIAL.skillCooldownPerLv)}` },
+  execute: { name: "처형", icon: "🗡️", category: "combat", maxLevel: 2, baseCost: 3, special: `체력 ${pct(SPECIAL.execute.threshold)} 이하 몬스터에게 피해 증가`,
+    effect: "약한 적 피해", value: (lv) => `+${pct(lv * SPECIAL.execute.perLv)}` },
+  // ── 특수: 생존 ──
+  second_life: { name: "불굴", icon: "💫", category: "survival", maxLevel: 1, baseCost: 8, special: "쓰러지면 체력 50%로 즉시 부활 (판마다 1회)",
+    effect: "즉시 부활", value: (lv) => (lv > 0 ? "1회" : "없음") },
+  night_shield: { name: "밤의 보호막", icon: "🛡️", category: "survival", maxLevel: 3, baseCost: 2, special: "밤이 될 때마다 피해를 먼저 막는 보호막",
+    effect: "보호막", value: (lv) => `${lv * SPECIAL.nightShieldPerLv}` },
+  tough: { name: "단단한 몸", icon: "⛑️", category: "survival", maxLevel: 3, baseCost: 3, special: "받는 피해 감소",
+    effect: "받는 피해", value: (lv) => `-${pct(lv * SPECIAL.toughPerLv)}` },
+  // ── 특수: 건설 ──
+  free_building: { name: "시작 건물", icon: "🎁", category: "build", maxLevel: 2, baseCost: 4, special: "판 시작 때 랜덤 건물이 완성된 채로 (포탑·치료소 등)",
+    effect: "시작 건물", value: (lv) => `${lv}개` },
+  quick_build: { name: "빠른 건설", icon: "🏗️", category: "build", maxLevel: 3, baseCost: 2, special: "건설 속도 증가",
+    effect: "건설 속도", value: (lv) => `+${pct(lv * SPECIAL.quickBuildPerLv)}` },
+  sturdy: { name: "튼튼한 건물", icon: "🧱", category: "build", maxLevel: 3, baseCost: 2, special: "내가 지은 건물 최대 체력 증가",
+    effect: "건물 체력", value: (lv) => `+${pct(lv * SPECIAL.sturdyPerLv)}` },
+  // ── 특수: 경제 ──
+  bounty: { name: "현상금", icon: "💰", category: "economy", maxLevel: 3, baseCost: 2, special: `몬스터를 잡으면 확률로 목재·돌·철광석 ${SPECIAL.bounty.amount}개`,
+    effect: "처치 시 자원", value: (lv) => pct(lv * SPECIAL.bounty.chancePerLv) },
+  treasure: { name: "보물 발견", icon: "💎", category: "economy", maxLevel: 3, baseCost: 2, special: "채집할 때 확률로 구리·금광석 발견",
+    effect: "발견 확률", value: (lv) => pct(lv * SPECIAL.treasureChancePerLv) },
+  lunchbox: { name: "도시락", icon: "🍱", category: "economy", maxLevel: 2, baseCost: 2, special: "판 시작 때 회복식을 챙겨 감",
+    effect: "시작 회복식", value: (lv) => `${lv * SPECIAL.lunchboxPerLv}개` },
 };
 
 export type StatLevels = Record<StatId, number>;
 
 export function emptyLevels(): StatLevels {
-  return { hp: 0, speed: 0, damage: 0, gather: 0, discount: 0, startRes: 0 };
+  const levels = {} as StatLevels;
+  for (const id of STAT_IDS) levels[id] = 0;
+  return levels;
+}
+
+/** 이 카테고리의 능력치 (표시 순서) */
+export function statsIn(category: StatCategory): StatId[] {
+  return STAT_IDS.filter((id) => STATS[id].category === category);
 }
 
 /** 현재 레벨에서 한 단계 올리는 비용 (최대 레벨이면 null) */

@@ -3,9 +3,11 @@ import { BuildingKind, BUILDINGS, TILE_SIZE } from "../../../shared/src/constant
 import { HealthBar } from "./HealthBar";
 
 /** 바닥에 납작하게 깔리는 건물 (32x32, 타일 가운데). 나머지는 32x40 으로 위로 솟음 */
-export const FLAT_BUILDINGS = new Set<string>(["campfire", "spike_trap", "slow_trap", "explosive_trap", "farm", "bed"]);
+export const FLAT_BUILDINGS = new Set<string>(["campfire", "spike_trap", "slow_trap", "explosive_trap", "farm", "bed", "teleport_pad"]);
 /** 땅바닥 건물 (사람/몬스터 아래에 그림) */
-const GROUND_BUILDINGS = new Set<string>(["spike_trap", "slow_trap", "explosive_trap", "farm"]);
+const GROUND_BUILDINGS = new Set<string>(["spike_trap", "slow_trap", "explosive_trap", "farm", "teleport_pad"]);
+/** 빛 색 (불꽃 없는 조명 건물) */
+const GLOW_TINT: Record<string, number> = { lamp_tower: 0xfff2b0, flame_turret: 0xff8a2a, heal_totem: 0x5cff8a, teleport_pad: 0xc070ff };
 /** 불꽃이 피는 건물 */
 const FIRE_BUILDINGS = new Set<string>(["campfire", "furnace", "blacksmith"]);
 
@@ -41,7 +43,11 @@ export class BuildingView {
     this.objects.push(this.main);
 
     if (FIRE_BUILDINGS.has(kind)) this.createFire(depth);
-    else if (BUILDINGS[kind].light) this.createGlow(BUILDINGS[kind].light!, kind === "lamp_tower" ? 0xfff2b0 : 0xffd27a);
+    else if (BUILDINGS[kind].light) this.createGlow(BUILDINGS[kind].light!, GLOW_TINT[kind] ?? 0xffd27a);
+    // 버프 깃발: 깃발이 펄럭임
+    if (kind === "war_banner") {
+      this.scene.tweens.add({ targets: this.main, scaleX: { from: 1, to: 0.94 }, duration: 380, yoyo: true, repeat: -1, ease: "Sine.InOut", delay: 220 });
+    }
 
     this.bar = new HealthBar(scene, this.cx, y - 12, 26, 0x4cd964);
     this.bar.bg.setDepth(depth + 0.001);
@@ -102,6 +108,19 @@ export class BuildingView {
     this.main.setAlpha(this.complete ? 1 : 0.35 + (progress / 100) * 0.4);
     this.progressBar.set(progress / 100, !this.complete);
     for (const o of this.activeFx) (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.complete);
+  }
+
+  /** 텔레포트 패드: 짝이 있으면 밝게 돌고, 없으면 흐리게 */
+  setLinked(linked: boolean) {
+    if (this.kind !== "teleport_pad") return;
+    this.scene.tweens.killTweensOf(this.main);
+    this.main.setScale(1).setAngle(0);
+    if (linked) {
+      this.main.clearTint();
+      this.scene.tweens.add({ targets: this.main, angle: 360, duration: 4000, repeat: -1 });
+    } else {
+      this.main.setTint(0x777788);
+    }
   }
 
   /** 문: 플레이어가 지나가는 중이면 열린 것처럼 반투명 */

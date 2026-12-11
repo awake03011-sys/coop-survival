@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { nextCost, RebirthReward, STAT_IDS, STATS, StatId } from "../../../shared/src/rebirth";
+import { nextCost, RebirthReward, STAT_CATEGORIES, STAT_IDS, StatCategory, STATS, StatId, statsIn } from "../../../shared/src/rebirth";
 import { Progression } from "../progress/Progression";
 import { showToast } from "./hud";
 
@@ -92,6 +92,9 @@ export function setupRebirth(room: Room, progression: Progression) {
 }
 
 class RebirthPanel {
+  /** 지금 보고 있는 카테고리 탭 */
+  private category: StatCategory = "combat";
+
   constructor(
     private el: HTMLElement,
     private progression: Progression,
@@ -110,7 +113,30 @@ class RebirthPanel {
     note.textContent = this.note();
     this.el.append(head, note);
 
-    for (const id of STAT_IDS) this.el.append(this.row(id, levels[id], points));
+    // 카테고리 탭 (전투/생존/건설/경제). 살 수 있는 게 있으면 점 표시
+    const tabs = document.createElement("div");
+    tabs.className = "stat-tabs";
+    for (const c of STAT_CATEGORIES) {
+      const ids = statsIn(c.id);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.cat = c.id;
+      btn.className = c.id === this.category ? "on" : "";
+      const total = ids.reduce((n, id) => n + levels[id], 0);
+      const canBuy = ids.some((id) => {
+        const cost = nextCost(id, levels[id]);
+        return cost !== null && cost <= points;
+      });
+      btn.innerHTML = `${c.icon} ${c.name}<small>${total}</small>${canBuy ? "<i></i>" : ""}`;
+      btn.addEventListener("click", () => {
+        this.category = c.id;
+        this.render();
+      });
+      tabs.append(btn);
+    }
+    this.el.append(tabs);
+
+    for (const id of statsIn(this.category)) this.el.append(this.row(id, levels[id], points));
   }
 
   private row(id: StatId, level: number, points: number) {
@@ -136,10 +162,17 @@ class RebirthPanel {
     }
     name.append(lv, pips);
 
+    if (def.special) {
+      const desc = document.createElement("div");
+      desc.className = "stat-desc";
+      desc.textContent = `✦ ${def.special}`;
+      info.append(desc);
+    }
     const effect = document.createElement("div");
     effect.className = "stat-effect";
     effect.textContent = cost === null ? `${def.effect} ${def.value(level)} (최대)` : `${def.effect} ${def.value(level)} → ${def.value(level + 1)}`;
-    info.append(name, effect);
+    info.prepend(name);
+    info.append(effect);
 
     const btn = document.createElement("button");
     btn.type = "button";

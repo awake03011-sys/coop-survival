@@ -386,6 +386,190 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
     g.fillStyle(0xffffff).fillRect(13, 5, 3, 3);
   } },
   // ── 기본 상자 (텍스처가 없는 새 건물용) ──
+  // ───────── 8-B: 새 몬스터 (오른쪽을 보는 모양) ─────────
+  // 파괴 트롤 (46x46): 큰 회갈색 몸 + 몽둥이
+  troll: { width: 46, height: 46, draw: (g) => {
+    g.fillStyle(0x000000, 0.28).fillEllipse(23, 40, 36, 10);
+    g.fillStyle(0x5a4a3a).fillRect(30, 8, 6, 26); // 몽둥이 자루
+    g.fillStyle(0x6b5640).fillEllipse(33, 9, 14, 12); // 몽둥이 머리
+    g.fillStyle(0x3f3428).fillCircle(29, 6, 1.8).fillCircle(37, 11, 1.8);
+    g.fillStyle(0x7a8a6a).fillCircle(21, 25, 17);
+    g.fillStyle(0x8c9c7a).fillCircle(17, 19, 8);
+    g.lineStyle(2, 0x4a5640).strokeCircle(21, 25, 17);
+    g.fillStyle(0xe8e0c8).fillTriangle(26, 31, 29, 31, 27, 36).fillTriangle(17, 31, 20, 31, 18, 36); // 엄니
+    g.fillStyle(0x5e6c50).fillCircle(31, 26, 5); // 주먹
+  } },
+  // 자폭 박쥐 (32x26): 보라 날개 + 등에 빨간 폭탄 + 불붙은 심지
+  bomb_bat: { width: 32, height: 26, draw: (g) => {
+    g.fillStyle(0x3a2450).fillTriangle(2, 8, 14, 12, 10, 20).fillTriangle(30, 8, 18, 12, 22, 20);
+    g.fillStyle(0x2a1a3a).fillTriangle(4, 9, 12, 13, 9, 17).fillTriangle(28, 9, 20, 13, 23, 17);
+    g.fillStyle(0x4a2e66).fillCircle(16, 13, 6);
+    g.fillStyle(0xc0302a).fillCircle(16, 18, 6);
+    g.fillStyle(0xff6a4a).fillCircle(14, 16, 2);
+    g.lineStyle(2, 0x8a6a3a).lineBetween(16, 12, 19, 5);
+    g.fillStyle(0xffc21a).fillCircle(19, 4, 2.5);
+    g.fillStyle(0x4a2e66).fillTriangle(12, 9, 14, 4, 15, 9).fillTriangle(17, 9, 18, 4, 20, 9);
+  } },
+  // 땅굴 두더지 (32x26): 갈색 몸 + 분홍 코 + 큰 발톱
+  mole: { width: 32, height: 26, draw: (g) => {
+    g.fillStyle(0x000000, 0.25).fillEllipse(16, 22, 26, 7);
+    g.fillStyle(0x5a4030).fillEllipse(15, 14, 24, 17);
+    g.fillStyle(0x6e503c).fillEllipse(12, 11, 12, 8);
+    g.fillStyle(0xff9aa8).fillCircle(28, 14, 3);
+    g.fillStyle(0xe8d8c0).fillTriangle(22, 19, 27, 21, 23, 23).fillTriangle(19, 20, 23, 23, 18, 24);
+  } },
+  // 땅속 두더지: 움직이는 흙더미
+  mole_mound: { width: 32, height: 22, draw: (g) => {
+    g.fillStyle(0x000000, 0.2).fillEllipse(16, 17, 30, 8);
+    g.fillStyle(0x6b4423).fillEllipse(16, 13, 26, 14);
+    g.fillStyle(0x8b5a2b).fillEllipse(13, 10, 14, 8);
+    g.fillStyle(0x4a2f17).fillCircle(8, 15, 2).fillCircle(22, 12, 2.5).fillCircle(18, 17, 1.5);
+  } },
+  // 독 거미 (36x30): 검은 몸 + 초록 무늬 + 다리 8개
+  spider: { width: 36, height: 30, draw: (g) => {
+    g.fillStyle(0x000000, 0.25).fillEllipse(18, 25, 28, 7);
+    g.lineStyle(2, 0x1e1a24);
+    for (const [y, dx] of [[9, 9], [13, 11], [17, 11], [21, 9]]) {
+      g.lineBetween(16, 15, 16 - dx, y - 4).lineBetween(16 - dx, y - 4, 16 - dx - 3, y + 2);
+      g.lineBetween(20, 15, 20 + dx, y - 4).lineBetween(20 + dx, y - 4, 20 + dx + 3, y + 2);
+    }
+    g.fillStyle(0x2a2430).fillEllipse(13, 15, 16, 13);
+    g.fillStyle(0x3a3240).fillCircle(24, 15, 6);
+    g.fillStyle(0x7cff4a).fillCircle(11, 13, 2.5).fillCircle(15, 17, 2).fillCircle(9, 18, 1.5);
+  } },
+  // 방패병 (38x38): 갑옷 + 오른쪽(앞)에 큰 방패
+  shield: { width: 38, height: 38, draw: (g) => {
+    g.fillStyle(0x000000, 0.25).fillEllipse(18, 32, 28, 8);
+    g.fillStyle(0x5a5a68).fillCircle(16, 19, 13);
+    g.lineStyle(2, 0x3a3a44).strokeCircle(16, 19, 13);
+    g.fillStyle(0x7a7a88).fillRect(10, 8, 12, 6); // 투구
+    g.fillStyle(0x8a5a2b).fillRoundedRect(25, 5, 10, 28, 4); // 방패
+    g.lineStyle(2, 0xd0d0dc).strokeRoundedRect(25, 5, 10, 28, 4);
+    g.fillStyle(0xd0d0dc).fillCircle(30, 19, 2.5);
+  } },
+  // 치유 주술사 (34x42): 녹색 로브 + 지팡이 끝 초록 구슬
+  shaman: { width: 34, height: 42, draw: (g) => {
+    g.fillStyle(0x000000, 0.25).fillEllipse(16, 37, 24, 7);
+    g.lineStyle(3, 0x6b4423).lineBetween(27, 8, 27, 38);
+    g.fillStyle(0x5cff8a).fillCircle(27, 7, 4.5);
+    g.fillStyle(0xd0ffe0).fillCircle(26, 6, 1.6);
+    g.fillStyle(0x2e5a3a).fillTriangle(6, 37, 24, 37, 15, 12);
+    g.fillStyle(0x3d7a4a).fillCircle(15, 14, 7);
+    g.fillStyle(0x1a2a1e).fillCircle(16, 15, 4.5); // 두건 속 얼굴
+    g.fillStyle(0xe8d8a0).fillRect(9, 26, 12, 2); // 띠
+  } },
+  // 분열 슬라임 (36x30): 반투명 초록 덩어리
+  slime: { width: 36, height: 30, draw: (g) => slimeShape(g, 36, 30) },
+  slime_small: { width: 24, height: 20, draw: (g) => slimeShape(g, 24, 20) },
+  // 거대 박쥐 (48x32): 회색 큰 날개
+  giant_bat: { width: 48, height: 32, draw: (g) => {
+    g.fillStyle(0x4a4a58).fillTriangle(2, 6, 20, 14, 12, 26).fillTriangle(46, 6, 28, 14, 36, 26);
+    g.fillStyle(0x34343f).fillTriangle(5, 8, 18, 15, 11, 22).fillTriangle(43, 8, 30, 15, 37, 22);
+    g.fillStyle(0x5e5e6e).fillEllipse(24, 16, 14, 16);
+    g.fillStyle(0x5e5e6e).fillTriangle(19, 10, 21, 3, 23, 10).fillTriangle(25, 10, 27, 3, 29, 10);
+    g.fillStyle(0xe8e0c8).fillTriangle(22, 21, 23, 21, 22.5, 24).fillTriangle(25, 21, 26, 21, 25.5, 24);
+  } },
+  // 효과
+  frost_shard: { width: 18, height: 8, draw: (g) => {
+    g.fillStyle(0x9ad8ff).fillTriangle(0, 4, 12, 0, 12, 8);
+    g.fillStyle(0xe8f8ff).fillTriangle(12, 0, 18, 4, 12, 8);
+  } },
+  poison_glob: { width: 14, height: 14, draw: (g) => {
+    g.fillStyle(0x3a9a1a).fillCircle(7, 7, 6);
+    g.fillStyle(0x9cff6a).fillCircle(5, 5, 2.5);
+  } },
+  poison_puddle: { width: 64, height: 44, draw: (g) => {
+    g.fillStyle(0x3a9a1a, 0.55).fillEllipse(32, 22, 62, 42);
+    g.fillStyle(0x5acf2a, 0.55).fillEllipse(30, 20, 44, 28);
+    g.fillStyle(0x9cff6a, 0.6).fillCircle(22, 16, 4).fillCircle(40, 26, 3).fillCircle(34, 14, 2);
+  } },
+
+  // ───────── 8-B: 새 건물 ─────────
+  // 바리케이드: 낮은 엇갈린 판자
+  barricade: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x000000, 0.2).fillRect(1, 34, 30, 6);
+    g.lineStyle(5, 0x8b5a2b).lineBetween(3, 38, 29, 18).lineBetween(3, 18, 29, 38);
+    g.lineStyle(5, 0xa0693a).lineBetween(1, 24, 31, 24);
+    g.fillStyle(0x5c3a1a).fillCircle(16, 28, 2);
+  } },
+  // 가시 벽: 돌벽 + 앞으로 튀어나온 가시
+  spike_wall: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x6e6a5e).fillRect(0, 0, 32, 40);
+    g.fillStyle(0x8a8676).fillRect(0, 0, 32, 8);
+    g.lineStyle(2, 0x4a4640).strokeRect(1, 1, 30, 38).lineBetween(0, 8, 32, 8);
+    g.fillStyle(0xd8d8e0);
+    for (const y of [14, 24, 34]) for (const x of [4, 14, 24]) g.fillTriangle(x, y + 3, x + 4, y - 4, x + 8, y + 3);
+    for (const x of [2, 10, 18, 26]) g.fillTriangle(x, 8, x + 3, -2 + 2, x + 6, 8);
+  } },
+  // 화염 포탑: 돌 받침 + 불 그릇
+  flame_turret: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x5a5650).fillRect(5, 16, 22, 24);
+    g.lineStyle(2, 0x3a3630).strokeRect(5, 16, 22, 24);
+    g.fillStyle(0x3a3630).fillEllipse(16, 15, 28, 10);
+    g.fillStyle(0xff6a00).fillTriangle(6, 14, 16, -1 + 3, 26, 14);
+    g.fillStyle(0xffc21a).fillTriangle(10, 14, 16, 6, 22, 14);
+    g.fillStyle(0xff3b30).fillRect(9, 26, 14, 3);
+  } },
+  // 얼음 포탑: 받침 + 파란 수정
+  frost_turret: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x6a7a8a).fillRect(6, 22, 20, 18);
+    g.lineStyle(2, 0x3a4a5a).strokeRect(6, 22, 20, 18);
+    g.fillStyle(0x7fd0ff).fillPoints([{ x: 16, y: 1 }, { x: 25, y: 12 }, { x: 16, y: 24 }, { x: 7, y: 12 }].map((p) => new Phaser.Math.Vector2(p.x, p.y)), true);
+    g.fillStyle(0xe8f8ff).fillTriangle(16, 3, 21, 12, 16, 12);
+    g.lineStyle(2, 0x3a8acf).strokePoints([{ x: 16, y: 1 }, { x: 25, y: 12 }, { x: 16, y: 24 }, { x: 7, y: 12 }].map((p) => new Phaser.Math.Vector2(p.x, p.y)), true);
+  } },
+  // 회복 토템: 조각된 돌기둥 + 초록 눈
+  heal_totem: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x000000, 0.2).fillEllipse(16, 37, 26, 6);
+    g.fillStyle(0x7a6a58).fillRect(8, 4, 16, 34);
+    g.fillStyle(0x8e7c66).fillRect(8, 4, 16, 5);
+    g.lineStyle(2, 0x4a3e30).strokeRect(8, 4, 16, 34).lineBetween(8, 20, 24, 20);
+    g.fillStyle(0x5cff8a).fillCircle(13, 13, 2.5).fillCircle(19, 13, 2.5);
+    g.fillStyle(0x3a2e22).fillRect(12, 26, 8, 3);
+    g.fillStyle(0x5cff8a).fillRect(4, 22, 4, 3).fillRect(24, 22, 4, 3);
+  } },
+  // 버프 깃발: 깃대 + 빨간 깃발 + 칼 문양
+  war_banner: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x000000, 0.2).fillEllipse(10, 38, 14, 4);
+    g.fillStyle(0x6b4423).fillRect(8, 2, 3, 37);
+    g.fillStyle(0xffd84a).fillCircle(9.5, 3, 2.5);
+    g.fillStyle(0xd0302a).fillPoints([{ x: 11, y: 5 }, { x: 30, y: 7 }, { x: 26, y: 13 }, { x: 30, y: 20 }, { x: 11, y: 21 }].map((p) => new Phaser.Math.Vector2(p.x, p.y)), true);
+    g.lineStyle(2, 0xffe066).lineBetween(15, 17, 23, 9).lineBetween(16, 10, 22, 16);
+  } },
+  // 수리 로봇 작업장: 창고 + 톱니 + 노란 로봇 팔
+  repair_workshop: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x6e6a64).fillRect(1, 12, 30, 28);
+    g.fillStyle(0x4a6a8a).fillTriangle(0, 13, 16, 2, 32, 13);
+    g.lineStyle(2, 0x3a3630).strokeRect(1, 12, 30, 28);
+    g.fillStyle(0x3a3a40).fillRect(6, 24, 12, 16);
+    g.fillStyle(0xb0b0b8).fillCircle(24, 22, 5);
+    g.fillStyle(0x6e6a64).fillCircle(24, 22, 2);
+    g.lineStyle(3, 0xf2c230).lineBetween(12, 30, 20, 34).lineBetween(20, 34, 26, 30);
+    g.fillStyle(0x7ee0ff).fillCircle(12, 29, 2);
+  } },
+  // 우물: 둥근 돌 우물 + 지붕
+  well: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x000000, 0.2).fillEllipse(16, 37, 30, 7);
+    g.fillStyle(0x8e8e96).fillRect(3, 22, 26, 15);
+    g.fillStyle(0x3a6aa0).fillEllipse(16, 22, 24, 8);
+    g.fillStyle(0x6ab0e8).fillEllipse(14, 21, 10, 3);
+    g.lineStyle(2, 0x5a5a62).strokeRect(3, 22, 26, 15).lineBetween(3, 29, 29, 29);
+    g.fillStyle(0x6b4423).fillRect(4, 6, 3, 17).fillRect(25, 6, 3, 17);
+    g.fillStyle(0xa0693a).fillTriangle(0, 8, 16, 0, 32, 8);
+  } },
+  // 텔레포트 패드 (바닥): 보랏빛 원형 문양
+  teleport_pad: { width: 32, height: 32, draw: (g) => {
+    g.fillStyle(0x4a4a58).fillCircle(16, 16, 15);
+    g.lineStyle(2, 0x2a2a34).strokeCircle(16, 16, 15);
+    g.fillStyle(0x7a3ab0).fillCircle(16, 16, 11);
+    g.lineStyle(2, 0xc070ff).strokeCircle(16, 16, 8);
+    g.lineStyle(2, 0xe8c8ff).strokeCircle(16, 16, 4);
+    g.fillStyle(0xe8c8ff);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      g.fillCircle(16 + Math.cos(a) * 13, 16 + Math.sin(a) * 13, 1.5);
+    }
+  } },
   building_default: { width: 32, height: 40, draw: (g) => {
     g.fillStyle(0x777777).fillRect(0, 8, 32, 32);
     g.fillStyle(0x999999).fillRect(0, 0, 32, 10);
@@ -432,6 +616,14 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
 };
 
 /** 광석 바위 공용 모양 (철/구리/금) */
+/** 슬라임: 반투명 초록 덩어리 (크기만 다름) */
+function slimeShape(g: Phaser.GameObjects.Graphics, w: number, h: number) {
+  g.fillStyle(0x000000, 0.2).fillEllipse(w / 2, h - 4, w * 0.8, 6);
+  g.fillStyle(0x4acf6a, 0.85).fillEllipse(w / 2, h * 0.58, w * 0.9, h * 0.72);
+  g.fillStyle(0x7cff9a, 0.7).fillEllipse(w * 0.4, h * 0.45, w * 0.4, h * 0.25);
+  g.fillStyle(0xffffff, 0.8).fillCircle(w * 0.32, h * 0.38, Math.max(1.5, w * 0.06));
+}
+
 function oreRock(g: Phaser.GameObjects.Graphics, base: number, light: number, ore: [number, number]) {
   g.fillStyle(0x000000, 0.25).fillEllipse(24, 34, 40, 10);
   g.fillStyle(base).fillPoints(

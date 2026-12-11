@@ -32,6 +32,14 @@ export class Player extends Schema {
   @type(["string"]) perkOptions = new ArraySchema<string>();
   /** 이번 선택 뒤에 더 남은 선택 횟수 */
   @type("uint8") perkPending = 0;
+  /** 환생 "밤의 보호막": 남은 보호막 (피해를 먼저 흡수) */
+  @type("uint16") shield = 0;
+  /** 버프 깃발 범위 안 (공격력 증가) */
+  @type("boolean") buffed = false;
+  /** 독 장판 위 */
+  @type("boolean") poisoned = false;
+  /** 환생 "불굴": 이번 판에 아직 쓸 수 있음 */
+  @type("boolean") secondLife = false;
 }
 
 export class ResourceNode extends Schema {
@@ -52,6 +60,8 @@ export class Building extends Schema {
   @type("string") owner = "";
   /** 건설 진행도 0~100 (100 이면 완성, 기능 작동) */
   @type("uint8") progress = 100;
+  /** 텔레포트 패드: 연결된 짝 패드 id (없으면 "") */
+  @type("string") link = "";
 }
 
 export class Monster extends Schema {
@@ -65,6 +75,10 @@ export class Monster extends Schema {
   @type("boolean") slowed = false;
   /** 엘리트 변종 (크고 빛나는 강화판) */
   @type("boolean") elite = false;
+  /** 땅굴 두더지: 땅속 (공격 불가, 흙더미로 표시) */
+  @type("boolean") burrowed = false;
+  /** 방패병: 바라보는 방향 (0~255 = 0~360°) */
+  @type("uint8") face = 0;
 }
 
 export class GameState extends Schema {
@@ -94,6 +108,9 @@ export class GameState extends Schema {
   /** 낮 건너뛰기: 준비 완료를 누른 사람 / 눌러야 하는 사람 (살아있고 직업을 고른 플레이어) */
   @type("uint8") readyCount = 0;
   @type("uint8") readyNeeded = 0;
+
+  /** 오늘 밤 많이 나오는 몹 (쉼표로 구분된 MonsterKind) */
+  @type("string") featured = "";
 
   /** 대장간 무기 강화 단계 (팀 공용, 이번 판 한정) */
   @type("uint8") weaponLevel = 0;

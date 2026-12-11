@@ -154,8 +154,9 @@ export class Effects {
       boulder: [0x9a9aa3, 0x76767f],
       explosion: [0xff8a2a, 0xffd24a, 0xff3b30],
       cannon: [0xffb347, 0x55555c, 0xffd24a],
+      bomb: [0xff5a2a, 0xffd24a, 0x7a3aa0],
     };
-    const fire = kind === "explosion" || kind === "cannon";
+    const fire = kind === "explosion" || kind === "cannon" || kind === "bomb";
     this.ring(x, y, radius, fire ? 0xffb347 : 0xd9c08a, 4);
     this.burst(x, y, { tint: colors[kind] ?? colors.slam, count: fire ? 22 : 18, speed: [80, radius * 3], lifespan: 550, scale: [1.6, 0] });
     this.burst(x, y, { texture: "puff", tint: fire ? 0x55555c : 0xc8b89a, count: 8, speed: [20, 70], lifespan: 700, scale: [1, 2.2] });
@@ -200,6 +201,89 @@ export class Effects {
       onUpdate: () => c.setRadius(c.radius),
       onComplete: () => c.destroy(),
     });
+  }
+
+  // ───────────────────────── 8-B ─────────────────────────
+
+  /** 얼음 포탑: 파란 얼음 조각이 날아감 */
+  frost(x1: number, y1: number, x2: number, y2: number) {
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const img = this.scene.add.image(x1, y1, "frost_shard").setRotation(Math.atan2(y2 - y1, x2 - x1)).setDepth(955);
+    this.scene.tweens.add({
+      targets: img, x: x2, y: y2, duration: Math.max(60, dist / 0.8),
+      onComplete: () => {
+        img.destroy();
+        this.burst(x2, y2, { texture: "spark", tint: [0x9ad8ff, 0xffffff], count: 6, speed: [30, 100], lifespan: 380, scale: [1, 0] });
+      },
+    });
+  }
+
+  /** 화염 포탑: 주변으로 불길이 퍼짐 */
+  flame(x: number, y: number, range: number) {
+    this.burst(x, y - 10, { tint: [0xff6a00, 0xffc21a, 0xff3b30], count: 18, speed: [range * 1.2, range * 2.2], lifespan: 420, scale: [1.6, 0.2] });
+    const c = this.scene.add.circle(x, y, range).setFillStyle(0xff6a00, 0.1).setStrokeStyle(2, 0xff8a2a, 0.35).setDepth(4);
+    this.scene.tweens.add({ targets: c, alpha: 0, duration: 380, onComplete: () => c.destroy() });
+  }
+
+  /** 독 거미: 독 덩어리가 포물선으로 날아가 장판이 됨 */
+  poison(x1: number, y1: number, x: number, y: number, radius: number, delayMs: number, durationMs: number) {
+    const glob = this.scene.add.image(x1, y1, "poison_glob").setDepth(955);
+    this.scene.tweens.add({ targets: glob, x, duration: delayMs });
+    this.scene.tweens.add({ targets: glob, y: { from: y1, to: y }, duration: delayMs, ease: (t: number) => t - Math.sin(t * Math.PI) * 0.6 });
+    // 떨어질 자리 미리 표시 (흐린 초록 원)
+    const warn = this.scene.add.circle(x, y, radius).setStrokeStyle(2, 0x7cff4a, 0.5).setDepth(4);
+    this.scene.time.delayedCall(delayMs, () => {
+      glob.destroy();
+      warn.destroy();
+      this.burst(x, y, { tint: [0x7cff4a, 0x3a9a1a], count: 10, speed: [40, 120], lifespan: 400, scale: [1.2, 0] });
+      const pool = this.scene.add.image(x, y, "poison_puddle").setDisplaySize(radius * 2.2, radius * 1.6).setDepth(4).setAlpha(0.85);
+      this.scene.tweens.add({ targets: pool, scaleX: pool.scaleX * 1.06, duration: 500, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      // 장판 거품
+      const bubbles = this.scene.time.addEvent({
+        delay: 260,
+        repeat: Math.floor(durationMs / 260),
+        callback: () => this.burst(x + (Math.random() - 0.5) * radius, y + (Math.random() - 0.5) * radius * 0.6, { tint: [0x9cff6a, 0x5acf2a], count: 1, speed: [10, 30], lifespan: 500, scale: [0.8, 0], angle: [250, 290] }),
+      });
+      this.scene.time.delayedCall(durationMs, () => {
+        bubbles.remove();
+        this.scene.tweens.killTweensOf(pool);
+        this.scene.tweens.add({ targets: pool, alpha: 0, duration: 300, onComplete: () => pool.destroy() });
+      });
+    });
+  }
+
+  /** 치유 주술사: 초록 고리 + 회복된 몬스터 위 + 표시 */
+  monsterHeal(x: number, y: number, radius: number, healed: { x: number; y: number }[]) {
+    this.ring(x, y, radius, 0x5cff8a, 3);
+    for (const h of healed) this.burst(h.x, h.y, { tint: [0x5cff8a, 0xb0ffc8], count: 4, speed: [20, 60], lifespan: 500, scale: [1, 0], angle: [240, 300] });
+  }
+
+  /** 수리 로봇: 노란 빔 + 불꽃 */
+  repairBeam(x1: number, y1: number, x2: number, y2: number) {
+    const g = this.scene.add.graphics().setDepth(956).setBlendMode(Phaser.BlendModes.ADD);
+    g.lineStyle(5, 0x7ee0ff, 0.3).lineBetween(x1, y1, x2, y2);
+    g.lineStyle(2, 0xe8fbff, 0.9).lineBetween(x1, y1, x2, y2);
+    this.scene.tweens.add({ targets: g, alpha: 0, duration: 400, onComplete: () => g.destroy() });
+    this.burst(x2, y2, { texture: "spark", tint: [0x7ee0ff, 0xffe066], count: 6, speed: [30, 110], lifespan: 350, scale: [1, 0] });
+  }
+
+  /** 텔레포트: 양쪽에서 보랏빛 소용돌이 */
+  teleport(x1: number, y1: number, x2: number, y2: number) {
+    for (const [x, y] of [[x1, y1], [x2, y2]]) {
+      this.ring(x, y, 34, 0xc070ff, 3);
+      this.burst(x, y, { texture: "spark", tint: [0xc070ff, 0x7fd0ff, 0xffffff], count: 12, speed: [40, 130], lifespan: 450, scale: [1.2, 0] });
+    }
+  }
+
+  /** 두더지가 땅을 뚫고 나옴: 흙 튀김 */
+  dirt(x: number, y: number) {
+    this.burst(x, y, { texture: "chip", tint: [0x6b4423, 0x8b5a2b, 0x4a2f17], count: 16, speed: [60, 180], lifespan: 600, scale: [1.2, 0.4], gravityY: 380, angle: [200, 340] });
+    this.burst(x, y, { texture: "puff", tint: 0xa08060, count: 6, speed: [20, 60], lifespan: 600, scale: [0.8, 1.8] });
+  }
+
+  /** 방패로 막음: 회색 불꽃 */
+  blocked(x: number, y: number) {
+    this.burst(x, y, { texture: "spark", tint: [0xd8d8e0, 0xffffff, 0x9aa0b0], count: 6, speed: [80, 180], lifespan: 260, scale: [1.1, 0] });
   }
 
   private sparkles(x: number, y: number, radius: number, color: number, text: string) {

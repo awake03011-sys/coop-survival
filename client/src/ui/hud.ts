@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { MAX_PLAYERS, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import { MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 
 const $id = (id: string) => document.getElementById(id)!;
@@ -75,7 +75,12 @@ export function setupHud(room: Room) {
     if (prev === undefined || state.gameOver) return;
     setTimeout(() => {
       if (performance.now() - restartedAt < 1000) return;
-      if (phase === "night") announce(`🌙 ${state.day}일차 밤`, "몬스터가 몰려옵니다! 모닥불 근처로 모이세요");
+      if (phase === "night") {
+        // 날짜별 몹 조합: 오늘 밤 많이 나오는 몹
+        const featured = String(state.featured ?? "").split(",").filter((k) => k in MONSTERS);
+        const names = featured.map((k) => MONSTERS[k as MonsterKind].name).join(" · ");
+        announce(`🌙 ${state.day}일차 밤`, names ? `오늘 밤엔 ${names} 무리가 많아요!` : "몬스터가 몰려옵니다! 모닥불 근처로 모이세요");
+      }
       else announce(`☀️ ${state.day}일차 아침`, "살아남았어요! 몬스터가 사라졌어요");
     }, 0);
   });
@@ -216,10 +221,10 @@ function flash(btn: HTMLButtonElement, text: string) {
 }
 
 let toastTimer: number | undefined;
-export function showToast(message: string) {
+export function showToast(message: string, ms = 1500) {
   const el = $id("toast");
   setRich(el, message);
   el.hidden = false;
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (el.hidden = true), 1500);
+  toastTimer = window.setTimeout(() => (el.hidden = true), ms);
 }

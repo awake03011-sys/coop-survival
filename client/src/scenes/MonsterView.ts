@@ -10,7 +10,19 @@ const LOOKS: Record<string, { eyeX: number; eyeY: number; wobbleMs: number; wobb
   skeleton: { eyeX: 0, eyeY: -7, wobbleMs: 120, wobbleDeg: 5 },
   golem: { eyeX: 0, eyeY: -23, wobbleMs: 320, wobbleDeg: 2, eyeScale: 1.8 },
   lich: { eyeX: 0, eyeY: -19, wobbleMs: 400, wobbleDeg: 2, eyeScale: 1.3 },
+  troll: { eyeX: 4, eyeY: -6, wobbleMs: 260, wobbleDeg: 3, eyeScale: 1.2 },
+  bomb_bat: { eyeX: 1, eyeY: -2, wobbleMs: 45, wobbleDeg: 9, eyeScale: 0.8 },
+  mole: { eyeX: 8, eyeY: -3, wobbleMs: 90, wobbleDeg: 5, eyeScale: 0.7 },
+  spider: { eyeX: 9, eyeY: -2, wobbleMs: 70, wobbleDeg: 4, eyeScale: 0.8 },
+  shield: { eyeX: -1, eyeY: -5, wobbleMs: 150, wobbleDeg: 4 },
+  shaman: { eyeX: 0, eyeY: -7, wobbleMs: 200, wobbleDeg: 4, eyeScale: 0.8 },
+  slime: { eyeX: 2, eyeY: -2, wobbleMs: 120, wobbleDeg: 3 },
+  slime_small: { eyeX: 1, eyeY: -1, wobbleMs: 90, wobbleDeg: 4, eyeScale: 0.6 },
+  giant_bat: { eyeX: 1, eyeY: -4, wobbleMs: 70, wobbleDeg: 7 },
 };
+
+/** 날아다니는 몹: 이만큼 떠 있음 (그림자는 땅에) */
+const FLY_HEIGHT = 10;
 
 /** 몬스터 하나의 화면 표시 (서버 위치 보간) */
 export class MonsterView {
@@ -31,11 +43,16 @@ export class MonsterView {
   elite = false;
   private aura?: Phaser.GameObjects.Image;
   private ring?: Phaser.GameObjects.Graphics;
+  readonly flying: boolean;
+  /** 땅속 (흙더미로 표시, 공격 불가) */
+  burrowed = false;
+  private shadow?: Phaser.GameObjects.Image;
 
   constructor(private scene: Phaser.Scene, readonly kind: MonsterKind, x: number, y: number) {
     const def = MONSTERS[kind];
     const r = def.radius;
     this.boss = !!def.boss;
+    this.flying = !!def.flying;
     this.look = LOOKS[kind] ?? LOOKS.zombie;
     this.interp = new Interpolator(x, y);
     this.body = scene.add.image(0, 0, scene.textures.exists(kind) ? kind : "zombie");
@@ -44,6 +61,12 @@ export class MonsterView {
     // 보스는 화면 위 큰 체력바로 표시
     if (this.boss) this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false));
     this.container = scene.add.container(x, y, [this.body, ...this.bar.objects]);
+    if (this.flying) {
+      // 땅 그림자 + 몸은 떠 있음
+      this.shadow = scene.add.image(0, r * 0.6, "shadow").setDisplaySize(r * 2, r * 0.7).setAlpha(0.35);
+      this.container.addAt(this.shadow, 0);
+      this.body.setY(-FLY_HEIGHT);
+    }
     // 눈은 밤의 어둠 위에 그려서 어둠 속에서도 보이게
     this.eyes = scene.add.image(x, y, "eyes").setDepth(950).setAlpha(0.9).setScale(this.look.eyeScale ?? 1);
     this.silhouette = scene.add.image(x, y, kind).setTintFill(0xaab8e8).setDepth(940).setAlpha(0);
@@ -78,22 +101,25 @@ export class MonsterView {
     const pos = this.interp.sample(now);
     const x = pos.x + this.lunge.x;
     const y = pos.y + this.lunge.y;
-    this.container.setPosition(x, y).setDepth(10 + y / 10000);
+    // 날아다니는 몹은 벽·사람 위에 그림 (어둠 아래)
+    this.container.setPosition(x, y).setDepth((this.flying ? 600 : this.burrowed ? 4 : 10) + y / 10000);
+    if (this.flying) this.body.setY(-FLY_HEIGHT + Math.sin(now / 180) * 3);
 
     const dx = x - prevX;
-    if (Math.abs(dx) > 0.3) this.facingRight = dx > 0;
+    if (this.faceAngle !== undefined) this.facingRight = Math.cos(this.faceAngle) >= 0;
+    else if (Math.abs(dx) > 0.3) this.facingRight = dx > 0;
     this.body.setFlipX(!this.facingRight);
 
     // 걷는 흔들림 (감속되면 느리게)
     const look = this.look;
     const wobble = Math.sin(now / (look.wobbleMs * (this.slowed ? 2.5 : 1))) * look.wobbleDeg;
     this.body.setAngle(wobble);
-    this.eyes.setPosition(x + (this.facingRight ? look.eyeX : -look.eyeX), y + look.eyeY);
+    this.eyes.setPosition(x + (this.facingRight ? look.eyeX : -look.eyeX), y + look.eyeY + this.body.y);
 
-    const silAlpha = darkness * 0.45 * this.container.alpha;
+    const silAlpha = this.burrowed ? 0 : darkness * 0.45 * this.container.alpha;
     this.silhouette.setVisible(silAlpha > 0.01);
     if (silAlpha > 0.01) {
-      this.silhouette.setPosition(x, y).setFlipX(!this.facingRight).setAngle(wobble).setAlpha(silAlpha);
+      this.silhouette.setPosition(x, y + this.body.y).setFlipX(!this.facingRight).setAngle(wobble).setAlpha(silAlpha);
     }
   }
 
@@ -138,6 +164,25 @@ export class MonsterView {
         this.applyTint();
       },
     });
+  }
+
+  /** 방패병: 서버가 알려준 바라보는 방향 (방패가 그쪽) */
+  private faceAngle?: number;
+  setFace(face: number) {
+    this.faceAngle = (face / 256) * Math.PI * 2;
+  }
+
+  /** 땅굴 두더지: 땅속이면 흙더미만 보이고 눈·체력바 숨김 */
+  setBurrowed(burrowed: boolean) {
+    if (burrowed === this.burrowed) return;
+    this.burrowed = burrowed;
+    this.body.setTexture(burrowed ? "mole_mound" : this.kind);
+    this.eyes.setVisible(!burrowed);
+    this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(!burrowed && !this.boss));
+    if (!burrowed) {
+      this.body.setScale(0.4);
+      this.scene.tweens.add({ targets: this.body, scale: this.elite ? ELITE.sizeMul : 1, duration: 260, ease: "Back.Out" });
+    }
   }
 
   /** 엘리트: 몸을 키우고, 뒤에 금빛 후광 + 금빛 몸빛 */

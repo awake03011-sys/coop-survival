@@ -34,7 +34,13 @@ import type {
   BossDefeatedEvent,
   BossSpawnEvent,
   BuildErrorEvent,
+  FlameEvent,
   FloatEvent,
+  MonsterHealEvent,
+  MoleSurfaceEvent,
+  PoisonEvent,
+  RepairBeamEvent,
+  TeleportEvent,
   ProjectileEndEvent,
   ProjectileEvent,
   RaidEvent,
@@ -90,7 +96,26 @@ const MONSTER_COLORS: Record<string, number[]> = {
   skeleton: [0xeeeadc, 0xd8d4c4, 0x9a9686],
   golem: [0x76767f, 0x8e8e98, 0x4cff9a],
   lich: [0x6a3a9a, 0xeeeadc, 0xc070ff],
+  troll: [0x7a8a6a, 0x5a4a3a, 0x8c9c7a],
+  bomb_bat: [0x4a2e66, 0xc0302a, 0xffc21a],
+  mole: [0x5a4030, 0x6e503c, 0xff9aa8],
+  spider: [0x2a2430, 0x7cff4a, 0x3a3240],
+  shield: [0x5a5a68, 0x8a5a2b, 0xd0d0dc],
+  shaman: [0x2e5a3a, 0x5cff8a, 0x3d7a4a],
+  slime: [0x4acf6a, 0x7cff9a, 0x2e9a4a],
+  slime_small: [0x4acf6a, 0x7cff9a],
+  giant_bat: [0x4a4a58, 0x5e5e6e, 0x34343f],
 };
+
+/** 처음 본 몬스터 종류 (설명 알림은 한 번만, 브라우저에 저장) */
+const SEEN_KEY = "coop-survival.seenMonsters";
+function loadSeen(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]"));
+  } catch {
+    return new Set();
+  }
+}
 const HARVEST_COLORS: Record<string, number[]> = {
   tree: [0x8b5a2b, 0xa47148, 0x3b8a35, 0x4fa547],
   rock: [0x7d7d85, 0x9a9aa3, 0x5e5e66],
@@ -540,6 +565,12 @@ export class GameScene extends Phaser.Scene {
         }
       });
       $(player).listen("level", (level: number) => view.setLevel(level));
+      $(player).listen("shield", (shield: number) => view.setShield(shield));
+      $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
+      $(player).listen("poisoned", (poisoned: boolean, prev: boolean | undefined) => {
+        view.setPoisoned(poisoned);
+        if (isLocal && poisoned && !prev) showToast("☠️ 독 장판! 빨리 벗어나세요 (회복 토템 근처는 독 면역)");
+      });
       $(player).listen("cls", (cls: string) => view.setClass(classOf(cls).icon));
       $(player).listen("dead", (dead: boolean, prev: boolean | undefined) => {
         view.setGhost(dead);
@@ -585,6 +616,7 @@ export class GameScene extends Phaser.Scene {
       this.buildings.set(id, view);
       this.tileBuildings.set(`${b.tx},${b.ty}`, { id, kind: b.kind, owner: b.owner });
       $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
+      $(b).listen("link", (link: string) => view.setLinked(!!link));
       $(b).listen("progress", (progress: number, prev: number | undefined) => {
         view.setProgress(progress);
         if (prev !== undefined && prev < 100 && progress >= 100) {
@@ -613,6 +645,9 @@ export class GameScene extends Phaser.Scene {
       this.monsters.set(id, view);
       $(m).listen("slowed", (slowed: boolean) => view.setSlowed(slowed));
       $(m).listen("elite", (elite: boolean) => view.setElite(elite));
+      $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
+      if (m.kind === "shield") $(m).listen("face", (face: number) => view.setFace(face));
+      this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -687,7 +722,10 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("shot", (e: ShotEvent) => {
       const vol = this.hearVolume(e.x1, e.y1);
-      if (e.kind === "cannon") {
+      if (e.kind === "frost") {
+        this.effects.frost(e.x1, e.y1, e.x2, e.y2);
+        sfx.shoot(vol * 0.8);
+      } else if (e.kind === "cannon") {
         this.effects.cannonball(e.x1, e.y1, e.x2, e.y2);
         sfx.cannon(vol);
       } else if (e.kind === "magic") {
@@ -781,6 +819,10 @@ export class GameScene extends Phaser.Scene {
       view.hit();
       const mine = e.by === this.room.sessionId;
       const big = view.boss ? 18 : 0;
+      if (e.blocked) {
+        this.effects.blocked(view.x, view.y);
+        if (mine) this.floatText(view.x, view.y - 38, "🛡️ 막음!", true, "#c8d0e0");
+      }
       this.damageNumber(view.x, view.y - 22 - big, e.crit ? `${e.damage}!` : e.damage, e.crit ? "#ff7b2a" : mine ? "#ffe066" : "#ff9a9a", mine || !!e.crit);
       const vol = this.hearVolume(view.x, view.y);
       const colors = MONSTER_COLORS[view.kind] ?? [0xffffff];
@@ -796,6 +838,40 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("monsterAttack", (e: MonsterAttackEvent) => this.monsters.get(e.id)?.attack(e.x, e.y));
+
+    // ── 8-B: 특수 몹 / 지원 건물 ──
+    this.room.onMessage("poison", (e: PoisonEvent) => {
+      this.effects.poison(e.x1, e.y1, e.x, e.y, e.radius, e.delayMs, e.durationMs);
+      sfx.enemyShoot(this.hearVolume(e.x1, e.y1) * 0.6);
+    });
+    this.room.onMessage("monsterHeal", (e: MonsterHealEvent) => {
+      const healed = e.ids.map((id) => this.monsters.get(id)).filter((v): v is MonsterView => !!v).map((v) => ({ x: v.x, y: v.y }));
+      this.effects.monsterHeal(e.x, e.y, e.radius, healed);
+      sfx.heal(this.hearVolume(e.x, e.y) * 0.5);
+    });
+    this.room.onMessage("moleSurface", (e: MoleSurfaceEvent) => {
+      this.effects.dirt(e.x, e.y);
+      sfx.mineStone(this.hearVolume(e.x, e.y), false);
+      const me = this.localView?.container;
+      if (me && Math.hypot(me.x - e.x, me.y - e.y) < 400) this.floatText(e.x, e.y - 28, "🕳️ 두더지 출현!", true, "#e0b080");
+    });
+    this.room.onMessage("repairBeam", (e: RepairBeamEvent) => this.effects.repairBeam(e.x1, e.y1, e.x2, e.y2));
+    this.room.onMessage("flame", (e: FlameEvent) => {
+      this.effects.flame(e.x, e.y, e.range);
+      this.buildings.get(e.by)?.recoil();
+    });
+    this.room.onMessage("teleport", (e: TeleportEvent) => {
+      this.effects.teleport(e.x1, e.y1, e.x2, e.y2);
+      sfx.skill(this.hearVolume(e.x2, e.y2) * 0.7);
+    });
+    this.room.onMessage("secondLife", (e: { id: string; x: number; y: number }) => {
+      this.effects.ring(e.x, e.y, 70, 0xffe066, 4);
+      this.effects.burst(e.x, e.y, { texture: "spark", tint: [0xffe066, 0xffffff], count: 20, speed: [60, 180], lifespan: 700, scale: [1.4, 0] });
+      if (e.id === this.room.sessionId) {
+        sfx.powerUp();
+        showToast("💫 불굴! 체력 50%로 다시 일어났어요 (이번 판 1회)");
+      }
+    });
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
   }
@@ -1120,6 +1196,26 @@ export class GameScene extends Phaser.Scene {
 
   /** 화면 흔들림 (설정에서 끌 수 있음) */
   /** 대규모 습격: 경고(방향 화살표 + 알림) → 시작(흔들림) */
+  private seenMonsters = loadSeen();
+  /** 처음 보는 몬스터: 이름과 특징 알림 (종류마다 한 번) */
+  private introduceMonster(kind: MonsterKind) {
+    const def = MONSTERS[kind];
+    if (!def?.description || this.seenMonsters.has(kind)) return;
+    this.seenMonsters.add(kind);
+    try {
+      localStorage.setItem(SEEN_KEY, JSON.stringify([...this.seenMonsters]));
+    } catch {
+      /* 저장 안 돼도 괜찮음 */
+    }
+    // 같은 순간 여러 종류가 나오면 차례로
+    const delay = this.introQueue++ * 3000;
+    this.time.delayedCall(delay, () => {
+      this.introQueue = Math.max(0, this.introQueue - 1);
+      showToast(`🆕 ${def.name}: ${def.description}`, 2900);
+    });
+  }
+  private introQueue = 0;
+
   private onRaid(e: RaidEvent) {
     const arrow = document.getElementById("raid-arrow")!;
     const dir = compassName(e.dirX, e.dirY);

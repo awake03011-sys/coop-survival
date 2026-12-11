@@ -44,6 +44,8 @@ export interface MonsterHitEvent {
   crit?: boolean;
   /** 이 공격으로 죽었는지 (사망 효과음/파티클) */
   killed?: boolean;
+  /** 방패병이 정면에서 막음 (피해 감소) */
+  blocked?: boolean;
 }
 export interface MonsterAttackEvent {
   id: string;
@@ -61,7 +63,7 @@ export interface ShotEvent {
   /** 쏜 사람 sessionId 또는 포탑 건물 id */
   by: string;
   /** 모양: 화살(기본) / 대포알 / 마법 번개 */
-  kind?: "arrow" | "cannon" | "magic";
+  kind?: "arrow" | "cannon" | "magic" | "frost";
 }
 
 /** 적의 투사체 (해골 화살, 보스 탄막). 날아가는 동안 피할 수 있다 */
@@ -104,7 +106,54 @@ export interface BlastEvent {
   x: number;
   y: number;
   radius: number;
-  kind: "slam" | "boulder" | "explosion" | "cannon";
+  kind: "slam" | "boulder" | "explosion" | "cannon" | "bomb";
+}
+/** 독 거미가 뱉은 독: (x1,y1) → (x,y) 에 delayMs 뒤 떨어져 durationMs 동안 장판 */
+export interface PoisonEvent {
+  x1: number;
+  y1: number;
+  x: number;
+  y: number;
+  radius: number;
+  delayMs: number;
+  durationMs: number;
+}
+/** 치유 주술사가 주변 몬스터 회복 */
+export interface MonsterHealEvent {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  /** 회복된 몬스터 id */
+  ids: string[];
+}
+/** 땅굴 두더지가 땅 위로 튀어나옴 */
+export interface MoleSurfaceEvent {
+  id: string;
+  x: number;
+  y: number;
+}
+/** 수리 로봇이 건물을 고침 */
+export interface RepairBeamEvent {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+/** 화염 포탑이 주변을 태움 */
+export interface FlameEvent {
+  by: string;
+  x: number;
+  y: number;
+  range: number;
+}
+/** 텔레포트 패드로 이동 */
+export interface TeleportEvent {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 export interface BossSpawnEvent {
   id: string;
