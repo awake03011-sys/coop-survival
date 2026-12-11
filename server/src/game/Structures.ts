@@ -8,7 +8,8 @@ import {
   Stock,
   TILE_SIZE,
 } from "../../../shared/src/constants";
-import type { BlastEvent, ShotEvent } from "../../../shared/src/messages";
+import { distanceToTile } from "../../../shared/src/movement";
+import type { BlastEvent, FlameEvent, RepairBeamEvent, ShotEvent } from "../../../shared/src/messages";
 import type { Building, GameState } from "../rooms/schema";
 import type { MonsterSystem } from "./MonsterSystem";
 
@@ -87,8 +88,9 @@ export class Structures {
     if (instant) this.complete(s);
     else {
       schema.progress = 0;
-      schema.hp = Math.max(1, Math.round(def.maxHp * CONSTRUCTION_START_HP));
+      schema.hp = Math.max(1, Math.round(schema.maxHp * CONSTRUCTION_START_HP));
     }
+    if (def.teleport) this.relinkPads();
   }
 
   remove(id: string) {
@@ -96,6 +98,7 @@ export class Structures {
     if (!s) return;
     this.list.delete(id);
     if (s.progress >= 1) this.recomputeCompleted();
+    if (s.def.teleport) this.relinkPads();
   }
 
   clear() {
@@ -146,7 +149,7 @@ export class Structures {
     const s = this.list.get(id);
     if (!s) return false;
     if (s.progress < 1) {
-      this.advance(s, amount / s.def.maxHp);
+      this.advance(s, amount / s.schema.maxHp);
       return true;
     }
     if (s.schema.hp >= s.schema.maxHp) return false;
@@ -176,7 +179,10 @@ export class Structures {
       }
       const { def } = s;
       if (def.trap) this.updateTrap(s, dtMs, now);
-      else if (def.turret) this.updateTurret(s, dtMs);
+      else if (def.thorns) this.updateThorns(s, dtMs);
+      else if (def.aura) this.updateAura(s, dtMs);
+      else if (def.repairer) this.updateRepairer(s, dtMs);
+      else if (def.turret) this.updateTurret(s, dtMs, now);
       else if (def.production) this.updateProduction(s, dtMs, day);
       else if (def.smelter) this.updateSmelter(s, dtMs);
       else if (def.harvester) this.updateHarvester(s, dtMs);
@@ -190,7 +196,7 @@ export class Structures {
     const before = s.progress;
     s.progress = Math.min(1, s.progress + amount);
     // 지어질수록 체력도 같이 오름
-    s.hpFrac += s.def.maxHp * (1 - CONSTRUCTION_START_HP) * (s.progress - before);
+    s.hpFrac += s.schema.maxHp * (1 - CONSTRUCTION_START_HP) * (s.progress - before);
     const whole = Math.floor(s.hpFrac);
     s.hpFrac -= whole;
     s.schema.hp = Math.min(s.schema.maxHp, s.schema.hp + whole);
@@ -204,7 +210,125 @@ export class Structures {
     // 건설 중 맞지 않았으면 최대 체력 (소수점 오차 보정)
     if (s.schema.hp >= s.schema.maxHp - 1) s.schema.hp = s.schema.maxHp;
     this.completed.add(s.kind);
+    if (s.def.teleport) this.relinkPads();
     this.ctx.onCompleted(s.kind);
+  }
+
+  // ───────────────────────── 8-B 지원 건물 (GameRoom 이 물어봄) ─────────────────────────
+
+  /** 회복 토템 범위 안인지 (독 면역) */
+  cleanses(x: number, y: number): boolean {
+    for (const s of this.list.values()) {
+      if (s.def.cleanse && s.progress >= 1 && Math.hypot(s.cx - x, s.cy - y) <= (s.def.heal?.radius ?? 0) + PLAYER_RADIUS) return true;
+    }
+    return false;
+  }
+
+  /** 버프 깃발: (x,y) 의 공격력 배율 (여럿이어도 한 번만) */
+  buffAt(x: number, y: number): number {
+    let mul = 1;
+    for (const s of this.list.values()) {
+      const b = s.def.buff;
+      if (b && s.progress >= 1 && Math.hypot(s.cx - x, s.cy - y) <= b.radius + PLAYER_RADIUS) mul = Math.max(mul, b.damageMul);
+    }
+    return mul;
+  }
+
+  /**
+   * 텔레포트 패드: (x,y) 가 완성된 패드 위이고 짝이 있으면 그 패드 정보.
+   * 패드는 지은 순서대로 2개씩 연결 (1↔2, 3↔4 …)
+   */
+  padAt(x: number, y: number): { id: string; to: { id: string; x: number; y: number }; cooldownMs: number } | null {
+    for (const s of this.list.values()) {
+      if (!s.def.teleport || s.progress < 1 || !s.schema.link) continue;
+      if (Math.abs(x - s.cx) > 11 || Math.abs(y - s.cy) > 11) continue;
+      const to = this.list.get(s.schema.link);
+      if (!to || to.progress < 1) continue;
+      return { id: s.id, to: { id: to.id, x: to.cx, y: to.cy }, cooldownMs: s.def.teleport.cooldownMs };
+    }
+    return null;
+  }
+
+  /** 패드 짝 다시 맞추기 (지은 순서 = id 번호 순, 완성된 것만) */
+  private relinkPads() {
+    const pads = [...this.list.values()].filter((s) => s.def.teleport);
+    pads.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+    for (const p of pads) p.schema.link = "";
+    const done = pads.filter((p) => p.progress >= 1);
+    for (let i = 0; i + 1 < done.length; i += 2) {
+      done[i].schema.link = done[i + 1].id;
+      done[i + 1].schema.link = done[i].id;
+    }
+  }
+
+  /** 가시 벽: 닿아 있는 몬스터에게 주기마다 피해 (밀어냄) */
+  private updateThorns(s: Structure, dtMs: number) {
+    const th = s.def.thorns!;
+    s.timer -= dtMs;
+    if (s.timer > 0) return;
+    const tx = s.schema.tx;
+    const ty = s.schema.ty;
+    const hits: { id: string; dx: number; dy: number }[] = [];
+    this.ctx.monsters.forEachNear(s.cx, s.cy, TILE_SIZE + th.reach, (id, m) => {
+      if (distanceToTile(m.x, m.y, tx, ty) > m.radius + th.reach) return;
+      const d = Math.hypot(m.x - s.cx, m.y - s.cy) || 1;
+      hits.push({ id, dx: (m.x - s.cx) / d, dy: (m.y - s.cy) / d });
+    });
+    if (hits.length === 0) return;
+    s.timer = th.intervalMs;
+    for (const h of hits) this.ctx.monsters.damage(h.id, th.damage, s.id, h.dx, h.dy);
+  }
+
+  /** 화염 포탑: 사거리 안 몬스터 모두를 태움 */
+  private updateAura(s: Structure, dtMs: number) {
+    const a = s.def.aura!;
+    s.timer -= dtMs;
+    if (s.timer > 0) return;
+    const hits: { id: string; dx: number; dy: number }[] = [];
+    this.ctx.monsters.forEachNear(s.cx, s.cy, a.range, (id, m) => {
+      const d = Math.hypot(m.x - s.cx, m.y - s.cy);
+      if (d <= a.range + m.radius) hits.push({ id, dx: (m.x - s.cx) / (d || 1), dy: (m.y - s.cy) / (d || 1) });
+    });
+    if (hits.length === 0) return;
+    s.timer = a.intervalMs;
+    const e: FlameEvent = { by: s.id, x: Math.round(s.cx), y: Math.round(s.cy), range: a.range };
+    this.ctx.broadcast("flame", e);
+    // 불길은 밀어내지 않음 (넉백 0) — 방패로도 못 막음
+    for (const h of hits) this.ctx.monsters.damage(h.id, a.damage, s.id, 0, 0);
+  }
+
+  /** 수리 로봇: 주기마다 범위 안 가장 많이 부서진(체력 비율이 가장 낮은) 완성 건물 수리 */
+  private updateRepairer(s: Structure, dtMs: number) {
+    const r = s.def.repairer!;
+    s.timer += dtMs;
+    if (s.timer < r.intervalMs) return;
+    s.timer -= r.intervalMs;
+    let worst: Structure | null = null;
+    let worstFrac = 1;
+    this.list.forEach((o) => {
+      if (o.progress < 1 || o.schema.hp >= o.schema.maxHp) return;
+      if (Math.hypot(o.cx - s.cx, o.cy - s.cy) > r.radius) return;
+      const frac = o.schema.hp / o.schema.maxHp;
+      if (frac < worstFrac) {
+        worstFrac = frac;
+        worst = o;
+      }
+    });
+    const w = worst as Structure | null;
+    if (!w || !this.ctx.canPay(r.cost)) return;
+    this.ctx.pay(r.cost);
+    w.schema.hp = Math.min(w.schema.maxHp, w.schema.hp + r.amount);
+    const e: RepairBeamEvent = { x1: Math.round(s.cx), y1: Math.round(s.cy - 14), x2: Math.round(w.cx), y2: Math.round(w.cy) };
+    this.ctx.broadcast("repairBeam", e);
+  }
+
+  /** 우물: 범위 안이면 생산 배율과 밤 생산 여부 */
+  private wellBoost(x: number, y: number): { mul: number; night: boolean } | null {
+    for (const s of this.list.values()) {
+      const b = s.def.boost;
+      if (b && s.progress >= 1 && Math.hypot(s.cx - x, s.cy - y) <= b.radius) return { mul: b.mul, night: b.night };
+    }
+    return null;
   }
 
   private recomputeCompleted() {
@@ -253,7 +377,7 @@ export class Structures {
   }
 
   /** 포탑: 사거리 안 가장 가까운 몬스터를 쏨 (대포: 범위 피해, 마법: 번개가 튐) */
-  private updateTurret(s: Structure, dtMs: number) {
+  private updateTurret(s: Structure, dtMs: number, now: number) {
     const turret = s.def.turret!;
     s.timer -= dtMs;
     if (s.timer > 0) return;
@@ -280,6 +404,8 @@ export class Structures {
     }
 
     this.ctx.monsters.damage(t.id, turret.damage, s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
+    // 얼음 포탑: 감속
+    if (turret.slow) this.ctx.monsters.slow(t.id, turret.slow.mul, turret.slow.ms, now);
     if (turret.chain) {
       // 마법: 가까운 다른 몬스터로 번개가 튐
       const hit = new Set([t.id]);
@@ -355,7 +481,10 @@ export class Structures {
   /** 농장: 주기마다 생산 (consumes 가 있으면 소비해서 변환) */
   private updateProduction(s: Structure, dtMs: number, day: boolean) {
     const prod = s.def.production!;
-    if (prod.dayOnly && !day) return;
+    // 우물 근처 농장: 더 빠르게 + 밤에도
+    const boost = this.wellBoost(s.cx, s.cy);
+    if (prod.dayOnly && !day && !boost?.night) return;
+    dtMs *= boost?.mul ?? 1;
     if (prod.consumes && !this.ctx.canPay(prod.consumes)) {
       s.timer = 0; // 재료가 없으면 대기
       return;

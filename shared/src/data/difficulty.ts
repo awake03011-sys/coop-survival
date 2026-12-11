@@ -3,7 +3,13 @@
 
 import type { Stock } from "./resources";
 
-export type MonsterKind = "zombie" | "wolf" | "skeleton" | "golem" | "lich";
+export type MonsterKind =
+  | "zombie" | "wolf" | "skeleton"
+  // 8-B: 공성 몹 (건물 우선)
+  | "troll" | "bomb_bat" | "mole"
+  // 8-B: 특수 몹
+  | "spider" | "shield" | "shaman" | "slime" | "slime_small" | "giant_bat"
+  | "golem" | "lich";
 export type BossKind = "golem" | "lich";
 
 export interface MonsterDef {
@@ -28,6 +34,24 @@ export interface MonsterDef {
   ranged?: { range: number; flee: number; damage: number; cooldownMs: number; speed: number; hitRadius: number };
   /** 보스 (화면 위 큰 체력바) */
   boss?: boolean;
+  /** 처음 만났을 때 알림에 나오는 설명 */
+  description?: string;
+  /** 공성 몹: 플레이어보다 가장 가까운 건물을 먼저 노림 */
+  siege?: boolean;
+  /** 날아다님: 벽·나무·바위 위로 곧장 넘어옴 */
+  flying?: boolean;
+  /** 땅굴: 땅속으로 벽 아래를 지나 기지 안쪽에서 튀어나옴 (땅속에선 공격받지 않음). speed: 땅속 속도 */
+  burrow?: { speed: number };
+  /** 자폭: 건물(없으면 플레이어)에 닿으면 터짐 (반경 안 플레이어·건물 피해, 처치 보상 없음) */
+  bomb?: { radius: number; damage: number; buildingDamage: number };
+  /** 독 뱉기: range 안 플레이어 발밑에 delayMs 뒤 독 장판 (radius, durationMs 동안 초당 dps) */
+  poison?: { range: number; cooldownMs: number; radius: number; dps: number; durationMs: number; delayMs: number };
+  /** 방패: 정면(바라보는 쪽)에서 맞으면 피해 × frontMul */
+  shield?: { frontMul: number };
+  /** 치유: cooldownMs 마다 radius 안 몬스터 체력 frac 회복. 플레이어와 keepAway 거리 유지 */
+  healer?: { radius: number; frac: number; cooldownMs: number; keepAway: number };
+  /** 분열: 죽으면 into 를 count 마리 */
+  split?: { into: MonsterKind; count: number };
 }
 
 // prettier-ignore
@@ -38,6 +62,25 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   // 해골 궁수: 사거리 170 (사냥꾼 활 300 · 화살 포탑 230 보다 확실히 짧음). 가까이 가면 도망
   skeleton: { name: "해골 궁수", radius: 12, speed: 72, hp: 38, damage: 5, buildingDamage: 4, attackCooldownMs: 1000, food: 0, knockback: 10,
     ranged: { range: 170, flee: 105, damage: 9, cooldownMs: 1700, speed: 300, hitRadius: 18 } },
+  // ── 8-B 공성 몹 (3일차부터) ──
+  troll: { name: "파괴 트롤", radius: 17, speed: 50, hp: 240, damage: 16, buildingDamage: 60, attackCooldownMs: 1300, food: 4, knockback: 3, siege: true,
+    description: "벽을 먼저 부숴요 (건물에 큰 피해)" },
+  bomb_bat: { name: "자폭 박쥐", radius: 10, speed: 120, hp: 22, damage: 0, buildingDamage: 0, attackCooldownMs: 1000, food: 0, knockback: 12, siege: true, flying: true,
+    bomb: { radius: 70, damage: 22, buildingDamage: 160 }, description: "벽으로 날아와 폭발해요 — 다가오기 전에 쏘세요" },
+  mole: { name: "땅굴 두더지", radius: 12, speed: 62, hp: 80, damage: 12, buildingDamage: 18, attackCooldownMs: 900, food: 2, knockback: 8,
+    burrow: { speed: 85 }, description: "벽 아래로 파고들어 기지 안에서 튀어나와요" },
+  // ── 8-B 특수 몹 ──
+  spider: { name: "독 거미", radius: 12, speed: 85, hp: 50, damage: 8, buildingDamage: 4, attackCooldownMs: 800, food: 1, knockback: 10,
+    poison: { range: 160, cooldownMs: 3800, radius: 42, dps: 8, durationMs: 4500, delayMs: 600 }, description: "독 장판을 뱉어요 (회복 토템 근처는 독 면역)" },
+  shield: { name: "방패병", radius: 14, speed: 52, hp: 110, damage: 14, buildingDamage: 10, attackCooldownMs: 1100, food: 0, knockback: 3,
+    shield: { frontMul: 0.25 }, description: "정면 공격은 막아요 — 옆이나 뒤를 노리세요" },
+  shaman: { name: "치유 주술사", radius: 12, speed: 60, hp: 70, damage: 6, buildingDamage: 4, attackCooldownMs: 1200, food: 0, knockback: 10,
+    healer: { radius: 180, frac: 0.15, cooldownMs: 3000, keepAway: 130 }, description: "뒤에서 주변 몬스터를 회복시켜요 — 먼저 잡으세요" },
+  slime: { name: "분열 슬라임", radius: 15, speed: 55, hp: 90, damage: 10, buildingDamage: 8, attackCooldownMs: 1000, food: 1, knockback: 9,
+    split: { into: "slime_small", count: 2 }, description: "죽으면 작은 슬라임 둘로 나뉘어요" },
+  slime_small: { name: "꼬마 슬라임", radius: 9, speed: 78, hp: 30, damage: 5, buildingDamage: 3, attackCooldownMs: 800, food: 0, knockback: 14 },
+  giant_bat: { name: "거대 박쥐", radius: 14, speed: 105, hp: 55, damage: 10, buildingDamage: 0, attackCooldownMs: 800, food: 1, knockback: 12, flying: true,
+    description: "벽 위로 날아서 넘어와요" },
   // ── 보스 (BOSSES 표에 패턴) ──
   golem: { name: "바위 골렘", radius: 30, speed: 46, hp: 1200, damage: 22, buildingDamage: 60, attackCooldownMs: 1200, food: 40, knockback: 0, boss: true },
   lich:  { name: "해골 군주", radius: 22, speed: 60, hp: 900,  damage: 14, buildingDamage: 25, attackCooldownMs: 1000, food: 30, knockback: 2, boss: true },
@@ -70,10 +113,11 @@ export const DIFFICULTY = {
    * 확률 = base + perDay·(n-1), 최대 max. 체력·공격 배율, 크기, 처치 보상은 아래 ELITE 표
    */
   eliteChance: { base: 0.04, perDay: 0.012, max: 0.16 },
-  /** 늑대 비율 = base + perDay·(n-1), 최대 max */
-  wolfRatio: { base: 0.25, perDay: 0.05, max: 0.5 },
-  /** 해골 궁수 비율: fromDay 일차부터 base + perDay·(n-fromDay), 최대 max (늑대를 뺀 나머지 중에서) */
-  skeletonRatio: { fromDay: 2, base: 0.12, perDay: 0.03, max: 0.35 },
+  /**
+   * 밤마다 "많이 나오는 몹": featuredFromDay 일차부터 그날 나올 수 있는 몹 중 featuredCount 종류를 골라 비중 × featuredMul.
+   * (날마다 몹 조합이 달라짐. 밤 시작 알림에 표시)
+   */
+  featured: { fromDay: 2, count: 1, countFromDay: 6, count2: 2, mul: 3 },
   /**
    * 인원수 보정 (1명, 2명, 3명, 4명). 위에서 구한 수/체력에 곱한다.
    * 예) 4명이면 몬스터 3배, 체력 1.6배
@@ -108,12 +152,74 @@ export function waveFor(day: number, playerCount: number) {
   const hpMultiplier = (1 + D.hp.linear * d + D.hp.quad * d * d) * perPlayers(D.players.hpMul, playerCount);
   const damageMultiplier = 1 + D.damage.linear * d + D.damage.quad * d * d;
   const speedMultiplier = Math.min(D.speed.max, 1 + D.speed.perDay * d);
-  const wolfRatio = Math.min(D.wolfRatio.max, D.wolfRatio.base + D.wolfRatio.perDay * d);
-  const S = D.skeletonRatio;
-  const skeletonRatio = day < S.fromDay ? 0 : Math.min(S.max, S.base + S.perDay * (day - S.fromDay));
   const eliteChance = Math.min(D.eliteChance.max, D.eliteChance.base + D.eliteChance.perDay * d);
   const raidCount = Math.max(Math.round(D.raid.min * countMul), Math.round(count * D.raid.countFrac));
-  return { count, hpMultiplier, damageMultiplier, speedMultiplier, wolfRatio, skeletonRatio, eliteChance, raidCount };
+  return { count, hpMultiplier, damageMultiplier, speedMultiplier, eliteChance, raidCount };
+}
+
+// ───────────────────────── 날짜별 몹 조합 ─────────────────────────
+// fromDay 일차부터 등장. 비중 = weight + perDay·(n-fromDay), 최대 max. 비중이 클수록 자주 나옴.
+// 공성 몹(트롤·자폭 박쥐·두더지)은 3일차부터 섞여 나온다.
+
+// prettier-ignore
+export const SPAWN_TABLE: { kind: MonsterKind; fromDay: number; weight: number; perDay: number; max: number }[] = [
+  { kind: "zombie",    fromDay: 1, weight: 10, perDay: -0.6, max: 10 },
+  { kind: "wolf",      fromDay: 1, weight: 3,  perDay: 0.5,  max: 6 },
+  { kind: "skeleton",  fromDay: 2, weight: 1.5, perDay: 0.4, max: 4 },
+  { kind: "spider",    fromDay: 2, weight: 1.2, perDay: 0.3, max: 3 },
+  { kind: "slime",     fromDay: 2, weight: 1.2, perDay: 0.3, max: 3 },
+  { kind: "troll",     fromDay: 3, weight: 0.8, perDay: 0.25, max: 2.5 },
+  { kind: "bomb_bat",  fromDay: 3, weight: 1,   perDay: 0.25, max: 2.5 },
+  { kind: "mole",      fromDay: 3, weight: 0.8, perDay: 0.2, max: 2 },
+  { kind: "shield",    fromDay: 3, weight: 1,   perDay: 0.3, max: 3 },
+  { kind: "giant_bat", fromDay: 4, weight: 1,   perDay: 0.3, max: 3 },
+  { kind: "shaman",    fromDay: 4, weight: 0.6, perDay: 0.15, max: 1.5 },
+];
+
+/** 공성 몹 (건물 우선) */
+export const SIEGE_KINDS: MonsterKind[] = ["troll", "bomb_bat", "mole"];
+
+/** n일차 밤 몹 비중표 (featured: 그날 많이 나오는 몹 → 비중 × featured.mul) */
+export function rosterFor(day: number, featured: readonly MonsterKind[] = []): { kind: MonsterKind; weight: number }[] {
+  const out: { kind: MonsterKind; weight: number }[] = [];
+  for (const row of SPAWN_TABLE) {
+    if (day < row.fromDay) continue;
+    let w = Math.max(0.5, Math.min(row.max, row.weight + row.perDay * (day - row.fromDay)));
+    if (featured.includes(row.kind)) w *= DIFFICULTY.featured.mul;
+    out.push({ kind: row.kind, weight: w });
+  }
+  return out;
+}
+
+/** n일차 밤에 많이 나올 몹 고르기 (좀비 제외, 그날 나올 수 있는 것 중). rand: 0~1 난수 */
+export function pickFeatured(day: number, rand: () => number = Math.random): MonsterKind[] {
+  const F = DIFFICULTY.featured;
+  if (day < F.fromDay) return [];
+  const pool = SPAWN_TABLE.filter((r) => r.kind !== "zombie" && day >= r.fromDay).map((r) => r.kind);
+  // 그날 새로 등장하는 몹이 있으면 우선 (새 몹 소개)
+  const fresh = SPAWN_TABLE.filter((r) => r.fromDay === day).map((r) => r.kind);
+  const n = day >= F.countFromDay ? F.count2 : F.count;
+  const out: MonsterKind[] = [];
+  const pickFrom = (list: MonsterKind[]) => {
+    while (out.length < n && list.length > 0) {
+      const k = list.splice(Math.floor(rand() * list.length), 1)[0];
+      if (!out.includes(k)) out.push(k);
+    }
+  };
+  pickFrom(fresh);
+  pickFrom(pool);
+  return out;
+}
+
+/** 비중표에서 하나 뽑기 */
+export function rollKind(roster: { kind: MonsterKind; weight: number }[], rand: () => number = Math.random): MonsterKind {
+  const total = roster.reduce((s, r) => s + r.weight, 0);
+  let x = rand() * total;
+  for (const r of roster) {
+    x -= r.weight;
+    if (x <= 0) return r.kind;
+  }
+  return roster[roster.length - 1]?.kind ?? "zombie";
 }
 
 export type Wave = ReturnType<typeof waveFor>;

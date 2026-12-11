@@ -16,12 +16,21 @@
 //   harvester  : 주변 나무/돌/광석을 주기마다 한 번씩 캐서 창고로
 //   forge      : 대장간. 근처에서 팀 무기 강화 (WEAPON_UPGRADES)
 //   vision     : 감시탑. 근처에 서 있으면 화면이 넓어짐 (시야 확장)
+//   thorns     : 가시 벽. 닿아 있는 몬스터에게 주기마다 피해
+//   aura       : 화염 포탑. 사거리 안 몬스터 모두에게 주기마다 피해
+//   cleanse    : 회복 토템. 범위 안 플레이어는 독에 걸리지 않음 (heal 과 함께)
+//   buff       : 버프 깃발. 범위 안 플레이어 공격력 ×damageMul
+//   repairer   : 수리 로봇 작업장. 주기마다 범위 안 가장 많이 부서진 건물 수리 (목재 소모)
+//   boost      : 우물. 범위 안 농장 생산 속도 ×mul, 밤에도 생산
+//   teleport   : 텔레포트 패드. 지은 순서대로 2개씩 연결 (1↔2, 3↔4 …), 올라서면 짝 패드로 이동
 //
 // 기술 단계 (requires 로 정해짐):
 //   1단계 기본   : 나무 벽 · 돌 벽 · 문 · 작업대 · 창고 · 모닥불 · 침대
 //   2단계 작업대 : 가시 함정 · 화살 포탑 · 화로 · 농장 · 치료소 · 감시탑
 //   3단계 화로   : 철 벽 · 감속 함정 · 대장간 · 자동 채집기 · 조명탑      (철·구리)
 //   4단계 대장간 : 금 벽 · 폭발 함정 · 대포 포탑 · 마법 포탑              (금·수정)
+//   8-B 추가     : 바리케이드(1단계) · 가시 벽 · 우물 · 회복 토템(2단계)
+//                  화염 포탑 · 얼음 포탑 · 수리 로봇 작업장(3단계) · 버프 깃발 · 텔레포트 패드(4단계)
 
 import type { ResourceType, Stock } from "./resources";
 
@@ -30,15 +39,18 @@ export type BuildingCategory = "defense" | "trap" | "production" | "survival";
 export const BUILDING_CATEGORIES: { id: BuildingCategory; name: string; icon: string }[] = [
   { id: "defense", name: "벽", icon: "🛡️" },
   { id: "trap", name: "함정·포탑", icon: "🏹" },
-  { id: "production", name: "생산", icon: "⚒️" },
-  { id: "survival", name: "생존", icon: "🔥" },
+  { id: "production", name: "생산·편의", icon: "⚒️" },
+  { id: "survival", name: "생존·지원", icon: "🔥" },
 ];
 
 export type BuildingKind =
   | "wood_wall" | "stone_wall" | "door" | "iron_wall" | "gold_wall"
   | "spike_trap" | "slow_trap" | "explosive_trap" | "arrow_turret" | "cannon_turret" | "magic_turret"
   | "workbench" | "furnace" | "farm" | "storage" | "blacksmith" | "auto_harvester"
-  | "campfire" | "bed" | "healer" | "watchtower" | "lamp_tower";
+  | "campfire" | "bed" | "healer" | "watchtower" | "lamp_tower"
+  // 8-B
+  | "barricade" | "spike_wall" | "flame_turret" | "frost_turret"
+  | "heal_totem" | "war_banner" | "repair_workshop" | "well" | "teleport_pad";
 
 export interface BuildingDef {
   name: string;
@@ -62,7 +74,26 @@ export interface BuildingDef {
    * 포탑: 사거리 안 가장 가까운 몬스터를 쏨.
    * splash: 맞은 자리 반경 안 모두에게 피해 (대포) / chain: 가까운 다른 몬스터로 번개가 튐 (마법)
    */
-  turret?: { range: number; damage: number; cooldownMs: number; projectile?: "arrow" | "cannon" | "magic"; splash?: number; chain?: { count: number; range: number } };
+  turret?: {
+    range: number; damage: number; cooldownMs: number; projectile?: "arrow" | "cannon" | "magic" | "frost";
+    splash?: number; chain?: { count: number; range: number };
+    /** 얼음: 맞은 몬스터 감속 (속도 × mul, ms 동안) */
+    slow?: { mul: number; ms: number };
+  };
+  /** 가시 벽: 닿아 있는(가장자리 사이 reach px 안) 몬스터에게 intervalMs 마다 피해 */
+  thorns?: { damage: number; intervalMs: number; reach: number };
+  /** 화염 포탑: 사거리 안 몬스터 모두에게 intervalMs 마다 피해 */
+  aura?: { range: number; damage: number; intervalMs: number };
+  /** 회복 토템: 범위(heal.radius) 안 플레이어 독 면역 + 걸린 독 해제 */
+  cleanse?: boolean;
+  /** 버프 깃발: 범위 안 플레이어 공격 피해 × damageMul */
+  buff?: { radius: number; damageMul: number };
+  /** 수리 로봇: intervalMs 마다 범위 안 가장 많이 부서진 건물 amount 수리 (cost 소모) */
+  repairer?: { radius: number; amount: number; intervalMs: number; cost: Partial<Stock> };
+  /** 우물: 범위 안 농장 생산 속도 × mul, 밤에도 생산 */
+  boost?: { radius: number; mul: number; night: boolean };
+  /** 텔레포트 패드 (같은 사람이 다시 쓰려면 cooldownMs) */
+  teleport?: { cooldownMs: number };
   production?: { intervalMs: number; gives: Partial<Record<ResourceType, number>>; consumes?: Partial<Record<ResourceType, number>>; dayOnly?: boolean };
   smelter?: boolean;
   /** mul: 한 번 캘 때 채집량 배율 (사람이 캐는 것보다 적게) */
@@ -91,6 +122,15 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   iron_wall: {
     name: "철 벽", icon: "⛓️", category: "defense", description: "아주 튼튼한 벽",
     cost: { iron: 3, stone: 2 }, maxHp: 900, buildTime: 4, requires: ["furnace"],
+  },
+  barricade: {
+    name: "바리케이드", icon: "⚠️", category: "defense", description: "싸고 빨리 짓지만 약함 (급할 때)",
+    cost: { wood: 2 }, maxHp: 70, buildTime: 0.6,
+  },
+  spike_wall: {
+    name: "가시 벽", icon: "🌵", category: "defense", description: "닿은 몬스터에게 피해 (0.7초마다 8)",
+    cost: { wood: 6, stone: 6 }, maxHp: 320, buildTime: 3, requires: ["workbench"],
+    thorns: { damage: 8, intervalMs: 700, reach: 10 },
   },
   gold_wall: {
     name: "금 벽", icon: "🏰", category: "defense", description: "가장 튼튼한 벽 (보스도 오래 버팀)",
@@ -125,6 +165,16 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     name: "대포 포탑", icon: "💥", category: "trap", description: "느리지만 범위 피해",
     cost: { iron: 8, copper: 6, stone: 10 }, maxHp: 400, buildTime: 6, requires: ["blacksmith"],
     turret: { range: 250, damage: 32, cooldownMs: 2400, projectile: "cannon", splash: 60 },
+  },
+  flame_turret: {
+    name: "화염 포탑", icon: "🌋", category: "trap", description: "가까운 몬스터 모두를 태움 (범위 115)",
+    cost: { iron: 5, copper: 4, stone: 8 }, maxHp: 320, buildTime: 5, requires: ["furnace"], light: 120,
+    aura: { range: 115, damage: 7, intervalMs: 500 },
+  },
+  frost_turret: {
+    name: "얼음 포탑", icon: "❄️", category: "trap", description: "맞은 몬스터 50% 감속 (2초)",
+    cost: { iron: 4, copper: 5, stone: 6 }, maxHp: 280, buildTime: 5, requires: ["furnace"],
+    turret: { range: 220, damage: 6, cooldownMs: 1000, projectile: "frost", slow: { mul: 0.5, ms: 2000 } },
   },
   magic_turret: {
     name: "마법 포탑", icon: "🔮", category: "trap", description: "번개가 3마리에게 튐",
@@ -162,7 +212,19 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     harvester: { radius: 110, intervalMs: 6000, mul: 0.6 },
   },
 
-  // ── 생존 ──
+  well: {
+    name: "우물", icon: "⛲", category: "production", description: "주변 농장 생산 1.6배 + 밤에도 생산",
+    cost: { stone: 12, wood: 6 }, maxHp: 220, buildTime: 4, requires: ["workbench"],
+    boost: { radius: 160, mul: 1.6, night: true },
+  },
+  teleport_pad: {
+    name: "텔레포트 패드", icon: "🌀", category: "production", description: "지은 순서대로 2개씩 연결, 올라서면 이동",
+    cost: { crystal: 1, copper: 4, stone: 6 }, maxHp: 200, buildTime: 4, requires: ["blacksmith"],
+    passable: { player: true, monster: true }, light: 70,
+    teleport: { cooldownMs: 1500 },
+  },
+
+  // ── 생존 · 지원 ──
   campfire: {
     name: "모닥불", icon: "🔥", category: "survival", description: "넓게 밝힘",
     cost: { wood: 10 }, maxHp: 60, buildTime: 1, light: 420,
@@ -180,6 +242,21 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     name: "감시탑", icon: "🗼", category: "survival", description: "근처에 서면 시야가 넓어짐",
     cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 4, requires: ["workbench"], light: 160,
     vision: { radius: 96, zoom: 0.68 },
+  },
+  heal_totem: {
+    name: "회복 토템", icon: "🗿", category: "survival", description: "주변 회복 (초당 2) + 독 면역",
+    cost: { wood: 15, stone: 10, food: 5 }, maxHp: 220, buildTime: 4, requires: ["workbench"], light: 80,
+    heal: { radius: 140, perSec: 2 }, cleanse: true,
+  },
+  repair_workshop: {
+    name: "수리 로봇 작업장", icon: "🤖", category: "survival", description: "주변 건물 자동 수리 (2초마다 30, 목재 1)",
+    cost: { iron: 6, copper: 5, stone: 10 }, maxHp: 260, buildTime: 5, requires: ["furnace"],
+    repairer: { radius: 200, amount: 30, intervalMs: 2000, cost: { wood: 1 } },
+  },
+  war_banner: {
+    name: "버프 깃발", icon: "🚩", category: "survival", description: "주변 플레이어 공격력 +25%",
+    cost: { gold: 2, copper: 4, wood: 10 }, maxHp: 200, buildTime: 4, requires: ["blacksmith"],
+    buff: { radius: 150, damageMul: 1.25 },
   },
   lamp_tower: {
     name: "조명탑", icon: "💡", category: "survival", description: "모닥불보다 훨씬 넓게 밝힘",

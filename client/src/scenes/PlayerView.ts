@@ -26,6 +26,10 @@ export class PlayerView {
   readonly facing = new Phaser.Math.Vector2(0, 1);
   private ghost = false;
   private readonly fillColor: number;
+  /** 밤의 보호막 (파란 방울) / 버프 깃발 (붉은 기운) / 독 (초록) */
+  private bubble: Phaser.GameObjects.Arc;
+  private buffAura: Phaser.GameObjects.Image;
+  private poisoned = false;
 
   constructor(
     private scene: Phaser.Scene,
@@ -65,7 +69,10 @@ export class PlayerView {
       })
       .setOrigin(0, 1);
 
-    this.container = scene.add.container(x, y, [shadow, this.body, ...(this.ring ? [this.ring] : []), this.eye, ...this.bar.objects, this.label, this.levelText]);
+    this.buffAura = scene.add.image(0, 0, "glow").setTint(0xff5040).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(PLAYER_RADIUS * 4.4, PLAYER_RADIUS * 4.4).setVisible(false);
+    this.bubble = scene.add.circle(0, 0, PLAYER_RADIUS + 6).setFillStyle(0x7fd0ff, 0.12).setStrokeStyle(2, 0x9ad8ff, 0.85).setVisible(false);
+    scene.tweens.add({ targets: this.buffAura, alpha: { from: 0.55, to: 0.9 }, duration: 500, yoyo: true, repeat: -1 });
+    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.body, this.bubble, ...(this.ring ? [this.ring] : []), this.eye, ...this.bar.objects, this.label, this.levelText]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -127,8 +134,23 @@ export class PlayerView {
     if (prevHp !== undefined && hp < prevHp && !this.ghost) {
       // 맞으면 빨갛게 번쩍
       this.body.setTintFill(0xffffff);
-      this.scene.time.delayedCall(80, () => this.body.setTint(this.fillColor));
+      this.scene.time.delayedCall(80, () => this.body.setTint(this.poisoned ? 0x8adf5a : this.fillColor));
     }
+  }
+
+  /** 밤의 보호막 남은 양 (0 이면 숨김) */
+  setShield(shield: number) {
+    this.bubble.setVisible(shield > 0 && !this.ghost);
+    this.bubble.setStrokeStyle(2, 0x9ad8ff, Math.min(1, 0.4 + shield / 40));
+  }
+
+  setBuffed(buffed: boolean) {
+    this.buffAura.setVisible(buffed && !this.ghost);
+  }
+
+  setPoisoned(poisoned: boolean) {
+    this.poisoned = poisoned;
+    this.body.setTint(poisoned ? 0x8adf5a : this.fillColor);
   }
 
   /** 유령 상태: 반투명, 장애물 통과 */
