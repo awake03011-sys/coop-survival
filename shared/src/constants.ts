@@ -40,6 +40,7 @@ export const BUILD_RANGE = TILE_SIZE * 5;
 export * from "./data/resources";
 export * from "./data/buildings";
 export * from "./data/classes";
+export * from "./data/perks";
 
 /** 건설 직후 체력 비율 (다 지어질수록 최대 체력까지 오름) */
 export const CONSTRUCTION_START_HP = 0.2;

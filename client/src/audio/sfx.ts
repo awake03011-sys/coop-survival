@@ -190,6 +190,74 @@ export const sfx = {
   click() {
     play("click", 30, 1, (v) => tone({ type: "sine", freq: 700, to: 900, dur: 0.05, vol: 0.12 }, v));
   },
+  /** 폭발 (폭발 함정, 대포, 보스 내려찍기) */
+  explosion(vol = 1) {
+    play("explosion", 60, vol, (v) => {
+      noise({ dur: 0.6, filter: "lowpass", freq: 1800, to: 120, vol: 0.6 }, v);
+      tone({ type: "sine", freq: 90, to: 35, dur: 0.5, vol: 0.45 }, v);
+    });
+  },
+  /** 대포 발사 */
+  cannon(vol = 1) {
+    play("cannon", 80, vol, (v) => {
+      tone({ type: "sine", freq: 140, to: 50, dur: 0.25, vol: 0.4 }, v);
+      noise({ dur: 0.2, filter: "lowpass", freq: 900, vol: 0.35 }, v);
+    });
+  },
+  /** 마법 번개 */
+  zap(vol = 1) {
+    play("zap", 60, vol, (v) => {
+      tone({ type: "sawtooth", freq: 1800, to: 400, dur: 0.15, vol: 0.12, lowpass: 5000 }, v);
+      noise({ dur: 0.12, filter: "highpass", freq: 4000, vol: 0.15 }, v);
+    });
+  },
+  /** 적이 화살을 쏨 (해골 궁수): 메마른 "틱" */
+  enemyShoot(vol = 1) {
+    play("enemyShoot", 70, vol, (v) => {
+      tone({ type: "triangle", freq: 900, to: 500, dur: 0.06, vol: 0.12 }, v);
+      noise({ dur: 0.06, filter: "highpass", freq: 3000, vol: 0.1 }, v);
+    });
+  },
+  /** 보스 등장 / 패턴: 낮은 포효 */
+  bossRoar(vol = 1) {
+    play("bossRoar", 400, vol, (v) => {
+      tone({ type: "sawtooth", freq: 70, to: 45, dur: 1.2, vol: 0.35, attack: 0.08, lowpass: 500 }, v);
+      tone({ type: "sawtooth", freq: 105, to: 60, dur: 1.0, vol: 0.2, attack: 0.1, lowpass: 700 }, v);
+      noise({ dur: 1.0, filter: "lowpass", freq: 600, to: 150, vol: 0.25, attack: 0.1 }, v);
+    });
+  },
+  /** 보스 공격 경고: 짧은 경보 */
+  warning(vol = 1) {
+    play("warning", 200, vol, (v) => {
+      tone({ type: "square", freq: 520, dur: 0.12, vol: 0.08, lowpass: 2000 }, v);
+      tone({ type: "square", freq: 390, dur: 0.12, vol: 0.08, lowpass: 2000, delay: 0.14 }, v);
+    });
+  },
+  /** 보스 처치: 승리 팡파레 */
+  victory() {
+    play("victory", 1000, 1, (v) => {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.5, vol: 0.2, delay: i * 0.11 }, v));
+      tone({ type: "triangle", freq: 1046.5, dur: 1.0, vol: 0.16, delay: 0.5 }, v);
+      tone({ type: "triangle", freq: 1318.5, dur: 1.0, vol: 0.12, delay: 0.5 }, v);
+    });
+  },
+  /** 능력 고름 / 무기 강화 */
+  powerUp() {
+    play("powerUp", 150, 1, (v) => {
+      tone({ type: "triangle", freq: 440, to: 1320, dur: 0.35, vol: 0.2 }, v);
+      tone({ type: "sine", freq: 1760, dur: 0.4, vol: 0.08, delay: 0.2 }, v);
+    });
+  },
+  /** 대장간 강화: 망치 두 번 + 반짝 */
+  anvil() {
+    play("anvil", 300, 1, (v) => {
+      for (const d of [0, 0.18]) {
+        tone({ type: "square", freq: 1800, to: 1500, dur: 0.2, vol: 0.1, lowpass: 4000, delay: d }, v);
+        tone({ type: "sine", freq: 2700, dur: 0.35, vol: 0.06, delay: d }, v);
+      }
+      tone({ type: "triangle", freq: 880, to: 1760, dur: 0.3, vol: 0.15, delay: 0.4 }, v);
+    });
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

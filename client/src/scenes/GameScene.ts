@@ -7,8 +7,14 @@ import {
   BuildingKind,
   BUILDINGS,
   blocksMover,
+  canPay,
   classOf,
+  FORGE_RANGE,
   formatStock,
+  perkSpeedMul,
+  perkStats,
+  WEAPON_UPGRADES,
+  weaponBonus,
   MONSTERS,
   MonsterKind,
   PLAYER_LIGHT_RADIUS,
@@ -23,8 +29,14 @@ import {
   TILE_SIZE,
 } from "../../../shared/src/constants";
 import type {
+  BlastEvent,
+  BossCastEvent,
+  BossDefeatedEvent,
+  BossSpawnEvent,
   BuildErrorEvent,
   FloatEvent,
+  ProjectileEndEvent,
+  ProjectileEvent,
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
@@ -44,7 +56,8 @@ import { getSettings } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
-import { showToast } from "../ui/hud";
+import { showAnnounce, showToast } from "../ui/hud";
+import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
 import { Effects } from "./Effects";
@@ -56,7 +69,7 @@ import { ResourceView } from "./ResourceView";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "esc" | "q" | "e" | "c" | "r" | "tab"
+  | "space" | "b" | "esc" | "q" | "e" | "c" | "r" | "f" | "tab"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -71,11 +84,17 @@ const HEAR_FADE = 600;
 const MONSTER_COLORS: Record<string, number[]> = {
   zombie: [0x6b9b4e, 0x3d5f30, 0x8fbf6a],
   wolf: [0x8a8a96, 0x6e6e78, 0xb0b0bc],
+  skeleton: [0xeeeadc, 0xd8d4c4, 0x9a9686],
+  golem: [0x76767f, 0x8e8e98, 0x4cff9a],
+  lich: [0x6a3a9a, 0xeeeadc, 0xc070ff],
 };
 const HARVEST_COLORS: Record<string, number[]> = {
   tree: [0x8b5a2b, 0xa47148, 0x3b8a35, 0x4fa547],
   rock: [0x7d7d85, 0x9a9aa3, 0x5e5e66],
   ore_vein: [0x4a4650, 0x625d6b, 0xc8743a, 0xe8a060],
+  copper_vein: [0x5a4a44, 0x76625a, 0xd9824a, 0xf0a36e],
+  gold_vein: [0x55504a, 0x6e6860, 0xf2c230, 0xfff0a0],
+  crystal_node: [0x5fb8e8, 0xa8e4ff, 0xd8f4ff, 0x4a4a58],
 };
 
 export class GameScene extends Phaser.Scene {
@@ -205,6 +224,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateHighlight();
+    this.updateVision(delta);
     this.updateBuildPreview();
     this.updateNight(time, darkness);
     this.updateControls();
@@ -223,6 +243,99 @@ export class GameScene extends Phaser.Scene {
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
     this.controls.setMeals(this.room.state.meal ?? 0, !!cls.canCook);
+    this.updateForgeButton();
+  }
+
+  /** 근처에 완성된 건물 중 조건에 맞는 것 */
+  private nearBuilding(range: number, test: (kind: BuildingKind) => boolean): BuildingView | undefined {
+    if (!this.prediction || !this.canAct) return;
+    const me = this.prediction.position;
+    let found: BuildingView | undefined;
+    this.buildings.forEach((b) => {
+      if (!found && b.complete && test(b.kind) && Math.hypot(b.cx - me.x, b.cy - me.y) <= range) found = b;
+    });
+    return found;
+  }
+
+  /** 대장간 근처면 강화 버튼 (다음 단계 비용) */
+  private updateForgeButton() {
+    const forge = this.nearBuilding(FORGE_RANGE, (k) => !!BUILDINGS[k].forge);
+    const level = this.room.state.weaponLevel ?? 0;
+    if (!forge) return this.controls.setForge(null, "", false);
+    const next = WEAPON_UPGRADES[level];
+    if (!next) return this.controls.setForge("최고 단계", `무기 ${level}강 (최고)`, false);
+    const cost = formatStock(next.cost);
+    this.controls.setForge(
+      `${level + 1}강 ${cost}`,
+      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (F)`,
+      canPay(this.stock(), next.cost),
+    );
+  }
+
+  private tryForge() {
+    if (!this.canAct) return;
+    if (!this.nearBuilding(FORGE_RANGE, (k) => !!BUILDINGS[k].forge)) {
+      showToast("대장간 가까이에서 강화할 수 있어요");
+      return;
+    }
+    const next = WEAPON_UPGRADES[this.room.state.weaponLevel ?? 0];
+    if (!next) return showToast("무기가 이미 최고 단계예요");
+    if (!canPay(this.stock(), next.cost)) return showToast(`재료가 부족해요 (${formatStock(next.cost)})`);
+    this.room.send("upgradeWeapon");
+  }
+
+  /** 감시탑 근처에 서 있으면 시야 확장 (카메라 줌 아웃) */
+  private updateVision(delta: number) {
+    let zoom = 1;
+    if (this.prediction && this.localPlayer && !this.localPlayer.dead) {
+      const me = this.prediction.position;
+      this.buildings.forEach((b) => {
+        const v = BUILDINGS[b.kind]?.vision;
+        if (v && b.complete && Math.hypot(b.cx - me.x, b.cy - me.y) <= v.radius) zoom = Math.min(zoom, v.zoom);
+      });
+    }
+    const cam = this.cameras.main;
+    if (Math.abs(cam.zoom - zoom) < 0.002) return;
+    const t = 1 - Math.exp((-4 * delta) / 1000);
+    cam.setZoom(cam.zoom + (zoom - cam.zoom) * t);
+  }
+
+  /** 보스 패턴 경고 */
+  private onBossCast(e: BossCastEvent) {
+    const view = this.monsters.get(e.id);
+    const vol = this.hearVolume(e.x, e.y);
+    if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ff6a50");
+    sfx.warning(vol);
+    switch (e.pattern) {
+      case "slam":
+        this.effects.warnCircle(e.x, e.y, e.radius ?? 100, e.delayMs ?? 1000);
+        view?.windup(e.delayMs ?? 1000);
+        break;
+      case "boulders":
+        for (const s of e.spots ?? []) {
+          this.effects.warnCircle(s.x, s.y, e.radius ?? 50, e.delayMs ?? 1000);
+          this.effects.fallingBoulder(s.x, s.y, e.delayMs ?? 1000);
+        }
+        view?.windup(400);
+        break;
+      case "charge":
+        this.effects.warnLine(e.x, e.y, e.dx ?? 1, e.dy ?? 0, (e.length ?? 300) + (e.radius ?? 30), (e.radius ?? 30) * 2, e.delayMs ?? 700);
+        view?.windup(e.delayMs ?? 700);
+        break;
+      case "barrage":
+        view?.windup(e.delayMs ?? 500);
+        break;
+      case "summon":
+        this.effects.ring(e.x, e.y, 90, 0xc070ff, 3);
+        sfx.bossRoar(vol * 0.6);
+        break;
+      case "blink": {
+        const to = e.spots?.[0];
+        this.effects.burst(e.x, e.y, { texture: "puff", tint: 0x8a3aff, count: 12, speed: [30, 100], lifespan: 500, scale: [1, 2] });
+        if (to) this.effects.burst(to.x, to.y, { texture: "spark", tint: [0xc070ff, 0xffffff], count: 16, speed: [60, 180], lifespan: 500, scale: [1.2, 0] });
+        break;
+      }
+    }
   }
 
   private stock(): Stock {
@@ -240,6 +353,11 @@ export class GameScene extends Phaser.Scene {
     return set;
   }
 
+  /** 이번 판에 고른 내 능력 (합산 효과) */
+  private myPerks() {
+    return perkStats(this.localPlayer?.perks);
+  }
+
   /** 서버가 적용한 내 환생 능력치 */
   private myLevels() {
     return levelsFromArray(this.localPlayer?.levels);
@@ -254,7 +372,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, esc: K.ESC, q: K.Q, e: K.E, c: K.C, r: K.R, tab: K.TAB,
+          space: K.SPACE, b: K.B, esc: K.ESC, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -270,6 +388,8 @@ export class GameScene extends Phaser.Scene {
       const k = this.keys;
       [k.one, k.two, k.three, k.four, k.five, k.six, k.seven, k.eight, k.nine].forEach((key, i) =>
         key.on("down", () => {
+          // 능력 선택 창이 떠 있으면 1~3 은 능력 고르기
+          if (isPerkPickerOpen()) return pickPerkByIndex(i);
           const kind = this.controls.kindsInCategory[i];
           if (kind) this.selectKind(kind);
         }),
@@ -282,6 +402,7 @@ export class GameScene extends Phaser.Scene {
       k.e.on("down", () => this.room.send("eat"));
       k.c.on("down", () => this.room.send("cook"));
       k.r.on("down", () => this.toggleNightReady());
+      k.f.on("down", () => this.tryForge());
     }
 
     this.joystick = new VirtualJoystick(this);
@@ -295,6 +416,7 @@ export class GameScene extends Phaser.Scene {
       onSkill: () => this.trySkill(),
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
+      onForge: () => this.tryForge(),
     });
     document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
@@ -385,7 +507,13 @@ export class GameScene extends Phaser.Scene {
       if (isLocal) {
         this.localView = view;
         this.localPlayer = player;
-        this.prediction = new Prediction(player.x, player.y, this.world, () => !!player.dead, () => speedFor(this.myLevels().speed));
+        this.prediction = new Prediction(
+          player.x,
+          player.y,
+          this.world,
+          () => !!player.dead,
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks),
+        );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
       } else {
@@ -480,6 +608,7 @@ export class GameScene extends Phaser.Scene {
     $(state).monsters.onAdd((m: any, id: string) => {
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y);
       this.monsters.set(id, view);
+      $(m).listen("slowed", (slowed: boolean) => view.setSlowed(slowed));
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -533,7 +662,7 @@ export class GameScene extends Phaser.Scene {
       // 소리 + 조각 파티클
       const vol = this.hearVolume(view.x, view.y);
       if (view.kind === "tree") sfx.chopWood(vol);
-      else sfx.mineStone(vol, view.kind === "ore_vein");
+      else sfx.mineStone(vol, view.kind !== "rock");
       this.effects.burst(view.x, view.y - (view.kind === "tree" ? 24 : 8), {
         texture: "chip",
         tint: HARVEST_COLORS[view.kind] ?? HARVEST_COLORS.rock,
@@ -550,9 +679,56 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("shot", (e: ShotEvent) => {
-      this.effects.arrow(e.x1, e.y1, e.x2, e.y2);
-      sfx.shoot(this.hearVolume(e.x1, e.y1));
+      const vol = this.hearVolume(e.x1, e.y1);
+      if (e.kind === "cannon") {
+        this.effects.cannonball(e.x1, e.y1, e.x2, e.y2);
+        sfx.cannon(vol);
+      } else if (e.kind === "magic") {
+        this.effects.lightning(e.x1, e.y1, e.x2, e.y2);
+        sfx.zap(vol);
+      } else {
+        this.effects.arrow(e.x1, e.y1, e.x2, e.y2);
+        sfx.shoot(vol);
+      }
       this.buildings.get(e.by)?.recoil();
+    });
+
+    // ── 적 투사체 (해골 화살, 보스 탄막) ──
+    this.room.onMessage("projectile", (e: ProjectileEvent) => {
+      this.effects.projectile(e.id, e.kind, e.x1, e.y1, e.x2, e.y2, e.speed);
+      sfx.enemyShoot(this.hearVolume(e.x1, e.y1) * (e.kind === "orb" ? 0.4 : 1));
+    });
+    this.room.onMessage("projectileEnd", (e: ProjectileEndEvent) => this.effects.endProjectile(e.id, e.x, e.y));
+
+    // ── 보스 ──
+    this.room.onMessage("bossSpawn", (e: BossSpawnEvent) => {
+      const def = MONSTERS[e.kind as MonsterKind];
+      sfx.bossRoar();
+      this.shake(700, 0.008);
+      showAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, "패턴의 빨간 경고를 피하세요! 처치하면 큰 보상");
+    });
+    this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
+    this.room.onMessage("blast", (e: BlastEvent) => {
+      this.effects.blast(e.x, e.y, e.radius, e.kind);
+      const vol = this.hearVolume(e.x, e.y);
+      sfx.explosion(vol * (e.kind === "cannon" ? 0.6 : 1));
+      const me = this.localView?.container;
+      if (me && Math.hypot(me.x - e.x, me.y - e.y) < e.radius + 200) this.shake(e.kind === "cannon" ? 90 : 220, e.kind === "cannon" ? 0.003 : 0.008);
+    });
+    this.room.onMessage("bossDefeated", (e: BossDefeatedEvent) => {
+      const def = MONSTERS[e.kind as MonsterKind];
+      sfx.victory();
+      this.shake(500, 0.006);
+      showAnnounce(`🏆 ${def?.name ?? "보스"} 처치!`, `보상: ${formatStock(e.reward, "+")} · 모두 처치 +${e.bonusKills}${e.bonusPerk ? " · 능력 선택 +1" : ""}`);
+    });
+
+    // ── 대장간 ──
+    this.room.onMessage("weaponUpgraded", (e: { level: number; by: string; damage: number }) => {
+      sfx.anvil();
+      const who = this.room.state.players.get(e.by)?.name ?? "누군가";
+      showToast(`⚒️ ${who} 님이 무기를 ${e.level}강으로! (팀 전체 피해 +${e.damage})`);
+      const p = this.players.get(e.by);
+      if (p) this.effects.burst(p.container.x, p.container.y, { texture: "spark", tint: [0xffd84a, 0xffffff], count: 14, speed: [60, 160], lifespan: 600, scale: [1.2, 0] });
     });
 
     this.room.onMessage("skill", (e: SkillEvent) => {
@@ -581,7 +757,8 @@ export class GameScene extends Phaser.Scene {
       if (!view) return;
       view.hit();
       const mine = e.by === this.room.sessionId;
-      this.damageNumber(view.x, view.y - 22, e.damage, mine ? "#ffe066" : "#ff9a9a", mine);
+      const big = view.boss ? 18 : 0;
+      this.damageNumber(view.x, view.y - 22 - big, e.crit ? `${e.damage}!` : e.damage, e.crit ? "#ff7b2a" : mine ? "#ffe066" : "#ff9a9a", mine || !!e.crit);
       const vol = this.hearVolume(view.x, view.y);
       const colors = MONSTER_COLORS[view.kind] ?? [0xffffff];
       this.effects.burst(view.x, view.y, { texture: "spark", tint: [0xffffff, 0xfff2a8], count: 3, speed: [80, 180], lifespan: 220, scale: [1, 0.2] });
@@ -609,7 +786,8 @@ export class GameScene extends Phaser.Scene {
   private tryAttack(aim?: Vec2) {
     if (!this.canAct || !this.localView) return;
     const now = performance.now();
-    if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS) return;
+    // 능력 "빠른 손놀림" 만큼 빨리
+    if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS / (1 + this.myPerks().attackSpeed)) return;
     this.lastAttackAt = now;
 
     if (!aim) {
@@ -934,7 +1112,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 데미지 숫자: 튀어오르며 커졌다 작아짐 */
-  private damageNumber(x: number, y: number, amount: number, color: string, big: boolean) {
+  private damageNumber(x: number, y: number, amount: number | string, color: string, big: boolean) {
     const t = this.add
       .text(x + Phaser.Math.Between(-8, 8), y, String(amount), {
         fontSize: big ? "18px" : "13px",

@@ -34,6 +34,8 @@ export class Controls {
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
+  private forgeBtn = $id<HTMLButtonElement>("btn-forge");
+  private lastForgeKey = "";
   private bar = $id("build-bar");
   private tabs = $id("build-tabs");
   private items = $id("build-items");
@@ -50,6 +52,7 @@ export class Controls {
       onSkill: () => void;
       onEat: () => void;
       onCook: () => void;
+      onForge: () => void;
     },
   ) {
     $id("controls").hidden = false;
@@ -59,6 +62,7 @@ export class Controls {
     press(this.skillBtn, handlers.onSkill);
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
+    press(this.forgeBtn, handlers.onForge);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -160,6 +164,17 @@ export class Controls {
     if (b.textContent !== String(count)) b.textContent = String(count);
     this.eatBtn.classList.toggle("empty", count <= 0);
     this.cookBtn.hidden = !canCook;
+  }
+
+  /** 대장간 근처: 강화 버튼 (label: 다음 단계 비용, null 이면 숨김) */
+  setForge(label: string | null, title: string, affordable: boolean) {
+    const key = `${label}|${title}|${affordable}`;
+    if (key === this.lastForgeKey) return;
+    this.lastForgeKey = key;
+    this.forgeBtn.hidden = label === null;
+    this.forgeBtn.querySelector("small")!.textContent = label ?? "";
+    this.forgeBtn.title = title;
+    this.forgeBtn.classList.toggle("unaffordable", !affordable);
   }
 
   private renderItems() {

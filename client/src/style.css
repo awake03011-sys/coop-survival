@@ -1209,3 +1209,305 @@ body.touch #minimap.big {
 body.touch #tutorial {
   width: min(250px, calc(100vw - 130px));
 }
+
+/* ───────── 7-B: 보스 / 능력 / 대장간 ───────── */
+
+#boss-bar,
+#boss-warning {
+  position: fixed;
+  top: 104px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 72vw);
+  z-index: 11;
+  pointer-events: none;
+}
+
+#boss-bar[hidden],
+#boss-warning[hidden],
+#perk-modal[hidden],
+#perk-reopen[hidden],
+#perk-row[hidden],
+#btn-forge[hidden],
+#weapon-level[hidden] {
+  display: none;
+}
+
+.boss-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: #fff;
+  font-size: 15px;
+  text-shadow: 0 2px 3px #000;
+  margin-bottom: 3px;
+}
+
+#boss-name {
+  color: #ffd84a;
+  font-size: 17px;
+  letter-spacing: 0.5px;
+}
+
+#boss-hp {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.boss-track {
+  height: 16px;
+  border: 2px solid rgba(0, 0, 0, 0.8);
+  border-radius: 8px;
+  background: rgba(40, 0, 0, 0.75);
+  overflow: hidden;
+  box-shadow: 0 0 12px rgba(255, 60, 40, 0.5);
+}
+
+#boss-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(#ff6a50, #c0201a);
+  transition: width 0.15s linear;
+}
+
+#boss-warning {
+  text-align: center;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(90, 0, 0, 0.6);
+  color: #ffd0c8;
+  font-size: 13px;
+  font-weight: 700;
+  animation: boss-warn 1.2s ease-in-out infinite;
+}
+
+@keyframes boss-warn {
+  50% {
+    background: rgba(160, 20, 10, 0.7);
+  }
+}
+
+#weapon-level {
+  color: #ffd84a;
+}
+
+/* 능력 선택: 화면 전체를 막지 않는 가운데 패널 (조이스틱은 계속 쓸 수 있게) */
+#perk-modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 30;
+  width: min(620px, 94vw);
+}
+
+.perk-card-wrap {
+  padding: 14px 16px 10px;
+  border-radius: 16px;
+  border: 2px solid rgba(255, 216, 74, 0.6);
+  background: rgba(20, 16, 6, 0.88);
+  color: #fff;
+  text-align: center;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  animation: perk-pop 0.25s ease-out;
+}
+
+@keyframes perk-pop {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+
+.perk-card-wrap h2 {
+  margin: 0 0 2px;
+  font-size: 18px;
+  color: #ffd84a;
+}
+
+.perk-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.perk-cards.busy {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.perk-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 6px 10px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.1s;
+}
+
+.perk-card:hover {
+  transform: translateY(-3px);
+  border-color: #ffd84a;
+  background: rgba(255, 216, 74, 0.12);
+}
+
+.perk-card .key {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.perk-card .p-icon {
+  font-size: 30px;
+}
+
+.perk-card .p-name {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.perk-card .p-desc {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.perk-card .p-stack {
+  font-size: 11px;
+  color: #9ad0ff;
+}
+
+#perk-later {
+  margin-top: 0;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+#perk-reopen {
+  position: fixed;
+  left: 50%;
+  top: 140px;
+  transform: translateX(-50%);
+  z-index: 12;
+  border: 2px solid #ffd84a;
+  border-radius: 18px;
+  padding: 7px 16px;
+  background: rgba(60, 45, 0, 0.85);
+  color: #ffd84a;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  animation: boss-warn 1.4s ease-in-out infinite;
+}
+
+#perk-row {
+  position: fixed;
+  bottom: 40px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 260px;
+  z-index: 10;
+}
+
+.perk-chip {
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 13px;
+}
+
+#btn-forge {
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+  border-color: #ffd84a !important;
+}
+
+#btn-forge small {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 10px;
+  color: #ffd84a;
+  text-shadow: 0 1px 2px #000;
+}
+
+#btn-forge.unaffordable {
+  opacity: 0.55;
+}
+
+/*
+ * 폰: 위쪽 HUD 높이가 창고 줄바꿈으로 달라지므로, 그 아래 요소들은 실제 HUD 아래 끝(--hud-bottom, hud.ts 가 갱신)
+ * 기준으로 쌓는다: 체력 → 능력 아이콘 → 보스 체력바 → 능력 다시 열기 (오른쪽은 미니맵)
+ */
+body.touch #hp {
+  top: calc(var(--hud-bottom, 100px) + 8px);
+}
+
+body.touch #minimap {
+  top: calc(var(--hud-bottom, 100px) + 50px);
+}
+
+body.touch #tutorial {
+  top: calc(var(--hud-bottom, 100px) + 48px);
+}
+
+body.touch #perk-row {
+  bottom: auto;
+  top: calc(var(--hud-bottom, 100px) + 46px);
+  left: 10px;
+  max-width: calc(100vw - 130px);
+}
+
+body.touch #boss-bar,
+body.touch #boss-warning {
+  top: calc(var(--hud-bottom, 100px) + 78px);
+  left: 10px;
+  transform: none;
+  width: calc(100vw - 130px);
+  box-sizing: border-box;
+}
+
+body.touch #perk-reopen {
+  top: calc(var(--hud-bottom, 100px) + 152px);
+  left: 10px;
+  transform: none;
+}
+
+/* 폰: 상위 자원이 늘어나도 창고 줄이 화면 밖으로 나가지 않게 줄바꿈 */
+body.touch .hud-row.stock {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 2px;
+  max-width: calc(100vw - 24px);
+  white-space: normal;
+  gap: 2px 7px;
+  font-size: 12px;
+}
+
+body.touch .perk-card .p-icon {
+  font-size: 24px;
+}
+
+body.touch .perk-cards {
+  gap: 6px;
+}
+
+body.touch #perk-modal {
+  top: 46%;
+}

@@ -9,7 +9,9 @@ import { music } from "./audio/music";
 import { sfx } from "./audio/sfx";
 import { getNickname } from "./settings";
 import { lastClass, setupClassPicker } from "./ui/classPicker";
+import { setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
+import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
@@ -98,6 +100,8 @@ async function start() {
   setupHud(room);
   setupRebirth(room, progression);
   setupClassPicker(room);
+  setupPerkPicker(room);
+  setupBossBar(room);
   setupTutorial(room);
 
   room.onLeave((code) => {

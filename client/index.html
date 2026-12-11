@@ -19,6 +19,7 @@
         <span id="phase-label">☀️ 1일차 낮</span>
         <span id="phase-time">3:00</span>
         <span id="monster-count" hidden></span>
+        <span id="weapon-level" hidden title="대장간 무기 강화 (팀 공용)"></span>
         <button id="btn-ready-night" type="button" hidden title="모두 누르면 바로 밤이 시작돼요">🌙 준비 <b id="ready-count">0/1</b><span class="key">R</span></button>
       </div>
       <div class="hud-row stock" id="stock-row"></div>
@@ -31,6 +32,13 @@
       <button id="btn-rebirth" type="button" title="환생 (영구 능력치)">⭐ <b id="rebirth-points">0</b></button>
       <button id="btn-settings" class="icon-btn" type="button" title="설정" aria-label="설정" data-open-settings>⚙️</button>
     </div>
+    <div id="perk-row" hidden></div>
+
+    <div id="boss-bar" hidden>
+      <div class="boss-head"><b id="boss-name">보스</b><span id="boss-hp"></span></div>
+      <div class="boss-track"><div id="boss-fill"></div></div>
+    </div>
+    <div id="boss-warning" hidden></div>
 
     <canvas id="minimap" hidden title="미니맵 (누르면 크게)"></canvas>
 
@@ -59,7 +67,7 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      이동 WASD · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비 R · 건설 B (Tab 분류, 1~6 선택, 클릭 설치, 우클릭 철거, Esc 취소)
+      이동 WASD · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비 R · 대장간 강화 F · 건설 B (Tab 분류, 1~6 선택, 클릭 설치, 우클릭 철거, Esc 취소)
     </div>
 
     <div id="build-bar" hidden>
@@ -75,6 +83,9 @@
         <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span></button>
       </div>
       <div class="ctl-col">
+        <button id="btn-forge" type="button" aria-label="무기 강화" hidden>⚒️<span class="key">F</span><small></small></button>
+      </div>
+      <div class="ctl-col">
         <button id="btn-skill" type="button" aria-label="스킬"><span class="icon">🌀</span><span class="cd-text"></span><span class="key">Q</span></button>
         <button id="btn-action" class="touch-only" type="button" aria-label="공격/채집">⚔️</button>
       </div>
@@ -87,6 +98,16 @@
         <div id="class-cards" class="class-cards"></div>
       </div>
     </div>
+
+    <div id="perk-modal" hidden>
+      <div class="perk-card-wrap">
+        <h2 id="perk-title">생존 보상</h2>
+        <p class="rebirth-note">이번 판 동안만 · 환생 능력치와 별개로 중첩 · 숫자키 1~3</p>
+        <div id="perk-cards" class="perk-cards"></div>
+        <button id="perk-later" type="button" class="title-btn ghost">나중에 고르기</button>
+      </div>
+    </div>
+    <button id="perk-reopen" type="button" hidden>🎁 능력 선택</button>
 
     <div id="tutorial" hidden>
       <div class="tut-head"><span id="tutorial-step">튜토리얼</span><button id="tutorial-skip" type="button">건너뛰기</button></div>

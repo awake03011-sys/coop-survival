@@ -5,6 +5,9 @@ const LOOKS: Record<string, { main: string; remains: string }> = {
   tree: { main: "tree", remains: "stump" },
   rock: { main: "rock", remains: "rubble" },
   ore_vein: { main: "ore_vein", remains: "ore_vein_remains" },
+  copper_vein: { main: "copper_vein", remains: "copper_vein_remains" },
+  gold_vein: { main: "gold_vein", remains: "gold_vein_remains" },
+  crystal_node: { main: "crystal_node", remains: "crystal_node_remains" },
 };
 
 /** 나무/돌/철광석 하나의 화면 표시 */

@@ -3,7 +3,11 @@ import { BuildingKind, BUILDINGS, TILE_SIZE } from "../../../shared/src/constant
 import { HealthBar } from "./HealthBar";
 
 /** 바닥에 납작하게 깔리는 건물 (32x32, 타일 가운데). 나머지는 32x40 으로 위로 솟음 */
-export const FLAT_BUILDINGS = new Set<string>(["campfire", "spike_trap", "farm", "bed"]);
+export const FLAT_BUILDINGS = new Set<string>(["campfire", "spike_trap", "slow_trap", "explosive_trap", "farm", "bed"]);
+/** 땅바닥 건물 (사람/몬스터 아래에 그림) */
+const GROUND_BUILDINGS = new Set<string>(["spike_trap", "slow_trap", "explosive_trap", "farm"]);
+/** 불꽃이 피는 건물 */
+const FIRE_BUILDINGS = new Set<string>(["campfire", "furnace", "blacksmith"]);
 
 /** 건물 하나의 화면 표시 */
 export class BuildingView {
@@ -24,7 +28,7 @@ export class BuildingView {
     this.cx = x + TILE_SIZE / 2;
     this.cy = y + TILE_SIZE / 2;
     // 함정/농장은 땅바닥이라 사람/몬스터 아래에
-    const depth = kind === "spike_trap" || kind === "farm" ? 3 : 10 + (y + TILE_SIZE) / 10000;
+    const depth = GROUND_BUILDINGS.has(kind) ? 3 : 10 + (y + TILE_SIZE) / 10000;
     const texture = scene.textures.exists(kind) ? kind : "building_default";
 
     if (FLAT_BUILDINGS.has(kind)) {
@@ -36,7 +40,8 @@ export class BuildingView {
     scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
     this.objects.push(this.main);
 
-    if (kind === "campfire" || kind === "furnace") this.createFire(depth);
+    if (FIRE_BUILDINGS.has(kind)) this.createFire(depth);
+    else if (BUILDINGS[kind].light) this.createGlow(BUILDINGS[kind].light!, kind === "lamp_tower" ? 0xfff2b0 : 0xffd27a);
 
     this.bar = new HealthBar(scene, this.cx, y - 12, 26, 0x4cd964);
     this.bar.bg.setDepth(depth + 0.001);
@@ -77,6 +82,20 @@ export class BuildingView {
     this.objects.push(flame, glow);
   }
 
+  /** 조명탑/감시탑: 불꽃 없이 빛만 */
+  private createGlow(light: number, tint: number) {
+    const r = light * 1.1;
+    const glow = this.scene.add
+      .image(this.cx, this.cy, "glow")
+      .setDisplaySize(r, r)
+      .setTint(tint)
+      .setAlpha(0.8)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(5);
+    this.activeFx.push(glow);
+    this.objects.push(glow);
+  }
+
   /** 건설 진행도 (0~100). 짓는 중에는 반투명 + 파란 막대, 기능 효과는 꺼짐 */
   setProgress(progress: number) {
     this.complete = progress >= 100;
@@ -112,7 +131,7 @@ export class BuildingView {
       const p = this.scene.add
         .image(this.cx + Phaser.Math.Between(-10, 10), this.cy + Phaser.Math.Between(-10, 10), "puff")
         .setDepth(50)
-        .setTint(this.kind === "stone_wall" || this.kind === "iron_wall" ? 0xaaaaaa : 0xb08050);
+        .setTint(this.kind === "gold_wall" ? 0xf2d060 : this.kind === "stone_wall" || this.kind === "iron_wall" ? 0xaaaaaa : 0xb08050);
       this.scene.tweens.add({
         targets: p,
         y: p.y - 14,
