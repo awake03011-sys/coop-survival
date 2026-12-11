@@ -88,6 +88,9 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { Structures } from "../game/Structures";
 import { Building, GameState, Player, ResourceNode } from "./schema";
+import { saves } from "../save/SaveStore";
+import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
+import type { SaveData, SavedPlayer } from "../../../shared/src/save";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -126,6 +129,8 @@ type PlayerRuntime = {
   buffMul: number;
   /** 서리: 이 시각까지 느려짐 (게임 시각) */
   chillUntil: number;
+  /** 10단계: 브라우저에 저장된 플레이어 id (저장·이어하기에서 사람을 알아봄) */
+  pid: string;
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
@@ -150,6 +155,12 @@ export class GameRoom extends Room<GameState> {
   private tickTimes: number[] = [];
   /** 게임 시각 (ms). 일시정지 동안 멈춤 → 보스 패턴·쿨타임이 멈춘 동안 흘러가지 않음 */
   private gameTime = 0;
+  /** 10단계: 지금 접속해 있지 않은 팀원 (불러온 판 / 나간 사람). 다시 들어오면 이어서 */
+  private absent = new Map<string, SavedPlayer>();
+  /** 저장 중복 방지 (자동 저장과 "저장하고 나가기" 가 겹칠 때 순서대로) */
+  private saving: Promise<unknown> = Promise.resolve();
+  /** 이어하기로 여는 중인 방 코드 (같은 코드를 동시에 두 번 열지 않게) */
+  private static opening = new Set<string>();
 
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
@@ -208,13 +219,28 @@ export class GameRoom extends Room<GameState> {
     harvestNear: (x, y, radius, by, mul, frac) => this.harvestNear(x, y, radius, by, mul, frac),
   });
 
-  async onCreate() {
-    // 친구 초대용 짧은 방 코드 (예: ABCD) 를 roomId 로 사용
-    this.roomId = await this.generateRoomCode();
-
+  async onCreate(options?: { resume?: unknown }) {
     this.state.mapWidth = MAP_SIZE;
     this.state.mapHeight = MAP_SIZE;
-    this.newGame();
+    if (options?.resume !== undefined) {
+      // 이어하기: 저장된 방 코드 그대로 다시 열기
+      const code = String(options.resume).toUpperCase();
+      if (!isRoomCode(code)) throw new Error("잘못된 방 코드예요");
+      if (GameRoom.opening.has(code) || (await matchMaker.query({ roomId: code })).length > 0) throw new Error("이미 열려 있는 방이에요");
+      GameRoom.opening.add(code);
+      try {
+        const data = await saves.load(code);
+        if (!data) throw new Error("저장된 판이 없어요");
+        this.roomId = code;
+        this.restore(data);
+      } finally {
+        GameRoom.opening.delete(code);
+      }
+    } else {
+      // 친구 초대용 짧은 방 코드 (예: ABCD) 를 roomId 로 사용
+      this.roomId = await this.generateRoomCode();
+      this.newGame();
+    }
 
     this.setPatchRate(TICK_MS);
     this.setSimulationInterval(() => {
@@ -244,6 +270,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("nightReady", act((client, msg) => this.handleNightReady(client, msg)));
     this.onMessage("choosePerk", (client, msg: unknown) => this.handleChoosePerk(client, msg));
     this.onMessage("upgradeWeapon", act((client) => this.handleUpgradeWeapon(client)));
+    this.onMessage("saveAndExit", (client) => this.handleSaveAndExit(client));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -252,7 +279,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
@@ -276,13 +303,20 @@ export class GameRoom extends Room<GameState> {
     const rt: PlayerRuntime = {
       queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0, levels, gatherFrac: 0, skillReadyAt: 0,
       perk: perkStats(undefined), lifeFrac: 0, nightRegen: 0, padReadyAt: 0, buffMul: 1, chillUntil: 0,
+      pid: isPlayerId(options?.pid) ? options.pid : `s-${client.sessionId}`,
     };
     this.resetPerks(player, rt);
     this.applyLevels(player, rt, levels);
     player.hp = player.maxHp;
     player.secondLife = levels.second_life > 0;
+    // 이어하기: 저장된 팀원이면 직업·능력·위치·처치 수를 되살림 (같은 id 가 이미 접속 중이면 새 사람으로)
+    const back = this.state.gameOver || [...this.runtime.values()].some((r) => r.pid === rt.pid) ? undefined : this.absent.get(rt.pid);
+    if (back) {
+      this.absent.delete(rt.pid);
+      this.restorePlayer(client.sessionId, player, rt, back);
+    }
     // 판 첫날 낮에 들어오면 시작 자원 보너스도 넣어준다
-    const firstDay = !this.state.gameOver && this.state.day === config.startDay && this.state.phase === "day";
+    const firstDay = !back && !this.state.gameOver && this.state.day === config.startDay && this.state.phase === "day";
     if (firstDay) {
       this.addStock(startBonusFor(levels.startRes));
       this.state.meal += levels.lunchbox * SPECIAL.lunchboxPerLv;
@@ -292,13 +326,24 @@ export class GameRoom extends Room<GameState> {
     this.runtime.set(client.sessionId, rt);
     if (firstDay) this.placeFreeBuildings(client.sessionId, player, levels.free_building);
     // 판 도중에 들어오면 지난 아침들의 능력 선택을 따라잡기로 (최대 5번)
-    if (!this.state.gameOver) this.offerPerks(player, Math.min(5, this.state.day - config.startDay));
+    if (!this.state.gameOver && !back) this.offerPerks(player, Math.min(5, this.state.day - config.startDay));
+    // 클라이언트가 화면을 다 준비한 뒤 받도록 조금 늦게
+    if (back) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("resumed", { day: this.state.day }), 1000);
     this.monsters.markDirty();
     this.monsters.rescaleBosses();
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
   onLeave(client: Client) {
+    // 나간 사람의 진행은 기억해 두고 (다시 들어오면 이어서), 건물 주인도 플레이어 id 로
+    const leaving = this.state.players.get(client.sessionId);
+    const lrt = this.runtime.get(client.sessionId);
+    if (leaving && lrt && !this.state.gameOver) {
+      this.absent.set(lrt.pid, this.snapshotPlayer(leaving, lrt));
+      this.state.buildings.forEach((b) => {
+        if (b.owner === client.sessionId) b.owner = lrt.pid;
+      });
+    }
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
     this.monsters.markDirty();
@@ -309,7 +354,9 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] ${client.sessionId} left`);
   }
 
-  onDispose() {
+  async onDispose() {
+    // 모두 나가면 마지막 상태를 저장 (게임 오버면 저장 안 함)
+    if (!this.state.gameOver && this.absent.size > 0) await this.saveGame("leave").catch(() => undefined);
     console.log(`[room ${this.roomId}] disposed`);
   }
 
@@ -457,8 +504,10 @@ export class GameRoom extends Room<GameState> {
     });
     this.resetNightReady();
     // 하루 생존 보상: 밤을 버텼으면 모두에게 능력 선택 (새 판 첫날 제외)
-    if (day > config.startDay && !this.state.gameOver) {
+    if (day > config.startDay && !this.state.gameOver && !this.restoring) {
       this.state.players.forEach((p) => this.offerPerks(p, 1));
+      // 10단계: 아침마다 자동 저장
+      void this.saveGame("dawn").catch(() => undefined);
     }
   }
 
@@ -473,6 +522,7 @@ export class GameRoom extends Room<GameState> {
     this.generateResources();
 
     this.gameNumber++;
+    this.absent.clear(); // 새 판: 지난 판 팀원 진행은 버림
     this.state.weaponLevel = 0;
     // 수호자 진행 상황은 한 판 안에서만
     this.state.guardiansDown = 0;
@@ -687,6 +737,8 @@ export class GameRoom extends Room<GameState> {
 
   /** 게임 오버: 생존 일수 · 처치 수에 따라 환생 포인트 지급 (저장은 각 클라이언트가) */
   private sendRewards(clearBonus = 0) {
+    // 끝난 판(전멸·클리어)은 이어할 수 없음
+    this.saving = this.saving.then(() => saves.remove(this.roomId)).catch((err) => console.error(`[room ${this.roomId}] save remove failed`, err));
     const players = [...this.state.players.values()];
     const teamAverage = players.reduce((sum, p) => sum + p.level, 0) / Math.max(1, players.length);
     for (const client of this.clients) {
@@ -1695,6 +1747,179 @@ export class GameRoom extends Room<GameState> {
     return 0;
   }
 
+
+  // ───────────────────────── 10단계: 판 저장·이어하기 ─────────────────────────
+
+  /** 불러오는 중 (startDay 의 자동 저장·능력 선택 건너뜀) */
+  private restoring = false;
+
+  private snapshotPlayer(p: Player, rt: PlayerRuntime): SavedPlayer {
+    return {
+      pid: rt.pid,
+      name: p.name,
+      cls: p.cls,
+      perks: Array.from(p.perks),
+      perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
+      kills: p.kills,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      hp: p.dead ? p.maxHp : p.hp,
+      secondLife: p.secondLife,
+    };
+  }
+
+  /** 지금 상태 → 저장 데이터 */
+  private buildSave(): SaveData {
+    const pidOf = new Map<string, string>();
+    this.runtime.forEach((rt, sid) => pidOf.set(sid, rt.pid));
+    const players: SavedPlayer[] = [...this.absent.values()];
+    this.state.players.forEach((p, sid) => {
+      const rt = this.runtime.get(sid);
+      if (rt) players.push(this.snapshotPlayer(p, rt));
+    });
+    const stock: Record<string, number> = {};
+    for (const id of RESOURCE_TYPE_IDS) stock[id] = this.state[id];
+    return {
+      version: SAVE_VERSION,
+      code: this.roomId,
+      savedAt: Date.now(),
+      day: this.state.day,
+      stock,
+      weaponLevel: this.state.weaponLevel,
+      guardiansDown: this.state.guardiansDown,
+      cores: this.state.cores,
+      nextBuildingId: this.nextBuildingId,
+      nextResourceId: this.nextResourceId,
+      resources: [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
+      buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
+        id, kind: b.kind, tx: b.tx, ty: b.ty, hp: b.hp, maxHp: b.maxHp, level: b.level,
+        baseMaxHp: this.structures.baseMaxHpOf(id) ?? b.maxHp,
+        progress: this.structures.progressOf(id) ?? b.progress / 100,
+        owner: pidOf.get(b.owner) ?? b.owner,
+      })),
+      players,
+    };
+  }
+
+  /** 저장 (차례대로). 게임 오버면 하지 않음 */
+  private saveGame(reason: "dawn" | "exit" | "leave"): Promise<SaveData | null> {
+    if (this.state.gameOver) return Promise.resolve(null);
+    const data = this.buildSave();
+    if (data.players.length === 0) return Promise.resolve(null);
+    const meta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores };
+    const job = this.saving.then(async () => {
+      const t0 = performance.now();
+      await saves.save(data, meta);
+      console.log(`[room ${this.roomId}] 💾 saved (${reason}) day ${data.day}, ${Math.round(JSON.stringify(data).length / 1024)}KB, ${Math.round(performance.now() - t0)}ms → ${saves.kind}`);
+      this.broadcast("saved", { ...meta, reason });
+      return data;
+    });
+    this.saving = job.catch((err) => {
+      console.error(`[room ${this.roomId}] save failed (${reason})`, err);
+      this.broadcast("saveError", { reason: "저장하지 못했어요 (저장소 연결 실패)" });
+    });
+    return job;
+  }
+
+  /** 일시정지 메뉴 "저장하고 나가기": 저장이 끝나면 그 사람에게 알려줌 (나가는 건 클라이언트) */
+  private async handleSaveAndExit(client: Client) {
+    if (this.state.gameOver) return client.send("saveError", { reason: "끝난 판은 저장할 수 없어요" });
+    try {
+      const data = await this.saveGame("exit");
+      client.send("savedExit", { code: this.roomId, day: data?.day ?? this.state.day });
+    } catch {
+      client.send("saveError", { reason: "저장하지 못했어요. 잠시 뒤 다시 해 보세요" });
+    }
+  }
+
+  /** 저장 데이터 → 새 방 (아침부터 다시) */
+  private restore(data: SaveData) {
+    this.restoring = true;
+    this.monsters.clearAll();
+    this.occupancy.clear();
+    this.structures.clear();
+    this.respawnAt.clear();
+    this.resourceGrid.clear();
+    this.resourceEntries = [];
+    this.gameNumber++;
+
+    // 자원 (맵)
+    for (const r of data.resources) {
+      const def = RESOURCES[r.kind as ResourceKind];
+      if (!def) continue;
+      const node = new ResourceNode();
+      node.kind = r.kind;
+      node.x = r.x;
+      node.y = r.y;
+      node.hp = Math.max(0, Math.min(def.hp, r.hp));
+      node.alive = r.alive;
+      this.state.resources.set(r.id, node);
+      const entry = { id: r.id, node, x: r.x, y: r.y, r: def.radius };
+      this.resourceEntries.push(entry);
+      this.resourceGrid.insert(entry);
+      if (!r.alive) this.respawnAt.set(r.id, this.gameTime + def.respawnMs * (0.3 + Math.random() * 0.7));
+    }
+    this.nextResourceId = Math.max(data.nextResourceId, data.resources.length + 1);
+
+    // 건물 (레벨·건설 진행 포함)
+    for (const sb of data.buildings) {
+      if (!isBuildingKind(sb.kind) || this.occupancy.has(`${sb.tx},${sb.ty}`)) continue;
+      const b = new Building();
+      b.kind = sb.kind;
+      b.tx = sb.tx;
+      b.ty = sb.ty;
+      b.level = Math.max(1, Math.min(UPGRADE_MAX_LEVEL, sb.level || 1));
+      b.maxHp = Math.max(1, Math.min(65000, sb.maxHp));
+      b.hp = Math.max(1, Math.min(b.maxHp, sb.hp));
+      b.owner = sb.owner;
+      this.structures.restore(sb.id, b, sb.baseMaxHp || b.maxHp, sb.progress);
+      this.state.buildings.set(sb.id, b);
+      this.occupancy.set(`${sb.tx},${sb.ty}`, { id: sb.id, kind: sb.kind });
+    }
+    this.nextBuildingId = Math.max(data.nextBuildingId, data.buildings.length + 1);
+
+    for (const id of RESOURCE_TYPE_IDS) this.state[id] = Math.max(0, Math.round(data.stock[id] ?? 0));
+    this.state.weaponLevel = Math.max(0, Math.min(WEAPON_UPGRADES.length, data.weaponLevel | 0));
+    this.state.guardiansDown = data.guardiansDown & 0x0f;
+    this.state.cores = Math.max(0, Math.min(FINAL.coresNeeded, data.cores | 0));
+    // 끝판왕은 저장하지 않음: 핵이 남아 있으니 제단에서 다시 소환
+    this.state.finalState = 0;
+    this.state.victory = false;
+    this.state.gameOver = false;
+    this.state.paused = false;
+    this.state.restartIn = 0;
+    this.updateStorageCap();
+    this.startDay(Math.max(1, data.day | 0));
+    if (config.nests) this.monsters.spawnNests(this.state.guardiansDown);
+    for (const p of data.players) if (typeof p.pid === "string" && p.pid) this.absent.set(p.pid, p);
+    this.resetNightReady();
+    this.monsters.markDirty();
+    this.restoring = false;
+    console.log(`[room ${this.roomId}] 💾 resumed day ${this.state.day}: ${data.buildings.length} buildings, ${data.players.length} players`);
+  }
+
+  /** 다시 들어온 팀원 되살리기 */
+  private restorePlayer(sessionId: string, p: Player, rt: PlayerRuntime, saved: SavedPlayer) {
+    if (isClassId(saved.cls)) p.cls = saved.cls;
+    p.picking = false;
+    p.perks.clear();
+    for (let i = 0; i < PERK_IDS.length; i++) p.perks.push(Math.max(0, saved.perks?.[i] ?? 0));
+    rt.perk = perkStats(p.perks);
+    this.refreshMaxHp(p, rt);
+    p.hp = Math.max(1, Math.min(p.maxHp, saved.hp || p.maxHp));
+    p.kills = Math.max(0, saved.kills | 0);
+    p.secondLife = saved.secondLife && rt.levels.second_life > 0;
+    p.x = saved.x;
+    p.y = saved.y;
+    this.unstick(p);
+    this.offerPerks(p, Math.max(0, saved.perkPending | 0));
+    // 그 사람이 지은 건물의 주인 되찾기
+    this.state.buildings.forEach((b) => {
+      if (b.owner === rt.pid) b.owner = sessionId;
+    });
+    console.log(`[room ${this.roomId}] ${sessionId} rejoined as ${saved.name} (${saved.cls})`);
+  }
+
   private async generateRoomCode(): Promise<string> {
     for (let attempt = 0; attempt < 100; attempt++) {
       let code = "";
@@ -1702,7 +1927,8 @@ export class GameRoom extends Room<GameState> {
         code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
       }
       const existing = await matchMaker.query({ roomId: code });
-      if (existing.length === 0) return code;
+      // 저장된 판의 코드도 피함 (이어하기로 다시 열 수 있게)
+      if (existing.length === 0 && !GameRoom.opening.has(code) && !(await saves.exists(code).catch(() => false))) return code;
     }
     throw new Error("방 코드를 만들 수 없습니다");
   }

@@ -3,6 +3,7 @@ import { audio } from "../audio/engine";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { getNickname, setNickname } from "../settings";
+import { fetchSaves, savedAgo } from "../progress/savedGames";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -78,6 +79,32 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
     const onNameKey = (e: KeyboardEvent) => {
       if (e.key === "Enter" && !e.isComposing) (opts.inviteCode ? onJoin : onCreate)();
     };
+    // 이어하기 목록 (브라우저가 기억하는 방 중 서버에 저장이 남아 있는 것)
+    const savesBox = $id("title-saves");
+    const list = $id("title-save-list");
+    const note = $id("title-saves-note");
+    void fetchSaves().then(({ saves, offline }) => {
+      list.innerHTML = "";
+      savesBox.hidden = saves.length === 0;
+      note.textContent = offline ? "(서버 확인 못 함)" : "";
+      for (const m of saves) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "title-btn save-item";
+        btn.dataset.code = m.code;
+        const head = document.createElement("span");
+        head.className = "save-head";
+        head.textContent = `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}`;
+        const sub = document.createElement("small");
+        sub.textContent = `${savedAgo(m.savedAt)} 저장 · ${m.players.join(", ")}`;
+        btn.append(head, sub);
+        btn.addEventListener("click", () => {
+          codeInput.value = m.code;
+          done({ mode: "join", code: m.code });
+        });
+        list.append(btn);
+      }
+    });
     createBtn.addEventListener("click", onCreate);
     joinBtn.addEventListener("click", onJoin);
     codeInput.addEventListener("keydown", onCodeKey);

@@ -169,6 +169,28 @@ export class Structures {
     });
   }
 
+  /** 10단계: 저장에서 되살리기 (schema 의 hp·maxHp·level 은 그대로 두고 진행도만 맞춤) */
+  restore(id: string, schema: Building, baseMaxHp: number, progress: number) {
+    const hp = schema.hp;
+    const p = Math.max(0, Math.min(1, progress));
+    this.add(id, schema, 1, p >= 1);
+    const s = this.list.get(id)!;
+    s.baseMaxHp = baseMaxHp;
+    if (p < 1) {
+      s.progress = p;
+      schema.progress = Math.floor(p * 100);
+    }
+    schema.hp = Math.max(1, Math.min(schema.maxHp, hp));
+  }
+
+  baseMaxHpOf(id: string): number | undefined {
+    return this.list.get(id)?.baseMaxHp;
+  }
+
+  progressOf(id: string): number | undefined {
+    return this.list.get(id)?.progress;
+  }
+
   /** 9단계: 업그레이드 (완성된 건물만). 최대 체력이 늘어난 만큼 지금 체력도 */
   upgrade(id: string): boolean {
     const s = this.list.get(id);
