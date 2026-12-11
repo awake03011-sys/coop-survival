@@ -3,6 +3,7 @@ import { PLAYER_MAX_HP, PLAYER_RADIUS } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
+import { attackFrame, Dir, dirOf, idleFrame, PLAYER_SCALE, PLAYER_SHEETS, walkAnim } from "../assets/sprites";
 
 /**
  * 플레이어 한 명의 화면 표시.
@@ -11,9 +12,16 @@ import { HealthBar } from "./HealthBar";
  */
 export class PlayerView {
   readonly container: Phaser.GameObjects.Container;
-  private body: Phaser.GameObjects.Image;
-  private ring?: Phaser.GameObjects.Image;
-  private eye: Phaser.GameObjects.Image;
+  /** 11단계: 직업별 캐릭터 그림 (Ninja Adventure) — 걷기/공격 애니메이션 */
+  private body: Phaser.GameObjects.Sprite;
+  /** 발밑 색 고리 (플레이어 색), 내 캐릭터는 흰 테두리 */
+  private ring: Phaser.GameObjects.Graphics;
+  private sheet = PLAYER_SHEETS.none;
+  private dir: Dir = "down";
+  /** 이 시각까지는 걷는 중으로 봄 (프레임마다 깜빡이지 않게) */
+  private movingUntil = 0;
+  /** 이 시각까지는 공격 자세 */
+  private attackUntil = 0;
   private label: Phaser.GameObjects.Text;
   /** 이름 옆 작은 환생 레벨 */
   private levelText: Phaser.GameObjects.Text;
@@ -25,7 +33,6 @@ export class PlayerView {
   private interp: Interpolator;
   readonly facing = new Phaser.Math.Vector2(0, 1);
   private ghost = false;
-  private readonly fillColor: number;
   /** 밤의 보호막 (파란 방울) / 버프 깃발 (붉은 기운) / 독 (초록) */
   private bubble: Phaser.GameObjects.Arc;
   private buffAura: Phaser.GameObjects.Image;
@@ -40,13 +47,14 @@ export class PlayerView {
     readonly isLocal: boolean,
   ) {
     const fill = PLAYER_COLORS[color % PLAYER_COLORS.length];
-    this.fillColor = fill;
 
-    // 그림은 assets/textures.ts (player, player_ring, player_eye, shadow)
-    const shadow = scene.add.image(0, PLAYER_RADIUS - 2, "shadow").setDisplaySize(PLAYER_RADIUS * 1.8, PLAYER_RADIUS * 0.7);
-    this.body = scene.add.image(0, 0, "player").setTint(fill);
-    if (isLocal) this.ring = scene.add.image(0, 0, "player_ring");
-    this.eye = scene.add.image(0, PLAYER_RADIUS * 0.5, "player_eye");
+    // 발밑: 그림자 + 플레이어 색 고리 (누가 누군지 구분)
+    const shadow = scene.add.image(0, PLAYER_RADIUS - 3, "shadow").setDisplaySize(PLAYER_RADIUS * 1.9, PLAYER_RADIUS * 0.75);
+    this.ring = scene.add.graphics();
+    const ry = PLAYER_RADIUS - 3;
+    this.ring.fillStyle(fill, 0.35).fillEllipse(0, ry, PLAYER_RADIUS * 2.2, PLAYER_RADIUS * 0.95);
+    this.ring.lineStyle(isLocal ? 2.5 : 2, isLocal ? 0xffffff : fill, 0.95).strokeEllipse(0, ry, PLAYER_RADIUS * 2.2, PLAYER_RADIUS * 0.95);
+    this.body = scene.add.sprite(0, 0, this.sheet, idleFrame("down")).setOrigin(0.5, 0.72).setScale(PLAYER_SCALE);
     this.bar = new HealthBar(scene, 0, -PLAYER_RADIUS - 6, 28);
     this.bar.set(1);
     this.label = scene.add
@@ -72,7 +80,7 @@ export class PlayerView {
     this.buffAura = scene.add.image(0, 0, "glow").setTint(0xff5040).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(PLAYER_RADIUS * 4.4, PLAYER_RADIUS * 4.4).setVisible(false);
     this.bubble = scene.add.circle(0, 0, PLAYER_RADIUS + 6).setFillStyle(0x7fd0ff, 0.12).setStrokeStyle(2, 0x9ad8ff, 0.85).setVisible(false);
     scene.tweens.add({ targets: this.buffAura, alpha: { from: 0.55, to: 0.9 }, duration: 500, yoyo: true, repeat: -1 });
-    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.body, this.bubble, ...(this.ring ? [this.ring] : []), this.eye, ...this.bar.objects, this.label, this.levelText]);
+    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.ring, this.body, this.bubble, ...this.bar.objects, this.label, this.levelText]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -91,19 +99,53 @@ export class PlayerView {
     this.updateDepth();
     const dx = pos.x - prevX;
     const dy = pos.y - prevY;
-    if (Math.hypot(dx, dy) > 0.2) this.setFacing(dx, dy);
+    if (Math.hypot(dx, dy) > 0.2) {
+      this.setFacing(dx, dy);
+      this.movingUntil = this.scene.time.now + 120;
+    }
+    this.animate();
   }
 
   /** 내 플레이어: 예측 위치로 바로 이동 */
   setDisplayPosition(x: number, y: number) {
+    if (Math.hypot(x - this.container.x, y - this.container.y) > 0.2) this.movingUntil = this.scene.time.now + 120;
     this.container.setPosition(x, y);
     this.updateDepth();
+    this.animate();
   }
 
   setFacing(dx: number, dy: number) {
     if (dx === 0 && dy === 0) return;
     this.facing.set(dx, dy).normalize();
-    this.eye.setPosition(this.facing.x * PLAYER_RADIUS * 0.55, this.facing.y * PLAYER_RADIUS * 0.55);
+    this.dir = dirOf(dx, dy);
+  }
+
+  /** 걷기 / 멈춤 / 공격 자세 */
+  private animate() {
+    const now = this.scene.time.now;
+    if (now < this.attackUntil) {
+      this.body.anims.stop();
+      this.body.setFrame(attackFrame(this.dir));
+    } else if (now < this.movingUntil && !this.ghost) {
+      this.body.anims.play(walkAnim(this.sheet, this.dir), true);
+    } else {
+      this.body.anims.stop();
+      this.body.setFrame(idleFrame(this.dir));
+    }
+  }
+
+  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer, 없으면 기본) */
+  setSprite(cls: string | undefined) {
+    const sheet = PLAYER_SHEETS[cls ?? ""] ?? PLAYER_SHEETS.none;
+    if (sheet === this.sheet || !this.scene.textures.exists(sheet)) return;
+    this.sheet = sheet;
+    this.body.anims.stop();
+    this.body.setTexture(sheet, idleFrame(this.dir));
+  }
+
+  /** 지금 그림 (테스트·확인용) */
+  get spriteKey() {
+    return this.sheet;
   }
 
   private labelText() {
@@ -161,7 +203,9 @@ export class PlayerView {
   }
 
   private refreshTint() {
-    this.body.setTint(this.chilled ? 0x9ad8ff : this.poisoned ? 0x8adf5a : this.fillColor);
+    if (this.chilled) this.body.setTint(0x9ad8ff);
+    else if (this.poisoned) this.body.setTint(0x8adf5a);
+    else this.body.clearTint();
   }
 
   /** 유령 상태: 반투명, 장애물 통과 */
@@ -169,12 +213,10 @@ export class PlayerView {
     this.ghost = ghost;
     if (ghost) {
       this.container.setAlpha(0.45);
-      this.ring?.setAlpha(0.6);
       this.label.setText(`👻 ${this.name}${this.isLocal ? " (나)" : ""}`);
       this.bar.set(0, false);
     } else {
       this.container.setAlpha(1);
-      this.ring?.setAlpha(1);
       this.label.setText(this.labelText());
     }
     this.layoutLabel();
@@ -195,6 +237,9 @@ export class PlayerView {
   /** 공격 모션: (ax, ay) 방향으로 호 이펙트 */
   swing(ax = this.facing.x, ay = this.facing.y) {
     if (ax !== 0 || ay !== 0) this.setFacing(ax, ay);
+    // 공격 자세 (캐릭터 시트의 공격 프레임)
+    this.attackUntil = this.scene.time.now + 220;
+    this.animate();
     const angle = Math.atan2(this.facing.y, this.facing.x);
     const fx = this.scene.add
       .image(this.container.x + this.facing.x * 14, this.container.y + this.facing.y * 14, "swing")

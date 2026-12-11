@@ -1926,3 +1926,14 @@ body.touch .pause-card h1 {
 #pause-save:disabled {
   opacity: 0.7;
 }
+
+/* 11단계: 에셋 크레딧 */
+.credits {
+  margin: 10px 0 0;
+  font-size: 11px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.6);
+}
+.credits a {
+  color: rgba(255, 255, 255, 0.8);
+}

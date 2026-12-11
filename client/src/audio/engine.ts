@@ -14,6 +14,9 @@ class AudioEngine {
   private sfxVolume = 0.7;
   private musicVolume = 0.4;
   private unlockListeners: (() => void)[] = [];
+  /** 11단계: 소리 파일 (Ninja Adventure) 디코딩 결과. 실패하면 null → 생성음으로 대신 */
+  private buffers = new Map<string, Promise<AudioBuffer | null>>();
+  private loaded = new Map<string, AudioBuffer | null>();
 
   constructor() {
     onSettingsChange((s) => {
@@ -58,6 +61,30 @@ class AudioEngine {
 
   get now() {
     return this.ctx?.currentTime ?? 0;
+  }
+
+  /** 소리 파일 불러오기 (한 번만). 오디오가 켜진 뒤에만 */
+  load(url: string): Promise<AudioBuffer | null> {
+    let p = this.buffers.get(url);
+    if (!p) {
+      const ctx = this.ctx;
+      if (!ctx) return Promise.resolve(null);
+      p = fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((data) => new Promise<AudioBuffer>((resolve, reject) => ctx.decodeAudioData(data, resolve, reject)))
+        .catch(() => null)
+        .then((buf) => {
+          this.loaded.set(url, buf);
+          return buf;
+        });
+      this.buffers.set(url, p);
+    }
+    return p;
+  }
+
+  /** 이미 불러온 소리 (없으면 undefined, 실패했으면 null) */
+  buffer(url: string): AudioBuffer | null | undefined {
+    return this.loaded.get(url);
   }
 
   /** 2초짜리 흰 노이즈 (재사용) */

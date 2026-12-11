@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { CANVAS_TEXTURES, SHAPE_TEXTURES } from "./textures";
+import { createAnimations, preloadSprites } from "./sprites";
 
 export { GRASS_VARIANTS } from "./textures";
 
@@ -11,9 +12,16 @@ export { GRASS_VARIANTS } from "./textures";
  * 를 추가한다. 여기 적힌 키는 코드로 그리지 않고 파일을 그대로 쓴다.
  * 키와 크기는 assets/textures.ts 의 SHAPE_TEXTURES / CANVAS_TEXTURES 를 참고.
  */
-export const ASSET_FILES: Record<string, string> = {
-  // tree: "assets/tree.png",
-};
+/** 11단계: Ninja Adventure (pixel-boy, CC0) 타일셋에서 잘라 온 그림 (scripts/pack-assets.py) */
+const PACK_TILES = [
+  "grass",
+  "tree", "tree_2", "tree_3", "stump", "rock", "rubble",
+  "ore_vein", "ore_vein_remains", "copper_vein", "copper_vein_remains", "crystal_node", "crystal_node_remains",
+  "wood_wall", "stone_wall", "door", "workbench", "furnace", "blacksmith", "storage", "bed", "campfire",
+  "arrow_turret", "cannon_turret", "frost_turret", "flame_turret", "magic_turret", "watchtower", "lamp_tower", "heal_totem",
+];
+
+export const ASSET_FILES: Record<string, string> = Object.fromEntries(PACK_TILES.map((k) => [k, `assets/tiles/${k}.png`]));
 
 /** 모든 텍스처 키 (코드로 그리는 것 + 파일) */
 export const TEXTURE_KEYS = [...new Set([...Object.keys(SHAPE_TEXTURES), ...Object.keys(CANVAS_TEXTURES), ...Object.keys(ASSET_FILES)])];
@@ -21,10 +29,17 @@ export const TEXTURE_KEYS = [...new Set([...Object.keys(SHAPE_TEXTURES), ...Obje
 /** Scene.preload 에서 호출: 그림 파일 불러오기 */
 export function preloadAssets(scene: Phaser.Scene) {
   for (const [key, url] of Object.entries(ASSET_FILES)) scene.load.image(key, url);
+  preloadSprites(scene);
 }
 
 /** Scene.create 에서 호출: 파일로 불러오지 않은 텍스처를 코드로 그린다 */
 export function createTextures(scene: Phaser.Scene) {
+  // 픽셀 그림은 확대해도 번지지 않게
+  for (const key of Object.keys(ASSET_FILES)) {
+    if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+  }
+  createAnimations(scene);
+
   const g = scene.make.graphics({ x: 0, y: 0 }, false);
   for (const [key, tex] of Object.entries(SHAPE_TEXTURES)) {
     if (scene.textures.exists(key)) continue;
