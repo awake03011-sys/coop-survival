@@ -1649,3 +1649,238 @@ body.touch #raid-arrow {
   left: calc(50% + var(--raid-x) * 38vw);
   top: calc(46% + var(--raid-y) * min(38vw, 24vh));
 }
+
+/* ───────── 9단계: 수호자 둥지 / 제단 / 업그레이드 / 일시정지 / 클리어 ───────── */
+
+#nest-warning[hidden],
+#upgrade-panel[hidden],
+#pause-overlay[hidden],
+#clear-stats[hidden],
+#btn-altar[hidden],
+#cores[hidden],
+#btn-upgrade[hidden] {
+  display: none;
+}
+
+#cores {
+  margin-left: 6px;
+  color: #e0c0ff;
+  font-weight: bold;
+}
+
+/* 둥지 근처 경고: 화면 위 가운데, 둥지 색 테두리 */
+#nest-warning {
+  --nest-color: #ff3b30;
+  position: fixed;
+  top: 150px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, 86vw);
+  padding: 7px 14px;
+  border-radius: 10px;
+  border: 2px solid var(--nest-color);
+  background: rgba(20, 0, 0, 0.72);
+  color: #fff;
+  font-size: 14px;
+  font-weight: bold;
+  text-align: center;
+  text-shadow: 0 1px 2px #000;
+  box-shadow: 0 0 14px var(--nest-color);
+  pointer-events: none;
+  z-index: 11;
+}
+#nest-warning.inside {
+  background: rgba(90, 0, 0, 0.82);
+  animation: nest-pulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes nest-pulse {
+  from { box-shadow: 0 0 6px var(--nest-color); }
+  to { box-shadow: 0 0 22px var(--nest-color); }
+}
+
+/* 건물 업그레이드 창: 화면 아래 가운데 (건설 바 위) */
+#upgrade-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 190px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+  max-width: min(420px, 90vw);
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 216, 74, 0.6);
+  background: rgba(10, 14, 10, 0.82);
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+  z-index: 12;
+}
+#upgrade-info .lv {
+  color: #ffd84a;
+  font-weight: bold;
+}
+#upgrade-info small {
+  opacity: 0.85;
+}
+.upgrade-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.upgrade-actions button {
+  position: relative;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+#btn-upgrade {
+  background: #ffd84a;
+  color: #2b2100;
+}
+#btn-upgrade:disabled {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ddd;
+  cursor: default;
+}
+#btn-upgrade .key {
+  top: -6px;
+  left: auto;
+  right: -4px;
+}
+#btn-demolish {
+  background: rgba(255, 120, 60, 0.35);
+  color: #fff;
+}
+
+/* 제단 소환 버튼 (대장간 버튼과 같은 모양, 보라색) */
+#btn-altar {
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+  border-color: #b070ff !important;
+}
+#btn-altar small {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 10px;
+  color: #e0c0ff;
+  text-shadow: 0 1px 2px #000;
+}
+#btn-altar.unaffordable {
+  opacity: 0.6;
+}
+#btn-altar.ready {
+  border-color: #ff2fd0 !important;
+  animation: nest-pulse 0.6s ease-in-out infinite alternate;
+  --nest-color: #ff2fd0;
+}
+
+/* 아침 투표 (밤에 몬스터를 다 정리하면) */
+#btn-ready-night.dawn {
+  background: rgba(255, 200, 60, 0.45);
+}
+#btn-ready-night.dawn.on {
+  background: #4cd964;
+}
+
+/* 보스 체력바: 수호자/끝판왕 색 */
+#boss-bar.guardian #boss-name {
+  color: #ffb070;
+}
+#boss-bar.overlord #boss-name {
+  color: #ff7be0;
+}
+
+/* 일시정지: 게임 화면 위, 설정·환생 창 아래 */
+#pause-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.55);
+  z-index: 17;
+}
+.pause-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 26px;
+  border-radius: 14px;
+  background: rgba(20, 28, 20, 0.95);
+  color: #fff;
+  text-align: center;
+  box-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+}
+.pause-card h1 {
+  margin: 0;
+  font-size: 32px;
+}
+.pause-card p {
+  margin: 0;
+}
+#pause-by {
+  font-size: 16px;
+  color: #ffd84a;
+}
+#pause-left {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.pause-row {
+  display: flex;
+  gap: 8px;
+}
+
+/* 게임 클리어 화면 */
+#gameover.victory {
+  background: radial-gradient(ellipse at 50% 30%, rgba(120, 60, 160, 0.8), rgba(10, 0, 30, 0.85));
+}
+#gameover.victory h1 {
+  color: #ffd84a;
+  text-shadow: 0 0 18px rgba(255, 200, 60, 0.8);
+}
+#clear-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.4);
+}
+.clear-head {
+  font-weight: bold;
+  color: #ffd84a;
+}
+.clear-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+body.touch #nest-warning {
+  top: calc(var(--hud-bottom, 100px) + 96px);
+  font-size: 12px;
+  max-width: 70vw;
+}
+body.touch #upgrade-panel {
+  bottom: auto;
+  top: 34%;
+  font-size: 12px;
+}
+body.touch .pause-card h1 {
+  font-size: 26px;
+}

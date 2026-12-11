@@ -56,3 +56,7 @@ export const TWILIGHT_MS = 12_000;
 export const NIGHT_DARKNESS = 0.62;
 /** 전멸 후 새 판까지 (환생 화면에서 능력치를 찍을 시간. 모두 "바로 시작" 을 누르면 즉시) */
 export const RESTART_DELAY_MS = 30_000;
+
+// 9단계: 수호자 둥지 · 제단 · 끝판왕 / 건물 업그레이드
+export * from "./data/guardians";
+export * from "./data/upgrades";

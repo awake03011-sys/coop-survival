@@ -215,6 +215,8 @@ export interface RebirthReward {
   total: number;
   myLevel: number;
   teamAverage: number;
+  /** 9단계: 게임 클리어 보너스 (클리어 못 했으면 0) */
+  clearBonus?: number;
 }
 
 /**
@@ -222,9 +224,9 @@ export interface RebirthReward {
  * 내 레벨이 팀 평균보다 낮으면 그 차이 비율만큼(최대 +100%) 보너스.
  * 예) 팀 평균 20, 나 0 → +100% / 나 10 → +50%
  */
-export function computeReward(survivedDays: number, kills: number, myLevel: number, teamAverage: number): Omit<RebirthReward, "rewardId"> {
+export function computeReward(survivedDays: number, kills: number, myLevel: number, teamAverage: number, clearBonus = 0): Omit<RebirthReward, "rewardId"> {
   const base = 1 + survivedDays * POINTS_PER_DAY + Math.floor(kills / KILLS_PER_POINT);
   const gap = teamAverage > 0 ? Math.min(1, Math.max(0, (teamAverage - myLevel) / teamAverage)) : 0;
   const catchUp = Math.round(base * gap);
-  return { survivedDays, kills, base, catchUp, total: base + catchUp, myLevel, teamAverage };
+  return { survivedDays, kills, base, catchUp, total: base + catchUp + clearBonus, myLevel, teamAverage, clearBonus: clearBonus || undefined };
 }

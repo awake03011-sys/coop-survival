@@ -1,6 +1,15 @@
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import {
+  ALTAR,
+  canUpgrade,
+  CHILL_MUL,
+  FINAL,
+  levelStats,
+  NEST,
+  NESTS,
+  UPGRADE_MAX_LEVEL,
+  upgradeCost,
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
   BUILD_RANGE,
@@ -45,6 +54,10 @@ import type {
   ProjectileEvent,
   RaidEvent,
   EliteKilledEvent,
+  BossPhaseEvent,
+  FinalSummonEvent,
+  GameClearEvent,
+  GuardianDefeatedEvent,
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
@@ -68,17 +81,17 @@ import { showAnnounce, showToast } from "../ui/hud";
 import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
-import { Effects } from "./Effects";
+import { Effects, ELEMENT_COLORS } from "./Effects";
 import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
 import { Minimap } from "../ui/minimap";
-import { stockText } from "../ui/resIcons";
+import { stockHtml, stockText } from "../ui/resIcons";
 import { ResourceView } from "./ResourceView";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "esc" | "q" | "e" | "c" | "r" | "f" | "tab"
+  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -211,6 +224,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
     this.cameras.main.setRoundPixels(true);
 
+    this.createLandmarks();
     this.setupInput();
     this.listenToState();
     this.listenToMessages();
@@ -256,6 +270,8 @@ export class GameScene extends Phaser.Scene {
     this.updateBuildPreview();
     this.updateNight(time, darkness);
     this.updateControls();
+    this.updateNestWarning();
+    this.updateUpgradePanel();
     const me = this.localView?.container;
     this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
   }
@@ -272,6 +288,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
     this.controls.setMeals(this.room.state.meal ?? 0, !!cls.canCook);
     this.updateForgeButton();
+    this.updateAltarButton();
   }
 
   /** 근처에 완성된 건물 중 조건에 맞는 것 */
@@ -334,15 +351,17 @@ export class GameScene extends Phaser.Scene {
     const vol = this.hearVolume(e.x, e.y);
     if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ff6a50");
     sfx.warning(vol);
+    const fxc = this.fxColor(e.fx);
     switch (e.pattern) {
       case "slam":
-        this.effects.warnCircle(e.x, e.y, e.radius ?? 100, e.delayMs ?? 1000);
+        this.effects.warnCircle(e.x, e.y, e.radius ?? 100, e.delayMs ?? 1000, fxc);
         view?.windup(e.delayMs ?? 1000);
         break;
       case "boulders":
         for (const s of e.spots ?? []) {
-          this.effects.warnCircle(s.x, s.y, e.radius ?? 50, e.delayMs ?? 1000);
-          this.effects.fallingBoulder(s.x, s.y, e.delayMs ?? 1000);
+          this.effects.warnCircle(s.x, s.y, e.radius ?? 50, e.delayMs ?? 1000, fxc);
+          if (e.fx) this.effects.fallingOrb(s.x, s.y, e.delayMs ?? 1000, e.fx);
+          else this.effects.fallingBoulder(s.x, s.y, e.delayMs ?? 1000);
         }
         view?.windup(400);
         break;
@@ -351,10 +370,25 @@ export class GameScene extends Phaser.Scene {
         view?.windup(e.delayMs ?? 700);
         break;
       case "barrage":
+      case "spiral":
         view?.windup(e.delayMs ?? 500);
+        if (e.fx) this.effects.ring(e.x, e.y, 70, fxc, 3);
         break;
+      case "puddles":
+        view?.windup(400);
+        break;
+      case "nova": {
+        // 안쪽부터 차례로 퍼지는 고리: 고리마다 그 순간까지 경고
+        const w = e.width ?? 50;
+        (e.rings ?? []).forEach((r, i) => {
+          const ms = (e.delayMs ?? 1000) + i * (e.stepMs ?? 400);
+          this.effects.warnRing(e.x, e.y, Math.max(0, r - w / 2), r + w / 2, ms, fxc);
+        });
+        view?.windup(e.delayMs ?? 1000);
+        break;
+      }
       case "summon":
-        this.effects.ring(e.x, e.y, 90, 0xc070ff, 3);
+        this.effects.ring(e.x, e.y, 90, e.fx ? fxc : 0xc070ff, 3);
         sfx.bossRoar(vol * 0.6);
         break;
       case "blink": {
@@ -400,7 +434,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, esc: K.ESC, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB,
+          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -408,7 +442,6 @@ export class GameScene extends Phaser.Scene {
       ) as Keys;
 
       this.keys.b.on("down", () => this.setBuildMode(!this.buildMode));
-      this.keys.esc.on("down", () => this.setBuildMode(false));
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
       });
@@ -431,7 +464,18 @@ export class GameScene extends Phaser.Scene {
       k.c.on("down", () => this.room.send("cook"));
       k.r.on("down", () => this.toggleNightReady());
       k.f.on("down", () => this.tryForge());
+      k.u.on("down", () => this.tryUpgrade());
+      k.g.on("down", () => this.trySummonFinal());
     }
+    // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
+    window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
+    document.getElementById("btn-pause")?.addEventListener("click", () => this.togglePause());
+    document.getElementById("pause-resume")?.addEventListener("click", () => this.room.send("pause", { on: false }));
+    document.getElementById("btn-upgrade")?.addEventListener("click", () => this.tryUpgrade());
+    document.getElementById("btn-demolish")?.addEventListener("click", () => {
+      const t = this.upgradeTile;
+      if (t) this.tryDemolish(t);
+    });
 
     this.joystick = new VirtualJoystick(this);
     this.controls = new Controls({
@@ -445,6 +489,7 @@ export class GameScene extends Phaser.Scene {
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
       onForge: () => this.tryForge(),
+      onAltar: () => this.trySummonFinal(),
     });
     document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
@@ -540,7 +585,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -570,6 +615,10 @@ export class GameScene extends Phaser.Scene {
       $(player).listen("poisoned", (poisoned: boolean, prev: boolean | undefined) => {
         view.setPoisoned(poisoned);
         if (isLocal && poisoned && !prev) showToast("☠️ 독 장판! 빨리 벗어나세요 (회복 토템 근처는 독 면역)");
+      });
+      $(player).listen("chilled", (chilled: boolean, prev: boolean | undefined) => {
+        view.setChilled(chilled);
+        if (isLocal && chilled && !prev) showToast("❄️ 얼어붙었어요! 잠시 느려져요");
       });
       $(player).listen("cls", (cls: string) => view.setClass(classOf(cls).icon));
       $(player).listen("dead", (dead: boolean, prev: boolean | undefined) => {
@@ -617,6 +666,7 @@ export class GameScene extends Phaser.Scene {
       this.tileBuildings.set(`${b.tx},${b.ty}`, { id, kind: b.kind, owner: b.owner });
       $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
       $(b).listen("link", (link: string) => view.setLinked(!!link));
+      $(b).listen("level", (level: number, prev: number | undefined) => view.setLevel(level || 1, prev !== undefined));
       $(b).listen("progress", (progress: number, prev: number | undefined) => {
         view.setProgress(progress);
         if (prev !== undefined && prev < 100 && progress >= 100) {
@@ -647,7 +697,12 @@ export class GameScene extends Phaser.Scene {
       $(m).listen("elite", (elite: boolean) => view.setElite(elite));
       $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
       if (m.kind === "shield") $(m).listen("face", (face: number) => view.setFace(face));
-      this.introduceMonster(m.kind as MonsterKind);
+      if (MONSTERS[m.kind as MonsterKind]?.boss) {
+        $(m).listen("phase", (phase: number) => view.setPhase(phase));
+        $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
+      }
+      // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
+      if ((m.nest ?? -1) < 0) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -663,6 +718,20 @@ export class GameScene extends Phaser.Scene {
       if (over) this.setBuildMode(false);
       this.updateMusic();
     });
+
+    // ── 일시정지: 게임 화면 전체를 멈춤 (서버도 멈춤) ──
+    $(state).listen("paused", (paused: boolean) => {
+      if (paused) {
+        this.setBuildMode(false);
+        this.scene.pause();
+      } else if (this.scene.isPaused()) {
+        this.accumulator = 0;
+        this.scene.resume();
+      }
+      this.updateMusic();
+    });
+    $(state).listen("cores", () => this.refreshAltar());
+    $(state).listen("guardiansDown", () => this.refreshNests());
 
     // ── 낮/밤 소리: 밤 10초 전 경고, 밤 시작, 아침 ──
     $(state).listen("phase", (phase: string, prev: string | undefined) => {
@@ -754,7 +823,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
     this.room.onMessage("blast", (e: BlastEvent) => {
-      this.effects.blast(e.x, e.y, e.radius, e.kind);
+      this.effects.blast(e.x, e.y, e.radius, e.kind, e.inner ?? 0);
       const vol = this.hearVolume(e.x, e.y);
       sfx.explosion(vol * (e.kind === "cannon" ? 0.6 : 1));
       const me = this.localView?.container;
@@ -874,6 +943,70 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
+
+    // ── 9단계: 수호자 / 끝판왕 / 업그레이드 / 일시정지 ──
+    this.room.onMessage("guardianDefeated", (e: GuardianDefeatedEvent) => {
+      const nest = NESTS[e.index];
+      const name = MONSTERS[e.kind as MonsterKind]?.name ?? "수호자";
+      sfx.victory();
+      this.shake(700, 0.01);
+      if (nest) {
+        const color = Phaser.Display.Color.HexStringToColor(nest.color).color;
+        this.effects.ring(nest.x, nest.y, 220, color, 6);
+        this.effects.burst(nest.x, nest.y, { texture: "spark", tint: [color, 0xffffff], count: 40, speed: [80, 280], lifespan: 1000, scale: [1.8, 0] });
+      }
+      showAnnounce(
+        `${nest?.icon ?? "💠"} ${name} 처치!`,
+        `💠 수호자의 핵 ${e.cores}/${FINAL.coresNeeded} · 보상 ${formatStock(e.reward, "+")} · 모두 처치 +${e.bonusKills}${e.perks ? ` · 능력 선택 +${e.perks}` : ""}`,
+      );
+      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast("💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 끝판왕을 소환하세요 (G)", 4000));
+    });
+    this.room.onMessage("bossPhase", (e: BossPhaseEvent) => {
+      sfx.bossRoar();
+      this.shake(900, 0.012);
+      this.effects.ring(e.x, e.y, 260, 0xff2fd0, 6);
+      this.effects.ring(e.x, e.y, 180, 0xffd24a, 4, 150);
+      this.effects.burst(e.x, e.y, { texture: "spark", tint: ELEMENT_COLORS.chaos, count: 50, speed: [100, 320], lifespan: 1100, scale: [2, 0] });
+      showAnnounce(`🔥 ${e.name}`, "끝판왕이 더 강해졌어요! 잠시 무적 — 패턴을 피하세요");
+    });
+    this.room.onMessage("finalSummon", (e: FinalSummonEvent) => {
+      const who = this.room.state.players.get(e.by)?.name ?? "누군가";
+      sfx.warning();
+      this.time.delayedCall(500, () => sfx.warning(0.9));
+      this.time.delayedCall(Math.max(0, e.inMs - 600), () => sfx.bossRoar());
+      showAnnounce("💠 제단이 깨어납니다!", `${who} 님이 끝판왕을 소환했어요 · ${Math.ceil(e.inMs / 1000)}초 뒤 등장!`);
+      this.effects.warnCircle(ALTAR.x, ALTAR.y + 40, 140, e.inMs, 0xff2fd0);
+      for (let i = 0; i < 5; i++) {
+        this.time.delayedCall(i * (e.inMs / 5), () => {
+          this.effects.ring(ALTAR.x, ALTAR.y, 160 - i * 20, 0xff2fd0, 4);
+          this.shake(200, 0.003 + i * 0.001);
+        });
+      }
+    });
+    this.room.onMessage("gameClear", (e: GameClearEvent) => {
+      sfx.victory();
+      this.time.delayedCall(700, () => sfx.victory());
+      this.shake(1000, 0.012);
+      const me = this.localView?.container;
+      if (me) {
+        for (let i = 0; i < 6; i++) {
+          this.time.delayedCall(i * 250, () =>
+            this.effects.burst(me.x + Phaser.Math.Between(-200, 200), me.y + Phaser.Math.Between(-150, 100), { texture: "spark", tint: ELEMENT_COLORS.chaos, count: 30, speed: [80, 260], lifespan: 1200, scale: [1.8, 0], gravityY: 120 }),
+          );
+        }
+      }
+    });
+    this.room.onMessage("upgraded", (e: { id: string; level: number; by: string }) => {
+      const view = this.buildings.get(e.id);
+      if (!view) return;
+      if (e.by === this.room.sessionId || this.hearVolume(view.cx, view.cy) > 0.3) sfx.anvil();
+      this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [0xffd84a, 0xffffff], count: 16, speed: [50, 150], lifespan: 600, scale: [1.2, 0] });
+      this.upgradeKey = "";
+    });
+    this.room.onMessage("pause", (e: { on: boolean; by: string; auto?: boolean }) => {
+      if (e.on) showToast(`⏸️ ${e.by} 님이 일시정지함`, 2500);
+      else showToast(e.auto ? "▶️ 일시정지 시간이 다 되어 자동으로 계속해요" : `▶️ ${e.by || "누군가"} 님이 게임을 재개함`, 2500);
+    });
   }
 
   // ───────────────────────── 공격 / 채집 ─────────────────────────
@@ -1045,6 +1178,7 @@ export class GameScene extends Phaser.Scene {
       this.pendingDemolish = undefined;
       return;
     }
+    this.touchTarget = tile; // 업그레이드 창이 이 건물을 가리키게
     const p = this.pendingDemolish;
     if (p && p.tile.tx === tile.tx && p.tile.ty === tile.ty && performance.now() < p.until) {
       this.tryDemolish(tile);
@@ -1148,7 +1282,9 @@ export class GameScene extends Phaser.Scene {
       const err = this.demolishError(demolishTile);
       this.previewGhost.setVisible(false);
       this.preview.setPosition(dx, dy).setFillStyle(0xff8800, 0.25).setStrokeStyle(2, 0xff8800, 0.9);
-      const hint = pending ? "한 번 더 탭: 철거" : "우클릭: 철거";
+      const up = this.upgradeTarget(demolishTile);
+      const canUp = !!up && canUpgrade(up.kind) && (up.b.level || 1) < UPGRADE_MAX_LEVEL;
+      const hint = pending ? "한 번 더 탭: 철거" : canUp ? "U: 업그레이드 · 우클릭: 철거" : "우클릭: 철거";
       this.previewText
         .setPosition(dx + TILE_SIZE / 2, dy + TILE_SIZE + 2)
         .setText(err ?? `${hint} (${this.refundText(demolishTile, true)})`);
@@ -1183,9 +1319,223 @@ export class GameScene extends Phaser.Scene {
   /** 낮 건너뛰기: 준비 완료 켜기/끄기 (R / 버튼) */
   private toggleNightReady() {
     const s = this.room.state;
-    if (!this.canAct || s.phase !== "day" || this.localPlayer?.picking) return;
+    if (!this.canAct || this.localPlayer?.picking) return;
+    // 밤: 몬스터를 다 정리했으면 아침 투표 (안 되는 이유는 서버가 알려줌)
     sfx.click();
     this.room.send("nightReady", { ready: !this.localPlayer.nightReady });
+  }
+
+
+  // ───────────────────────── 9단계: 수호자 둥지 / 제단 / 업그레이드 / 일시정지 ─────────────────────────
+
+  private nestMarks: { ground: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }[] = [];
+  private altarCores: Phaser.GameObjects.Image[] = [];
+  private altarGlow?: Phaser.GameObjects.Arc;
+  /** 업그레이드 창이 가리키는 칸 */
+  private upgradeTile?: Tile;
+  private upgradeKey = "";
+  private nestWarnKey = "";
+
+  /** 둥지 바닥 무늬 + 이름, 가운데 제단 */
+  private createLandmarks() {
+    NESTS.forEach((n) => {
+      const color = Phaser.Display.Color.HexStringToColor(n.color).color;
+      const ground = this.add
+        .image(n.x, n.y, "nest_ground")
+        .setTint(color)
+        .setAlpha(0.55)
+        .setDepth(1.5)
+        .setScale((NEST.aggroRadius * 2) / 256);
+      const label = this.add
+        .text(n.x, n.y - NEST.aggroRadius - 10, n.name, { fontSize: "20px", fontStyle: "bold", color: n.color, stroke: "#000000", strokeThickness: 5 })
+        .setOrigin(0.5)
+        .setDepth(2);
+      this.nestMarks.push({ ground, label });
+    });
+    // 제단 (2×2 칸) + 핵 4개 자리
+    this.altarGlow = this.add.circle(ALTAR.x, ALTAR.y, 60).setFillStyle(0xb070ff, 0.18).setDepth(2);
+    this.add.image(ALTAR.x, ALTAR.y + TILE_SIZE, "altar").setOrigin(0.5, 1).setDepth(10 + (ALTAR.y + TILE_SIZE) / 10000);
+    const slots = [-21, -7, 7, 21];
+    for (let i = 0; i < FINAL.coresNeeded; i++) {
+      const c = this.add.image(ALTAR.x + slots[i % slots.length], ALTAR.y - 22, "core").setDepth(11).setTint(0x444444).setAlpha(0.6);
+      this.altarCores.push(c);
+    }
+    this.add
+      .text(ALTAR.x, ALTAR.y + TILE_SIZE + 4, "제단", { fontSize: "12px", fontStyle: "bold", color: "#e0c0ff", stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5, 0)
+      .setDepth(11);
+    this.tweens.add({ targets: this.altarGlow, alpha: { from: 0.5, to: 1 }, scale: { from: 0.9, to: 1.1 }, duration: 1200, yoyo: true, repeat: -1 });
+  }
+
+  /** 모은 핵만큼 제단 구슬에 불이 켜짐 (둥지 색) */
+  private refreshAltar() {
+    const n = this.room.state.cores ?? 0;
+    this.altarCores.forEach((c, i) => {
+      const lit = i < n;
+      c.setTint(lit ? Phaser.Display.Color.HexStringToColor(NESTS[i]?.color ?? "#ffffff").color : 0x444444).setAlpha(lit ? 1 : 0.6);
+    });
+    this.altarGlow?.setFillStyle(n >= FINAL.coresNeeded ? 0xff2fd0 : 0xb070ff, n >= FINAL.coresNeeded ? 0.3 : 0.18);
+  }
+
+  /** 쓰러뜨린 둥지는 색이 빠짐 */
+  private refreshNests() {
+    const down = this.room.state.guardiansDown ?? 0;
+    this.nestMarks.forEach((m, i) => {
+      const dead = (down & (1 << i)) !== 0;
+      m.ground.setAlpha(dead ? 0.18 : 0.55);
+      m.label.setText(dead ? `${NESTS[i].name} (처치)` : NESTS[i].name).setAlpha(dead ? 0.6 : 1);
+    });
+  }
+
+  /** 살아있는 수호자 둥지 가까이 가면 경고 */
+  private updateNestWarning() {
+    const el = document.getElementById("nest-warning")!;
+    let key = "";
+    let text = "";
+    if (this.prediction && this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver) {
+      const me = this.prediction.position;
+      const down = this.room.state.guardiansDown ?? 0;
+      NESTS.forEach((n, i) => {
+        if (key || (down & (1 << i)) !== 0) return;
+        const d = Math.hypot(me.x - n.x, me.y - n.y);
+        if (d > NEST.warnRadius) return;
+        const inside = d <= NEST.aggroRadius;
+        key = `${i}:${inside}`;
+        const name = MONSTERS[n.guardian].name;
+        text = inside ? `${n.icon} ${name}의 영역! 극도로 위험해요 — 빠져나가면 쫓아오지 않아요` : `⚠️ ${n.icon} ${n.name} 근처: ${name}가 지키고 있어요 (아주 강함)`;
+        el.classList.toggle("inside", inside);
+        el.style.setProperty("--nest-color", n.color);
+      });
+    }
+    if (key === this.nestWarnKey) return;
+    if (key && !this.nestWarnKey.startsWith(key.split(":")[0] + ":")) sfx.warning(0.6);
+    this.nestWarnKey = key;
+    el.hidden = !key;
+    if (key) el.textContent = text;
+  }
+
+  /** 제단 근처면 소환 버튼 */
+  private updateAltarButton() {
+    const s = this.room.state;
+    let near = false;
+    if (this.prediction && this.canAct && s.finalState === 0) {
+      const me = this.prediction.position;
+      near = Math.hypot(me.x - ALTAR.x, me.y - ALTAR.y) <= ALTAR.useRange;
+    }
+    const cores = s.cores ?? 0;
+    this.controls.setAltar(near ? `${cores}/${FINAL.coresNeeded}` : null, cores >= FINAL.coresNeeded);
+  }
+
+  private trySummonFinal() {
+    if (!this.canAct || !this.prediction) return;
+    const s = this.room.state;
+    const me = this.prediction.position;
+    if (Math.hypot(me.x - ALTAR.x, me.y - ALTAR.y) > ALTAR.useRange) return;
+    if (s.finalState !== 0) return showToast("끝판왕이 이미 소환됐어요");
+    if ((s.cores ?? 0) < FINAL.coresNeeded) {
+      return showToast(`💠 수호자의 핵이 부족해요 (${s.cores ?? 0}/${FINAL.coresNeeded}) — 네 모서리 수호자를 쓰러뜨리세요`);
+    }
+    this.room.send("summonFinal");
+  }
+
+  /** 업그레이드할 수 있는 내 건물이면 그 건물 정보 */
+  private upgradeTarget(tile: Tile | undefined) {
+    if (!tile) return;
+    const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!t) return;
+    const b = this.room.state.buildings.get(t.id);
+    if (!b) return;
+    if (b.owner !== this.room.sessionId && this.room.state.players.has(b.owner)) return;
+    return { b, id: t.id, kind: t.kind as BuildingKind };
+  }
+
+  /** 건설 모드에서 내 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
+  private updateUpgradePanel() {
+    const panel = document.getElementById("upgrade-panel")!;
+    const tile = this.buildMode && this.canAct ? this.getTargetTile() : undefined;
+    const target = this.upgradeTarget(tile);
+    this.upgradeTile = target ? tile : undefined;
+    if (!target) {
+      if (!panel.hidden) panel.hidden = true;
+      this.upgradeKey = "";
+      return;
+    }
+    const { b, kind } = target;
+    const def = BUILDINGS[kind];
+    const level = b.level || 1;
+    const upgradable = canUpgrade(kind);
+    const cost = upgradable ? upgradeCost(kind, level) : null;
+    const affordable = !!cost && canPay(this.stock(), cost);
+    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}`;
+    panel.hidden = false;
+    if (key === this.upgradeKey) return;
+    this.upgradeKey = key;
+    const info = document.getElementById("upgrade-info")!;
+    const btn = document.getElementById("btn-upgrade") as HTMLButtonElement;
+    const lines: string[] = [`<b>${def.icon ?? ""} ${def.name}</b> <span class="lv">Lv${level}${level >= UPGRADE_MAX_LEVEL ? " (최고)" : ""}</span>`];
+    if (!upgradable) {
+      lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
+    } else if (cost) {
+      const now = levelStats(level);
+      const next = levelStats(level + 1);
+      const baseHp = Math.round((b.maxHp || 1) / now.hp);
+      const parts = [`체력 ${b.maxHp} → ${Math.min(65000, Math.round(baseHp * next.hp))}`];
+      if (def.turret || def.trap || def.aura) parts.push(`공격 ×${now.damage} → ×${next.damage}`);
+      if (def.turret || def.aura) parts.push(`사거리 ×${now.range} → ×${next.range}`);
+      lines.push(`<small>${parts.join(" · ")}</small>`);
+      lines.push(`비용: ${stockHtml(cost)}`);
+      if (b.progress < 100) lines.push(`<small>다 지은 뒤에 업그레이드할 수 있어요</small>`);
+    }
+    info.innerHTML = lines.join("<br>");
+    btn.hidden = !upgradable || !cost;
+    btn.disabled = !affordable || b.progress < 100;
+  }
+
+  private tryUpgrade() {
+    if (!this.canAct || !this.prediction) return;
+    if (!this.buildMode) return showToast("건설 모드(B)에서 내 건물을 가리키고 U 를 누르세요");
+    const tile = this.upgradeTile ?? this.getTargetTile();
+    const target = this.upgradeTarget(tile);
+    if (!tile || !target) return showToast("업그레이드할 내 건물을 가리키세요");
+    if (!canUpgrade(target.kind)) return showToast("방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요");
+    if ((target.b.level || 1) >= UPGRADE_MAX_LEVEL) return showToast("이미 최고 레벨이에요");
+    if (target.b.progress < 100) return showToast("다 지은 뒤에 업그레이드할 수 있어요");
+    const cost = upgradeCost(target.kind, target.b.level || 1)!;
+    if (!canPay(this.stock(), cost)) return showToast(`재료가 부족해요 (${formatStock(cost)})`);
+    const me = this.prediction.position;
+    if (Math.hypot(me.x - (tile.tx + 0.5) * TILE_SIZE, me.y - (tile.ty + 0.5) * TILE_SIZE) > BUILD_RANGE) return showToast("너무 멀어요");
+    this.room.send("upgrade", { tx: tile.tx, ty: tile.ty });
+  }
+
+  /** Esc: 열린 창 닫기 → 건설 모드 끄기 → 일시정지 켜기/끄기 */
+  private onEscape(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.repeat) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+    if (!document.getElementById("settings-modal")!.hidden) return; // 설정 창이 스스로 닫음
+    const rebirth = document.getElementById("rebirth-modal")!;
+    if (!rebirth.hidden) {
+      rebirth.hidden = true;
+      return;
+    }
+    if (!document.getElementById("title")?.hidden) return;
+    if (this.buildMode) {
+      this.setBuildMode(false);
+      return;
+    }
+    this.togglePause();
+  }
+
+  private togglePause() {
+    const s = this.room.state;
+    if (s.gameOver) return;
+    sfx.click();
+    this.room.send("pause", { on: !s.paused });
+  }
+
+  /** 수호자/끝판왕 원소 색 (경고 표시용) */
+  private fxColor(fx?: string) {
+    return fx && ELEMENT_COLORS[fx] ? ELEMENT_COLORS[fx][0] : 0xff3b30;
   }
 
   // ───────────────────────── 기타 ─────────────────────────
@@ -1256,7 +1606,7 @@ export class GameScene extends Phaser.Scene {
   /** 배경음 분위기: 낮/밤, 게임 오버면 조용히 */
   private updateMusic() {
     const s = this.room.state;
-    music.setMood(s.gameOver ? "off" : s.phase === "night" ? "night" : "day");
+    music.setMood(s.gameOver || s.paused ? "off" : s.phase === "night" ? "night" : "day");
   }
 
   /** 데미지 숫자: 튀어오르며 커졌다 작아짐 */

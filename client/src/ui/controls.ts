@@ -36,6 +36,8 @@ export class Controls {
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
   private forgeBtn = $id<HTMLButtonElement>("btn-forge");
+  private altarBtn = $id<HTMLButtonElement>("btn-altar");
+  private lastAltarKey = "";
   private lastForgeKey = "";
   private bar = $id("build-bar");
   private tabs = $id("build-tabs");
@@ -54,6 +56,7 @@ export class Controls {
       onEat: () => void;
       onCook: () => void;
       onForge: () => void;
+      onAltar: () => void;
     },
   ) {
     $id("controls").hidden = false;
@@ -64,6 +67,7 @@ export class Controls {
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
     press(this.forgeBtn, handlers.onForge);
+    press(this.altarBtn, handlers.onAltar);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -176,6 +180,18 @@ export class Controls {
     setRich(this.forgeBtn.querySelector("small")!, label ?? "");
     this.forgeBtn.title = title;
     this.forgeBtn.classList.toggle("unaffordable", !affordable);
+  }
+
+  /** 제단 근처: 끝판왕 소환 버튼 (label: "핵 n/4", null 이면 숨김) */
+  setAltar(label: string | null, ready: boolean) {
+    const key = `${label}|${ready}`;
+    if (key === this.lastAltarKey) return;
+    this.lastAltarKey = key;
+    this.altarBtn.hidden = label === null;
+    this.altarBtn.querySelector("small")!.textContent = label ? `핵 ${label}` : "";
+    this.altarBtn.title = ready ? "끝판왕 소환 (G)" : `수호자의 핵 ${label} — 4개를 모으면 끝판왕 소환 (G)`;
+    this.altarBtn.classList.toggle("unaffordable", !ready);
+    this.altarBtn.classList.toggle("ready", ready);
   }
 
   private renderItems() {

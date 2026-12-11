@@ -1,5 +1,5 @@
 import { Room } from "colyseus.js";
-import { BUILDINGS, MONSTERS, MonsterKind } from "../../../shared/src/constants";
+import { ALTAR, BUILDINGS, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
 
 /** 미니맵 색 */
@@ -105,6 +105,7 @@ export class Minimap {
     const bosses: any[] = [];
     const elites: any[] = [];
     state.monsters.forEach((m: any) => {
+      if ((m.nest ?? -1) >= 0) return; // 둥지 몹은 둥지 표시로 대신
       if (MONSTERS[m.kind as MonsterKind]?.boss) return void bosses.push(m);
       if (m.elite) return void elites.push(m);
       g.beginPath();
@@ -127,6 +128,56 @@ export class Minimap {
       g.lineWidth = 1.2 * dpr;
       g.beginPath();
       g.arc(b.x * sx, b.y * sy, (4 + Math.sin(now / 150)) * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+
+    // 수호자 둥지: 테마 색 원 (처치하면 ✓), 가운데 제단: 보라 마름모
+    const down = state.guardiansDown ?? 0;
+    NESTS.forEach((n, i) => {
+      const dead = (down & (1 << i)) !== 0;
+      const x = n.x * sx;
+      const y = n.y * sy;
+      const r = Math.max(4 * dpr, NEST.aggroRadius * sx * 0.55);
+      g.globalAlpha = dead ? 0.45 : 0.9;
+      g.fillStyle = n.color;
+      g.strokeStyle = "#000";
+      g.lineWidth = 1.2 * dpr;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.globalAlpha = 1;
+      g.strokeStyle = dead ? "#ffffff" : "#000";
+      g.lineWidth = 1.8 * dpr;
+      g.beginPath();
+      if (dead) {
+        // ✓ 처치 표시
+        g.moveTo(x - r * 0.5, y);
+        g.lineTo(x - r * 0.1, y + r * 0.45);
+        g.lineTo(x + r * 0.55, y - r * 0.45);
+      } else {
+        // 해골 대신 단순한 X (위험)
+        g.moveTo(x - r * 0.4, y - r * 0.4);
+        g.lineTo(x + r * 0.4, y + r * 0.4);
+        g.moveTo(x + r * 0.4, y - r * 0.4);
+        g.lineTo(x - r * 0.4, y + r * 0.4);
+      }
+      g.stroke();
+    });
+    {
+      const x = ALTAR.x * sx;
+      const y = ALTAR.y * sy;
+      const r = 4 * dpr;
+      g.fillStyle = (state.cores ?? 0) >= 4 ? `rgba(255,47,208,${0.7 + 0.3 * Math.sin(now / 200)})` : "#b070ff";
+      g.strokeStyle = "#fff";
+      g.lineWidth = 1 * dpr;
+      g.beginPath();
+      g.moveTo(x, y - r);
+      g.lineTo(x + r, y);
+      g.lineTo(x, y + r);
+      g.lineTo(x - r, y);
+      g.closePath();
       g.fill();
       g.stroke();
     }
@@ -163,7 +214,7 @@ export class Minimap {
     }
 
     // 테두리 (밤엔 빨갛게 깜빡여서 몬스터 경계)
-    const night = state.phase === "night" && state.monsters.size > 0;
+    const night = state.phase === "night" && (state.hostiles ?? 0) > 0;
     g.strokeStyle = night ? `rgba(255,59,48,${0.5 + 0.4 * Math.sin(now / 250)})` : COLORS.border;
     g.lineWidth = 2 * dpr;
     g.strokeRect(1 * dpr, 1 * dpr, W - 2 * dpr, H - 2 * dpr);

@@ -1,5 +1,16 @@
 import { Client, Room, matchMaker } from "@colyseus/core";
 import {
+  ALTAR,
+  canUpgrade,
+  CHILL_MUL,
+  FINAL,
+  GUARDIAN_REWARD,
+  isGuardianKind,
+  NEST,
+  NESTS,
+  UPGRADE_MAX_LEVEL,
+  upgradeCost,
+  levelStats,
   ATTACK_ARC_COS,
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
@@ -49,7 +60,9 @@ import {
   TILE_SIZE,
 } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
-import type { BossDefeatedEvent, EliteKilledEvent, FloatEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent, TeleportEvent } from "../../../shared/src/messages";
+import type {
+  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent, TeleportEvent,
+} from "../../../shared/src/messages";
 import { CollisionWorld, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
@@ -111,6 +124,8 @@ type PlayerRuntime = {
   onPad?: string;
   /** 버프 깃발 공격력 배율 */
   buffMul: number;
+  /** 서리: 이 시각까지 느려짐 (게임 시각) */
+  chillUntil: number;
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
@@ -133,6 +148,8 @@ export class GameRoom extends Room<GameState> {
   private gameNumber = 0;
   /** 틱 처리 시간 기록 (디버그 perf 명령용) */
   private tickTimes: number[] = [];
+  /** 게임 시각 (ms). 일시정지 동안 멈춤 → 보스 패턴·쿨타임이 멈춘 동안 흘러가지 않음 */
+  private gameTime = 0;
 
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
@@ -165,6 +182,14 @@ export class GameRoom extends Room<GameState> {
     },
     onKilled: (kind, by, x, y, elite) => this.onMonsterKilled(kind, by, x, y, elite),
     broadcast: (type, message) => this.broadcast(type, message),
+    now: () => this.gameTime,
+    chillPlayer: (id, ms) => {
+      const p = this.state.players.get(id);
+      const rt = this.runtime.get(id);
+      if (!p || !rt || p.dead) return;
+      rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
+      p.chilled = true;
+    },
   });
 
   private structures: Structures = new Structures({
@@ -199,19 +224,26 @@ export class GameRoom extends Room<GameState> {
       if (this.tickTimes.length > 200) this.tickTimes.shift();
     }, TICK_MS);
 
+    // 일시정지 동안에는 게임 행동을 받지 않음 (설정·환생·능력 선택 등은 됨)
+    const act = (fn: (client: Client, msg: unknown) => void) => (client: Client, msg: unknown) => {
+      if (!this.state.paused) fn(client, msg);
+    };
     this.onMessage("input", (client, msg: unknown) => this.handleInput(client, msg));
-    this.onMessage("attack", (client, msg: unknown) => this.handleAttack(client, msg));
-    this.onMessage("build", (client, msg: unknown) => this.handleBuild(client, msg));
-    this.onMessage("demolish", (client, msg: unknown) => this.handleDemolish(client, msg));
+    this.onMessage("attack", act((client, msg) => this.handleAttack(client, msg)));
+    this.onMessage("build", act((client, msg) => this.handleBuild(client, msg)));
+    this.onMessage("demolish", act((client, msg) => this.handleDemolish(client, msg)));
+    this.onMessage("upgrade", act((client, msg) => this.handleUpgrade(client, msg)));
+    this.onMessage("summonFinal", act((client) => this.handleSummonFinal(client)));
+    this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
-    this.onMessage("skill", (client, msg: unknown) => this.handleSkill(client, msg));
-    this.onMessage("cook", (client) => this.handleCook(client));
-    this.onMessage("eat", (client) => this.handleEat(client));
-    this.onMessage("nightReady", (client, msg: unknown) => this.handleNightReady(client, msg));
+    this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
+    this.onMessage("cook", act((client) => this.handleCook(client)));
+    this.onMessage("eat", act((client) => this.handleEat(client)));
+    this.onMessage("nightReady", act((client, msg) => this.handleNightReady(client, msg)));
     this.onMessage("choosePerk", (client, msg: unknown) => this.handleChoosePerk(client, msg));
-    this.onMessage("upgradeWeapon", (client) => this.handleUpgradeWeapon(client));
+    this.onMessage("upgradeWeapon", act((client) => this.handleUpgradeWeapon(client)));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -243,7 +275,7 @@ export class GameRoom extends Room<GameState> {
     player.picking = true;
     const rt: PlayerRuntime = {
       queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0, levels, gatherFrac: 0, skillReadyAt: 0,
-      perk: perkStats(undefined), lifeFrac: 0, nightRegen: 0, padReadyAt: 0, buffMul: 1,
+      perk: perkStats(undefined), lifeFrac: 0, nightRegen: 0, padReadyAt: 0, buffMul: 1, chillUntil: 0,
     };
     this.resetPerks(player, rt);
     this.applyLevels(player, rt, levels);
@@ -262,6 +294,7 @@ export class GameRoom extends Room<GameState> {
     // 판 도중에 들어오면 지난 아침들의 능력 선택을 따라잡기로 (최대 5번)
     if (!this.state.gameOver) this.offerPerks(player, Math.min(5, this.state.day - config.startDay));
     this.monsters.markDirty();
+    this.monsters.rescaleBosses();
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
@@ -269,6 +302,8 @@ export class GameRoom extends Room<GameState> {
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
     this.monsters.markDirty();
+    this.monsters.rescaleBosses();
+    if (this.state.players.size === 0) this.state.paused = false;
     this.checkGameOver();
     this.updateNightReady();
     console.log(`[room ${this.roomId}] ${client.sessionId} left`);
@@ -281,7 +316,16 @@ export class GameRoom extends Room<GameState> {
   // ───────────────────────── 시뮬레이션 ─────────────────────────
 
   private update() {
-    const now = Date.now();
+    // 0) 일시정지: 아무것도 움직이지 않음 (여럿이면 최대 시간 뒤 자동 재개)
+    if (this.state.paused) {
+      if (this.state.players.size > 1) {
+        this.state.pauseLeft = Math.max(0, this.state.pauseLeft - TICK_MS);
+        if (this.state.pauseLeft === 0) this.setPaused(false, "", true);
+      }
+      return;
+    }
+    this.gameTime += TICK_MS;
+    const now = this.gameTime;
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     this.state.players.forEach((player, sessionId) => {
@@ -289,12 +333,14 @@ export class GameRoom extends Room<GameState> {
       if (!rt) return;
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks));
+        const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill);
         player.x = next.x;
         player.y = next.y;
         player.lastSeq = input.seq;
       }
       this.unstick(player);
+      if (player.chilled && (now >= rt.chillUntil || player.dead)) player.chilled = false;
       this.checkTeleport(sessionId, player, rt, now);
       // 버프 깃발 범위
       rt.buffMul = player.dead ? 1 : this.structures.buffAt(player.x, player.y);
@@ -319,6 +365,14 @@ export class GameRoom extends Room<GameState> {
     // 4) 몬스터 / 건물 (건설, 함정, 포탑, 생산, 치료)
     this.monsters.update(TICK_MS, now);
     this.structures.update(TICK_MS, now);
+    if (this.state.finalState === 1 && !this.monsters.finalSummoning) this.state.finalState = 2;
+    // 밤 정리: 남은 몬스터 0 + 습격·보스 끝 → 아침 투표 가능
+    const dawn = this.state.phase === "night" && this.monsters.nightCleared();
+    if (dawn !== this.state.dawnVote) {
+      this.state.dawnVote = dawn;
+      if (!dawn) this.resetNightReady();
+      else this.updateNightReady();
+    }
 
     // 5) 체력 회복: 낮 기본 회복 + 능력 "끈기" (밤에도)
     const day = this.state.phase === "day";
@@ -361,6 +415,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   private startNight() {
+    this.state.dawnVote = false;
     // 몹 조합(featured)을 먼저 정해 두고 밤으로 (밤 시작 안내에 표시)
     const wave = this.monsters.startWave(this.state.day, this.state.players.size, config.nightMs);
     this.state.phase = "night";
@@ -384,8 +439,9 @@ export class GameRoom extends Room<GameState> {
     this.state.phase = "day";
     this.state.phaseDuration = config.dayMs;
     this.state.phaseLeft = config.dayMs;
-    // 아침: 몬스터는 사라지고, 쓰러진 플레이어는 부활
-    this.monsters.clearAll();
+    // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
+    this.state.dawnVote = false;
+    this.monsters.clearAll(true);
     this.state.players.forEach((p, id) => {
       p.shield = 0; // 밤의 보호막은 그 밤만
       if (!p.dead) return;
@@ -418,6 +474,12 @@ export class GameRoom extends Room<GameState> {
 
     this.gameNumber++;
     this.state.weaponLevel = 0;
+    // 수호자 진행 상황은 한 판 안에서만
+    this.state.guardiansDown = 0;
+    this.state.cores = 0;
+    this.state.finalState = 0;
+    this.state.victory = false;
+    this.state.paused = false;
     // 시작 자원은 기본 자원(목재·돌·철광석·철·식량)만
     for (const id of RESOURCE_TYPE_IDS) this.state[id] = id === "meal" || RESOURCE_TYPES[id].hideWhenZero ? 0 : config.startResources;
     this.state.players.forEach((p, id) => {
@@ -452,7 +514,9 @@ export class GameRoom extends Room<GameState> {
       p.ready = false;
       p.shield = 0;
       p.poisoned = false;
+      p.chilled = false;
     });
+    if (config.nests) this.monsters.spawnNests();
     // 환생 "시작 건물"
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
@@ -537,7 +601,47 @@ export class GameRoom extends Room<GameState> {
     const food = Math.round(MONSTERS[kind].food * (p ? classOf(p.cls).huntFoodMul : 1) * (elite ? ELITE.foodMul : 1));
     if (food > 0) this.gain({ food });
     if (elite) this.onEliteKilled(kind, by, x, y);
-    if (isBossKind(kind)) this.onBossKilled(kind, x, y);
+    if (isGuardianKind(kind)) this.onGuardianKilled(kind, x, y);
+    else if (kind === "overlord") this.onFinalKilled(x, y);
+    else if (isBossKind(kind)) this.onBossKilled(kind, x, y);
+  }
+
+  /** 수호자 처치: 수호자의 핵 + 큰 보상 (팀 창고, 보관 한도 무시) + 모두 처치 수 + 능력 선택 */
+  private onGuardianKilled(kind: string, x: number, y: number) {
+    const index = NESTS.findIndex((n) => n.guardian === kind);
+    if (index < 0 || this.state.guardiansDown & (1 << index)) return;
+    this.state.guardiansDown |= 1 << index;
+    this.state.cores++;
+    for (const [id, amount] of Object.entries(GUARDIAN_REWARD.stock) as [keyof Stock, number][]) this.state[id] += amount;
+    this.state.players.forEach((p) => {
+      p.kills += GUARDIAN_REWARD.bonusKills;
+      this.offerPerks(p, GUARDIAN_REWARD.perks);
+    });
+    const e: GuardianDefeatedEvent = {
+      index, kind, reward: GUARDIAN_REWARD.stock as Record<string, number>, bonusKills: GUARDIAN_REWARD.bonusKills, perks: GUARDIAN_REWARD.perks, cores: this.state.cores,
+    };
+    this.broadcast("guardianDefeated", e);
+    this.floatAt(x, y - 50, `💠 수호자의 핵 (${this.state.cores}/${FINAL.coresNeeded})`, "#7fe0ff");
+    console.log(`[room ${this.roomId}] guardian ${kind} defeated on day ${this.state.day} (cores ${this.state.cores})`);
+  }
+
+  /** 끝판왕 처치 = 게임 클리어 (클리어 화면 + 큰 환생 포인트) */
+  private onFinalKilled(x: number, y: number) {
+    if (this.state.gameOver) return;
+    this.floatAt(x, y - 60, "🏆 혼돈의 군주 처치!", "#ffd84a");
+    this.state.victory = true;
+    this.state.gameOver = true;
+    this.state.finalState = 0;
+    this.state.dawnVote = false;
+    this.state.survivedDays = this.state.day;
+    this.restartTimer = FINAL.restartMs;
+    this.state.restartIn = Math.ceil(FINAL.restartMs / 1000);
+    this.monsters.clearAll();
+    const team = [...this.state.players.values()].map((p) => ({ name: p.name, kills: p.kills, cls: p.cls }));
+    const e: GameClearEvent = { days: this.state.day, team, totalKills: team.reduce((s, t) => s + t.kills, 0) };
+    this.broadcast("gameClear", e);
+    console.log(`[room ${this.roomId}] GAME CLEAR on day ${this.state.day}`);
+    this.sendRewards(FINAL.clearBonus);
   }
 
   /** 엘리트 처치: 팀 창고에 자원 (보관 한도 안에서) + 잡은 사람 처치 수 보너스 */
@@ -572,6 +676,8 @@ export class GameRoom extends Room<GameState> {
     if (anyAlive) return;
 
     this.state.gameOver = true;
+    this.state.victory = false;
+    this.state.dawnVote = false;
     this.state.survivedDays = this.state.day - 1;
     this.restartTimer = RESTART_DELAY_MS;
     this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
@@ -580,7 +686,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 게임 오버: 생존 일수 · 처치 수에 따라 환생 포인트 지급 (저장은 각 클라이언트가) */
-  private sendRewards() {
+  private sendRewards(clearBonus = 0) {
     const players = [...this.state.players.values()];
     const teamAverage = players.reduce((sum, p) => sum + p.level, 0) / Math.max(1, players.length);
     for (const client of this.clients) {
@@ -588,7 +694,7 @@ export class GameRoom extends Room<GameState> {
       if (!p) continue;
       const reward: RebirthReward = {
         rewardId: `${this.roomId}-${this.gameNumber}-${client.sessionId}`,
-        ...computeReward(this.state.survivedDays, p.kills, p.level, Math.round(teamAverage * 10) / 10),
+        ...computeReward(this.state.survivedDays, p.kills, p.level, Math.round(teamAverage * 10) / 10, clearBonus),
       };
       client.send("rebirthReward", reward);
     }
@@ -677,7 +783,7 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     if (!rt || !player || player.dead || this.state.gameOver) return;
 
-    const now = Date.now();
+    const now = this.gameTime;
     // 능력 "빠른 손놀림": 공격 속도 (0.8: 네트워크 지터 감안)
     if (now - rt.lastAttackAt < (ATTACK_COOLDOWN_MS * 0.8) / (1 + rt.perk.attackSpeed)) return;
     rt.lastAttackAt = now;
@@ -952,7 +1058,7 @@ export class GameRoom extends Room<GameState> {
       }
     });
     if (!best) return false;
-    this.hitNode(best, by, mul, frac, Date.now());
+    this.hitNode(best, by, mul, frac, this.gameTime);
     return true;
   }
 
@@ -1005,7 +1111,7 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     const rt = this.runtime.get(client.sessionId);
     if (!player || !rt || player.dead || this.state.gameOver) return;
-    const now = Date.now();
+    const now = this.gameTime;
     if (now < rt.skillReadyAt - 150) {
       return client.send("skillError", { reason: `${Math.ceil((rt.skillReadyAt - now) / 1000)}초 뒤에 쓸 수 있어요` });
     }
@@ -1168,11 +1274,19 @@ export class GameRoom extends Room<GameState> {
       const p = this.state.players.get(client.sessionId);
       if (p) this.offerPerks(p, Math.max(1, Math.min(20, Number((msg as { n?: unknown }).n) || 1)));
     } else if (action === "nuke") {
-      // { action: "nuke", amount: 500 } — 모든 몬스터에게 피해 (보스 처치 테스트)
+      // { action: "nuke", amount: 500 } — 모든 몬스터에게 피해 (보스 처치 테스트). 둥지 몬스터는 nest: true 일 때만
       const amount = Math.max(1, Number((msg as { amount?: unknown }).amount) || 99999);
+      const nest = (msg as { nest?: unknown }).nest;
       const ids: string[] = [];
-      this.monsters.forEachNear(MAP_SIZE / 2, MAP_SIZE / 2, MAP_SIZE, (id) => ids.push(id));
+      this.monsters.forEachNear(MAP_SIZE / 2, MAP_SIZE / 2, MAP_SIZE, (id) => {
+        const home = this.state.monsters.get(id)?.nest ?? -1;
+        if (nest === true ? home >= 0 : typeof nest === "number" ? home === nest : home < 0) ids.push(id);
+      });
       for (const id of ids) this.monsters.damage(id, amount, client.sessionId, 0, 0);
+    } else if (action === "cores") {
+      // { action: "cores", n: 4 } — 수호자의 핵 (끝판왕 소환 테스트)
+      const n = Number((msg as { n?: unknown }).n);
+      if (Number.isInteger(n) && n >= 0 && n <= 4) this.state.cores = n;
     } else if (action === "finishBuilds") {
       this.structures.finishAll();
     } else if (action === "give") {
@@ -1357,10 +1471,17 @@ export class GameRoom extends Room<GameState> {
 
   // ───────────────────────── 낮 건너뛰기 (준비 완료) ─────────────────────────
 
-  /** 준비 완료 켜기/끄기. 살아있는(직업을 고른) 플레이어 전원이 누르면 바로 밤 */
+  /**
+   * 준비 완료 켜기/끄기. 살아있는(직업을 고른) 플레이어 전원이 누르면
+   * 낮이면 바로 밤, 밤(정리 끝)이면 바로 아침.
+   */
   private handleNightReady(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
-    if (!p || p.dead || p.picking || this.state.gameOver || this.state.phase !== "day") return;
+    if (!p || p.dead || p.picking || this.state.gameOver) return;
+    if (this.state.phase === "night" && !this.state.dawnVote) {
+      client.send("buildError", { reason: `아직 아침 투표를 할 수 없어요 (${this.monsters.nightBlocker() ?? "밤이 정리되지 않았어요"})` });
+      return;
+    }
     const want = (msg as { ready?: unknown } | null)?.ready;
     p.nightReady = typeof want === "boolean" ? want : !p.nightReady;
     this.updateNightReady();
@@ -1376,9 +1497,13 @@ export class GameRoom extends Room<GameState> {
     });
     this.state.readyNeeded = needed;
     this.state.readyCount = count;
-    if (this.state.phase === "day" && !this.state.gameOver && needed > 0 && count === needed) {
+    if (this.state.gameOver || this.state.paused || needed === 0 || count < needed) return;
+    if (this.state.phase === "day") {
       console.log(`[room ${this.roomId}] everyone ready → night`);
       this.startNight();
+    } else if (this.state.dawnVote) {
+      console.log(`[room ${this.roomId}] night cleared, everyone ready → morning`);
+      this.startDay(this.state.day + 1);
     }
   }
 
@@ -1386,6 +1511,66 @@ export class GameRoom extends Room<GameState> {
   private resetNightReady() {
     this.state.players.forEach((p) => (p.nightReady = false));
     this.updateNightReady();
+  }
+
+  // ───────────────────────── 9단계: 일시정지 / 업그레이드 / 끝판왕 소환 ─────────────────────────
+
+  /** ESC / ⏸: 누구나 멈추고 누구나 재개. 여럿이면 최대 pauseMaxMs 뒤 자동 재개 */
+  private handlePause(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || this.state.gameOver) return;
+    const want = (msg as { on?: unknown } | null)?.on;
+    const on = typeof want === "boolean" ? want : !this.state.paused;
+    if (on === this.state.paused) return;
+    this.setPaused(on, p.name);
+  }
+
+  private setPaused(on: boolean, by: string, auto = false) {
+    this.state.paused = on;
+    this.state.pausedBy = on ? by : "";
+    this.state.pauseLeft = on ? config.pauseMaxMs : 0;
+    this.broadcast("pause", { on, by, auto });
+    console.log(`[room ${this.roomId}] ${on ? "paused" : "resumed"} by ${auto ? "timer" : by}`);
+  }
+
+  /** 건설 모드에서 내 방어 건물 업그레이드 (최대 5레벨) */
+  private handleUpgrade(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const { tx, ty } = msg as Record<string, unknown>;
+    if (typeof tx !== "number" || typeof ty !== "number") return;
+    const entry = this.occupancy.get(`${tx},${ty}`);
+    const b = entry && this.state.buildings.get(entry.id);
+    if (!entry || !b) return client.send("buildError", { reason: "업그레이드할 건물이 없어요" });
+    if (b.owner !== client.sessionId && this.state.players.has(b.owner)) return client.send("buildError", { reason: "다른 사람이 지은 건물이에요" });
+    if (!canUpgrade(b.kind)) return client.send("buildError", { reason: "방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요" });
+    if (b.progress < 100) return client.send("buildError", { reason: "다 지은 뒤에 업그레이드할 수 있어요" });
+    if (b.level >= UPGRADE_MAX_LEVEL) return client.send("buildError", { reason: "이미 최고 레벨이에요" });
+    const cx = (tx + 0.5) * TILE_SIZE;
+    const cy = (ty + 0.5) * TILE_SIZE;
+    if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
+    const cost = upgradeCost(b.kind, b.level)!;
+    if (!canPay(this.stock(), cost)) return client.send("buildError", { reason: `재료가 부족해요 (${formatStock(cost)})` });
+    this.pay(cost);
+    this.structures.upgrade(entry.id);
+    this.broadcast("upgraded", { id: entry.id, level: b.level, by: client.sessionId });
+    this.floatAt(cx, cy - 24, `⬆ Lv${b.level}`, "#ffd84a", client.sessionId);
+  }
+
+  /** 제단: 수호자의 핵 4개로 끝판왕 소환 */
+  private handleSummonFinal(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || p.dead || this.state.gameOver) return;
+    if (this.state.finalState !== 0) return client.send("buildError", { reason: "끝판왕이 이미 소환됐어요" });
+    if (Math.hypot(p.x - ALTAR.x, p.y - ALTAR.y) > ALTAR.useRange) return client.send("buildError", { reason: "제단 가까이에서 소환할 수 있어요" });
+    if (this.state.cores < FINAL.coresNeeded) {
+      return client.send("buildError", { reason: `수호자의 핵이 부족해요 (${this.state.cores}/${FINAL.coresNeeded}) — 네 모서리 수호자를 쓰러뜨리세요` });
+    }
+    this.state.finalState = 1;
+    this.monsters.summonFinal();
+    const e: FinalSummonEvent = { by: client.sessionId, inMs: FINAL.summonDelayMs };
+    this.broadcast("finalSummon", e);
+    console.log(`[room ${this.roomId}] final boss summoned by ${p.name}`);
   }
 
   /** 철거: 내 건물(또는 지은 사람이 나간 건물)만, 재료 50% 환불 */
@@ -1429,6 +1614,9 @@ export class GameRoom extends Room<GameState> {
         if (Math.random() >= resourceDensityAt(dist)) continue;
         // 희귀 광석은 바깥쪽에만 (minDist: 중앙~가장자리 비율)
         if (def.minDist && dist / center < def.minDist) continue;
+        // 제단 둘레 / 수호자 둥지 가운데는 비워 둠
+        if (Math.hypot(x - ALTAR.x, y - ALTAR.y) < 90) continue;
+        if (config.nests && NESTS.some((n) => Math.hypot(x - n.x, y - n.y) < NEST.clearRadius)) continue;
         // 자원끼리 겹치지 않고 사이로 지나갈 틈을 둔다
         const gap = (e: ResourceEntry) => Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6;
         if (this.resourceEntries.some(gap)) continue;
@@ -1448,6 +1636,41 @@ export class GameRoom extends Room<GameState> {
         this.resourceGrid.insert(entry);
         made++;
       }
+    }
+    // 수호자 둥지 둘레의 희귀 자원 (금·수정)
+    if (config.nests) {
+      for (const n of NESTS) {
+        this.scatterRare(n.x, n.y, "gold_vein", NEST.rareGold);
+        this.scatterRare(n.x, n.y, "crystal_node", NEST.rareCrystal);
+      }
+    }
+  }
+
+  /** (cx, cy) 둘레 고리에 자원 count 개 (다른 자원과 겹치지 않게) */
+  private scatterRare(cx: number, cy: number, kind: ResourceKind, count: number) {
+    const def = RESOURCES[kind];
+    const [r0, r1] = NEST.rareRing;
+    let made = 0;
+    for (let attempt = 0; made < count && attempt < count * 60; attempt++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = r0 + Math.random() * (r1 - r0);
+      const x = Math.round(cx + Math.cos(a) * d);
+      const y = Math.round(cy + Math.sin(a) * d);
+      if (x < EDGE_MARGIN || y < EDGE_MARGIN || x > MAP_SIZE - EDGE_MARGIN || y > MAP_SIZE - EDGE_MARGIN) continue;
+      if (this.resourceEntries.some((e) => Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6)) continue;
+      const tile = (e: { x: number; y: number }) => `${Math.floor(e.x / TILE_SIZE)},${Math.floor(e.y / TILE_SIZE)}`;
+      if (this.resourceEntries.some((e) => tile(e) === tile({ x, y }))) continue;
+      const node = new ResourceNode();
+      node.kind = kind;
+      node.x = x;
+      node.y = y;
+      node.hp = def.hp;
+      const id = `r${this.nextResourceId++}`;
+      this.state.resources.set(id, node);
+      const entry = { id, node, x, y, r: def.radius };
+      this.resourceEntries.push(entry);
+      this.resourceGrid.insert(entry);
+      made++;
     }
   }
 

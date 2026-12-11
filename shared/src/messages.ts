@@ -75,7 +75,7 @@ export interface ProjectileEvent {
   y2: number;
   /** px/s */
   speed: number;
-  kind: "bone" | "orb";
+  kind: "bone" | "orb" | "fire" | "ice" | "venom" | "shadow" | "chaos";
 }
 /** 투사체가 중간에 멈춤 (맞았거나 벽에 막힘) */
 export interface ProjectileEndEvent {
@@ -100,13 +100,21 @@ export interface BossCastEvent {
   dx?: number;
   dy?: number;
   length?: number;
+  /** 9단계: 테마 (불·얼음·독·암흑·혼돈) */
+  fx?: string;
+  /** 고리 파동: 고리 반경들, 두께, 고리 사이 간격(ms) */
+  rings?: number[];
+  width?: number;
+  stepMs?: number;
 }
 /** 폭발/충격 (보스 내려찍기, 바위, 폭발 함정, 대포) */
 export interface BlastEvent {
   x: number;
   y: number;
   radius: number;
-  kind: "slam" | "boulder" | "explosion" | "cannon" | "bomb";
+  kind: "slam" | "boulder" | "explosion" | "cannon" | "bomb" | "fire" | "ice" | "venom" | "shadow" | "chaos";
+  /** 고리 모양 (안쪽 반경, 9단계 고리 파동) */
+  inner?: number;
 }
 /** 독 거미가 뱉은 독: (x1,y1) → (x,y) 에 delayMs 뒤 떨어져 durationMs 동안 장판 */
 export interface PoisonEvent {
@@ -200,4 +208,35 @@ export interface FloatEvent {
   text: string;
   color: string;
   by?: string;
+}
+
+// ───────────────────────── 9단계 ─────────────────────────
+
+/** 수호자 처치 (index: NESTS 순서) */
+export interface GuardianDefeatedEvent {
+  index: number;
+  kind: string;
+  reward: Record<string, number>;
+  bonusKills: number;
+  perks: number;
+  cores: number;
+}
+/** 끝판왕 페이즈 전환 */
+export interface BossPhaseEvent {
+  id: string;
+  phase: number;
+  name: string;
+  x: number;
+  y: number;
+}
+/** 제단에서 끝판왕 소환 시작 (inMs 뒤 등장) */
+export interface FinalSummonEvent {
+  by: string;
+  inMs: number;
+}
+/** 게임 클리어 */
+export interface GameClearEvent {
+  days: number;
+  team: { name: string; kills: number; cls: string }[];
+  totalKills: number;
 }

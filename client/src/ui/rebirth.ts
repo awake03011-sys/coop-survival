@@ -64,6 +64,7 @@ export function setupRebirth(room: Room, progression: Progression) {
     };
     line(`⭐ 환생 포인트 <b>+${r.total}</b>`);
     line(`<small>참가 1 + 생존 ${r.survivedDays}일 × 3 + 처치 ${r.kills} ÷ 3 = ${r.base}</small>`);
+    if (r.clearBonus) line(`<small>🏆 게임 클리어 보너스 +${r.clearBonus}</small>`);
     if (r.catchUp > 0) {
       line(`<small>🤝 따라잡기 보너스 +${r.catchUp} (내 레벨 ${r.myLevel} &lt; 팀 평균 ${r.teamAverage})</small>`);
     }
