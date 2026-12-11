@@ -134,7 +134,7 @@ export class PlayerView {
     if (prevHp !== undefined && hp < prevHp && !this.ghost) {
       // 맞으면 빨갛게 번쩍
       this.body.setTintFill(0xffffff);
-      this.scene.time.delayedCall(80, () => this.body.setTint(this.poisoned ? 0x8adf5a : this.fillColor));
+      this.scene.time.delayedCall(80, () => this.refreshTint());
     }
   }
 
@@ -150,7 +150,18 @@ export class PlayerView {
 
   setPoisoned(poisoned: boolean) {
     this.poisoned = poisoned;
-    this.body.setTint(poisoned ? 0x8adf5a : this.fillColor);
+    this.refreshTint();
+  }
+
+  /** 9단계: 서리 수호자에게 맞아 느려짐 (파랗게) */
+  private chilled = false;
+  setChilled(chilled: boolean) {
+    this.chilled = chilled;
+    this.refreshTint();
+  }
+
+  private refreshTint() {
+    this.body.setTint(this.chilled ? 0x9ad8ff : this.poisoned ? 0x8adf5a : this.fillColor);
   }
 
   /** 유령 상태: 반투명, 장애물 통과 */

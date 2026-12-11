@@ -16,6 +16,15 @@ export interface BurstOpts {
 }
 
 /** 화살, 스킬, 파티클 같은 일회성 시각 효과 (밤에도 보이게 어둠 위 depth) */
+/** 수호자/끝판왕 원소 색 (첫 색이 대표) */
+export const ELEMENT_COLORS: Record<string, number[]> = {
+  fire: [0xff6a2a, 0xffc21a, 0xff3b30],
+  ice: [0x7fd0ff, 0xd8f4ff, 0xffffff],
+  venom: [0x7cff4a, 0x3d9a2a, 0xb0ff8a],
+  shadow: [0xb070ff, 0x4a2a7a, 0xe0c0ff],
+  chaos: [0xff2fd0, 0xffd24a, 0x7fd0ff, 0xb070ff],
+};
+
 export class Effects {
   private emitters = new Map<string, Phaser.GameObjects.Particles.ParticleEmitter>();
   /** 날아가는 적 투사체 (서버 id → 그림) */
@@ -100,7 +109,7 @@ export class Effects {
   projectile(id: number, kind: string, x1: number, y1: number, x2: number, y2: number, speed: number) {
     const dist = Math.hypot(x2 - x1, y2 - y1);
     const img = this.scene.add
-      .image(x1, y1, kind === "orb" ? "orb" : "bone_arrow")
+      .image(x1, y1, kind === "orb" ? "orb" : kind === "arrow" || !this.scene.textures.exists(`orb_${kind}`) ? (kind === "arrow" ? "bone_arrow" : "orb") : `orb_${kind}`)
       .setRotation(Math.atan2(y2 - y1, x2 - x1))
       .setDepth(955);
     this.projectiles.set(id, img);
@@ -124,10 +133,23 @@ export class Effects {
     img.destroy();
   }
 
+  /** 고리(도넛) 경고: 그 고리 안에 있으면 맞음 */
+  warnRing(x: number, y: number, inner: number, outer: number, ms: number, color = 0xff3b30) {
+    const w = outer - inner;
+    const mid = (inner + outer) / 2;
+    const c = this.scene.add.circle(x, y, mid).setStrokeStyle(w, color, 0.22).setDepth(954);
+    const edge = this.scene.add.circle(x, y, outer).setStrokeStyle(2, color, 0.8).setDepth(954);
+    this.scene.tweens.add({ targets: c, alpha: { from: 0.5, to: 1 }, duration: 150, yoyo: true, repeat: Math.max(0, Math.floor(ms / 300)) });
+    this.scene.time.delayedCall(ms, () => {
+      c.destroy();
+      edge.destroy();
+    });
+  }
+
   /** 보스 공격 경고: 빨간 원이 차오르다가 터짐 */
-  warnCircle(x: number, y: number, radius: number, ms: number) {
-    const outline = this.scene.add.circle(x, y, radius).setStrokeStyle(2, 0xff3b30, 0.9).setFillStyle(0xff3b30, 0.12).setDepth(954);
-    const fill = this.scene.add.circle(x, y, radius).setFillStyle(0xff3b30, 0.28).setDepth(954).setScale(0);
+  warnCircle(x: number, y: number, radius: number, ms: number, color = 0xff3b30) {
+    const outline = this.scene.add.circle(x, y, radius).setStrokeStyle(2, color, 0.9).setFillStyle(color, 0.12).setDepth(954);
+    const fill = this.scene.add.circle(x, y, radius).setFillStyle(color, 0.28).setDepth(954).setScale(0);
     this.scene.tweens.add({ targets: fill, scale: 1, duration: ms, ease: "Linear" });
     this.scene.time.delayedCall(ms, () => {
       outline.destroy();
@@ -148,7 +170,20 @@ export class Effects {
   }
 
   /** 폭발/충격파 */
-  blast(x: number, y: number, radius: number, kind: string) {
+  blast(x: number, y: number, radius: number, kind: string, inner = 0) {
+    const elem = ELEMENT_COLORS[kind];
+    if (elem) {
+      // 수호자/끝판왕 원소 공격: 원소 색 고리 (inner 가 있으면 도넛 모양)
+      this.ring(x, y, radius, elem[0], 4);
+      if (inner > 0) this.ring(x, y, inner, elem[1], 2);
+      const r = inner > 0 ? (inner + radius) / 2 : 0;
+      const n = inner > 0 ? 14 : 1;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        this.burst(x + Math.cos(a) * r, y + Math.sin(a) * r, { tint: elem, count: inner > 0 ? 3 : 22, speed: [60, inner > 0 ? 140 : radius * 3], lifespan: 550, scale: [1.6, 0] });
+      }
+      return;
+    }
     const colors: Record<string, number[]> = {
       slam: [0x9a9aa3, 0x76767f, 0xd9c08a],
       boulder: [0x9a9aa3, 0x76767f],
@@ -165,6 +200,13 @@ export class Effects {
   /** 보스가 던진 바위가 떨어지는 모습 (경고 시간 동안) */
   fallingBoulder(x: number, y: number, ms: number) {
     const b = this.scene.add.image(x, y - 260, "boulder").setDepth(956).setScale(1.4);
+    this.scene.tweens.add({ targets: b, y, duration: ms, ease: "Quad.In", onComplete: () => b.destroy() });
+  }
+
+  /** 원소 구슬이 하늘에서 떨어짐 (수호자 운석/얼음덩이) */
+  fallingOrb(x: number, y: number, ms: number, fx: string) {
+    const tex = this.scene.textures.exists(`orb_${fx}`) ? `orb_${fx}` : "orb";
+    const b = this.scene.add.image(x, y - 260, tex).setDepth(956).setScale(2.2);
     this.scene.tweens.add({ targets: b, y, duration: ms, ease: "Quad.In", onComplete: () => b.destroy() });
   }
 

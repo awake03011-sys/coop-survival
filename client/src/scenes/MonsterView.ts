@@ -19,7 +19,19 @@ const LOOKS: Record<string, { eyeX: number; eyeY: number; wobbleMs: number; wobb
   slime: { eyeX: 2, eyeY: -2, wobbleMs: 120, wobbleDeg: 3 },
   slime_small: { eyeX: 1, eyeY: -1, wobbleMs: 90, wobbleDeg: 4, eyeScale: 0.6 },
   giant_bat: { eyeX: 1, eyeY: -4, wobbleMs: 70, wobbleDeg: 7 },
+  fire_guardian: { eyeX: 0, eyeY: -28, wobbleMs: 300, wobbleDeg: 2, eyeScale: 2 },
+  frost_guardian: { eyeX: 0, eyeY: -26, wobbleMs: 340, wobbleDeg: 2, eyeScale: 2 },
+  venom_guardian: { eyeX: 0, eyeY: -16, wobbleMs: 90, wobbleDeg: 3, eyeScale: 1.6 },
+  shadow_guardian: { eyeX: -2, eyeY: -27, wobbleMs: 380, wobbleDeg: 2, eyeScale: 1.6 },
+  overlord: { eyeX: 0, eyeY: -34, wobbleMs: 420, wobbleDeg: 1.5, eyeScale: 2.4 },
 };
+
+/** 끝판왕 페이즈별 몸 색 / 크기 */
+const PHASE_LOOK = [
+  { tint: 0xffffff, scale: 1 },
+  { tint: 0xffb090, scale: 1.12 },
+  { tint: 0xff80e0, scale: 1.24 },
+];
 
 /** 날아다니는 몹: 이만큼 떠 있음 (그림자는 땅에) */
 const FLY_HEIGHT = 10;
@@ -219,14 +231,51 @@ export class MonsterView {
     this.applyTint();
   }
 
+  private phase = 0;
+  private phaseAura?: Phaser.GameObjects.Image;
+  /** 끝판왕 페이즈: 커지고 색이 바뀌며 뒤에 붉은/보랏빛 후광 */
+  setPhase(phase: number) {
+    if (phase === this.phase) return;
+    this.phase = phase;
+    const look = PHASE_LOOK[Math.min(phase, PHASE_LOOK.length - 1)];
+    this.scene.tweens.killTweensOf(this.body);
+    this.scene.tweens.add({ targets: this.body, scale: look.scale, duration: 700, ease: "Back.Out" });
+    if (!this.phaseAura) {
+      const r = MONSTERS[this.kind].radius;
+      this.phaseAura = this.scene.add.image(0, 0, "glow").setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 6, r * 6);
+      this.container.addAt(this.phaseAura, 0);
+      this.scene.tweens.add({ targets: this.phaseAura, alpha: 0.5, duration: 500, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    }
+    this.phaseAura.setTint(phase >= 2 ? 0xc040ff : 0xff5020);
+    this.applyTint();
+  }
+
+  private invulnFx?: Phaser.GameObjects.Arc;
+  /** 페이즈 전환 무적: 하얀 보호막 */
+  setInvuln(on: boolean) {
+    if (on && !this.invulnFx) {
+      const r = MONSTERS[this.kind].radius;
+      this.invulnFx = this.scene.add.circle(0, -r * 0.3, r * 1.6).setStrokeStyle(4, 0xffffff, 0.9).setFillStyle(0xffffff, 0.15);
+      this.container.add(this.invulnFx);
+      this.scene.tweens.add({ targets: this.invulnFx, alpha: 0.35, duration: 160, yoyo: true, repeat: -1 });
+    } else if (!on && this.invulnFx) {
+      this.scene.tweens.killTweensOf(this.invulnFx);
+      this.invulnFx.destroy();
+      this.invulnFx = undefined;
+    }
+  }
+
   private applyTint() {
-    if (this.slowed) this.body.setTint(0x8ab8ff);
+    if (this.phase > 0) this.body.setTint(PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].tint);
+    else if (this.slowed) this.body.setTint(0x8ab8ff);
     else if (this.elite) this.body.setTint(0xffe0a0);
     else this.body.clearTint();
   }
 
   destroy() {
     if (this.aura) this.scene.tweens.killTweensOf([this.aura, this.ring]);
+    if (this.phaseAura) this.scene.tweens.killTweensOf(this.phaseAura);
+    if (this.invulnFx) this.scene.tweens.killTweensOf(this.invulnFx);
     // 사라지는 연기
     const puff = this.scene.add.image(this.container.x, this.container.y, "puff").setDepth(this.container.depth);
     this.scene.tweens.add({ targets: puff, scale: 2.2, alpha: 0, duration: 400, onComplete: () => puff.destroy() });

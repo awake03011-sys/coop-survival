@@ -297,6 +297,130 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
     g.fillStyle(0xc89aff).fillCircle(8, 8, 5);
     g.fillStyle(0xffffff).fillCircle(7, 7, 2);
   } },
+  // ───────── 9단계: 수호자 · 끝판왕 ─────────
+  // ── 화염 수호자 (96x96): 용암 거인, 어깨에 불꽃 ──
+  fire_guardian: { width: 96, height: 96, draw: (g) => {
+    g.fillStyle(0x000000, 0.35).fillEllipse(48, 88, 80, 18);
+    g.fillStyle(0x5a1a0a).fillRoundedRect(6, 36, 20, 40, 9).fillRoundedRect(70, 36, 20, 40, 9); // 팔
+    g.fillStyle(0x3a1208).fillRoundedRect(18, 22, 60, 64, 16); // 몸 (검은 바위)
+    g.fillStyle(0xff5a1a).fillTriangle(30, 40, 44, 50, 34, 70).fillTriangle(56, 34, 66, 52, 54, 62).fillTriangle(40, 72, 58, 68, 50, 82); // 용암 균열
+    g.fillStyle(0xffc23a).fillTriangle(34, 46, 42, 52, 36, 62).fillTriangle(58, 42, 63, 51, 56, 56);
+    g.fillStyle(0x4a160a).fillRoundedRect(26, 6, 44, 30, 12); // 머리
+    g.fillStyle(0xff7a1a).fillTriangle(26, 12, 20, -2, 34, 8).fillTriangle(70, 12, 76, -2, 62, 8); // 뿔
+    g.fillStyle(0xffe14a).fillCircle(39, 20, 4).fillCircle(57, 20, 4); // 눈
+    g.fillStyle(0xff9a2a, 0.9).fillTriangle(8, 36, 16, 16, 24, 36).fillTriangle(72, 36, 80, 14, 88, 36); // 어깨 불꽃
+    g.fillStyle(0xffe14a).fillTriangle(12, 36, 16, 24, 20, 36).fillTriangle(76, 36, 80, 22, 84, 36);
+  } },
+  // ── 서리 수호자 (92x96): 얼음 거인, 얼음 왕관 ──
+  frost_guardian: { width: 92, height: 96, draw: (g) => {
+    g.fillStyle(0x000000, 0.3).fillEllipse(46, 88, 76, 16);
+    g.fillStyle(0x5f9ac8).fillRoundedRect(4, 38, 20, 38, 9).fillRoundedRect(68, 38, 20, 38, 9);
+    g.fillStyle(0x8ac8f0).fillRoundedRect(16, 24, 60, 62, 16);
+    g.fillStyle(0xd8f4ff).fillTriangle(24, 40, 36, 30, 34, 60).fillTriangle(54, 64, 66, 44, 68, 72);
+    g.fillStyle(0xa8e4ff).fillRoundedRect(24, 8, 44, 28, 11);
+    g.fillStyle(0xe8faff).fillTriangle(26, 10, 32, -4, 38, 10).fillTriangle(40, 10, 46, -8, 52, 10).fillTriangle(54, 10, 60, -4, 66, 10); // 얼음 왕관
+    g.fillStyle(0x1a4a8a).fillCircle(38, 22, 4).fillCircle(54, 22, 4);
+    g.fillStyle(0xffffff).fillCircle(37, 21, 1.5).fillCircle(53, 21, 1.5);
+    g.lineStyle(2, 0x5f9ac8).strokeRoundedRect(16, 24, 60, 62, 16);
+  } },
+  // ── 맹독 수호자 (100x84): 거대 독 거미 여왕 ──
+  venom_guardian: { width: 100, height: 84, draw: (g) => {
+    g.fillStyle(0x000000, 0.3).fillEllipse(50, 76, 88, 16);
+    g.lineStyle(5, 0x2a4a1a);
+    for (const [x1, y1, x2, y2] of [[34, 44, 6, 26], [34, 50, 4, 58], [40, 56, 16, 76], [66, 44, 94, 26], [66, 50, 96, 58], [60, 56, 84, 76]]) g.lineBetween(x1, y1, x2, y2);
+    g.fillStyle(0x3a6a1a).fillEllipse(50, 56, 54, 40); // 배
+    g.fillStyle(0x9aff4a).fillCircle(44, 54, 5).fillCircle(58, 60, 4).fillCircle(50, 66, 3); // 독 무늬
+    g.fillStyle(0x2a4a12).fillEllipse(50, 30, 36, 28); // 머리
+    g.fillStyle(0xc8ff4a).fillCircle(42, 26, 3.5).fillCircle(58, 26, 3.5).fillCircle(46, 20, 2.5).fillCircle(54, 20, 2.5);
+    g.fillStyle(0xe8e0c0).fillTriangle(44, 40, 48, 40, 46, 48).fillTriangle(52, 40, 56, 40, 54, 48); // 독니
+    g.fillStyle(0xf2c230).fillTriangle(40, 14, 44, 14, 42, 6).fillTriangle(48, 12, 52, 12, 50, 2).fillTriangle(56, 14, 60, 14, 58, 6); // 왕관
+  } },
+  // ── 암흑 수호자 (84x96): 그림자 기사, 낫 ──
+  shadow_guardian: { width: 84, height: 96, draw: (g) => {
+    g.fillStyle(0x000000, 0.35).fillEllipse(42, 88, 70, 16);
+    g.fillStyle(0x1a0a2a).fillTriangle(42, 18, 8, 88, 76, 88); // 망토
+    g.fillStyle(0x2e1448).fillTriangle(42, 26, 22, 88, 62, 88);
+    g.fillStyle(0x3a2a4a).fillRoundedRect(28, 8, 28, 26, 9); // 투구
+    g.fillStyle(0x0a0412).fillRect(32, 18, 20, 6);
+    g.fillStyle(0xd070ff).fillCircle(37, 21, 2.5).fillCircle(47, 21, 2.5);
+    g.lineStyle(4, 0x4a3a5a).lineBetween(72, 10, 72, 86); // 낫 자루
+    g.fillStyle(0xb8b0d0).fillTriangle(72, 10, 52, 4, 66, 22);
+    g.fillStyle(0x8a3aff, 0.6).fillCircle(20, 60, 5).fillCircle(60, 70, 4); // 그림자 불꽃
+  } },
+  // ── 혼돈의 군주 (128x128): 날개 달린 왕, 네 원소 보석 ──
+  overlord: { width: 128, height: 128, draw: (g) => {
+    g.fillStyle(0x000000, 0.4).fillEllipse(64, 118, 104, 20);
+    g.fillStyle(0x2a0a3a).fillTriangle(56, 40, 0, 20, 20, 84).fillTriangle(72, 40, 128, 20, 108, 84); // 날개
+    g.fillStyle(0x4a1a6a).fillTriangle(56, 46, 10, 34, 26, 76).fillTriangle(72, 46, 118, 34, 102, 76);
+    g.fillStyle(0x1a0a24).fillTriangle(64, 34, 24, 116, 104, 116); // 몸 (망토)
+    g.fillStyle(0x3a1450).fillTriangle(64, 44, 40, 116, 88, 116);
+    g.fillStyle(0x5a2a7a).fillRoundedRect(46, 14, 36, 34, 12); // 머리
+    g.fillStyle(0xf2c230).fillRect(44, 10, 40, 7).fillTriangle(44, 10, 50, 10, 47, -2).fillTriangle(56, 10, 62, 10, 59, -6).fillTriangle(66, 10, 72, 10, 69, -6).fillTriangle(78, 10, 84, 10, 81, -2); // 왕관
+    g.fillStyle(0xff2a4a).fillCircle(57, 30, 4.5).fillCircle(71, 30, 4.5); // 눈
+    g.fillStyle(0xffe0e0).fillCircle(56, 29, 1.6).fillCircle(70, 29, 1.6);
+    // 가슴의 네 원소 보석 (불·얼음·독·암흑)
+    g.fillStyle(0xff6a2a).fillCircle(54, 64, 5);
+    g.fillStyle(0x7fd0ff).fillCircle(74, 64, 5);
+    g.fillStyle(0x7cff4a).fillCircle(54, 80, 5);
+    g.fillStyle(0xb070ff).fillCircle(74, 80, 5);
+    g.lineStyle(2, 0xf2c230).strokeCircle(64, 72, 16);
+  } },
+  // ── 원소 탄 (16x16) ──
+  orb_fire: { width: 16, height: 16, draw: (g) => {
+    g.fillStyle(0xff5a1a, 0.55).fillCircle(8, 8, 8);
+    g.fillStyle(0xffa83a).fillCircle(8, 8, 5);
+    g.fillStyle(0xfff2a0).fillCircle(7, 7, 2.2);
+  } },
+  orb_ice: { width: 16, height: 16, draw: (g) => {
+    g.fillStyle(0x5fb8e8, 0.5).fillCircle(8, 8, 8);
+    g.fillStyle(0xa8e4ff).fillTriangle(8, 1, 11, 8, 5, 8).fillTriangle(8, 15, 11, 8, 5, 8);
+    g.fillStyle(0xffffff).fillCircle(8, 8, 2);
+  } },
+  orb_venom: { width: 16, height: 16, draw: (g) => {
+    g.fillStyle(0x5aa82a, 0.55).fillCircle(8, 8, 8);
+    g.fillStyle(0x9aff4a).fillCircle(8, 8, 5);
+    g.fillStyle(0xe8ffc0).fillCircle(7, 7, 1.8);
+  } },
+  orb_shadow: { width: 16, height: 16, draw: (g) => {
+    g.fillStyle(0x2a0a4a, 0.7).fillCircle(8, 8, 8);
+    g.fillStyle(0x8a3aff).fillCircle(8, 8, 5);
+    g.fillStyle(0x0a0412).fillCircle(8, 8, 2.4);
+  } },
+  orb_chaos: { width: 18, height: 18, draw: (g) => {
+    g.fillStyle(0xff2a6a, 0.5).fillCircle(9, 9, 9);
+    g.fillStyle(0xffd84a).fillCircle(9, 9, 5.5);
+    g.fillStyle(0xffffff).fillCircle(8, 8, 2.4);
+  } },
+  // ── 제단 (64x72, 2×2 칸 + 위로 솟음): 돌 받침 + 핵 자리 넷 ──
+  altar: { width: 64, height: 72, draw: (g) => {
+    g.fillStyle(0x000000, 0.3).fillEllipse(32, 64, 64, 16);
+    g.fillStyle(0x5a5a66).fillRoundedRect(2, 40, 60, 26, 6);
+    g.fillStyle(0x7a7a88).fillRoundedRect(6, 34, 52, 14, 5);
+    g.fillStyle(0x8e8e9a).fillRoundedRect(16, 6, 32, 34, 6); // 기둥
+    g.lineStyle(2, 0x4a4a52).strokeRoundedRect(16, 6, 32, 34, 6).strokeRoundedRect(2, 40, 60, 26, 6);
+    g.fillStyle(0x2a2a34).fillCircle(32, 20, 9);
+    g.lineStyle(2, 0xc070ff).strokeCircle(32, 20, 9);
+    // 핵 자리 (불·얼음·독·암흑 순, 빈 자리)
+    g.fillStyle(0x2a2a34).fillCircle(12, 52, 5).fillCircle(25, 56, 5).fillCircle(39, 56, 5).fillCircle(52, 52, 5);
+  } },
+  // ── 수호자의 핵 (14x14, tint 로 색) ──
+  core: { width: 14, height: 14, draw: (g) => {
+    g.fillStyle(0xffffff).fillTriangle(7, 0, 14, 7, 7, 14).fillTriangle(7, 0, 0, 7, 7, 14);
+    g.fillStyle(0x000000, 0.25).fillTriangle(7, 0, 14, 7, 7, 7).fillTriangle(7, 14, 0, 7, 7, 7);
+  } },
+  // ── 둥지 바닥 (256x256, tint 로 테마색): 그을린 원 + 뼈 조각 ──
+  nest_ground: { width: 256, height: 256, draw: (g) => {
+    g.fillStyle(0x000000, 0.28).fillCircle(128, 128, 126);
+    g.fillStyle(0xffffff, 0.12).fillCircle(128, 128, 110);
+    g.lineStyle(4, 0xffffff, 0.35).strokeCircle(128, 128, 118);
+    g.lineStyle(2, 0xffffff, 0.25).strokeCircle(128, 128, 80);
+    g.fillStyle(0xffffff, 0.3);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      g.fillTriangle(128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92, 128 + Math.cos(a + 0.12) * 112, 128 + Math.sin(a + 0.12) * 112, 128 + Math.cos(a - 0.12) * 112, 128 + Math.sin(a - 0.12) * 112);
+    }
+    g.fillStyle(0xe8e4d4, 0.55).fillRect(90, 150, 14, 4).fillRect(160, 96, 4, 14).fillRect(140, 170, 12, 3).fillRect(84, 92, 3, 11);
+  } },
   // ── 대포알 (12x12) ──
   cannonball: { width: 12, height: 12, draw: (g) => {
     g.fillStyle(0x2a2a30).fillCircle(6, 6, 6);

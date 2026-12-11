@@ -9,8 +9,10 @@ export type MonsterKind =
   | "troll" | "bomb_bat" | "mole"
   // 8-B: 특수 몹
   | "spider" | "shield" | "shaman" | "slime" | "slime_small" | "giant_bat"
-  | "golem" | "lich";
-export type BossKind = "golem" | "lich";
+  | "golem" | "lich"
+  // 9단계: 네 모서리 수호자 + 끝판왕 (data/guardians.ts)
+  | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
+export type BossKind = "golem" | "lich" | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
 
 export interface MonsterDef {
   name: string;
@@ -84,6 +86,13 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   // ── 보스 (BOSSES 표에 패턴) ──
   golem: { name: "바위 골렘", radius: 30, speed: 46, hp: 1200, damage: 22, buildingDamage: 60, attackCooldownMs: 1200, food: 40, knockback: 0, boss: true },
   lich:  { name: "해골 군주", radius: 22, speed: 60, hp: 900,  damage: 14, buildingDamage: 25, attackCooldownMs: 1000, food: 30, knockback: 2, boss: true },
+  // ── 9단계: 수호자 (둥지를 지킴, 체력은 날짜와 무관하게 고정 × 인원수 보정) ──
+  fire_guardian:   { name: "화염 수호자", radius: 34, speed: 70, hp: 14000, damage: 48, buildingDamage: 120, attackCooldownMs: 1100, food: 60, knockback: 0, boss: true },
+  frost_guardian:  { name: "서리 수호자", radius: 32, speed: 62, hp: 13000, damage: 42, buildingDamage: 100, attackCooldownMs: 1200, food: 60, knockback: 0, boss: true },
+  venom_guardian:  { name: "맹독 수호자", radius: 32, speed: 74, hp: 12000, damage: 40, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  shadow_guardian: { name: "암흑 수호자", radius: 30, speed: 82, hp: 13000, damage: 45, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  // ── 9단계: 끝판왕 (제단에서 소환, 3페이즈) ──
+  overlord: { name: "혼돈의 군주", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
 };
 
 
@@ -269,14 +278,44 @@ export type BossPattern =
   /** 탄막: 사방으로 뼈 화살 */
   | { id: "barrage"; name: string; count: number; damage: number; speed: number; range: number; waves: number }
   /** 소환: 주변에 졸개 */
-  | { id: "summon"; name: string; kind: MonsterKind; count: number }
+  | { id: "summon"; name: string; kind: MonsterKind; count: number; kinds?: MonsterKind[]; elite?: boolean }
   /** 순간이동: 플레이어 근처로 */
-  | { id: "blink"; name: string; distance: number };
+  | { id: "blink"; name: string; distance: number }
+  // ── 9단계 ──
+  /** 독 웅덩이: range 안 플레이어 발밑마다 (+ 주변 extra 개) delayMs 뒤 독 장판 */
+  | { id: "puddles"; name: string; range: number; extra: number; radius: number; dps: number; durationMs: number; delayMs: number }
+  /** 나선 탄막: arms 갈래로 intervalMs 마다 쏘며 turn 라디안씩 돎 */
+  | { id: "spiral"; name: string; arms: number; waves: number; intervalMs: number; turn: number; damage: number; speed: number; range: number }
+  /** 고리 파동: 보스 중심에서 바깥으로 퍼지는 고리 (rings 개, 고리 사이 gap, 두께 width, stepMs 간격) */
+  | { id: "nova"; name: string; rings: number; gap: number; width: number; damage: number; delayMs: number; stepMs: number };
+
+/** 패턴 공통 꾸밈/부가 효과 (보스 종류별 테마) */
+export interface PatternFx {
+  /** 폭발/탄 그림 (불·얼음·독·암흑·혼돈) */
+  fx?: "fire" | "ice" | "venom" | "shadow" | "chaos";
+  /** 맞은 플레이어를 ms 동안 느리게 (서리) */
+  chillMs?: number;
+}
+
+/** 끝판왕 페이즈: 체력 비율이 below 이하가 되면 이 페이즈로 (패턴·간격·속도가 바뀜) */
+export interface BossPhase {
+  below: number;
+  name: string;
+  patterns: (BossPattern & PatternFx)[];
+  everyMul: number;
+  speedMul: number;
+  /** 페이즈가 바뀔 때 소환하는 졸개 */
+  summon?: { kinds: MonsterKind[]; count: number };
+}
 
 export interface BossDef {
   /** 패턴 사이 간격 (ms) */
   patternEveryMs: [number, number];
-  patterns: BossPattern[];
+  patterns: (BossPattern & PatternFx)[];
+  /** 끝판왕: 2·3 페이즈 (patterns 가 1페이즈) */
+  phases?: BossPhase[];
+  /** 패턴을 시작할 수 있는 거리 (기본 650) */
+  engage?: number;
   hpMul: number;
   /** 처치 보상: 팀 창고 (보관 한도 무시) */
   reward: Partial<Stock>;
@@ -286,7 +325,7 @@ export interface BossDef {
   bonusPerk: boolean;
 }
 
-export const BOSSES: Record<BossKind, BossDef> = {
+export const BOSSES = {
   golem: {
     patternEveryMs: [3500, 5500],
     hpMul: 1,
@@ -311,7 +350,85 @@ export const BOSSES: Record<BossKind, BossDef> = {
     bonusKills: 20,
     bonusPerk: true,
   },
-};
+} as Record<BossKind, BossDef>;
+
+// 9단계 수호자·끝판왕 패턴 (둥지 위치·보상은 data/guardians.ts)
+Object.assign(BOSSES, {
+  fire_guardian: {
+    patternEveryMs: [2600, 4000], hpMul: 1, engage: 520,
+    patterns: [
+      { id: "slam", name: "화염 폭발", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 300, fx: "fire" },
+      { id: "boulders", name: "화염 운석", count: 7, radius: 62, damage: 45, delayMs: 1200, range: 560, fx: "fire" },
+      { id: "barrage", name: "불꽃 소용돌이", count: 20, damage: 26, speed: 300, range: 460, waves: 3, fx: "fire" },
+      { id: "charge", name: "불꽃 돌진", speed: 420, durationMs: 1000, damage: 50, windupMs: 650, buildingDamage: 400, fx: "fire" },
+    ],
+    reward: {}, bonusKills: 0, bonusPerk: false,
+  },
+  frost_guardian: {
+    patternEveryMs: [2800, 4200], hpMul: 1, engage: 520,
+    patterns: [
+      { id: "barrage", name: "얼음 파편", count: 22, damage: 24, speed: 280, range: 480, waves: 2, fx: "ice", chillMs: 2500 },
+      { id: "boulders", name: "얼음 기둥", count: 6, radius: 58, damage: 42, delayMs: 1300, range: 560, fx: "ice", chillMs: 3000 },
+      { id: "nova", name: "눈보라 파동", rings: 4, gap: 85, width: 34, damage: 40, delayMs: 900, stepMs: 380, fx: "ice", chillMs: 3000 },
+      { id: "slam", name: "서리 내려찍기", radius: 140, damage: 50, delayMs: 1100, buildingDamage: 250, fx: "ice", chillMs: 3500 },
+    ],
+    reward: {}, bonusKills: 0, bonusPerk: false,
+  },
+  venom_guardian: {
+    patternEveryMs: [2600, 3800], hpMul: 1, engage: 520,
+    patterns: [
+      { id: "puddles", name: "독 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 800, fx: "venom" },
+      { id: "barrage", name: "독침 난사", count: 18, damage: 24, speed: 320, range: 460, waves: 2, fx: "venom" },
+      { id: "summon", name: "새끼 거미 소환", kind: "spider", count: 5, elite: true },
+      { id: "charge", name: "독 돌진", speed: 400, durationMs: 1000, damage: 45, windupMs: 600, buildingDamage: 300, fx: "venom" },
+    ],
+    reward: {}, bonusKills: 0, bonusPerk: false,
+  },
+  shadow_guardian: {
+    patternEveryMs: [2400, 3600], hpMul: 1, engage: 520,
+    patterns: [
+      { id: "blink", name: "그림자 걸음", distance: 120 },
+      { id: "spiral", name: "암흑 나선", arms: 4, waves: 10, intervalMs: 220, turn: 0.32, damage: 22, speed: 260, range: 460, fx: "shadow" },
+      { id: "summon", name: "망령 소환", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], elite: true },
+      { id: "slam", name: "어둠의 손아귀", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 250, fx: "shadow" },
+    ],
+    reward: {}, bonusKills: 0, bonusPerk: false,
+  },
+  overlord: {
+    patternEveryMs: [2600, 3600], hpMul: 1, engage: 900,
+    patterns: [
+      { id: "barrage", name: "혼돈의 구슬", count: 24, damage: 26, speed: 280, range: 520, waves: 2, fx: "chaos" },
+      { id: "slam", name: "대지 붕괴", radius: 170, damage: 60, delayMs: 1100, buildingDamage: 400, fx: "chaos" },
+      { id: "charge", name: "군주의 돌진", speed: 460, durationMs: 1100, damage: 60, windupMs: 700, buildingDamage: 500, fx: "chaos" },
+    ],
+    phases: [
+      {
+        below: 0.66, name: "2페이즈: 네 원소의 분노", everyMul: 0.8, speedMul: 1.15,
+        summon: { kinds: ["troll", "shield", "spider", "skeleton"], count: 6 },
+        patterns: [
+          { id: "boulders", name: "화염 운석우", count: 10, radius: 62, damage: 50, delayMs: 1200, range: 700, fx: "fire" },
+          { id: "spiral", name: "혼돈 나선", arms: 5, waves: 12, intervalMs: 200, turn: 0.28, damage: 26, speed: 280, range: 560, fx: "chaos" },
+          { id: "nova", name: "서리 파동", rings: 5, gap: 90, width: 36, damage: 45, delayMs: 900, stepMs: 340, fx: "ice", chillMs: 3000 },
+          { id: "slam", name: "대지 붕괴", radius: 180, damage: 65, delayMs: 1000, buildingDamage: 400, fx: "chaos" },
+          { id: "charge", name: "군주의 돌진", speed: 500, durationMs: 1100, damage: 65, windupMs: 650, buildingDamage: 500, fx: "chaos" },
+        ],
+      },
+      {
+        below: 0.33, name: "3페이즈: 혼돈 각성", everyMul: 0.6, speedMul: 1.35,
+        summon: { kinds: ["giant_bat", "bomb_bat", "shaman", "slime"], count: 8 },
+        patterns: [
+          { id: "blink", name: "차원 도약", distance: 140 },
+          { id: "spiral", name: "멸망의 나선", arms: 6, waves: 16, intervalMs: 170, turn: 0.26, damage: 28, speed: 300, range: 600, fx: "shadow" },
+          { id: "puddles", name: "역병의 비", range: 700, extra: 6, radius: 62, dps: 26, durationMs: 6000, delayMs: 800, fx: "venom" },
+          { id: "nova", name: "종말의 파동", rings: 6, gap: 90, width: 38, damage: 55, delayMs: 800, stepMs: 300, fx: "chaos" },
+          { id: "boulders", name: "화염 운석우", count: 14, radius: 64, damage: 55, delayMs: 1100, range: 760, fx: "fire" },
+          { id: "barrage", name: "혼돈의 구슬", count: 30, damage: 28, speed: 300, range: 600, waves: 3, fx: "chaos" },
+        ],
+      },
+    ],
+    reward: {}, bonusKills: 0, bonusPerk: false,
+  },
+} satisfies Partial<Record<BossKind, BossDef>>);
 
 const BOSS_ORDER: BossKind[] = ["golem", "lich"];
 

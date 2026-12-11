@@ -11,6 +11,11 @@ const GLOW_TINT: Record<string, number> = { lamp_tower: 0xfff2b0, flame_turret: 
 /** 불꽃이 피는 건물 */
 const FIRE_BUILDINGS = new Set<string>(["campfire", "furnace", "blacksmith"]);
 
+/** 이 레벨부터 은은하게 빛남 */
+const UPGRADE_GLOW_LEVEL = 5;
+/** 업그레이드 레벨별 테두리 색 (2~5레벨) */
+const LEVEL_COLORS = [0xffffff, 0xc8d0dc, 0xffd84a, 0x5ce0ff, 0xd070ff];
+
 /** 건물 하나의 화면 표시 */
 export class BuildingView {
   private objects: Phaser.GameObjects.GameObject[] = [];
@@ -23,6 +28,9 @@ export class BuildingView {
   readonly cx: number;
   readonly cy: number;
   complete = true;
+  level = 1;
+  private levelFx: Phaser.GameObjects.GameObject[] = [];
+  private depth: number;
 
   constructor(private scene: Phaser.Scene, readonly kind: BuildingKind, tx: number, ty: number) {
     const x = tx * TILE_SIZE;
@@ -31,6 +39,7 @@ export class BuildingView {
     this.cy = y + TILE_SIZE / 2;
     // 함정/농장은 땅바닥이라 사람/몬스터 아래에
     const depth = GROUND_BUILDINGS.has(kind) ? 3 : 10 + (y + TILE_SIZE) / 10000;
+    this.depth = depth;
     const texture = scene.textures.exists(kind) ? kind : "building_default";
 
     if (FLAT_BUILDINGS.has(kind)) {
@@ -123,6 +132,47 @@ export class BuildingView {
     }
   }
 
+  /**
+   * 9단계 업그레이드 레벨: 레벨마다 테두리 색이 바뀌고(은 → 금 → 하늘 → 보라),
+   * 위에 레벨 점이 늘어나며 살짝 커짐. 5레벨은 빛남.
+   */
+  setLevel(level: number, animate = false) {
+    if (level === this.level && !animate) return;
+    this.level = level;
+    this.levelFx.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
+    this.levelFx = [];
+    const scale = 1 + 0.04 * (level - 1);
+    this.main.setScale(scale);
+    if (level <= 1) return;
+    const color = LEVEL_COLORS[Math.min(level, LEVEL_COLORS.length) - 1];
+    const x = this.cx - TILE_SIZE / 2;
+    const y = this.cy - TILE_SIZE / 2;
+    const trim = this.scene.add.graphics().setDepth(this.depth + 0.0005);
+    trim.lineStyle(3, 0x000000, 0.45).strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+    trim.lineStyle(2, color, 0.95).strokeRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+    // 레벨 점 (◆)
+    const n = level - 1;
+    const py = FLAT_BUILDINGS.has(this.kind) ? y + 3 : y - 4;
+    for (let i = 0; i < n; i++) {
+      const px = this.cx - (n - 1) * 3.5 + i * 7;
+      trim.fillStyle(0x000000, 0.6).fillTriangle(px, py - 4, px + 4, py, px, py + 4).fillTriangle(px, py - 4, px - 4, py, px, py + 4);
+      trim.fillStyle(color, 1).fillTriangle(px, py - 3, px + 3, py, px, py + 3).fillTriangle(px, py - 3, px - 3, py, px, py + 3);
+    }
+    this.levelFx.push(trim);
+    if (level >= UPGRADE_GLOW_LEVEL) {
+      const glow = this.scene.add.image(this.cx, this.cy, "glow").setTint(color).setDisplaySize(72, 72).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.35).setDepth(5);
+      this.scene.tweens.add({ targets: glow, alpha: 0.15, duration: 800, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      this.levelFx.push(glow);
+    }
+    if (animate) {
+      this.main.setScale(scale * 1.25);
+      this.scene.tweens.add({ targets: this.main, scale, duration: 300, ease: "Back.Out" });
+    }
+  }
+
   /** 문: 플레이어가 지나가는 중이면 열린 것처럼 반투명 */
   setOpen(open: boolean) {
     if (this.kind !== "door" || !this.complete) return;
@@ -162,6 +212,10 @@ export class BuildingView {
       });
     }
     this.objects.forEach((o) => o.destroy());
+    this.levelFx.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
     this.bar.destroy();
     this.progressBar.destroy();
   }

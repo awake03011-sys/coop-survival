@@ -1,5 +1,7 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import { FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import type { GameClearEvent } from "../../../shared/src/messages";
+import { classOf } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 
 const $id = (id: string) => document.getElementById(id)!;
@@ -86,13 +88,20 @@ export function setupHud(room: Room) {
   });
 
   const monsterEl = $id("monster-count");
+  // 둥지(수호자·졸개)는 빼고 셈 — 서버가 계산한 hostiles
   const updateMonsters = () => {
-    const n = state.monsters.size;
+    const n = state.hostiles ?? 0;
     monsterEl.hidden = n === 0;
     monsterEl.textContent = `👹 ${n}`;
   };
-  $(state).monsters.onAdd(updateMonsters);
-  $(state).monsters.onRemove(updateMonsters);
+  $(state).listen("hostiles", updateMonsters);
+
+  // ── 수호자의 핵 ──
+  const coresEl = $id("cores");
+  $(state).listen("cores", (n: number) => {
+    coresEl.hidden = !n;
+    coresEl.textContent = `💠 ${n}/${FINAL.coresNeeded}`;
+  });
 
   // ── 무기 강화 단계 (대장간) ──
   const weaponEl = $id("weapon-level");
@@ -106,24 +115,35 @@ export function setupHud(room: Room) {
   const readyCount = $id("ready-count");
   const updateReady = () => {
     const me = state.players.get(room.sessionId);
-    const show = state.phase === "day" && !state.gameOver && !!me && !me.dead && !me.picking;
+    const day = state.phase === "day";
+    // 밤: 몬스터를 다 정리하면 아침 투표 버튼
+    const show = (day || !!state.dawnVote) && !state.gameOver && !!me && !me.dead && !me.picking;
     readyBtn.hidden = !show;
     readyCount.textContent = `${state.readyCount}/${Math.max(1, state.readyNeeded)}`;
     readyBtn.classList.toggle("on", !!me?.nightReady);
-    readyBtn.firstChild!.textContent = me?.nightReady ? "✅ 준비됨 " : "🌙 준비 ";
+    readyBtn.classList.toggle("dawn", !day);
+    readyBtn.title = day ? "준비 완료: 살아있는 전원이 누르면 바로 밤 (R)" : "아침 투표: 살아있는 전원이 누르면 바로 아침 (R)";
+    readyBtn.firstChild!.textContent = me?.nightReady ? "✅ 준비됨 " : day ? "🌙 준비 " : "☀️ 아침 ";
   };
   $(state).listen("readyCount", updateReady);
   $(state).listen("readyNeeded", updateReady);
   $(state).listen("phase", updateReady);
   $(state).listen("gameOver", updateReady);
+  $(state).listen("dawnVote", (on: boolean, prev: boolean | undefined) => {
+    updateReady();
+    if (on && prev === false && state.phase === "night" && !state.gameOver) {
+      showToast("☀️ 밤 몬스터를 모두 정리했어요! R(☀️ 버튼)로 아침 투표", 3500);
+    }
+  });
   $(state).players.onAdd((player: any, sessionId: string) => {
     $(player).listen("picking", updateReady);
     $(player).listen("dead", updateReady);
     $(player).listen("nightReady", (ready: boolean, prev: boolean | undefined) => {
       updateReady();
       // 다른 사람이 준비하면 알림
-      if (ready && prev === false && sessionId !== room.sessionId && state.phase === "day") {
-        showToast(`🌙 ${player.name} 준비 완료 (${state.readyCount}/${state.readyNeeded}) · R 로 함께 준비`);
+      if (ready && prev === false && sessionId !== room.sessionId) {
+        if (state.phase === "day") showToast(`🌙 ${player.name} 준비 완료 (${state.readyCount}/${state.readyNeeded}) · R 로 함께 준비`);
+        else showToast(`☀️ ${player.name} 아침 투표 (${state.readyCount}/${state.readyNeeded}) · R 로 함께 투표`);
       }
     });
   });
@@ -148,8 +168,13 @@ export function setupHud(room: Room) {
     if (!over) return;
     $id("ghost-banner").hidden = true;
     $id("announce").hidden = true;
-    $id("gameover-day").textContent = `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+    const win = !!state.victory;
+    $id("gameover").classList.toggle("victory", win);
+    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : "전멸했어요";
+    $id("gameover-day").textContent = win ? "혼돈의 군주를 쓰러뜨렸어요!" : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+    $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : "생존한 날 ";
     $id("gameover-survived").textContent = String(state.survivedDays);
+    if (!win) $id("clear-stats").hidden = true;
     $id("gameover-restart").textContent = `${state.restartIn}초 뒤 새 판이 시작돼요`;
   };
   $(state).listen("gameOver", (over: boolean, prev: boolean | undefined) => {
@@ -160,6 +185,48 @@ export function setupHud(room: Room) {
     }
   });
   $(state).listen("restartIn", updateGameOver);
+  $(state).listen("victory", updateGameOver);
+
+  // ── 게임 클리어: 팀원 이름과 처치 수 ──
+  room.onMessage("gameClear", (e: GameClearEvent) => {
+    const el = $id("clear-stats");
+    el.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "clear-head";
+    head.textContent = `⚔️ 팀 처치 ${e.totalKills} · ${e.days}일 만에 클리어`;
+    el.append(head);
+    for (const t of e.team) {
+      const row = document.createElement("div");
+      row.className = "clear-row";
+      const name = document.createElement("span");
+      name.textContent = `${classOf(t.cls).icon} ${t.name}`;
+      const kills = document.createElement("b");
+      kills.textContent = `처치 ${t.kills}`;
+      row.append(name, kills);
+      el.append(row);
+    }
+    el.hidden = false;
+    updateGameOver();
+  });
+
+  // ── 일시정지 ──
+  const pauseEl = $id("pause-overlay");
+  const updatePause = () => {
+    const on = !!state.paused && !state.gameOver;
+    pauseEl.hidden = !on;
+    document.body.classList.toggle("paused", on);
+    if (!on) return;
+    $id("pause-by").textContent = `${state.pausedBy || "누군가"} 님이 일시정지함`;
+    const solo = state.players.size <= 1;
+    const sec = Math.ceil((state.pauseLeft ?? 0) / 1000);
+    $id("pause-left").textContent = solo ? "혼자일 땐 시간 제한 없이 멈춰요" : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} 뒤 자동으로 계속해요`;
+  };
+  $(state).listen("paused", updatePause);
+  $(state).listen("pausedBy", updatePause);
+  $(state).listen("pauseLeft", updatePause);
+  $(state).players.onAdd(updatePause);
+  $(state).players.onRemove(updatePause);
+  $id("pause-rebirth").addEventListener("click", () => ($id("btn-rebirth") as HTMLButtonElement).click());
 
   copyBtn.addEventListener("click", async () => {
     const url = `${window.location.origin}${window.location.pathname}?room=${room.roomId}`;

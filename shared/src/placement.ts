@@ -2,6 +2,7 @@ import {
   BUILD_RANGE,
   BUILDINGS,
   canPay,
+  isAltarTile,
   missingRequirements,
   BuildingKind,
   MAP_TILES,
@@ -60,6 +61,7 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
   if (Math.hypot(ctx.builder.x - cx, ctx.builder.y - cy) > BUILD_RANGE) return "너무 멀어요";
 
   if (ctx.isOccupied(tx, ty)) return "이미 건물이 있어요";
+  if (isAltarTile(tx, ty)) return "제단 위에는 지을 수 없어요";
 
   // 자원(나무/돌/광석)이 있는 칸은 막지 않는다: 지으면 서버가 그 자원을 캐서 치운다 (resourcesOnTile)
 

@@ -40,6 +40,8 @@ export class Player extends Schema {
   @type("boolean") poisoned = false;
   /** 환생 "불굴": 이번 판에 아직 쓸 수 있음 */
   @type("boolean") secondLife = false;
+  /** 9단계: 서리 수호자에게 맞아 느려짐 */
+  @type("boolean") chilled = false;
 }
 
 export class ResourceNode extends Schema {
@@ -62,6 +64,8 @@ export class Building extends Schema {
   @type("uint8") progress = 100;
   /** 텔레포트 패드: 연결된 짝 패드 id (없으면 "") */
   @type("string") link = "";
+  /** 9단계: 업그레이드 레벨 (1~5) */
+  @type("uint8") level = 1;
 }
 
 export class Monster extends Schema {
@@ -79,6 +83,12 @@ export class Monster extends Schema {
   @type("boolean") burrowed = false;
   /** 방패병: 바라보는 방향 (0~255 = 0~360°) */
   @type("uint8") face = 0;
+  /** 9단계: 끝판왕 페이즈 (0~2) */
+  @type("uint8") phase = 0;
+  /** 9단계: 페이즈 전환 중 무적 */
+  @type("boolean") invuln = false;
+  /** 9단계: 둥지 몬스터 (NESTS 순서, -1 = 아님) */
+  @type("int8") nest = -1;
 }
 
 export class GameState extends Schema {
@@ -115,8 +125,24 @@ export class GameState extends Schema {
   /** 대장간 무기 강화 단계 (팀 공용, 이번 판 한정) */
   @type("uint8") weaponLevel = 0;
 
+  /** 9단계: 둥지 밖 몬스터 수 (밤 몬스터 · 끝판왕). 0 이면 아침 투표 가능 */
+  @type("uint16") hostiles = 0;
+  /** 9단계: 밤 정리 후 아침 투표를 할 수 있음 (몬스터 0 + 습격·보스 끝) */
+  @type("boolean") dawnVote = false;
+  /** 9단계: 쓰러뜨린 수호자 (비트: NESTS 순서) / 모은 핵 */
+  @type("uint8") guardiansDown = 0;
+  @type("uint8") cores = 0;
+  /** 9단계: 끝판왕 0 = 아직, 1 = 소환 중, 2 = 싸우는 중 */
+  @type("uint8") finalState = 0;
+  /** 9단계: 일시정지 (누가, 자동 재개까지 남은 ms. 0 = 제한 없음) */
+  @type("boolean") paused = false;
+  @type("string") pausedBy = "";
+  @type("uint32") pauseLeft = 0;
+
   /** 전멸 */
   @type("boolean") gameOver = false;
+  /** 9단계: 끝판왕 처치로 끝남 (gameOver 와 함께 켜짐) */
+  @type("boolean") victory = false;
   @type("uint16") survivedDays = 0;
   @type("uint8") restartIn = 0; // s
 

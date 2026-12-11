@@ -3,6 +3,8 @@ import {
   BuildingKind,
   BUILDINGS,
   CONSTRUCTION_START_HP,
+  levelStats,
+  UPGRADE_MAX_LEVEL,
   PLAYER_RADIUS,
   SMELT_RECIPES,
   Stock,
@@ -54,6 +56,8 @@ interface Structure {
   recipe: number;
   /** 화로: 다음에 먼저 확인할 레시피 (번갈아 제련) */
   nextRecipe: number;
+  /** 1레벨 최대 체력 (튼튼한 건물 포함. 업그레이드 배율의 기준) */
+  baseMaxHp: number;
 }
 
 /**
@@ -83,6 +87,7 @@ export class Structures {
       hpFrac: 0,
       recipe: -1,
       nextRecipe: 0,
+      baseMaxHp: schema.maxHp,
     };
     this.list.set(id, s);
     if (instant) this.complete(s);
@@ -162,6 +167,18 @@ export class Structures {
     this.list.forEach((s) => {
       if (s.progress < 1) this.advance(s, 1);
     });
+  }
+
+  /** 9단계: 업그레이드 (완성된 건물만). 최대 체력이 늘어난 만큼 지금 체력도 */
+  upgrade(id: string): boolean {
+    const s = this.list.get(id);
+    if (!s || s.progress < 1 || s.schema.level >= UPGRADE_MAX_LEVEL) return false;
+    s.schema.level++;
+    const max = Math.min(65000, Math.round(s.baseMaxHp * levelStats(s.schema.level).hp));
+    const add = max - s.schema.maxHp;
+    s.schema.maxHp = max;
+    s.schema.hp = Math.min(max, s.schema.hp + Math.max(0, add));
+    return true;
   }
 
   needsRepair(id: string): boolean {
@@ -276,7 +293,8 @@ export class Structures {
     });
     if (hits.length === 0) return;
     s.timer = th.intervalMs;
-    for (const h of hits) this.ctx.monsters.damage(h.id, th.damage, s.id, h.dx, h.dy);
+    const dmg = th.damage * levelStats(s.schema.level).damage;
+    for (const h of hits) this.ctx.monsters.damage(h.id, dmg, s.id, h.dx, h.dy);
   }
 
   /** 화염 포탑: 사거리 안 몬스터 모두를 태움 */
@@ -284,17 +302,19 @@ export class Structures {
     const a = s.def.aura!;
     s.timer -= dtMs;
     if (s.timer > 0) return;
+    const lv = levelStats(s.schema.level);
+    const range = a.range * lv.range;
     const hits: { id: string; dx: number; dy: number }[] = [];
-    this.ctx.monsters.forEachNear(s.cx, s.cy, a.range, (id, m) => {
+    this.ctx.monsters.forEachNear(s.cx, s.cy, range, (id, m) => {
       const d = Math.hypot(m.x - s.cx, m.y - s.cy);
-      if (d <= a.range + m.radius) hits.push({ id, dx: (m.x - s.cx) / (d || 1), dy: (m.y - s.cy) / (d || 1) });
+      if (d <= range + m.radius) hits.push({ id, dx: (m.x - s.cx) / (d || 1), dy: (m.y - s.cy) / (d || 1) });
     });
     if (hits.length === 0) return;
     s.timer = a.intervalMs;
-    const e: FlameEvent = { by: s.id, x: Math.round(s.cx), y: Math.round(s.cy), range: a.range };
+    const e: FlameEvent = { by: s.id, x: Math.round(s.cx), y: Math.round(s.cy), range: Math.round(range) };
     this.ctx.broadcast("flame", e);
     // 불길은 밀어내지 않음 (넉백 0) — 방패로도 못 막음
-    for (const h of hits) this.ctx.monsters.damage(h.id, a.damage, s.id, 0, 0);
+    for (const h of hits) this.ctx.monsters.damage(h.id, a.damage * lv.damage, s.id, 0, 0);
   }
 
   /** 수리 로봇: 주기마다 범위 안 가장 많이 부서진(체력 비율이 가장 낮은) 완성 건물 수리 */
@@ -346,6 +366,7 @@ export class Structures {
     const trap = s.def.trap!;
     s.timer -= dtMs;
     if (s.timer > 0) return;
+    const trapDamage = trap.damage * levelStats(s.schema.level).damage;
     const victims: string[] = [];
     const half = TILE_SIZE / 2;
     this.ctx.monsters.forEachNear(s.cx, s.cy, TILE_SIZE, (id, m) => {
@@ -361,7 +382,7 @@ export class Structures {
         const d = Math.hypot(m.x - s.cx, m.y - s.cy);
         if (d <= r + m.radius) hits.push({ id, dx: (m.x - s.cx) / (d || 1), dy: (m.y - s.cy) / (d || 1) });
       });
-      for (const h of hits) this.ctx.monsters.damage(h.id, trap.damage, s.id, h.dx, h.dy);
+      for (const h of hits) this.ctx.monsters.damage(h.id, trapDamage, s.id, h.dx, h.dy);
       const e: BlastEvent = { x: Math.round(s.cx), y: Math.round(s.cy), radius: r, kind: "explosion" };
       this.ctx.broadcast("blast", e);
       this.ctx.destroy(s.id);
@@ -370,7 +391,7 @@ export class Structures {
 
     for (const id of victims) {
       if (trap.slow) this.ctx.monsters.slow(id, trap.slow.mul, trap.slow.ms, now);
-      if (trap.damage > 0) this.ctx.monsters.damage(id, trap.damage, s.id, 0, 0);
+      if (trapDamage > 0) this.ctx.monsters.damage(id, trapDamage, s.id, 0, 0);
     }
     s.schema.hp = Math.max(0, s.schema.hp - trap.wear);
     if (s.schema.hp === 0) this.ctx.destroy(s.id);
@@ -381,7 +402,9 @@ export class Structures {
     const turret = s.def.turret!;
     s.timer -= dtMs;
     if (s.timer > 0) return;
-    const t = this.nearestMonster(s.cx, s.cy, turret.range);
+    const lv = levelStats(s.schema.level);
+    const damage = turret.damage * lv.damage;
+    const t = this.nearestMonster(s.cx, s.cy, turret.range * lv.range);
     if (!t) return;
     s.timer = turret.cooldownMs;
     const kind = turret.projectile ?? "arrow";
@@ -397,13 +420,13 @@ export class Structures {
         const d = Math.hypot(m.x - t.x, m.y - t.y);
         if (d <= r + m.radius) hits.push({ id, dx: (m.x - s.cx) / (t.dist || 1), dy: (m.y - s.cy) / (t.dist || 1) });
       });
-      for (const h of hits) this.ctx.monsters.damage(h.id, turret.damage, s.id, h.dx, h.dy);
+      for (const h of hits) this.ctx.monsters.damage(h.id, damage, s.id, h.dx, h.dy);
       const e: BlastEvent = { x: Math.round(t.x), y: Math.round(t.y), radius: r, kind: "cannon" };
       this.ctx.broadcast("blast", e);
       return;
     }
 
-    this.ctx.monsters.damage(t.id, turret.damage, s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
+    this.ctx.monsters.damage(t.id, damage, s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
     // 얼음 포탑: 감속
     if (turret.slow) this.ctx.monsters.slow(t.id, turret.slow.mul, turret.slow.ms, now);
     if (turret.chain) {
@@ -426,7 +449,7 @@ export class Structures {
         hit.add(n.id);
         const seg: ShotEvent = { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(n.x), y2: Math.round(n.y), by: s.id, kind: "magic" };
         this.ctx.broadcast("shot", seg);
-        this.ctx.monsters.damage(n.id, turret.damage, s.id, 0, 0);
+        this.ctx.monsters.damage(n.id, damage, s.id, 0, 0);
         from = n;
       }
     }
