@@ -6,7 +6,7 @@ body {
   height: 100%;
   overflow: hidden;
   background: #1b2a1b;
-  font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
   color: #fff;
   touch-action: none;
   user-select: none;
@@ -1510,4 +1510,95 @@ body.touch .perk-cards {
 
 body.touch #perk-modal {
   top: 46%;
+}
+
+/* ───────── 8-A: 자원 아이콘 그림 (이모지 대신) ───────── */
+img.ri {
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.22em;
+  margin-right: 0.12em;
+  image-rendering: auto;
+  pointer-events: none;
+}
+.ri-amt {
+  white-space: nowrap;
+}
+#stock-row img.ri {
+  width: 1.25em;
+  height: 1.25em;
+  margin-right: 0.2em;
+}
+
+/* 대규모 습격: 화면 가장자리에서 오는 방향을 가리키는 빨간 화살표 */
+#raid-arrow {
+  --raid-x: 0;
+  --raid-y: -1;
+  --raid-angle: 0rad;
+  position: fixed;
+  left: calc(50% + var(--raid-x) * (50vw - 56px));
+  top: calc(50% + var(--raid-y) * (50vh - 70px));
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  z-index: 11; /* 안내 문구(#announce) 아래 */
+  pointer-events: none;
+  animation: raid-pulse 0.6s ease-in-out infinite alternate;
+}
+#raid-arrow[hidden] {
+  display: none;
+}
+#raid-arrow::before {
+  /* 방향을 가리키는 삼각형 */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255, 60, 40, 0.55), rgba(255, 60, 40, 0) 70%);
+  border-radius: 50%;
+}
+#raid-arrow::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border-top: 16px solid transparent;
+  border-bottom: 16px solid transparent;
+  border-left: 30px solid #ff3b30;
+  filter: drop-shadow(0 0 4px #000);
+  transform: translate(-50%, -50%) rotate(var(--raid-angle)) translateX(16px);
+}
+#raid-arrow span {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 18px;
+}
+#raid-arrow.started::after {
+  border-left-color: #ff9f0a;
+}
+@keyframes raid-pulse {
+  from { opacity: 0.55; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1.12); }
+}
+
+/* 긴 안내 문구(습격 경고 등)는 좁은 폰 화면에서 줄바꿈 */
+#announce small {
+  white-space: normal;
+  max-width: 90vw;
+  margin: 2px auto 0;
+}
+body.touch #announce {
+  font-size: 24px;
+}
+body.touch #announce small {
+  font-size: 14px;
+  width: 86vw;
+}
+/* 폰: 습격 화살표는 아래쪽 조작 버튼과 겹치지 않게 화면 가운데 둘레에 */
+body.touch #raid-arrow {
+  left: calc(50% + var(--raid-x) * 38vw);
+  top: calc(46% + var(--raid-y) * min(38vw, 24vh));
 }

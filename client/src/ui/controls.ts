@@ -8,6 +8,7 @@ import {
   Stock,
 } from "../../../shared/src/constants";
 import { canAfford, lockReason } from "../../../shared/src/placement";
+import { setRich } from "./resIcons";
 import { buildCost } from "../../../shared/src/rebirth";
 
 const $id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -133,14 +134,14 @@ export class Controls {
       const locked = !!lockReason(kind, completed);
       btn.classList.toggle("locked", locked);
       btn.classList.toggle("unaffordable", !locked && !canAfford(kind, stock, discountLevel, classCostMul));
-      btn.querySelector("small")!.textContent = locked ? "🔒" : formatStock(buildCost(kind, discountLevel, classCostMul));
+      setRich(btn.querySelector("small")!, locked ? "🔒" : formatStock(buildCost(kind, discountLevel, classCostMul)));
     }
     tabsMarkSelected(this.tabs, this.category);
 
     const def = BUILDINGS[this.selected];
     const lock = lockReason(this.selected, completed);
     const cost = formatStock(buildCost(this.selected, discountLevel, classCostMul));
-    this.info.textContent = `${def.icon} ${def.name} · ${def.description} · ${lock ? `🔒 ${lock}` : cost}`;
+    setRich(this.info, `${def.icon} ${def.name} · ${def.description} · ${lock ? `🔒 ${lock}` : cost}`);
     this.info.classList.toggle("locked", !!lock);
   }
 
@@ -172,7 +173,7 @@ export class Controls {
     if (key === this.lastForgeKey) return;
     this.lastForgeKey = key;
     this.forgeBtn.hidden = label === null;
-    this.forgeBtn.querySelector("small")!.textContent = label ?? "";
+    setRich(this.forgeBtn.querySelector("small")!, label ?? "");
     this.forgeBtn.title = title;
     this.forgeBtn.classList.toggle("unaffordable", !affordable);
   }

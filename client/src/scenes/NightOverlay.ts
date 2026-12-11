@@ -1,8 +1,11 @@
 import Phaser from "phaser";
 import { NIGHT_DARKNESS, TWILIGHT_MS } from "../../../shared/src/constants";
 
-/** bright: 가운데를 한 번 더 지워 더 밝게 (모닥불). 여러 빛은 지우기가 겹쳐서 자연스럽게 합쳐진다 */
-export type Light = { x: number; y: number; radius: number; flicker?: boolean; bright?: boolean };
+/**
+ * solid: 건물 불빛 (모닥불·조명탑…) — 반경 안쪽은 어둠이 완전히 없고(낮처럼) 가장자리만 부드럽게 어두워짐.
+ * 아니면 플레이어 주변처럼 가운데부터 서서히 어두워지는 빛. 여러 빛은 지우기가 겹쳐서 자연스럽게 합쳐진다
+ */
+export type Light = { x: number; y: number; radius: number; flicker?: boolean; solid?: boolean };
 
 /** 어둠은 경계가 부드러워서 저해상도로 그린 뒤 늘려도 티가 안 난다 */
 const SCALE = 4;
@@ -20,19 +23,32 @@ const MIN_ZOOM = 0.6;
  * - 화면 안에 보이는 빛만 처리
  */
 export class NightOverlay {
-  private rt: Phaser.GameObjects.RenderTexture;
+  private rt!: Phaser.GameObjects.RenderTexture;
   private lastDraw = -Infinity;
+  /** 빛 붓 (화면에 올리지 않는 이미지들을 재사용). 한 번의 erase 호출로 모두 지운다 */
+  private brushes: Phaser.GameObjects.Image[] = [];
 
   constructor(private scene: Phaser.Scene) {
-    this.rt = scene.add.renderTexture(0, 0, 1, 1).setOrigin(0).setScale(SCALE).setDepth(900);
     this.onResize();
     scene.scale.on("resize", this.onResize, this);
     scene.events.once("shutdown", () => scene.scale.off("resize", this.onResize, this));
   }
 
+  /**
+   * 화면 크기에 맞춰 어둠 텍스처를 새로 만든다.
+   * (Phaser 3.90: 만든 뒤 resize 한 RenderTexture 에는 fill 만 되고 그림(빛 지우기)이 그려지지 않는다 → 매번 새로 만듦)
+   */
   private onResize() {
     const { width, height } = this.scene.scale;
-    this.rt.resize(Math.ceil((width / MIN_ZOOM + MARGIN * 2) / SCALE), Math.ceil((height / MIN_ZOOM + MARGIN * 2) / SCALE));
+    const w = Math.ceil((width / MIN_ZOOM + MARGIN * 2) / SCALE);
+    const h = Math.ceil((height / MIN_ZOOM + MARGIN * 2) / SCALE);
+    if (this.rt && this.rt.width === w && this.rt.height === h) return;
+    const prev = this.rt;
+    this.rt = this.scene.add.renderTexture(0, 0, w, h).setOrigin(0).setScale(SCALE).setDepth(900);
+    if (prev) {
+      this.rt.setVisible(prev.visible).setAlpha(prev.alpha);
+      prev.destroy();
+    }
     this.lastDraw = -Infinity;
   }
 
@@ -68,16 +84,20 @@ export class NightOverlay {
     // 불투명하게 다시 칠하면 지난 구멍도 덮이므로 clear 가 필요 없다 (어둡기는 오브젝트 alpha)
     this.rt.fill(0x060b22, 1); // 푸르스름한 밤
 
+    // 빛마다 stamp 를 따로 부르면 같은 프레임의 두 번째 빛부터 지워지지 않는 경우가 있어(Phaser 3.90),
+    // 붓 이미지 배열을 만들어 erase 한 번으로 지운다
+    let n = 0;
     for (const l of lights) {
       let r = l.radius;
       if (l.flicker) r *= 1 + Math.sin(time / 90 + l.x) * 0.03 + Math.sin(time / 37 + l.y) * 0.02;
       const sx = l.x - ox;
       const sy = l.y - oy;
       if (sx < -r || sy < -r || sx > w + r || sy > h + r) continue; // 화면 밖
-      this.rt.stamp("light", undefined, sx / SCALE, sy / SCALE, { scale: (r * 2) / 256 / SCALE, erase: true });
-      if (l.bright) {
-        this.rt.stamp("light", undefined, sx / SCALE, sy / SCALE, { scale: r / 256 / SCALE, erase: true });
-      }
+      const brush = (this.brushes[n] ??= this.scene.make.image({ key: "light", add: false }));
+      brush.setTexture(l.solid ? "light_solid" : "light");
+      brush.setPosition(sx / SCALE, sy / SCALE).setScale((r * 2) / 256 / SCALE);
+      n++;
     }
+    if (n > 0) this.rt.erase(this.brushes.slice(0, n));
   }
 }

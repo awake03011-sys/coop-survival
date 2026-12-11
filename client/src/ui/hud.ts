@@ -1,5 +1,6 @@
 import { getStateCallbacks, Room } from "colyseus.js";
 import { MAX_PLAYERS, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import { resIcon, setRich } from "./resIcons";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -33,7 +34,7 @@ export function setupHud(room: Room) {
     const span = document.createElement("span");
     span.title = def.label;
     span.dataset.res = id;
-    span.append(`${def.icon} `);
+    span.append(resIcon(id));
     const b = document.createElement("b");
     b.id = `stock-${id}`;
     b.textContent = "0";
@@ -192,7 +193,7 @@ function announce(title: string, sub: string) {
   el.innerHTML = "";
   el.append(title);
   const small = document.createElement("small");
-  small.textContent = sub;
+  setRich(small, sub);
   el.append(small);
   el.hidden = true;
   void el.offsetWidth; // 애니메이션 재시작
@@ -217,7 +218,7 @@ function flash(btn: HTMLButtonElement, text: string) {
 let toastTimer: number | undefined;
 export function showToast(message: string) {
   const el = $id("toast");
-  el.textContent = message;
+  setRich(el, message);
   el.hidden = false;
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (el.hidden = true), 1500);

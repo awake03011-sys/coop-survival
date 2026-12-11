@@ -26,8 +26,10 @@ export interface StructureContext {
   /** 건물이 완성됨 → 기술 단계/길찾기 갱신 */
   onCompleted(kind: BuildingKind): void;
   broadcast(type: string, message: unknown): void;
-  /** 자동 채집기: (x,y) 반경 안 가장 가까운 자원을 한 번 캠. 캤으면 true */
-  harvestNear(x: number, y: number, radius: number, by: string): boolean;
+  /**
+   * 자동 채집기: (x,y) 반경 안 가장 가까운 자원을 한 번 캠 (채집량 ×mul, 소수점은 frac 에 모아 둠). 캤으면 true
+   */
+  harvestNear(x: number, y: number, radius: number, by: string, mul: number, frac: { gatherFrac: number }): boolean;
 }
 
 interface Structure {
@@ -43,6 +45,8 @@ interface Structure {
   buildRate: number;
   /** 함정/포탑/생산/치료 공용 타이머 (ms) */
   timer: number;
+  /** 자동 채집기: 채집량 소수점 누적 */
+  gatherFrac?: number;
   /** 건설 중 체력 증가분의 소수점 (schema.hp 는 정수) */
   hpFrac: number;
   /** 화로: 지금 제련 중인 레시피 (SMELT_RECIPES 인덱스, -1 = 대기) */
@@ -343,7 +347,9 @@ export class Structures {
     s.timer += dtMs;
     if (s.timer < h.intervalMs) return;
     s.timer -= h.intervalMs;
-    this.ctx.harvestNear(s.cx, s.cy, h.radius, s.id);
+    const frac = { gatherFrac: s.gatherFrac ?? 0 };
+    this.ctx.harvestNear(s.cx, s.cy, h.radius, s.id, h.mul, frac);
+    s.gatherFrac = frac.gatherFrac;
   }
 
   /** 농장: 주기마다 생산 (consumes 가 있으면 소비해서 변환) */

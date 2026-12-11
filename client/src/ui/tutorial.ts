@@ -37,8 +37,8 @@ export function setupTutorial(room: Room) {
       done: () => moved >= MOVE_GOAL,
     },
     {
-      pc: "🪓 나무 가까이 가서 클릭하거나 Space 를 눌러 목재를 모으세요",
-      touch: "🪓 나무 가까이 가서 ⚔️ 버튼을 눌러 목재를 모으세요",
+      pc: "🌲 나무 가까이 가서 클릭하거나 Space 를 눌러 목재를 모으세요",
+      touch: "🌲 나무 가까이 가서 ⚔️ 버튼을 눌러 목재를 모으세요",
       progress: () => `${Math.min(wood, WOOD_GOAL)}/${WOOD_GOAL}`,
       done: () => wood >= WOOD_GOAL,
     },

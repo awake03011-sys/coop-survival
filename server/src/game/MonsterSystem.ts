@@ -7,6 +7,7 @@ import {
   BOSSES,
   blocksMover,
   DIFFICULTY,
+  ELITE,
   MAP_SIZE,
   MONSTER_REACH,
   MONSTERS,
@@ -15,6 +16,7 @@ import {
   PLAYER_RADIUS,
   TILE_SIZE,
   waveFor,
+  type Wave,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -24,6 +26,7 @@ import type {
   MonsterHitEvent,
   ProjectileEndEvent,
   ProjectileEvent,
+  RaidEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, distanceToTile, moveCircle } from "../../../shared/src/movement";
 import { SpatialGrid } from "../../../shared/src/spatial";
@@ -41,7 +44,7 @@ export interface MonsterContext {
   damageBuilding(id: string, amount: number): void;
   damagePlayer(sessionId: string, amount: number): void;
   /** 몬스터가 죽음. by: 플레이어 sessionId 또는 건물 id */
-  onKilled(kind: MonsterKind, by: string, x: number, y: number): void;
+  onKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean): void;
   broadcast(type: string, message: unknown): void;
 }
 
@@ -63,7 +66,9 @@ interface BossRuntime {
 interface MonsterRuntime {
   id: string;
   kind: MonsterKind;
+  /** 그날 배율(공격·속도)과 엘리트 배율이 적용된 능력치 */
   def: MonsterDef;
+  elite: boolean;
   schema: Monster;
   x: number;
   y: number;
@@ -74,6 +79,23 @@ interface MonsterRuntime {
   /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
   fleeing?: boolean;
   boss?: BossRuntime;
+}
+
+interface SpawnSpec {
+  kind: MonsterKind;
+  hp: number;
+  elite?: boolean;
+}
+
+/** 오늘 밤 대규모 습격 일정 (밤 시작부터 흐른 시간 기준) */
+interface RaidPlan {
+  warnAtMs: number;
+  atMs: number;
+  count: number;
+  warned: boolean;
+  /** 몰려오는 방향 (플레이어 무리 중심에서 바깥쪽 단위 벡터) */
+  dirX: number;
+  dirY: number;
 }
 
 interface Projectile {
@@ -103,7 +125,7 @@ export class MonsterSystem {
   private flow = new FlowField();
   private flowTimer = 0;
   private flowDirty = true;
-  private spawnQueue: { kind: MonsterKind; hp: number }[] = [];
+  private spawnQueue: SpawnSpec[] = [];
   private spawnTimer = 0;
   private spawnInterval = 1000;
   private nextId = 1;
@@ -111,8 +133,13 @@ export class MonsterSystem {
   private nextProjectileId = 1;
   /** 오늘 밤 나올 보스 (밤 시작 후 BOSS_DELAY_MS 뒤) */
   private bossPending?: { kind: BossKind; hp: number; inMs: number };
-  /** 오늘 밤 일반 몬스터 체력 배율 (보스 소환물에도 적용) */
-  private hpMultiplier = 1;
+  /** 오늘 밤 배율들 (보스 소환물에도 적용) */
+  private wave: Wave = waveFor(1, 1);
+  /** 종류·엘리트별 능력치 (밤마다 다시 계산) */
+  private defCache = new Map<string, MonsterDef>();
+  private raid?: RaidPlan;
+  /** 밤이 시작되고 흐른 시간 */
+  private nightElapsedMs = 0;
   /** 보스는 나무/돌을 밟고 지나간다 (건물만 막힘) */
   private bossWorld: CollisionWorld;
 
@@ -129,26 +156,51 @@ export class MonsterSystem {
     this.flowDirty = true;
   }
 
-  startWave(day: number, playerCount: number) {
+  /** 밤 시작: 몬스터 줄 세우기 + 대규모 습격·보스 일정. nightMs: 이번 밤 길이 */
+  startWave(day: number, playerCount: number, nightMs: number) {
     const wave = waveFor(day, playerCount);
-    this.hpMultiplier = wave.hpMultiplier;
+    this.wave = wave;
+    this.defCache.clear();
     this.spawnQueue = [];
-    for (let i = 0; i < wave.count; i++) {
-      let kind: MonsterKind = "zombie";
-      if (Math.random() < wave.wolfRatio) kind = "wolf";
-      else if (Math.random() < wave.skeletonRatio) kind = "skeleton";
-      this.spawnQueue.push({ kind, hp: this.scaledHp(kind) });
-    }
+    for (let i = 0; i < wave.count; i++) this.spawnQueue.push(this.rollSpec());
     this.spawnInterval = Math.min(DIFFICULTY.maxSpawnIntervalMs, DIFFICULTY.spawnSpreadMs / Math.max(1, wave.count));
     this.spawnTimer = 0;
+    this.nightElapsedMs = 0;
+
+    const R = DIFFICULTY.raid;
+    const atMs = nightMs * R.atFrac;
+    const ang = Math.random() * Math.PI * 2;
+    this.raid = { warnAtMs: Math.max(0, atMs - R.warnMs), atMs, count: wave.raidCount, warned: false, dirX: Math.cos(ang), dirY: Math.sin(ang) };
 
     const boss = bossFor(day);
     this.bossPending = boss ? { kind: boss, hp: this.bossHp(boss), inMs: BOSS_DELAY_MS } : undefined;
     return { ...wave, boss };
   }
 
+  /** 일반 몬스터 하나: 종류(늑대·해골·좀비) + 엘리트 여부 */
+  private rollSpec(): SpawnSpec {
+    const wave = this.wave;
+    let kind: MonsterKind = "zombie";
+    if (Math.random() < wave.wolfRatio) kind = "wolf";
+    else if (Math.random() < wave.skeletonRatio) kind = "skeleton";
+    const elite = Math.random() < wave.eliteChance;
+    return { kind, hp: this.scaledHp(kind, elite), elite };
+  }
+
+  /** 테스트용: 대규모 습격 경고를 지금 바로 (경고 후 warnMs 뒤 습격) */
+  raidNow() {
+    if (!this.raid) {
+      const ang = Math.random() * Math.PI * 2;
+      this.raid = { warnAtMs: 0, atMs: 0, count: this.wave.raidCount, warned: false, dirX: Math.cos(ang), dirY: Math.sin(ang) };
+    }
+    this.raid.warned = false;
+    this.raid.warnAtMs = this.nightElapsedMs;
+    this.raid.atMs = this.nightElapsedMs + DIFFICULTY.raid.warnMs;
+  }
+
   clearAll() {
     this.spawnQueue = [];
+    this.raid = undefined;
     this.bossPending = undefined;
     for (const id of [...this.monsters.keys()]) this.remove(id);
     for (const p of this.projectiles) this.endProjectile(p);
@@ -156,13 +208,14 @@ export class MonsterSystem {
   }
 
   /** 테스트용: 지정 위치에 몬스터 하나 */
-  spawnAt(kind: MonsterKind, x: number, y: number) {
-    return this.spawn({ kind, hp: MONSTERS[kind].boss ? this.bossHp(kind as BossKind) : MONSTERS[kind].hp }, { x, y });
+  spawnAt(kind: MonsterKind, x: number, y: number, elite = false) {
+    const boss = !!MONSTERS[kind].boss;
+    return this.spawn({ kind, hp: boss ? this.bossHp(kind as BossKind) : this.scaledHp(kind, elite), elite: elite && !boss }, { x, y });
   }
 
   /** 테스트용: 웨이브처럼 화면 밖 링에 하나 (최대 수 제한 무시) */
-  spawnRandom(kind: MonsterKind) {
-    this.spawn({ kind, hp: MONSTERS[kind].hp });
+  spawnRandom(kind: MonsterKind, elite = false) {
+    this.spawn({ kind, hp: this.scaledHp(kind, elite), elite });
   }
 
   /** 범위 안 몬스터 후보 */
@@ -194,7 +247,7 @@ export class MonsterSystem {
 
     if (killed) {
       this.remove(id);
-      this.ctx.onKilled(m.kind, by, m.x, m.y);
+      this.ctx.onKilled(m.kind, by, m.x, m.y, m.elite);
       return { dealt, killed };
     }
     const k = m.def.knockback;
@@ -218,6 +271,8 @@ export class MonsterSystem {
         this.spawnTimer += this.spawnInterval;
       }
     }
+    this.nightElapsedMs += dtMs;
+    this.updateRaid();
     if (this.bossPending) {
       this.bossPending.inMs -= dtMs;
       if (this.bossPending.inMs <= 0) {
@@ -563,7 +618,7 @@ export class MonsterSystem {
         for (let i = 0; i < p.count; i++) {
           const a = (i / p.count) * Math.PI * 2 + Math.random() * 0.5;
           const d = m.def.radius + 40 + Math.random() * 30;
-          this.spawn({ kind: p.kind, hp: this.scaledHp(p.kind) }, { x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d });
+          this.spawn({ kind: p.kind, hp: this.scaledHp(p.kind, false) }, { x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d });
         }
         boss.nextPatternAt = now + lo;
         break;
@@ -675,8 +730,82 @@ export class MonsterSystem {
 
   // ───────────────────────── 스폰 ─────────────────────────
 
-  private scaledHp(kind: MonsterKind) {
-    return Math.max(1, Math.round(MONSTERS[kind].hp * this.hpMultiplier));
+  private scaledHp(kind: MonsterKind, elite: boolean) {
+    return Math.min(65000, Math.max(1, Math.round(MONSTERS[kind].hp * this.wave.hpMultiplier * (elite ? ELITE.hpMul : 1))));
+  }
+
+  /** 그날 배율(공격·속도) + 엘리트 배율을 적용한 능력치. 보스는 그대로 (패턴 표로 따로 조정) */
+  private scaledDef(kind: MonsterKind, elite: boolean): MonsterDef {
+    const base = MONSTERS[kind];
+    if (base.boss) return base;
+    const key = `${kind}|${elite}`;
+    let def = this.defCache.get(key);
+    if (!def) {
+      const dmg = this.wave.damageMultiplier * (elite ? ELITE.damageMul : 1);
+      const spd = this.wave.speedMultiplier * (elite ? ELITE.speedMul : 1);
+      def = {
+        ...base,
+        radius: elite ? Math.round(base.radius * ELITE.sizeMul) : base.radius,
+        speed: base.speed * spd,
+        damage: Math.round(base.damage * dmg),
+        buildingDamage: Math.round(base.buildingDamage * dmg),
+        knockback: elite ? base.knockback * ELITE.knockbackMul : base.knockback,
+        ranged: base.ranged && { ...base.ranged, damage: Math.round(base.ranged.damage * dmg) },
+      };
+      this.defCache.set(key, def);
+    }
+    return def;
+  }
+
+  // ───────────────────────── 대규모 습격 ─────────────────────────
+
+  private updateRaid() {
+    const raid = this.raid;
+    if (!raid) return;
+    if (!raid.warned && this.nightElapsedMs >= raid.warnAtMs) {
+      raid.warned = true;
+      const e: RaidEvent = { stage: "warning", inMs: Math.round(raid.atMs - this.nightElapsedMs), dirX: raid.dirX, dirY: raid.dirY, count: raid.count };
+      this.ctx.broadcast("raid", e);
+    }
+    if (raid.warned && this.nightElapsedMs >= raid.atMs) {
+      this.raid = undefined;
+      this.spawnRaid(raid);
+    }
+  }
+
+  /** 살아있는 플레이어 무리 중심에서 raid 방향으로 화면 밖에 한꺼번에 */
+  private spawnRaid(raid: RaidPlan) {
+    let cx = 0;
+    let cy = 0;
+    let n = 0;
+    this.ctx.state.players.forEach((p) => {
+      if (p.dead) return;
+      cx += p.x;
+      cy += p.y;
+      n++;
+    });
+    if (n === 0) return;
+    cx /= n;
+    cy /= n;
+    const { min, max } = DIFFICULTY.spawnDistance;
+    const spread = DIFFICULTY.raid.spread;
+    // 서버 성능 보호: 최대 수보다 조금 더까지만
+    const count = Math.min(raid.count, Math.max(0, DIFFICULTY.maxAlive + 60 - this.monsters.size));
+    // 옆으로 벌려 세울 방향
+    const sx = -raid.dirY;
+    const sy = raid.dirX;
+    for (let i = 0; i < count; i++) {
+      const d = min + Math.random() * (max - min) * 0.4;
+      const side = (Math.random() * 2 - 1) * spread * 2;
+      const back = Math.random() * spread;
+      const x = cx + raid.dirX * (d + back) + sx * side;
+      const y = cy + raid.dirY * (d + back) + sy * side;
+      const spec = this.rollSpec();
+      const r = MONSTERS[spec.kind].radius * 1.4 + 2;
+      this.spawn(spec, { x: Math.max(r, Math.min(MAP_SIZE - r, x)), y: Math.max(r, Math.min(MAP_SIZE - r, y)) });
+    }
+    const e: RaidEvent = { stage: "start", inMs: 0, dirX: raid.dirX, dirY: raid.dirY, count };
+    this.ctx.broadcast("raid", e);
   }
 
   private bossHp(kind: BossKind) {
@@ -720,8 +849,8 @@ export class MonsterSystem {
     return Math.random() < 0.5 ? { x: t, y: inset } : { x: inset, y: t };
   }
 
-  private spawn({ kind, hp }: { kind: MonsterKind; hp: number }, at?: { x: number; y: number }): string {
-    const def = MONSTERS[kind];
+  private spawn({ kind, hp, elite = false }: SpawnSpec, at?: { x: number; y: number }): string {
+    const def = this.scaledDef(kind, elite);
     const spot = at ?? this.pickSpawnPoint(def.radius);
     const boss = def.boss ? kind as BossKind : undefined;
     const p = moveCircle(spot.x, spot.y, 0, 0, def.radius, boss ? this.bossWorld : this.ctx.world);
@@ -730,8 +859,9 @@ export class MonsterSystem {
     schema.kind = kind;
     schema.hp = hp;
     schema.maxHp = hp;
+    schema.elite = elite;
     const id = `m${this.nextId++}`;
-    const m: MonsterRuntime = { id, kind, def, schema, x: p.x, y: p.y, lastAttackAt: 0, slowUntil: 0, slowMul: 1 };
+    const m: MonsterRuntime = { id, kind, def, elite, schema, x: p.x, y: p.y, lastAttackAt: 0, slowUntil: 0, slowMul: 1 };
     if (boss) m.boss = { kind: boss, def: BOSSES[boss], nextPatternAt: Date.now() + 2500 };
     this.syncPosition(m);
     this.monsters.set(id, m);

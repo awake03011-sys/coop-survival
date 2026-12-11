@@ -17,15 +17,15 @@ export interface ResourceTypeDef {
 
 //                                    이름              아이콘
 export const RESOURCE_TYPES: Record<ResourceType, ResourceTypeDef> = {
-  wood:        { label: "목재",      icon: "🪵" },
-  stone:       { label: "돌",        icon: "🪨" },
+  wood:        { label: "목재",      icon: "🌲" },
+  stone:       { label: "돌",        icon: "⛰️" },
   ore:         { label: "철광석",    icon: "⛏️" },
   iron:        { label: "철",        icon: "🔩" },
   food:        { label: "식량",      icon: "🍖" },
   meal:        { label: "회복식",    icon: "🍲" },
-  copper_ore:  { label: "구리 광석", icon: "🟤", hideWhenZero: true },
+  copper_ore:  { label: "구리 광석", icon: "🔸", hideWhenZero: true },
   copper:      { label: "구리",      icon: "🥉", hideWhenZero: true },
-  gold_ore:    { label: "금 광석",   icon: "🟡", hideWhenZero: true },
+  gold_ore:    { label: "금 광석",   icon: "🔶", hideWhenZero: true },
   gold:        { label: "금",        icon: "🥇", hideWhenZero: true },
   crystal_ore: { label: "수정 원석", icon: "🔹", hideWhenZero: true },
   crystal:     { label: "정제 수정", icon: "💎", hideWhenZero: true },
@@ -42,7 +42,7 @@ export function emptyStock(): Stock {
 }
 
 /** 창고 건물이 없을 때 자원 종류별 최대 보관량 (창고를 지으면 늘어남) */
-export const BASE_STORAGE = 200;
+export const BASE_STORAGE = 100;
 
 /** 채집가가 식량으로 만드는 회복식 */
 export const MEAL_RECIPE = { food: 5 } as const;
@@ -74,9 +74,10 @@ export interface ResourceDef {
 
 //                                       이름        반지름  hp  주는 자원   양   재생(ms)  개수
 export const RESOURCES: Record<ResourceKind, ResourceDef> = {
-  tree:     { name: "나무",   radius: 11, hp: 4, gives: "wood", perHit: 2, respawnMs: 30_000, count: 260 },
-  rock:     { name: "돌",     radius: 15, hp: 5, gives: "stone", perHit: 2, respawnMs: 45_000, count: 150 },
-  ore_vein: { name: "철광석", radius: 14, hp: 6, gives: "ore", perHit: 1, respawnMs: 60_000, count: 85 },
+  // perHit 은 소수도 됨 (모아 뒀다가 1이 되면 지급). 나무 하나 ≈ 목재 5, 바위 하나 ≈ 돌 6
+  tree:     { name: "나무",   radius: 11, hp: 4, gives: "wood", perHit: 1.25, respawnMs: 50_000, count: 260 },
+  rock:     { name: "돌",     radius: 15, hp: 5, gives: "stone", perHit: 1.2, respawnMs: 70_000, count: 150 },
+  ore_vein: { name: "철광석", radius: 14, hp: 6, gives: "ore", perHit: 1, respawnMs: 80_000, count: 85 },
   // ── 희귀 광석: 바깥쪽에만 (minDist) ──
   copper_vein:  { name: "구리 광맥", radius: 14, hp: 6, gives: "copper_ore",  perHit: 1, respawnMs: 75_000,  count: 55, minDist: 0.35 },
   gold_vein:    { name: "금 광맥",   radius: 14, hp: 7, gives: "gold_ore",    perHit: 1, respawnMs: 90_000,  count: 32, minDist: 0.6 },
@@ -101,7 +102,7 @@ export const SMELT_RECIPES: SmeltRecipe[] = [
   { consumes: { crystal_ore: 1 }, gives: { crystal: 1 }, ms: 5000 },
 ];
 
-/** "🪵 5 🔩 2" 처럼 비용/환불 표시 */
+/** "🌲 5 🔩 2" 처럼 비용/환불 표시 */
 export function formatStock(s: Partial<Stock>, sign = ""): string {
   return RESOURCE_TYPE_IDS.filter((id) => (s[id] ?? 0) > 0)
     .map((id) => `${RESOURCE_TYPES[id].icon} ${sign}${s[id]}`)

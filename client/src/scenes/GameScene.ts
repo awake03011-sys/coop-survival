@@ -37,6 +37,8 @@ import type {
   FloatEvent,
   ProjectileEndEvent,
   ProjectileEvent,
+  RaidEvent,
+  EliteKilledEvent,
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
@@ -65,6 +67,7 @@ import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
 import { Minimap } from "../ui/minimap";
+import { stockText } from "../ui/resIcons";
 import { ResourceView } from "./ResourceView";
 
 type KeyName =
@@ -609,6 +612,7 @@ export class GameScene extends Phaser.Scene {
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y);
       this.monsters.set(id, view);
       $(m).listen("slowed", (slowed: boolean) => view.setSlowed(slowed));
+      $(m).listen("elite", (elite: boolean) => view.setElite(elite));
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -628,7 +632,10 @@ export class GameScene extends Phaser.Scene {
     // ── 낮/밤 소리: 밤 10초 전 경고, 밤 시작, 아침 ──
     $(state).listen("phase", (phase: string, prev: string | undefined) => {
       this.updateMusic();
-      if (phase === "day") this.nightWarned = false;
+      if (phase === "day") {
+        this.nightWarned = false;
+        document.getElementById("raid-arrow")!.hidden = true;
+      }
       if (prev === undefined || state.gameOver) return;
       if (phase === "night") {
         sfx.nightStart();
@@ -674,7 +681,7 @@ export class GameScene extends Phaser.Scene {
         angle: [200, 340],
       });
       if (mine && e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
-      const text = e.full ? `창고 가득! (${label})` : `${e.cleared ? "🪓 " : ""}+${e.amount} ${label}`;
+      const text = e.full ? `창고 가득! (${label})` : `${e.cleared ? "⛏️ " : ""}+${e.amount} ${label}`;
       this.floatText(view.x, view.y - 30, text, mine, e.full ? "#ffb347" : undefined);
     });
 
@@ -720,6 +727,22 @@ export class GameScene extends Phaser.Scene {
       sfx.victory();
       this.shake(500, 0.006);
       showAnnounce(`🏆 ${def?.name ?? "보스"} 처치!`, `보상: ${formatStock(e.reward, "+")} · 모두 처치 +${e.bonusKills}${e.bonusPerk ? " · 능력 선택 +1" : ""}`);
+    });
+
+    // ── 대규모 습격 / 엘리트 ──
+    this.room.onMessage("raid", (e: RaidEvent) => this.onRaid(e));
+    this.room.onMessage("eliteKilled", (e: EliteKilledEvent) => {
+      const mine = e.by === this.room.sessionId;
+      const name = MONSTERS[e.kind as MonsterKind]?.name ?? "몬스터";
+      this.effects.burst(e.x, e.y, { texture: "spark", tint: [0xffd040, 0xffffff, 0xffa020], count: 22, speed: [70, 200], lifespan: 700, scale: [1.4, 0] });
+      // 게임 화면 글자는 캔버스라 자원 이름으로, 알림(HTML)은 자원 그림으로
+      const reward = stockText(e.reward, "+");
+      this.floatText(e.x, e.y - 30, `✨ 엘리트 ${name} 처치!`, mine, "#ffd84a");
+      if (reward) this.time.delayedCall(350, () => this.floatText(e.x, e.y - 14, reward, mine, "#ffe9a0"));
+      if (mine) {
+        sfx.powerUp();
+        showToast(`✨ 엘리트 처치! ${formatStock(e.reward, "+")}${e.bonusKills ? ` · 처치 +${e.bonusKills}` : ""}`);
+      }
     });
 
     // ── 대장간 ──
@@ -881,7 +904,7 @@ export class GameScene extends Phaser.Scene {
     const lights: Light[] = [];
     this.buildings.forEach((b) => {
       const light = BUILDINGS[b.kind]?.light;
-      if (light && b.complete) lights.push({ x: b.cx, y: b.cy, radius: light, flicker: true, bright: light >= 200 });
+      if (light && b.complete) lights.push({ x: b.cx, y: b.cy, radius: light, flicker: true, solid: true });
     });
     this.players.forEach((p) => {
       const c = p.container;
@@ -917,10 +940,14 @@ export class GameScene extends Phaser.Scene {
     return null;
   }
 
-  private refundText(tile: Tile) {
+  /** plain: 게임 화면 글자(캔버스)용 — 자원 이모지 대신 이름 (윈도우에서 최신 이모지가 □ 로 나오지 않게) */
+  private raidArrowTimer = 0;
+
+  private refundText(tile: Tile, plain = false) {
     const b = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
     if (!b) return "";
-    return formatStock(refundFor(b.kind as BuildingKind), "+") || "환불 없음";
+    const refund = refundFor(b.kind as BuildingKind);
+    return (plain ? stockText(refund, "+") : formatStock(refund, "+")) || "환불 없음";
   }
 
   private tryDemolish(tile: Tile) {
@@ -1048,7 +1075,7 @@ export class GameScene extends Phaser.Scene {
       const hint = pending ? "한 번 더 탭: 철거" : "우클릭: 철거";
       this.previewText
         .setPosition(dx + TILE_SIZE / 2, dy + TILE_SIZE + 2)
-        .setText(err ?? `${hint} (${this.refundText(demolishTile)})`);
+        .setText(err ?? `${hint} (${this.refundText(demolishTile, true)})`);
       return;
     }
 
@@ -1067,14 +1094,14 @@ export class GameScene extends Phaser.Scene {
     this.previewText.setPosition(x + TILE_SIZE / 2, y + TILE_SIZE + 2).setText(error ?? this.clearHint(tile));
   }
 
-  /** 그 칸에 지으면 치워지는 자원 안내 (예: "🪓 나무 치우고 짓기") */
+  /** 그 칸에 지으면 치워지는 자원 안내 (예: "⛏️ 나무 치우고 짓기") */
   private clearHint(tile: Tile): string {
     const near: { x: number; y: number; kind: string; node: any }[] = [];
     this.resourceGrid.query((tile.tx + 0.5) * TILE_SIZE, (tile.ty + 0.5) * TILE_SIZE, TILE_SIZE * 2, (e) => near.push(e));
     const hits = resourcesOnTile(tile.tx, tile.ty, near);
     if (hits.length === 0) return "";
     const names = [...new Set(hits.map((h) => RESOURCES[h.kind as ResourceKind].name))].join("·");
-    return hits.some((h) => h.node.alive) ? `🪓 ${names} 캐고 짓기` : `${names} 자리 치우고 짓기`;
+    return hits.some((h) => h.node.alive) ? `⛏️ ${names} 캐고 짓기` : `${names} 자리 치우고 짓기`;
   }
 
   /** 낮 건너뛰기: 준비 완료 켜기/끄기 (R / 버튼) */
@@ -1092,6 +1119,31 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 화면 흔들림 (설정에서 끌 수 있음) */
+  /** 대규모 습격: 경고(방향 화살표 + 알림) → 시작(흔들림) */
+  private onRaid(e: RaidEvent) {
+    const arrow = document.getElementById("raid-arrow")!;
+    const dir = compassName(e.dirX, e.dirY);
+    // 화면 가장자리에서 습격 방향을 가리키는 빨간 화살표
+    arrow.style.setProperty("--raid-angle", `${Math.atan2(e.dirY, e.dirX)}rad`);
+    arrow.style.setProperty("--raid-x", `${e.dirX}`);
+    arrow.style.setProperty("--raid-y", `${e.dirY}`);
+    arrow.hidden = false;
+    window.clearTimeout(this.raidArrowTimer);
+    if (e.stage === "warning") {
+      sfx.warning();
+      this.time.delayedCall(450, () => sfx.warning(0.8));
+      showAnnounce(`⚠️ 대규모 습격 경고!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 ${e.count}마리가 한꺼번에 몰려와요!`);
+      arrow.classList.remove("started");
+      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), e.inMs + 8000);
+    } else {
+      sfx.bossRoar();
+      this.shake(600, 0.007);
+      showToast(`💥 대규모 습격! ${dir}쪽에서 몰려와요`);
+      arrow.classList.add("started");
+      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
+    }
+  }
+
   private shake(durationMs: number, intensity: number) {
     if (!getSettings().shake) return;
     this.cameras.main.shake(durationMs, intensity);
@@ -1176,4 +1228,12 @@ export class GameScene extends Phaser.Scene {
 
 function round2(v: number) {
   return Math.round(v * 100) / 100;
+}
+
+/** 방향 벡터 → "북동" 같은 8방위 이름 (화면 위쪽이 북) */
+function compassName(dx: number, dy: number): string {
+  const names = ["동", "남동", "남", "남서", "서", "북서", "북", "북동"];
+  const a = Math.atan2(dy, dx);
+  const i = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+  return names[i];
 }

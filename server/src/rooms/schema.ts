@@ -63,6 +63,8 @@ export class Monster extends Schema {
   @type("uint16") maxHp = 0;
   /** 감속 함정에 걸려 느려진 상태 (파랗게 표시) */
   @type("boolean") slowed = false;
+  /** 엘리트 변종 (크고 빛나는 강화판) */
+  @type("boolean") elite = false;
 }
 
 export class GameState extends Schema {
