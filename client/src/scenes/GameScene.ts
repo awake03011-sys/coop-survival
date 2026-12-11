@@ -33,7 +33,8 @@ import type {
   SwingEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
-import { validatePlacement } from "../../../shared/src/placement";
+import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -50,11 +51,12 @@ import { Effects } from "./Effects";
 import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
+import { Minimap } from "../ui/minimap";
 import { ResourceView } from "./ResourceView";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "esc" | "q" | "e" | "c" | "tab"
+  | "space" | "b" | "esc" | "q" | "e" | "c" | "r" | "tab"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -83,6 +85,10 @@ export class GameScene extends Phaser.Scene {
   private monsters = new Map<string, MonsterView>();
   /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
   private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
+  /** 자원 위치 색인 (넓은 맵에서 충돌 검사/건설 미리보기를 빠르게) */
+  private resourceGrid = new SpatialGrid<{ x: number; y: number; r: number; kind: string; node: any }>(TILE_SIZE * 4);
+  private minimap!: Minimap;
+  private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
   private effects!: Effects;
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
   private skillReadyAt = 0;
@@ -125,10 +131,9 @@ export class GameScene extends Phaser.Scene {
       return !!b && blocksMover(b.kind, mover);
     },
     forEachObstacleNear: (x, y, range, cb) => {
-      this.room.state.resources.forEach((n: any) => {
-        if (!n.alive) return;
-        const r = RESOURCES[n.kind as ResourceKind].radius;
-        if (Math.abs(n.x - x) <= range + r && Math.abs(n.y - y) <= range + r) cb(n.x, n.y, r);
+      this.resourceGrid.query(x, y, range + 20, (e) => {
+        if (!e.node.alive) return;
+        if (Math.abs(e.x - x) <= range + e.r && Math.abs(e.y - y) <= range + e.r) cb(e.x, e.y, e.r);
       });
     },
   };
@@ -153,6 +158,7 @@ export class GameScene extends Phaser.Scene {
     this.createMap(mapWidth, mapHeight);
     this.createBuildPreview();
     this.night = new NightOverlay(this);
+    this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement);
     this.effects = new Effects(this);
 
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
@@ -202,6 +208,8 @@ export class GameScene extends Phaser.Scene {
     this.updateBuildPreview();
     this.updateNight(time, darkness);
     this.updateControls();
+    const me = this.localView?.container;
+    this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
   }
 
   /** 건설 바 비용/잠금, 스킬 쿨타임, 회복식 버튼 */
@@ -246,7 +254,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, esc: K.ESC, q: K.Q, e: K.E, c: K.C, tab: K.TAB,
+          space: K.SPACE, b: K.B, esc: K.ESC, q: K.Q, e: K.E, c: K.C, r: K.R, tab: K.TAB,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -273,6 +281,7 @@ export class GameScene extends Phaser.Scene {
       k.q.on("down", () => this.trySkill());
       k.e.on("down", () => this.room.send("eat"));
       k.c.on("down", () => this.room.send("cook"));
+      k.r.on("down", () => this.toggleNightReady());
     }
 
     this.joystick = new VirtualJoystick(this);
@@ -287,6 +296,7 @@ export class GameScene extends Phaser.Scene {
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
     });
+    document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
     // 우클릭은 철거에 쓰므로 브라우저 메뉴를 끈다
     this.input.mouse?.disableContextMenu();
@@ -419,13 +429,22 @@ export class GameScene extends Phaser.Scene {
     $(state).resources.onAdd((node: any, id: string) => {
       const view = new ResourceView(this, node.kind, node.x, node.y, node.alive);
       this.resources.set(id, view);
+      const entry = { x: node.x, y: node.y, r: RESOURCES[node.kind as ResourceKind]?.radius ?? 12, kind: node.kind, node };
+      this.resourceEntries.set(id, entry);
+      this.resourceGrid.insert(entry);
+      this.minimap.markTerrainDirty();
       $(node).listen("alive", (alive: boolean, prev: boolean | undefined) => {
         if (prev !== undefined) view.setAlive(alive);
+        this.minimap.markTerrainDirty();
       });
     });
 
     $(state).resources.onRemove((_node: any, id: string) => {
       if (this.highlighted === this.resources.get(id)) this.highlighted = undefined;
+      const entry = this.resourceEntries.get(id);
+      if (entry) this.resourceGrid.remove(entry);
+      this.resourceEntries.delete(id);
+      this.minimap.markTerrainDirty();
       this.resources.get(id)?.destroy();
       this.resources.delete(id);
     });
@@ -518,7 +537,7 @@ export class GameScene extends Phaser.Scene {
       this.effects.burst(view.x, view.y - (view.kind === "tree" ? 24 : 8), {
         texture: "chip",
         tint: HARVEST_COLORS[view.kind] ?? HARVEST_COLORS.rock,
-        count: mine ? 7 : 4,
+        count: e.cleared ? 16 : mine ? 7 : 4,
         speed: [60, 160],
         lifespan: 550,
         scale: [0.8, 0.3],
@@ -526,7 +545,8 @@ export class GameScene extends Phaser.Scene {
         angle: [200, 340],
       });
       if (mine && e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
-      this.floatText(view.x, view.y - 30, e.full ? `창고 가득! (${label})` : `+${e.amount} ${label}`, mine, e.full ? "#ffb347" : undefined);
+      const text = e.full ? `창고 가득! (${label})` : `${e.cleared ? "🪓 " : ""}+${e.amount} ${label}`;
+      this.floatText(view.x, view.y - 30, text, mine, e.full ? "#ffb347" : undefined);
     });
 
     this.room.onMessage("shot", (e: ShotEvent) => {
@@ -788,7 +808,6 @@ export class GameScene extends Phaser.Scene {
     const state = this.room.state;
     return validatePlacement(this.selectedKind, tile.tx, tile.ty, {
       isOccupied: (x, y) => this.tileBuildings.has(`${x},${y}`),
-      resources: state.resources.values(),
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: this.stock(),
@@ -867,7 +886,25 @@ export class GameScene extends Phaser.Scene {
       this.previewGhost.setTexture(texture).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
     }
     this.previewGhost.setTint(error ? 0xff8080 : 0xffffff);
-    this.previewText.setPosition(x + TILE_SIZE / 2, y + TILE_SIZE + 2).setText(error ?? "");
+    this.previewText.setPosition(x + TILE_SIZE / 2, y + TILE_SIZE + 2).setText(error ?? this.clearHint(tile));
+  }
+
+  /** 그 칸에 지으면 치워지는 자원 안내 (예: "🪓 나무 치우고 짓기") */
+  private clearHint(tile: Tile): string {
+    const near: { x: number; y: number; kind: string; node: any }[] = [];
+    this.resourceGrid.query((tile.tx + 0.5) * TILE_SIZE, (tile.ty + 0.5) * TILE_SIZE, TILE_SIZE * 2, (e) => near.push(e));
+    const hits = resourcesOnTile(tile.tx, tile.ty, near);
+    if (hits.length === 0) return "";
+    const names = [...new Set(hits.map((h) => RESOURCES[h.kind as ResourceKind].name))].join("·");
+    return hits.some((h) => h.node.alive) ? `🪓 ${names} 캐고 짓기` : `${names} 자리 치우고 짓기`;
+  }
+
+  /** 낮 건너뛰기: 준비 완료 켜기/끄기 (R / 버튼) */
+  private toggleNightReady() {
+    const s = this.room.state;
+    if (!this.canAct || s.phase !== "day" || this.localPlayer?.picking) return;
+    sfx.click();
+    this.room.send("nightReady", { ready: !this.localPlayer.nightReady });
   }
 
   // ───────────────────────── 기타 ─────────────────────────

@@ -16,8 +16,6 @@ import { buildCost } from "./rebirth";
 
 export interface PlacementContext {
   isOccupied(tx: number, ty: number): boolean;
-  /** 모든 자원 노드 (다시 자랄 자리도 막기 위해 죽은 것 포함) */
-  resources: Iterable<{ x: number; y: number; kind: string }>;
   players: Iterable<{ x: number; y: number }>;
   builder: { x: number; y: number };
   stock: Stock;
@@ -63,11 +61,7 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
 
   if (ctx.isOccupied(tx, ty)) return "이미 건물이 있어요";
 
-  for (const r of ctx.resources) {
-    const def = RESOURCES[r.kind as ResourceKind];
-    // 나무는 잎까지 고려해 조금 넉넉하게
-    if (def && circleIntersectsTile(r.x, r.y, def.radius + 4, tx, ty)) return "자원이 있는 자리예요";
-  }
+  // 자원(나무/돌/광석)이 있는 칸은 막지 않는다: 지으면 서버가 그 자원을 캐서 치운다 (resourcesOnTile)
 
   for (const p of ctx.players) {
     if (circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return "플레이어가 서 있어요";
@@ -75,4 +69,17 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
 
   if (!canAfford(kind, ctx.stock, ctx.discountLevel, ctx.classCostMul)) return "자원이 부족해요";
   return null;
+}
+
+/**
+ * (tx, ty) 칸에 지으면 치워질 자원들. 서버/클라이언트 공용.
+ * 나무는 잎까지 고려해 반지름을 조금 넉넉하게 본다. 캐낸 자리(그루터기)도 다시 자라지 않게 함께 치운다.
+ */
+export function resourcesOnTile<T extends { x: number; y: number; kind: string }>(tx: number, ty: number, resources: Iterable<T>): T[] {
+  const out: T[] = [];
+  for (const r of resources) {
+    const def = RESOURCES[r.kind as ResourceKind];
+    if (def && circleIntersectsTile(r.x, r.y, def.radius + 4, tx, ty)) out.push(r);
+  }
+  return out;
 }

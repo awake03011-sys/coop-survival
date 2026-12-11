@@ -1,7 +1,7 @@
 import {
   blocksMover,
+  DIFFICULTY,
   MAP_SIZE,
-  MAX_MONSTERS,
   MONSTER_REACH,
   MONSTERS,
   MonsterDef,
@@ -45,8 +45,6 @@ interface MonsterRuntime {
 const FLOW_INTERVAL_MS = 400;
 /** 이 거리 안이면 길찾기 대신 플레이어에게 곧장 */
 const DIRECT_CHASE_DIST = TILE_SIZE * 1.5;
-/** 웨이브 몬스터를 이 시간에 걸쳐 나눠서 스폰 */
-const SPAWN_SPREAD_MS = 30_000;
 
 export class MonsterSystem {
   private monsters = new Map<string, MonsterRuntime>();
@@ -77,7 +75,7 @@ export class MonsterSystem {
       const kind: MonsterKind = Math.random() < wave.wolfRatio ? "wolf" : "zombie";
       this.spawnQueue.push({ kind, hp: Math.round(MONSTERS[kind].hp * wave.hpMultiplier) });
     }
-    this.spawnInterval = Math.min(1500, SPAWN_SPREAD_MS / Math.max(1, wave.count));
+    this.spawnInterval = Math.min(DIFFICULTY.maxSpawnIntervalMs, DIFFICULTY.spawnSpreadMs / Math.max(1, wave.count));
     this.spawnTimer = 0;
     return wave;
   }
@@ -90,6 +88,11 @@ export class MonsterSystem {
   /** 테스트용: 지정 위치에 몬스터 하나 */
   spawnAt(kind: MonsterKind, x: number, y: number) {
     this.spawn({ kind, hp: MONSTERS[kind].hp }, { x, y });
+  }
+
+  /** 테스트용: 웨이브처럼 화면 밖 링에 하나 (최대 수 제한 무시) */
+  spawnRandom(kind: MonsterKind) {
+    this.spawn({ kind, hp: MONSTERS[kind].hp });
   }
 
   /** 범위 안 몬스터 후보 */
@@ -127,7 +130,7 @@ export class MonsterSystem {
     // ── 스폰 ──
     if (this.spawnQueue.length > 0) {
       this.spawnTimer -= dtMs;
-      while (this.spawnTimer <= 0 && this.spawnQueue.length > 0 && this.monsters.size < MAX_MONSTERS) {
+      while (this.spawnTimer <= 0 && this.spawnQueue.length > 0 && this.monsters.size < DIFFICULTY.maxAlive) {
         this.spawn(this.spawnQueue.shift()!);
         this.spawnTimer += this.spawnInterval;
       }
@@ -277,14 +280,40 @@ export class MonsterSystem {
     this.ctx.broadcast("monsterAttack", event);
   }
 
-  /** 맵 가장자리 랜덤 위치에 스폰 */
+  /**
+   * 스폰 위치: 살아있는 플레이어 한 명을 골라, 화면 밖 거리(DIFFICULTY.spawnDistance)의 링 위.
+   * 맵이 넓어도 몬스터가 금방 도착하고, 다른 플레이어 바로 옆에서 튀어나오지 않게 모든 플레이어와 최소 거리를 지킨다.
+   */
+  private pickSpawnPoint(radius: number): { x: number; y: number } {
+    const alive: Player[] = [];
+    this.ctx.state.players.forEach((p) => {
+      if (!p.dead) alive.push(p);
+    });
+    const { min, max } = DIFFICULTY.spawnDistance;
+    const inset = radius + 2;
+    let fallback: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 24 && alive.length > 0; attempt++) {
+      const anchor = alive[Math.floor(Math.random() * alive.length)];
+      const a = Math.random() * Math.PI * 2;
+      const d = min + Math.random() * (max - min);
+      const x = Math.max(inset, Math.min(MAP_SIZE - inset, anchor.x + Math.cos(a) * d));
+      const y = Math.max(inset, Math.min(MAP_SIZE - inset, anchor.y + Math.sin(a) * d));
+      let nearest = Infinity;
+      for (const p of alive) nearest = Math.min(nearest, Math.hypot(p.x - x, p.y - y));
+      if (nearest >= min * 0.8) return { x, y };
+      fallback ??= { x, y };
+    }
+    if (fallback) return fallback;
+    // 살아있는 플레이어가 없으면 맵 가장자리
+    const t = Math.random() * MAP_SIZE;
+    return Math.random() < 0.5 ? { x: t, y: inset } : { x: inset, y: t };
+  }
+
   private spawn({ kind, hp }: { kind: MonsterKind; hp: number }, at?: { x: number; y: number }) {
     const def = MONSTERS[kind];
-    const edge = Math.floor(Math.random() * 4);
-    const t = Math.random() * MAP_SIZE;
-    const inset = def.radius + 2;
-    let x = at ? at.x : edge === 0 ? t : edge === 1 ? MAP_SIZE - inset : edge === 2 ? t : inset;
-    let y = at ? at.y : edge === 0 ? inset : edge === 1 ? t : edge === 2 ? MAP_SIZE - inset : t;
+    const spot = at ?? this.pickSpawnPoint(def.radius);
+    let x = spot.x;
+    let y = spot.y;
     const p = moveCircle(x, y, 0, 0, def.radius, this.ctx.world);
     x = p.x;
     y = p.y;

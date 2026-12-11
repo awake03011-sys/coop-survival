@@ -81,6 +81,33 @@ export function setupHud(room: Room) {
   $(state).monsters.onAdd(updateMonsters);
   $(state).monsters.onRemove(updateMonsters);
 
+  // ── 낮 건너뛰기: 준비 완료 (전원이 누르면 바로 밤) ──
+  const readyBtn = $id("btn-ready-night") as HTMLButtonElement;
+  const readyCount = $id("ready-count");
+  const updateReady = () => {
+    const me = state.players.get(room.sessionId);
+    const show = state.phase === "day" && !state.gameOver && !!me && !me.dead && !me.picking;
+    readyBtn.hidden = !show;
+    readyCount.textContent = `${state.readyCount}/${Math.max(1, state.readyNeeded)}`;
+    readyBtn.classList.toggle("on", !!me?.nightReady);
+    readyBtn.firstChild!.textContent = me?.nightReady ? "✅ 준비됨 " : "🌙 준비 ";
+  };
+  $(state).listen("readyCount", updateReady);
+  $(state).listen("readyNeeded", updateReady);
+  $(state).listen("phase", updateReady);
+  $(state).listen("gameOver", updateReady);
+  $(state).players.onAdd((player: any, sessionId: string) => {
+    $(player).listen("picking", updateReady);
+    $(player).listen("dead", updateReady);
+    $(player).listen("nightReady", (ready: boolean, prev: boolean | undefined) => {
+      updateReady();
+      // 다른 사람이 준비하면 알림
+      if (ready && prev === false && sessionId !== room.sessionId && state.phase === "day") {
+        showToast(`🌙 ${player.name} 준비 완료 (${state.readyCount}/${state.readyNeeded}) · R 로 함께 준비`);
+      }
+    });
+  });
+
   // ── 내 체력 / 유령 ──
   $(state).players.onAdd((player: any, sessionId: string) => {
     if (sessionId !== room.sessionId) return;

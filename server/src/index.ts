@@ -3,8 +3,13 @@ import http from "node:http";
 import path from "node:path";
 import express from "express";
 import { Server } from "@colyseus/core";
+import { Encoder } from "@colyseus/schema";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { GameRoom } from "./rooms/GameRoom";
+
+// 맵이 커서(자원 ~500개) 처음 접속할 때 보내는 전체 상태가 기본 버퍼(8KB)보다 크다.
+// 넉넉히 잡아 두면 매번 버퍼를 다시 만들지 않는다.
+Encoder.BUFFER_SIZE = 128 * 1024;
 
 const PORT = Number(process.env.PORT) || 2567;
 

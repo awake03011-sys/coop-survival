@@ -22,6 +22,15 @@ export class SpatialGrid<T extends { x: number; y: number }> {
     cell.push(item);
   }
 
+  /** 항목 하나 빼기 (넣을 때와 같은 좌표여야 함) */
+  remove(item: T) {
+    const k = this.key(Math.floor(item.x / this.cellSize), Math.floor(item.y / this.cellSize));
+    const cell = this.cells.get(k);
+    if (!cell) return;
+    const i = cell.indexOf(item);
+    if (i >= 0) cell.splice(i, 1);
+  }
+
   /** (x, y) 에서 range 안에 있을 수 있는 항목들 (대략적 후보, 거리 검사는 호출하는 쪽에서) */
   query(x: number, y: number, range: number, cb: (item: T) => void) {
     const minCx = Math.floor((x - range) / this.cellSize);

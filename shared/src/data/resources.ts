@@ -56,9 +56,9 @@ export interface ResourceDef {
 
 //                                       이름        반지름  hp  주는 자원   양   재생(ms)  개수
 export const RESOURCES: Record<ResourceKind, ResourceDef> = {
-  tree:     { name: "나무",   radius: 11, hp: 4, gives: "wood", perHit: 2, respawnMs: 30_000, count: 70 },
-  rock:     { name: "돌",     radius: 15, hp: 5, gives: "stone", perHit: 2, respawnMs: 45_000, count: 40 },
-  ore_vein: { name: "철광석", radius: 14, hp: 6, gives: "ore", perHit: 1, respawnMs: 60_000, count: 22 },
+  tree:     { name: "나무",   radius: 11, hp: 4, gives: "wood", perHit: 2, respawnMs: 30_000, count: 260 },
+  rock:     { name: "돌",     radius: 15, hp: 5, gives: "stone", perHit: 2, respawnMs: 45_000, count: 150 },
+  ore_vein: { name: "철광석", radius: 14, hp: 6, gives: "ore", perHit: 1, respawnMs: 60_000, count: 85 },
 };
 
 export const RESOURCE_KINDS = Object.keys(RESOURCES) as ResourceKind[];
