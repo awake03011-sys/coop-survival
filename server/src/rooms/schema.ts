@@ -24,6 +24,8 @@ export class Player extends Schema {
   @type("string") cls = "warrior";
   /** 접속 직후 아직 직업을 고르는 중 (이때는 직업을 바꿀 수 있음) */
   @type("boolean") picking = true;
+  /** 낮에 "준비 완료" (전원이 누르면 바로 밤) */
+  @type("boolean") nightReady = false;
 }
 
 export class ResourceNode extends Schema {
@@ -73,6 +75,9 @@ export class GameState extends Schema {
   @type("string") phase = "day";
   @type("uint32") phaseLeft = 0; // ms
   @type("uint32") phaseDuration = 0; // ms
+  /** 낮 건너뛰기: 준비 완료를 누른 사람 / 눌러야 하는 사람 (살아있고 직업을 고른 플레이어) */
+  @type("uint8") readyCount = 0;
+  @type("uint8") readyNeeded = 0;
 
   /** 전멸 */
   @type("boolean") gameOver = false;

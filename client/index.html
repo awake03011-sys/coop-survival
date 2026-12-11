@@ -19,6 +19,7 @@
         <span id="phase-label">☀️ 1일차 낮</span>
         <span id="phase-time">3:00</span>
         <span id="monster-count" hidden></span>
+        <button id="btn-ready-night" type="button" hidden title="모두 누르면 바로 밤이 시작돼요">🌙 준비 <b id="ready-count">0/1</b><span class="key">R</span></button>
       </div>
       <div class="hud-row stock" id="stock-row"></div>
     </div>
@@ -30,6 +31,8 @@
       <button id="btn-rebirth" type="button" title="환생 (영구 능력치)">⭐ <b id="rebirth-points">0</b></button>
       <button id="btn-settings" class="icon-btn" type="button" title="설정" aria-label="설정" data-open-settings>⚙️</button>
     </div>
+
+    <canvas id="minimap" hidden title="미니맵 (누르면 크게)"></canvas>
 
     <div id="announce" hidden></div>
     <div id="ghost-banner" hidden>👻 쓰러졌어요! 유령으로 돌아다니며 관전하세요. 아침이 오면 부활합니다.</div>
@@ -56,7 +59,7 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      이동 WASD · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 건설 B (Tab 분류, 1~6 선택, 클릭 설치, 우클릭 철거, Esc 취소)
+      이동 WASD · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비 R · 건설 B (Tab 분류, 1~6 선택, 클릭 설치, 우클릭 철거, Esc 취소)
     </div>
 
     <div id="build-bar" hidden>

@@ -30,6 +30,8 @@ export interface HarvestEvent {
   amount: number;
   /** 창고가 가득 차서 일부/전부 버려짐 */
   full?: boolean;
+  /** 건설 자리라서 남은 자원을 한 번에 캐고 치움 (노드가 사라짐) */
+  cleared?: boolean;
 }
 export interface BuildErrorEvent {
   reason: string;

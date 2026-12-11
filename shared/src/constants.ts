@@ -2,7 +2,10 @@
 // 이동/충돌 계산이 양쪽에서 똑같아야 클라이언트 예측이 서버 결과와 일치한다.
 
 export const TILE_SIZE = 32;
-export const MAP_TILES = 50;
+// 맵 크기·지형은 data/world.ts, 난이도(몬스터)는 data/difficulty.ts
+export * from "./data/world";
+export * from "./data/difficulty";
+import { MAP_TILES } from "./data/world";
 export const MAP_SIZE = TILE_SIZE * MAP_TILES;
 export const MAX_PLAYERS = 4;
 
@@ -52,38 +55,3 @@ export const TWILIGHT_MS = 12_000;
 export const NIGHT_DARKNESS = 0.62;
 /** 전멸 후 새 판까지 (환생 화면에서 능력치를 찍을 시간. 모두 "바로 시작" 을 누르면 즉시) */
 export const RESTART_DELAY_MS = 30_000;
-
-// ───────────────────────── 몬스터 ─────────────────────────
-
-export type MonsterKind = "zombie" | "wolf";
-export interface MonsterDef {
-  name: string;
-  radius: number;
-  speed: number;
-  hp: number;
-  /** 플레이어에게 주는 피해 */
-  damage: number;
-  /** 건물에 주는 피해 */
-  buildingDamage: number;
-  attackCooldownMs: number;
-  /** 잡았을 때 팀 창고에 들어오는 식량 (사냥) */
-  food: number;
-}
-
-export const MONSTERS: Record<MonsterKind, MonsterDef> = {
-  zombie: { name: "좀비", radius: 13, speed: 58, hp: 60, damage: 12, buildingDamage: 8, attackCooldownMs: 1000, food: 0 },
-  wolf: { name: "늑대", radius: 11, speed: 135, hp: 24, damage: 7, buildingDamage: 3, attackCooldownMs: 650, food: 3 },
-};
-
-/** 몬스터 공격 사거리 (가장자리 사이 거리) */
-export const MONSTER_REACH = 6;
-export const MAX_MONSTERS = 80;
-
-/** n일차 밤의 몬스터 수 / 체력 배율 / 늑대 비율 */
-export function waveFor(day: number, playerCount: number) {
-  const players = Math.max(1, playerCount);
-  const count = Math.min(MAX_MONSTERS, Math.round((4 + 3 * (day - 1)) * (0.7 + 0.3 * players)));
-  const hpMultiplier = 1 + 0.25 * (day - 1);
-  const wolfRatio = Math.min(0.5, 0.25 + 0.05 * (day - 1));
-  return { count, hpMultiplier, wolfRatio };
-}
