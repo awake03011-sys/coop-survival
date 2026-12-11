@@ -1176,11 +1176,11 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "finishBuilds") {
       this.structures.finishAll();
     } else if (action === "give") {
-      // { action: "give", res: { iron: 10 } } — 보관 한도 무시
+      // { action: "give", res: { iron: 10 } } — 보관 한도 무시 (음수면 덜어냄, 0 아래로는 안 감)
       const res = (msg as { res?: Record<string, unknown> }).res ?? {};
       for (const id of RESOURCE_TYPE_IDS) {
         const v = Number(res[id]);
-        if (Number.isInteger(v) && v > 0) this.state[id] += v;
+        if (Number.isInteger(v) && v !== 0) this.state[id] = Math.max(0, this.state[id] + v);
       }
     }
   }
