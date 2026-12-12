@@ -18,6 +18,9 @@ export class Player extends Schema {
   @type("uint16") level = 0;
   /** 이번 판 몬스터 처치 수 */
   @type("uint16") kills = 0;
+  /** 14단계: 판 안 레벨 (환생 level 과 별개, 판이 끝나면 1) / 지금 레벨에서 모은 경험치 */
+  @type("uint8") lv = 1;
+  @type("uint16") xp = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;
   /** 직업 (shared/src/data/classes.ts) */
@@ -26,7 +29,7 @@ export class Player extends Schema {
   @type("boolean") picking = true;
   /** 낮에 "준비 완료" (전원이 누르면 바로 밤) */
   @type("boolean") nightReady = false;
-  /** 하루 생존 보상: 고른 횟수 (shared/src/data/perks.ts 의 PERK_IDS 순서). 이번 판 한정 */
+  /** 능력(레벨업 보상): 고른 횟수 (shared/src/data/perks.ts 의 PERK_IDS 순서). 이번 판 한정 */
   @type(["uint8"]) perks = new ArraySchema<number>();
   /** 지금 고를 수 있는 능력 선택지 (비어 있으면 고를 것 없음) */
   @type(["string"]) perkOptions = new ArraySchema<string>();

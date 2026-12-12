@@ -418,6 +418,11 @@ body {
   color: #9ad0ff;
 }
 
+.class-card .c-level {
+  font-size: 12px;
+  color: #ffc8ea;
+}
+
 .class-row {
   display: flex;
   align-items: center;
@@ -2087,4 +2092,111 @@ body.touch .cost-amt .ri {
 }
 body.touch #build-items button {
   width: calc((100vw - 12px - 3 * 4px) / 4);
+}
+
+/* ───────── 14단계: 판 안 레벨 · 경험치 바 · 레벨업 연출 · 끝판왕까지 N일 ───────── */
+
+#lv-badge {
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #ffb3d9, #b39dff);
+  color: #2a1840;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#lv-badge.bump {
+  animation: lv-bump 0.7s ease-out;
+}
+
+@keyframes lv-bump {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.5) rotate(-6deg); }
+  60% { transform: scale(0.9) rotate(4deg); }
+  100% { transform: scale(1); }
+}
+
+#hp .bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.xp-bar {
+  width: 120px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+#xp-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ffd6f2, #c7a6ff, #8fd3ff);
+  transition: width 0.25s;
+}
+
+body.touch .xp-bar {
+  width: 80px;
+}
+
+#final-days {
+  font-weight: 800;
+  color: #ffd84a;
+  white-space: nowrap;
+}
+
+#final-days.today {
+  color: #ff9ecf;
+  animation: boss-warn 1.4s ease-in-out infinite;
+}
+
+#final-days[hidden],
+#levelup-pop[hidden] {
+  display: none;
+}
+
+#levelup-pop {
+  position: fixed;
+  top: 24%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 26px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(255, 179, 217, 0.95), rgba(179, 157, 255, 0.95));
+  color: #fff;
+  text-shadow: 0 2px 0 rgba(80, 30, 110, 0.55);
+  box-shadow: 0 6px 24px rgba(255, 150, 210, 0.55);
+  pointer-events: none;
+  z-index: 40;
+  animation: levelup-pop 2.2s ease-out forwards;
+}
+
+#levelup-pop .lv-stars {
+  font-size: 20px;
+  letter-spacing: 4px;
+}
+
+#levelup-text {
+  font-size: 30px;
+  font-weight: 900;
+}
+
+#levelup-sub {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+@keyframes levelup-pop {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.4) translateY(20px); }
+  15% { opacity: 1; transform: translateX(-50%) scale(1.15); }
+  25% { transform: translateX(-50%) scale(0.95); }
+  35% { transform: translateX(-50%) scale(1); }
+  80% { opacity: 1; transform: translateX(-50%) scale(1) translateY(0); }
+  100% { opacity: 0; transform: translateX(-50%) scale(1) translateY(-24px); }
 }

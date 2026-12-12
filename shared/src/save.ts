@@ -44,7 +44,7 @@ export interface SavedPlayer {
   pid: string;
   name: string;
   cls: string;
-  /** 하루 생존 보상 (PERK_IDS 순서의 고른 횟수) */
+  /** 능력 (PERK_IDS 순서의 고른 횟수) */
   perks: number[];
   /** 아직 못 고른 능력 선택 (지금 선택지 포함) */
   perkPending: number;
@@ -54,6 +54,9 @@ export interface SavedPlayer {
   hp: number;
   /** 환생 "불굴" 을 아직 안 썼는지 */
   secondLife: boolean;
+  /** 14단계: 판 안 레벨 · 경험치 (옛 저장에는 없음 → Lv1) */
+  lv?: number;
+  xp?: number;
 }
 
 export interface SaveData {

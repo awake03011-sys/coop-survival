@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { CLASS_IDS, CLASSES, ClassId, DEFAULT_CLASS, isClassId } from "../../../shared/src/constants";
+import { CLASS_IDS, CLASS_LEVEL_BONUS, CLASSES, ClassId, DEFAULT_CLASS, isClassId } from "../../../shared/src/constants";
 import { showToast } from "./hud";
 
 const KEY = "coop-survival.class";
@@ -57,6 +57,7 @@ export function setupClassPicker(room: Room) {
     add("c-name", def.name);
     add("c-desc", def.description);
     add("c-skill", `${def.skill.icon} ${def.skill.name} (${def.skill.cooldownMs / 1000}초): ${def.skill.description}`);
+    add("c-level", `⬆️ 레벨업마다 ${CLASS_LEVEL_BONUS[id].text}`);
     card.addEventListener("click", () => choose(id));
     cards.append(card);
   }

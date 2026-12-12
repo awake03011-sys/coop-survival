@@ -1,4 +1,5 @@
 import {
+  scaleBossDamage,
   BOSS_DELAY_MS,
   BossDef,
   bossFor,
@@ -237,7 +238,7 @@ export class MonsterSystem {
   /** 9단계: 둥지별 졸개 다시 채울 시각 */
   private nestRefillAt: number[] = [];
   /** 9단계: 끝판왕 소환 대기 (ms 남음) */
-  private finalPending?: { inMs: number };
+  private finalPending?: { inMs: number; damageMul: number };
 
   constructor(private ctx: MonsterContext) {
     this.bossWorld = { isSolidTile: ctx.world.isSolidTile, forEachObstacleNear: () => {} };
@@ -373,8 +374,20 @@ export class MonsterSystem {
   }
 
   /** 제단에서 끝판왕 소환 (summonDelayMs 뒤 등장) */
-  summonFinal() {
-    this.finalPending = { inMs: FINAL.summonDelayMs };
+  summonFinal(damageMul = 1, replaceBoss = false) {
+    this.finalPending = { inMs: FINAL.summonDelayMs, damageMul };
+    // 14단계: 15일차 밤 끝판왕은 그날 밤 일반 보스 대신 (일반 몬스터는 그대로)
+    if (replaceBoss) this.bossPending = undefined;
+  }
+
+  /** 디버그: 살아 있는 보스들의 몸통 피해 · 패턴 피해 */
+  bossDamageInfo() {
+    const out: { kind: string; damage: number; patterns: number[] }[] = [];
+    this.monsters.forEach((m) => {
+      if (!m.boss) return;
+      out.push({ kind: m.kind, damage: m.def.damage, patterns: m.boss.patterns.map((p) => (p as { damage?: number; dps?: number }).damage ?? (p as { dps?: number }).dps ?? 0) });
+    });
+    return out;
   }
 
   get finalSummoning() {
@@ -609,12 +622,21 @@ export class MonsterSystem {
     if (this.finalPending) {
       this.finalPending.inMs -= dtMs;
       if (this.finalPending.inMs <= 0) {
+        const pending = this.finalPending;
         this.finalPending = undefined;
         const kind: BossKind = "overlord";
         const id = this.spawn({ kind, hp: this.guardianHp(kind) }, { x: ALTAR.x, y: ALTAR.y + 40 });
         const m = this.monsters.get(id)!;
         m.persistent = true;
         m.def = { ...m.def }; // 페이즈마다 속도가 바뀜 (공용 표를 건드리지 않게)
+        // 14단계: 15일차에 저절로 온 끝판왕은 피해량 배율 (몸통 공격 + 모든 패턴·페이즈)
+        const mul = pending.damageMul;
+        if (mul !== 1 && m.boss) {
+          m.def.damage = Math.round(m.def.damage * mul);
+          m.def.buildingDamage = Math.round(m.def.buildingDamage * mul);
+          m.boss.def = scaleBossDamage(m.boss.def, mul);
+          m.boss.patterns = m.boss.def.patterns;
+        }
         const e: BossSpawnEvent = { id, kind };
         this.ctx.broadcast("bossSpawn", e);
       }

@@ -441,3 +441,17 @@ export function bossFor(day: number): BossKind | null {
 export function isBossKind(kind: string): kind is BossKind {
   return kind in BOSSES;
 }
+
+/** 14단계: 보스 패턴 표의 피해 값(damage·buildingDamage·dps)만 배율을 곱한 복사본 (15일차 끝판왕 3배) */
+export function scaleBossDamage(def: BossDef, mul: number): BossDef {
+  const scale = <T extends object>(p: T): T => {
+    const out = { ...p } as Record<string, unknown>;
+    for (const k of ["damage", "buildingDamage", "dps"]) if (typeof out[k] === "number") out[k] = Math.round((out[k] as number) * mul);
+    return out as T;
+  };
+  return {
+    ...def,
+    patterns: def.patterns.map(scale),
+    phases: def.phases?.map((ph) => ({ ...ph, patterns: ph.patterns.map(scale) })),
+  };
+}

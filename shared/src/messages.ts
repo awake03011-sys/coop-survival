@@ -233,6 +233,15 @@ export interface BossPhaseEvent {
 export interface FinalSummonEvent {
   by: string;
   inMs: number;
+  /** 14단계: 15일차 밤에 저절로 (피해량 3배) */
+  auto?: boolean;
+}
+/** 14단계: 판 안 레벨업 */
+export interface LevelUpEvent {
+  id: string;
+  lv: number;
+  x: number;
+  y: number;
 }
 /** 게임 클리어 */
 export interface GameClearEvent {

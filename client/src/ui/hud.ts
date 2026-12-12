@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import { daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
@@ -78,6 +78,8 @@ export function setupHud(room: Room) {
     setTimeout(() => {
       if (performance.now() - restartedAt < 1000) return;
       if (phase === "night") {
+        // 14단계: 15일차 밤 끝판왕 안내(finalSummon)를 덮지 않게
+        if (daysUntilFinal(state.day) === 0 && state.finalState > 0) return;
         // 날짜별 몹 조합: 오늘 밤 많이 나오는 몹
         const featured = String(state.featured ?? "").split(",").filter((k) => k in MONSTERS);
         const names = featured.map((k) => MONSTERS[k as MonsterKind].name).join(" · ");
@@ -102,6 +104,22 @@ export function setupHud(room: Room) {
     coresEl.hidden = !n;
     coresEl.textContent = `💠 ${n}/${FINAL.coresNeeded}`;
   });
+
+  // ── 14단계: 끝판왕까지 N일 (15일차 밤에 저절로) ──
+  const finalEl = $id("final-days");
+  const updateFinal = () => {
+    const left = daysUntilFinal(state.day);
+    finalEl.hidden = state.gameOver || state.victory;
+    finalEl.classList.toggle("today", left === 0 || state.finalState > 0);
+    if (state.finalState > 0) finalEl.textContent = "👑 끝판왕 등장!";
+    else if (left === 0) finalEl.textContent = state.phase === "night" ? "👑 끝판왕 등장!" : "👑 오늘 밤 끝판왕!";
+    else finalEl.textContent = `👑 끝판왕까지 ${left}일`;
+  };
+  $(state).listen("day", updateFinal);
+  $(state).listen("phase", updateFinal);
+  $(state).listen("finalState", updateFinal);
+  $(state).listen("gameOver", updateFinal);
+  $(state).listen("victory", updateFinal);
 
   // ── 무기 강화 단계 (대장간) ──
   const weaponEl = $id("weapon-level");
@@ -152,6 +170,23 @@ export function setupHud(room: Room) {
   $(state).players.onAdd((player: any, sessionId: string) => {
     if (sessionId !== room.sessionId) return;
     $(player).listen("maxHp", () => setHp(player.hp, player.maxHp));
+    // 14단계: 판 안 레벨 · 경험치 바
+    const updateLv = () => {
+      $id("lv-badge").textContent = `Lv ${player.lv}`;
+      const full = player.lv >= LEVEL.max;
+      $id("xp-fill").style.width = `${full ? 100 : Math.min(100, (player.xp / xpToNext(player.lv)) * 100)}%`;
+      $id("xp-fill").parentElement!.title = full ? "최고 레벨!" : `경험치 ${player.xp}/${xpToNext(player.lv)} · 하루 생존 · 몬스터 처치 · 채집 · 건설`;
+    };
+    $(player).listen("lv", (lv: number, prev: number | undefined) => {
+      updateLv();
+      if (prev !== undefined && lv > prev) {
+        const badge = $id("lv-badge");
+        badge.classList.remove("bump");
+        void badge.offsetWidth;
+        badge.classList.add("bump");
+      }
+    });
+    $(player).listen("xp", updateLv);
     $(player).listen("hp", (hp: number, prev: number | undefined) => {
       setHp(hp, player.maxHp);
       if (prev !== undefined && hp < prev) hurtFlash();
@@ -251,6 +286,19 @@ function hurtFlash() {
   el.classList.add("on");
   window.clearTimeout(hurtTimer);
   hurtTimer = window.setTimeout(() => el.classList.remove("on"), 120);
+}
+
+/** 14단계: 레벨업 귀여운 안내 (잠깐 떴다 사라짐) */
+let levelUpTimer: number | undefined;
+export function showLevelUp(lv: number, bonus: string) {
+  const el = $id("levelup-pop");
+  $id("levelup-text").textContent = `레벨 업! Lv ${lv}`;
+  $id("levelup-sub").textContent = bonus ? `${bonus} · 능력 하나 고르기` : "능력 하나 고르기";
+  el.hidden = true;
+  void el.offsetWidth; // 연달아 올라도 애니메이션 처음부터
+  el.hidden = false;
+  window.clearTimeout(levelUpTimer);
+  levelUpTimer = window.setTimeout(() => (el.hidden = true), 2300);
 }
 
 /** 화면 가운데 큰 안내 (보스 등장 등) */

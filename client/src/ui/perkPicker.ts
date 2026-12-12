@@ -20,7 +20,7 @@ export function pickPerkByIndex(i: number) {
 }
 
 /**
- * 하루 생존 보상: 아침마다 능력 3개 중 1개 고르기.
+ * 14단계: 레벨업할 때마다(+ 보스·수호자 처치 보너스) 능력 3개 중 1개 고르기.
  * - 서버가 Player.perkOptions 에 선택지를 넣어 주면 창이 뜬다
  * - "나중에" 로 접어 두고 싸우다가 버튼으로 다시 열 수 있다 (폰에서 조이스틱을 가리지 않게)
  * - 고른 능력은 HP 줄 아래 아이콘으로 (같은 능력은 ×2 처럼 중첩 표시)
@@ -54,9 +54,8 @@ export function setupPerkPicker(room: Room) {
     reopen.hidden = !(has && collapsed);
     reopen.textContent = `🎁 능력 선택${player.perkPending > 0 ? ` (${player.perkPending + 1})` : ""}`;
     if (!has) return;
-    // 아침이면 생존 보상, 밤에 생겼으면 보스 처치 보상
-    const s = room.state;
-    const head = s.phase === "night" ? "👑 보스 처치 보상" : `☀️ ${s.day}일차 아침 · 생존 보상`;
+    // 레벨업 보상 (보스·수호자 처치 보너스도 같은 창)
+    const head = `⭐ Lv ${player.lv} · 능력 고르기`;
     title.textContent = `${head}${player.perkPending > 0 ? ` (남은 선택 ${player.perkPending + 1})` : ""}`;
 
     const stacks: number[] = Array.from(player.perks ?? []);
@@ -120,6 +119,7 @@ export function setupPerkPicker(room: Room) {
     $(player).perkOptions.onRemove(r);
     $(player).perkOptions.onChange(r);
     $(player).listen("perkPending", r);
+    $(player).listen("lv", r);
     const rr = () => renderRow(player);
     $(player).perks.onAdd(rr);
     $(player).perks.onChange(rr);
