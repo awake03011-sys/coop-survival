@@ -14,6 +14,8 @@
         <span>방 코드 <b id="room-code">----</b></span>
         <span id="player-count">1/4</span>
         <span id="diff-badge" title="난이도 (방 만들 때 정함)"></span>
+        <span id="village-badge" hidden title="우리 마을 (마을 가운데 표지판을 누르면 이름을 바꿀 수 있어요)"></span>
+        <span id="region-badge" hidden title="지금 있는 지역 (마을에서 11시 방향으로 멀어질수록 위험)"></span>
         <button id="copy-link" type="button">초대 링크 복사</button>
       </div>
       <div class="hud-row phase">
@@ -173,11 +175,17 @@
         <p id="title-invite" hidden></p>
         <label class="title-label" for="title-name">닉네임</label>
         <input id="title-name" type="text" autocomplete="nickname" enterkeyhint="go" spellcheck="false" />
+        <div id="title-mode" class="title-mode" role="radiogroup" aria-label="게임 모드"></div>
+        <p id="title-mode-note" class="title-diff-note"></p>
         <div id="title-diff" class="title-diff" role="radiogroup" aria-label="난이도"></div>
         <p id="title-diff-note" class="title-diff-note"></p>
+        <div id="title-village-row" hidden>
+          <label class="title-label" for="title-village">마을 이름</label>
+          <input id="title-village" type="text" maxlength="24" placeholder="우리 마을" autocomplete="off" spellcheck="false" enterkeyhint="go" />
+        </div>
         <button id="title-create" class="title-btn primary" type="button">🏕️ 방 만들기</button>
         <div id="title-saves" hidden>
-          <p class="title-label">💾 이어하기 <small id="title-saves-note"></small></p>
+          <p class="title-label"><span id="title-saves-label">💾 이어하기</span> <small id="title-saves-note"></small></p>
           <div id="title-save-list"></div>
         </div>
         <div class="title-join-row">
@@ -191,6 +199,18 @@
           <button class="title-btn ghost" type="button" data-open-settings>⚙️ 설정</button>
         </div>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
+      </div>
+    </div>
+
+    <div id="village-modal" class="modal" hidden>
+      <div class="modal-card village-card">
+        <h2>🪧 마을 표지판</h2>
+        <p class="rebirth-note">마을 이름을 바꿀 수 있어요 (모두에게 보여요)</p>
+        <input id="village-name-input" type="text" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done" />
+        <div class="modal-actions">
+          <button id="village-cancel" class="title-btn" type="button">취소</button>
+          <button id="village-save" class="title-btn primary" type="button">바꾸기</button>
+        </div>
       </div>
     </div>
 

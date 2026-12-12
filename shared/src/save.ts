@@ -5,6 +5,10 @@ export const SAVE_VERSION = 1;
 
 /** 이어하기 목록에 보이는 요약 */
 export interface SaveMeta {
+  /** 16단계: 모험 모드 세계면 "adventure" (없으면 생존) */
+  mode?: string;
+  /** 16단계: 마을 이름 (모험 모드) */
+  villageName?: string;
   /** 15단계: 난이도 */
   difficulty?: string;
   code: string;
@@ -81,6 +85,26 @@ export interface SaveData {
   players: SavedPlayer[];
   /** 15단계: 난이도 (옛 저장에는 없음 → 보통) */
   difficulty?: string;
+  /** 16단계: 모험 모드 세계 (생존 모드 판이면 없음) */
+  adventure?: SavedAdventure;
+}
+
+/**
+ * 16단계: 모험 모드 세계. 자원은 씨앗으로 다시 만들 수 있어서 바뀐 것만 저장한다.
+ * 몇 주 동안 이어서 하도록 저장소(Upstash)에 압축해서 둔다 (SaveStore).
+ */
+export interface SavedAdventure {
+  seed: number;
+  mapTiles: number;
+  villageName: string;
+  /** 탐험 안개 비트 (base64, 1 = 가 본 곳) */
+  fog: string;
+  /** 캐서 없어진 자원: [id, 다시 자라기까지 남은 ms] */
+  dead: [string, number][];
+  /** 건물을 지어서 영영 없어진 자원 id */
+  gone: string[];
+  /** 지금까지 흐른 게임 시간 (ms) */
+  playMs: number;
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

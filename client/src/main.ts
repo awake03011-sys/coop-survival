@@ -9,6 +9,8 @@ import { music } from "./audio/music";
 import { sfx } from "./audio/sfx";
 import { getNickname, getPlayerId } from "./settings";
 import { setupSaveUi } from "./ui/saveGame";
+import { rememberSave } from "./progress/savedGames";
+import { fogStore, setupFog } from "./adventure/fogStore";
 import { lastClass, setupClassPicker } from "./ui/classPicker";
 import { setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
@@ -72,7 +74,10 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   // 15단계: 난이도 (?diff=easy 로도 — 자동 테스트용)
   const qd = params.get("diff");
   const difficulty = choice.mode === "create" ? (isGameDifficulty(qd) ? qd : choice.difficulty ?? lastDifficulty()) : "normal";
-  const room = await client.create("game", { ...options, difficulty });
+  // 16단계: 게임 모드 (?adv=1 로도 — 자동 테스트용) · 마을 이름
+  const gameMode = params.has("adv") ? "adventure" : choice.mode === "create" ? choice.gameMode ?? "survival" : "survival";
+  const villageName = params.get("village") ?? (choice.mode === "create" ? choice.villageName : undefined);
+  const room = await client.create("game", { ...options, difficulty, mode: gameMode, villageName });
   // 주소창을 ?room=CODE 로 바꿔서 그대로 공유할 수 있게
   params.set("room", room.roomId);
   params.delete("quick");
@@ -108,6 +113,8 @@ async function start() {
     overlayAction.hidden = true;
     try {
       room = await connect(progression, choice);
+      // 16단계 모험 모드: 접속하자마자 오는 탐험 안개를 놓치지 않게 바로 받을 준비
+      setupFog(room);
     } catch (err) {
       error = err instanceof Error ? err.message : "서버에 접속할 수 없어요.";
       choice = undefined;
@@ -120,6 +127,11 @@ async function start() {
   }
 
   overlay.hidden = true;
+  // 16단계 모험 모드: 생존 모드 전용 표시(끝판왕까지 N일 · 핵 · 준비 투표)를 숨기고, 세계를 이어하기 목록에 바로 기억
+  if (room.state.mode === "adventure") {
+    document.body.classList.add("adventure");
+    rememberSave({ code: room.roomId, day: room.state.day, savedAt: Date.now(), players: [getNickname()], cores: 0, mode: "adventure", villageName: room.state.villageName });
+  }
   setupHud(room);
   setupRebirth(room, progression);
   setupClassPicker(room);
@@ -148,7 +160,7 @@ async function start() {
 
   // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
   if (new URLSearchParams(window.location.search).has("debug")) {
-    Object.assign(window, { __game: { room, game, progression, audio, music, sfx } });
+    Object.assign(window, { __game: { room, game, progression, audio, music, sfx, fog: fogStore } });
   }
 }
 

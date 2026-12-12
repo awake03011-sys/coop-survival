@@ -1,0 +1,300 @@
+import Phaser from "phaser";
+import { Room } from "colyseus.js";
+import {
+  ADV,
+  advGeometry,
+  AdvGeometry,
+  dangerAt,
+  hash3,
+  inBuildZone,
+  RegionDef,
+  REGIONS,
+  regionFor,
+  sanitizeVillageName,
+  signTile,
+  TILE_SIZE,
+} from "../../../shared/src/constants";
+import { GRASS_VARIANTS } from "../assets";
+import { showAnnounce, showToast } from "../ui/hud";
+import { fogStore } from "./fogStore";
+
+const $id = (id: string) => document.getElementById(id)!;
+
+/** 땅 색: 지역 색을 흰색과 섞어서 풀 타일에 곱함 (너무 어둡지 않게) */
+function mix(a: number, b: number, t: number) {
+  const r = ((a >> 16) & 255) + ((((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+  const g = ((a >> 8) & 255) + ((((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+  const bl = (a & 255) + (((b & 255) - (a & 255)) * t);
+  return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(bl);
+}
+
+/** 위험도 → 땅 색 (지역 경계는 부드럽게 섞음) */
+export function groundColor(danger: number): number {
+  let i = 0;
+  for (let k = 0; k < REGIONS.length; k++) if (danger >= REGIONS[k].from) i = k;
+  const cur = REGIONS[i];
+  const next = REGIONS[i + 1];
+  if (!next) return cur.ground;
+  const span = next.from - cur.from;
+  const t = (danger - cur.from) / span;
+  // 구간의 마지막 30% 에서 다음 지역 색으로 넘어감
+  return t < 0.7 ? cur.ground : mix(cur.ground, next.ground, (t - 0.7) / 0.3);
+}
+
+/**
+ * 16단계 모험 모드 화면:
+ * - 청크 땅: 카메라 근처 청크만 타일맵을 만들고, 멀어지면 지움 (아주 넓은 맵도 메모리 일정)
+ * - 탐험 안개: 카메라 둘레만 작은 텍스처로 (칸 하나 = 1픽셀, 부드럽게 늘려서 가장자리가 흐릿)
+ * - 마을 표지판: 누르면 마을 이름 바꾸기
+ * - 건설 구역 테두리 (건설 모드), 지역 이름 배지
+ */
+export class AdventureView {
+  readonly geo: AdvGeometry;
+  private chunks = new Map<number, Phaser.Tilemaps.Tilemap>();
+  private chunkPx = ADV.chunkTiles * TILE_SIZE;
+  private fogTex?: Phaser.Textures.CanvasTexture;
+  private fogImg?: Phaser.GameObjects.Image;
+  private fogKey = "";
+  private fogVersion = -1;
+  private sign: Phaser.GameObjects.Image;
+  private signName: Phaser.GameObjects.Text;
+  private signHint: Phaser.GameObjects.Text;
+  private zone: Phaser.GameObjects.Graphics;
+  private region?: RegionDef;
+  private regionCheckAt = 0;
+
+  constructor(private scene: Phaser.Scene, private room: Room) {
+    const s = room.state;
+    this.geo = advGeometry(Math.round(s.mapWidth / TILE_SIZE));
+
+    // 마을 표지판 (가운데 칸)
+    makeSignTexture(scene);
+    const st = signTile(this.geo);
+    const sx = (st.tx + 0.5) * TILE_SIZE;
+    const sy = (st.ty + 0.5) * TILE_SIZE;
+    this.sign = scene.add.image(sx, sy + 6, "village_sign").setOrigin(0.5, 1).setDepth(sy + 6).setInteractive({ useHandCursor: true });
+    this.sign.on("pointerdown", (_p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
+      ev.stopPropagation();
+      this.openRename();
+    });
+    this.signName = scene.add
+      .text(sx, sy - 44, "", { fontSize: "15px", fontStyle: "bold", color: "#fff6dc", stroke: "#4a2d10", strokeThickness: 4 })
+      .setOrigin(0.5, 1)
+      .setDepth(961);
+    this.signHint = scene.add
+      .text(sx, sy - 64, "눌러서 이름 바꾸기", { fontSize: "11px", color: "#ffe9a8", stroke: "#000", strokeThickness: 3 })
+      .setOrigin(0.5, 1)
+      .setDepth(961)
+      .setVisible(false);
+    this.setVillageName(s.villageName);
+
+    // 건설 구역 (건설 모드에서만 보임)
+    this.zone = scene.add.graphics().setDepth(3).setVisible(false);
+    this.zone.lineStyle(3, 0xffe9a8, 0.55);
+    this.zone.strokeCircle(this.geo.villageX, this.geo.villageY, ADV.buildRadiusTiles * TILE_SIZE);
+    this.zone.fillStyle(0xffe9a8, 0.05);
+    this.zone.fillCircle(this.geo.villageX, this.geo.villageY, ADV.buildRadiusTiles * TILE_SIZE);
+
+    $id("ghost-banner").textContent = "💫 쓰러졌어요! 잠시 뒤 마을에서 부활해요 (침대가 있으면 침대에서)";
+    room.onMessage("advDown", (e: { inMs: number }) => showToast(`💫 쓰러졌어요… ${Math.round(e.inMs / 1000)}초 뒤 마을에서 부활해요`, 3000));
+    room.onMessage("advRevived", (e: { bed: boolean }) => showToast(e.bed ? "🛏️ 침대에서 부활했어요" : "🏡 마을에서 부활했어요", 2400));
+    this.setupRenameModal();
+  }
+
+  setVillageName(name: string) {
+    const n = name || ADV.defaultVillageName;
+    this.signName.setText(`🏡 ${n}`);
+    const badge = $id("village-badge");
+    badge.hidden = false;
+    badge.textContent = `🏡 ${n}`;
+  }
+
+  /** 마을 이름 바꾸기 창 */
+  private setupRenameModal() {
+    const modal = $id("village-modal");
+    const input = $id("village-name-input") as HTMLInputElement;
+    const close = () => (modal.hidden = true);
+    const save = () => {
+      const name = sanitizeVillageName(input.value);
+      if (!name) {
+        input.focus();
+        return;
+      }
+      this.room.send("renameVillage", { name });
+      close();
+    };
+    $id("village-cancel").onclick = close;
+    $id("village-save").onclick = save;
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) save();
+      if (e.key === "Escape") close();
+      e.stopPropagation();
+    };
+    modal.onpointerdown = (e) => {
+      if (e.target === modal) close();
+    };
+  }
+
+  openRename() {
+    const modal = $id("village-modal");
+    const input = $id("village-name-input") as HTMLInputElement;
+    input.maxLength = ADV.villageNameMax * 2;
+    input.value = this.room.state.villageName || ADV.defaultVillageName;
+    modal.hidden = false;
+    window.setTimeout(() => input.select(), 30);
+  }
+
+  /** 지을 수 있는 칸인지 (서버와 같은 규칙) */
+  zoneCheck(tx: number, ty: number): string | null {
+    const s = signTile(this.geo);
+    if (tx === s.tx && ty === s.ty) return "마을 표지판 자리예요";
+    if (!inBuildZone(this.geo, tx, ty)) return "마을 건설 구역 밖이에요";
+    return null;
+  }
+
+  update(time: number, cam: Phaser.Cameras.Scene2D.Camera, me: { x: number; y: number } | undefined, buildMode: boolean) {
+    this.updateChunks(cam.worldView);
+    this.updateFog(cam.worldView);
+    this.zone.setVisible(buildMode);
+    if (me) {
+      this.signHint.setVisible(Math.hypot(me.x - this.geo.villageX, me.y - this.geo.villageY) < 220);
+      if (time >= this.regionCheckAt) {
+        this.regionCheckAt = time + 500;
+        this.updateRegion(me);
+      }
+    }
+  }
+
+  private updateRegion(me: { x: number; y: number }) {
+    const reg = regionFor(dangerAt(this.geo, me.x, me.y));
+    if (reg === this.region) return;
+    const first = !this.region;
+    this.region = reg;
+    const badge = $id("region-badge");
+    badge.hidden = false;
+    badge.textContent = `${reg.icon} ${reg.name}`;
+    if (reg.stars > 0) {
+      const st = document.createElement("span");
+      st.className = "stars";
+      st.textContent = "★".repeat(reg.stars);
+      badge.append(st);
+    }
+    if (!first) showAnnounce(`${reg.icon} ${reg.name}`, reg.stars === 0 ? "마을 근처예요 · 몬스터가 아주 약해요" : `위험도 ${"★".repeat(reg.stars)} · 멀어질수록 강한 몬스터`);
+  }
+
+  // ───────────────────────── 청크 땅 ─────────────────────────
+
+  private updateChunks(view: Phaser.Geom.Rectangle) {
+    const c = this.chunkPx;
+    const n = Math.ceil(this.geo.mapTiles / ADV.chunkTiles);
+    const cx0 = Math.max(0, Math.floor((view.x - 64) / c));
+    const cy0 = Math.max(0, Math.floor((view.y - 64) / c));
+    const cx1 = Math.min(n - 1, Math.floor((view.right + 64) / c));
+    const cy1 = Math.min(n - 1, Math.floor((view.bottom + 64) / c));
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const key = cy * n + cx;
+      if (!this.chunks.has(key)) this.chunks.set(key, this.makeChunk(cx, cy));
+    }
+    // 화면에서 한 청크 넘게 벗어난 것은 지움
+    for (const [key, map] of this.chunks) {
+      const cx = key % n;
+      const cy = Math.floor(key / n);
+      if (cx < cx0 - 1 || cx > cx1 + 1 || cy < cy0 - 1 || cy > cy1 + 1) {
+        map.destroy();
+        this.chunks.delete(key);
+      }
+    }
+  }
+
+  get chunkCount() {
+    return this.chunks.size;
+  }
+
+  private makeChunk(cx: number, cy: number) {
+    const T = ADV.chunkTiles;
+    const data: number[][] = [];
+    for (let r = 0; r < T; r++) {
+      const row: number[] = [];
+      for (let col = 0; col < T; col++) {
+        const roll = hash3(7, cx * T + col, cy * T + r) / 4294967296;
+        row.push(roll < 0.6 ? 0 : roll < 0.8 ? 1 : roll < 0.95 ? 2 : Math.min(3, GRASS_VARIANTS - 1));
+      }
+      data.push(row);
+    }
+    const map = this.scene.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
+    const tileset = map.addTilesetImage("grass", "grass", TILE_SIZE, TILE_SIZE, 0, 0)!;
+    const layer = map.createLayer(0, tileset, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(0);
+    layer.forEachTile((t: Phaser.Tilemaps.Tile) => {
+      const x = (cx * T + t.x + 0.5) * TILE_SIZE;
+      const y = (cy * T + t.y + 0.5) * TILE_SIZE;
+      t.tint = mix(0xffffff, groundColor(dangerAt(this.geo, x, y)), 0.55);
+    });
+    return map;
+  }
+
+  // ───────────────────────── 탐험 안개 ─────────────────────────
+
+  private updateFog(view: Phaser.Geom.Rectangle) {
+    if (!fogStore.bits) return;
+    const cell = fogStore.cellPx;
+    const cols = Math.ceil(view.width / cell) + 4;
+    const rows = Math.ceil(view.height / cell) + 4;
+    const c0 = Math.floor(view.x / cell) - 2;
+    const r0 = Math.floor(view.y / cell) - 2;
+    const key = `${cols}x${rows}@${c0},${r0}`;
+    if (key === this.fogKey && fogStore.version === this.fogVersion) return;
+    // 창 크기(줌)가 바뀌면 텍스처를 다시 만듦
+    if (!this.fogTex || this.fogTex.width !== cols || this.fogTex.height !== rows) {
+      this.fogImg?.destroy();
+      if (this.scene.textures.exists("adv_fog")) this.scene.textures.remove("adv_fog");
+      this.fogTex = this.scene.textures.createCanvas("adv_fog", cols, rows)!;
+      this.fogTex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      this.fogImg = this.scene.add.image(0, 0, "adv_fog").setOrigin(0).setDepth(895);
+    }
+    this.fogKey = key;
+    this.fogVersion = fogStore.version;
+    const ctx = this.fogTex.getContext();
+    const img = ctx.createImageData(cols, rows);
+    const d = img.data;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (fogStore.seen(c0 + c, r0 + r)) continue;
+        const i = (r * cols + c) * 4;
+        d[i] = 14;
+        d[i + 1] = 18;
+        d[i + 2] = 34;
+        d[i + 3] = 238;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    this.fogTex.refresh();
+    // 칸 가운데에 픽셀 중심이 오도록 반 칸 밀어서 늘림
+    this.fogImg!.setPosition(c0 * cell, r0 * cell).setDisplaySize(cols * cell, rows * cell);
+  }
+}
+
+/** 나무 표지판 그림 (코드로 그림) */
+function makeSignTexture(scene: Phaser.Scene) {
+  if (scene.textures.exists("village_sign")) return;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  // 기둥
+  g.fillStyle(0x6b4423, 1);
+  g.fillRect(19, 22, 6, 26);
+  g.fillStyle(0x4a2d10, 1);
+  g.fillRect(19, 22, 2, 26);
+  // 판
+  g.fillStyle(0x4a2d10, 1);
+  g.fillRoundedRect(2, 2, 40, 24, 5);
+  g.fillStyle(0xc8925a, 1);
+  g.fillRoundedRect(4, 4, 36, 20, 4);
+  g.fillStyle(0xe0b07a, 1);
+  g.fillRect(8, 9, 28, 3);
+  g.fillRect(8, 15, 20, 3);
+  // 꽃 장식
+  g.fillStyle(0xff8ab8, 1);
+  g.fillCircle(10, 46, 3);
+  g.fillStyle(0xfff08a, 1);
+  g.fillCircle(34, 46, 3);
+  g.generateTexture("village_sign", 44, 50);
+  g.destroy();
+}

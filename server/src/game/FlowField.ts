@@ -1,6 +1,5 @@
 import { MAP_TILES, TILE_SIZE } from "../../../shared/src/constants";
 
-const N = MAP_TILES * MAP_TILES;
 const DIAG = Math.SQRT2;
 /** 건물 칸을 지나가는 비용 = 기본 + 체력 비례 → 돌아갈 길이 너무 멀면 벽을 부수고 지나간다 */
 const BUILDING_BASE_COST = 6;
@@ -21,53 +20,81 @@ const NEIGHBORS: [number, number, number][] = [
  * 플로우 필드 길찾기.
  * 살아있는 모든 플레이어 칸에서 출발하는 다익스트라를 한 번 돌려 "각 칸에서 가장 가까운 플레이어까지 거리"를 구한다.
  * 몬스터는 주변 8칸 중 거리가 가장 작은 칸으로 가기만 하면 되므로, 몬스터가 아무리 많아도 길찾기 비용은 한 번뿐이다.
+ *
+ * 16단계: 맵 크기를 인스턴스마다 (모험 모드는 아주 큼). maxCost 를 주면 플레이어 둘레 그 거리까지만 계산하고,
+ * 바뀐 칸만 되돌려서 계산 비용이 맵 크기와 상관없이 일정하다 (그 밖의 몬스터는 플레이어 쪽으로 곧장).
  */
 export class FlowField {
-  readonly dist = new Float32Array(N);
-  readonly cells = new Uint8Array(N);
-  private buildingCost = new Float32Array(N);
-  private heap = new MinHeap(N * 4);
+  readonly dist: Float32Array;
+  readonly cells: Uint8Array;
+  private buildingCost: Float32Array;
+  private heap: MinHeap;
+  /** 지난번에 표시한 칸 (다음에 이것만 지움) */
+  private marked: number[] = [];
+  /** 지난번 계산에서 거리를 쓴 칸 */
+  private touched: number[] = [];
 
-  static index(tx: number, ty: number) {
-    return ty * MAP_TILES + tx;
+  constructor(readonly W = MAP_TILES, private maxCost = Infinity) {
+    const n = W * W;
+    this.dist = new Float32Array(n).fill(Infinity);
+    this.cells = new Uint8Array(n);
+    this.buildingCost = new Float32Array(n);
+    this.heap = new MinHeap(Math.min(n * 4, 1 << 16));
   }
 
-  static inBounds(tx: number, ty: number) {
-    return tx >= 0 && ty >= 0 && tx < MAP_TILES && ty < MAP_TILES;
+  index(tx: number, ty: number) {
+    return ty * this.W + tx;
+  }
+
+  inBounds(tx: number, ty: number) {
+    return tx >= 0 && ty >= 0 && tx < this.W && ty < this.W;
   }
 
   /** 맵 상태로 칸 정보 갱신 */
   setCells(blocked: Iterable<number>, buildings: Iterable<{ tx: number; ty: number; hp: number }>) {
-    this.cells.fill(CellType.Free);
-    this.buildingCost.fill(0);
-    for (const i of blocked) this.cells[i] = CellType.Blocked;
+    for (const i of this.marked) {
+      this.cells[i] = CellType.Free;
+      this.buildingCost[i] = 0;
+    }
+    this.marked.length = 0;
+    for (const i of blocked) {
+      if (i < 0 || i >= this.cells.length) continue;
+      this.cells[i] = CellType.Blocked;
+      this.marked.push(i);
+    }
     for (const b of buildings) {
-      const i = FlowField.index(b.tx, b.ty);
+      if (!this.inBounds(b.tx, b.ty)) continue;
+      const i = this.index(b.tx, b.ty);
       this.cells[i] = CellType.Building;
       this.buildingCost[i] = BUILDING_BASE_COST + b.hp * BUILDING_HP_COST;
+      this.marked.push(i);
     }
   }
 
   compute(targets: Iterable<{ x: number; y: number }>) {
-    const { dist, cells, heap } = this;
-    dist.fill(Infinity);
+    const { dist, cells, heap, touched } = this;
+    for (const i of touched) dist[i] = Infinity;
+    touched.length = 0;
     heap.clear();
+    const maxCost = this.maxCost;
 
     for (const t of targets) {
       const tx = Math.floor(t.x / TILE_SIZE);
       const ty = Math.floor(t.y / TILE_SIZE);
-      if (!FlowField.inBounds(tx, ty)) continue;
-      const i = FlowField.index(tx, ty);
+      if (!this.inBounds(tx, ty)) continue;
+      const i = this.index(tx, ty);
+      if (dist[i] === Infinity) touched.push(i);
       dist[i] = 0;
       heap.push(i, 0);
     }
 
-    const W = MAP_TILES;
+    const W = this.W;
     const cost = this.buildingCost;
     while (heap.size > 0) {
       const d = heap.topPriority();
       const i = heap.pop();
       if (d > dist[i]) continue;
+      if (d > maxCost) continue; // 16단계: 플레이어 둘레까지만
       const x = i % W;
       const y = (i - x) / W;
       const left = x > 0;
@@ -91,6 +118,7 @@ export class FlowField {
       if (cells[ni] === CellType.Blocked) return;
       const nd = base + cost[ni];
       if (nd < dist[ni]) {
+        if (dist[ni] === Infinity) touched.push(ni);
         dist[ni] = nd;
         heap.push(ni, nd);
       }
@@ -103,18 +131,18 @@ export class FlowField {
    */
   nextStep(tx: number, ty: number): { tx: number; ty: number; building: boolean } | null {
     let best: { tx: number; ty: number; building: boolean } | null = null;
-    let bestD = FlowField.inBounds(tx, ty) ? this.dist[FlowField.index(tx, ty)] : Infinity;
+    let bestD = this.inBounds(tx, ty) ? this.dist[this.index(tx, ty)] : Infinity;
 
     for (const [dx, dy] of NEIGHBORS) {
       const nx = tx + dx;
       const ny = ty + dy;
-      if (!FlowField.inBounds(nx, ny)) continue;
-      const ni = FlowField.index(nx, ny);
+      if (!this.inBounds(nx, ny)) continue;
+      const ni = this.index(nx, ny);
       if (this.cells[ni] === CellType.Blocked) continue;
       if (dx !== 0 && dy !== 0) {
-        if (!FlowField.inBounds(tx + dx, ty) || !FlowField.inBounds(tx, ty + dy)) continue;
-        if (this.cells[FlowField.index(tx + dx, ty)] !== CellType.Free) continue;
-        if (this.cells[FlowField.index(tx, ty + dy)] !== CellType.Free) continue;
+        if (!this.inBounds(tx + dx, ty) || !this.inBounds(tx, ty + dy)) continue;
+        if (this.cells[this.index(tx + dx, ty)] !== CellType.Free) continue;
+        if (this.cells[this.index(tx, ty + dy)] !== CellType.Free) continue;
       }
       const d = this.dist[ni];
       if (d < bestD) {

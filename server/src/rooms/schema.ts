@@ -75,9 +75,9 @@ export class Building extends Schema {
 
 export class Monster extends Schema {
   @type("string") kind = "zombie";
-  /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수) */
-  @type("int16") x = 0;
-  @type("int16") y = 0;
+  /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수). 16단계: 모험 맵(최대 65535px)을 위해 부호 없는 16비트 */
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
   @type("uint16") hp = 0;
   @type("uint16") maxHp = 0;
   /** 감속 함정에 걸려 느려진 상태 (파랗게 표시) */
@@ -100,15 +100,21 @@ export class Monster extends Schema {
 export class Pet extends Schema {
   @type("string") kind = "pet_jelly";
   @type("string") owner = "";
-  @type("int16") x = 0;
-  @type("int16") y = 0;
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
 }
 
 export class GameState extends Schema {
-  @type("uint16") mapWidth = 0;
+  /** 16단계: 게임 모드 (survival / adventure) — 방 만들 때 정함 */
+  @type("string") mode = "survival";
+  /** 16단계 모험 모드: 마을 이름 · 마을 가운데 (px, 표지판 자리) */
+  @type("string") villageName = "";
+  @type("uint32") villageX = 0;
+  @type("uint32") villageY = 0;
+  @type("uint32") mapWidth = 0;
   /** 15단계: 난이도 (easy / normal / hard) — 방 만들 때 정함 */
   @type("string") difficulty = "normal";
-  @type("uint16") mapHeight = 0;
+  @type("uint32") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;
   @type("uint32") stone = 0;

@@ -93,6 +93,8 @@ import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { getSettings } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
+import { AdventureView } from "../adventure/AdventureView";
+import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
 import { showAnnounce, showLevelUp, showToast, showCelebrate } from "../ui/hud";
@@ -180,6 +182,8 @@ export class GameScene extends Phaser.Scene {
   /** 자원 위치 색인 (넓은 맵에서 충돌 검사/건설 미리보기를 빠르게) */
   private resourceGrid = new SpatialGrid<{ x: number; y: number; r: number; kind: string; node: any }>(TILE_SIZE * 4);
   private minimap!: Minimap;
+  /** 16단계 모험 모드 화면 (생존 모드면 없음) */
+  private adv?: AdventureView;
   private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
   private effects!: Effects;
   private chat?: ReturnType<typeof setupChat>;
@@ -252,18 +256,23 @@ export class GameScene extends Phaser.Scene {
     const { mapWidth, mapHeight } = this.room.state;
 
     createTextures(this);
-    this.createMap(mapWidth, mapHeight);
+    this.world.mapPx = mapWidth;
+    // 16단계 모험 모드: 땅은 카메라 근처 청크만 (AdventureView), 제단·둥지 없음
+    if (this.room.state.mode === "adventure") {
+      this.add.rectangle(0, 0, mapWidth, mapHeight).setOrigin(0).setStrokeStyle(4, 0x2d5a27).setDepth(1);
+      this.adv = new AdventureView(this, this.room);
+    } else this.createMap(mapWidth, mapHeight);
     this.createBuildPreview();
     this.night = new NightOverlay(this);
     this.nightSky = new NightSky(this);
-    this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement);
+    this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement, this.adv ? { geo: this.adv.geo, fog: fogStore } : undefined);
     this.effects = new Effects(this);
     this.dmgNumbers = new DamageNumbers(this);
 
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
     this.cameras.main.setRoundPixels(true);
 
-    this.createLandmarks();
+    if (!this.adv) this.createLandmarks();
     this.setupInput();
     this.listenToState();
     this.listenToMessages();
@@ -320,6 +329,7 @@ export class GameScene extends Phaser.Scene {
     this.updateNestWarning();
     this.updateUpgradePanel();
     const me = this.localView?.container;
+    this.adv?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined, this.buildMode);
     this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
   }
 
@@ -683,6 +693,8 @@ export class GameScene extends Phaser.Scene {
 
   private listenToState() {
     const $ = getStateCallbacks(this.room);
+    // 16단계: 마을 이름이 바뀌면 표지판·배지도
+    if (this.adv) $(this.room.state).listen("villageName", (v: string) => this.adv?.setVillageName(v));
     const state = this.room.state;
 
     $(state).players.onAdd((player: any, sessionId: string) => {
@@ -1458,6 +1470,8 @@ export class GameScene extends Phaser.Scene {
       discountLevel: this.myLevels().discount,
       classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
+      mapTiles: Math.round(state.mapWidth / TILE_SIZE),
+      zoneCheck: this.adv ? (x, y) => this.adv!.zoneCheck(x, y) : undefined,
     });
   }
 
@@ -1621,7 +1635,7 @@ export class GameScene extends Phaser.Scene {
     const el = document.getElementById("nest-warning")!;
     let key = "";
     let text = "";
-    if (this.prediction && this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver) {
+    if (!this.adv && this.prediction && this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver) {
       const me = this.prediction.position;
       const down = this.room.state.guardiansDown ?? 0;
       NESTS.forEach((n, i) => {
@@ -1647,7 +1661,7 @@ export class GameScene extends Phaser.Scene {
   private updateAltarButton() {
     const s = this.room.state;
     let near = false;
-    if (this.prediction && this.canAct && s.finalState === 0) {
+    if (!this.adv && this.prediction && this.canAct && s.finalState === 0) {
       const me = this.prediction.position;
       near = Math.hypot(me.x - ALTAR.x, me.y - ALTAR.y) <= ALTAR.useRange;
     }

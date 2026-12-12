@@ -43,8 +43,9 @@ export class PetSystem {
     const pet = new Pet();
     pet.kind = kind;
     pet.owner = owner;
-    pet.x = Math.round(x);
-    pet.y = Math.round(y);
+    // 16단계: 좌표는 부호 없는 16비트 → 0 아래로 내려가지 않게
+    pet.x = Math.max(0, Math.round(x));
+    pet.y = Math.max(0, Math.round(y));
     this.ctx.state.pets.set(owner, pet);
     this.runtime.set(owner, { x, y, timer: 0, regenFrac: 0 });
   }
@@ -91,8 +92,8 @@ export class PetSystem {
         rt.x += (dx / d) * step;
         rt.y += (dy / d) * step;
       }
-      pet.x = Math.round(rt.x);
-      pet.y = Math.round(rt.y);
+      pet.x = Math.max(0, Math.round(rt.x));
+      pet.y = Math.max(0, Math.round(rt.y));
       if (p.dead) return; // 주인이 쓰러지면 능력 쉼
 
       rt.timer += dtMs;

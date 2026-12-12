@@ -1,5 +1,5 @@
 import { NAME_MAX_LENGTH, sanitizeName } from "../../../shared/src/names";
-import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, GameDifficulty, isGameDifficulty } from "../../../shared/src/constants";
+import { ADV, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, GAME_MODES, GameDifficulty, GameMode, isGameDifficulty, isGameMode, sanitizeVillageName } from "../../../shared/src/constants";
 import { audio } from "../audio/engine";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -8,7 +8,14 @@ import { fetchSaves, savedAgo } from "../progress/savedGames";
 
 const $id = (id: string) => document.getElementById(id)!;
 
-export type TitleChoice = { mode: "create"; difficulty?: GameDifficulty } | { mode: "join"; code: string };
+export type TitleChoice = { mode: "create"; difficulty?: GameDifficulty; gameMode?: GameMode; villageName?: string } | { mode: "join"; code: string };
+
+const MODE_KEY = "coop-survival.mode";
+/** 16단계: 지난번 고른 게임 모드 */
+export function lastGameMode(): GameMode {
+  const v = localStorage.getItem(MODE_KEY);
+  return isGameMode(v) ? v : "survival";
+}
 
 const DIFF_KEY = "coop-survival.difficulty";
 /** 15단계: 지난번 고른 난이도 (브라우저에 저장) */
@@ -70,7 +77,8 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
       screen.hidden = true;
       resolve(choice);
     };
-    const onCreate = () => done({ mode: "create", difficulty: diff });
+    const onCreate = () =>
+      done({ mode: "create", difficulty: diff, gameMode, villageName: sanitizeVillageName(villageInput.value) || ADV.defaultVillageName });
     const onJoin = () => {
       const code = normalizeRoomCode(codeInput.value);
       if (!code) {
@@ -86,6 +94,41 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
     };
     const onNameKey = (e: KeyboardEvent) => {
       if (e.key === "Enter" && !e.isComposing) (opts.inviteCode ? onJoin : onCreate)();
+    };
+    // 16단계: 게임 모드 (생존 / 모험). 모험 모드는 난이도 대신 마을 이름
+    let gameMode = lastGameMode();
+    const modeBox = $id("title-mode");
+    const villageRow = $id("title-village-row");
+    const villageInput = $id("title-village") as HTMLInputElement;
+    if (!villageInput.value) villageInput.value = ADV.defaultVillageName;
+    const renderMode = () => {
+      modeBox.innerHTML = "";
+      for (const id of ["survival", "adventure"] as GameMode[]) {
+        const m = GAME_MODES[id];
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "mode-btn";
+        b.dataset.mode = id;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(id === gameMode));
+        b.classList.toggle("on", id === gameMode);
+        b.textContent = `${m.icon} ${m.name}`;
+        b.addEventListener("click", () => {
+          gameMode = id;
+          localStorage.setItem(MODE_KEY, id);
+          sfx.click();
+          renderMode();
+          renderSaves();
+        });
+        modeBox.append(b);
+      }
+      const adv = gameMode === "adventure";
+      $id("title-mode-note").textContent = GAME_MODES[gameMode].description;
+      $id("title-diff").hidden = adv;
+      $id("title-diff-note").hidden = adv;
+      villageRow.hidden = !adv;
+      createBtn.textContent = adv ? "🗺️ 새 세계 만들기" : "🏕️ 방 만들기";
+      $id("title-saves-label").textContent = adv ? "🗺️ 내 세계 이어하기" : "💾 이어하기";
     };
     // 15단계: 난이도 (쉬움 / 보통 / 어려움) — 방 만들 때만
     let diff = lastDifficulty();
@@ -114,23 +157,25 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
       diffNote.textContent = GAME_DIFFICULTIES[diff].description;
     };
     renderDiff();
-    // 이어하기 목록 (브라우저가 기억하는 방 중 서버에 저장이 남아 있는 것)
+    // 이어하기 목록 (브라우저가 기억하는 방 중 서버에 저장이 남아 있는 것) — 16단계: 고른 모드의 것만
     const savesBox = $id("title-saves");
     const list = $id("title-save-list");
     const note = $id("title-saves-note");
-    void fetchSaves().then(({ saves, offline }) => {
+    let allSaves: Awaited<ReturnType<typeof fetchSaves>>["saves"] = [];
+    const renderSaves = () => {
+      const saves = allSaves.filter((m) => (m.mode === "adventure") === (gameMode === "adventure"));
       list.innerHTML = "";
       savesBox.hidden = saves.length === 0;
-      note.textContent = offline ? "(서버 확인 못 함)" : "";
       for (const m of saves) {
+        const adv = m.mode === "adventure";
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "title-btn save-item";
+        btn.className = `title-btn save-item${adv ? " adv" : ""}`;
         btn.dataset.code = m.code;
         const head = document.createElement("span");
         head.className = "save-head";
         const dm = m.difficulty && isGameDifficulty(m.difficulty) && m.difficulty !== "normal" ? ` · ${GAME_DIFFICULTIES[m.difficulty].icon}${GAME_DIFFICULTIES[m.difficulty].name}` : "";
-        head.textContent = `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}${dm}`;
+        head.textContent = adv ? `${m.villageName || ADV.defaultVillageName} · ${m.day}일째 · ${m.code}` : `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}${dm}`;
         const sub = document.createElement("small");
         sub.textContent = `${savedAgo(m.savedAt)} 저장 · ${m.players.join(", ")}`;
         btn.append(head, sub);
@@ -140,10 +185,19 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
         });
         list.append(btn);
       }
+    };
+    renderMode();
+    void fetchSaves().then(({ saves, offline }) => {
+      allSaves = saves;
+      note.textContent = offline ? "(서버 확인 못 함)" : "";
+      renderSaves();
     });
     createBtn.addEventListener("click", onCreate);
     joinBtn.addEventListener("click", onJoin);
     codeInput.addEventListener("keydown", onCodeKey);
     nameInput.addEventListener("keydown", onNameKey);
+    villageInput.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) onCreate();
+    };
   });
 }
