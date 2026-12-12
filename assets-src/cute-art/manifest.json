@@ -1,0 +1,209 @@
+{
+ "warrior": {
+  "group": "players",
+  "name": "전사 고슴도치",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "hunter": {
+  "group": "players",
+  "name": "사냥꾼 여우",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "builder": {
+  "group": "players",
+  "name": "건축가 비버",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "gatherer": {
+  "group": "players",
+  "name": "채집가 개구리",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "unicorn": {
+  "group": "players",
+  "name": "무지개 유니콘",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "zombie": {
+  "group": "monsters",
+  "name": "외짝 양말 유령",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "wolf": {
+  "group": "monsters",
+  "name": "도토리 도둑 다람쥐",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "skeleton": {
+  "group": "monsters",
+  "name": "새총 너구리",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "troll": {
+  "group": "monsters",
+  "name": "바위곰 (건물 부수기)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "bomb_bat": {
+  "group": "monsters",
+  "name": "풍선 박쥐 (펑!)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "mole": {
+  "group": "monsters",
+  "name": "고글 두더지",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "spider": {
+  "group": "monsters",
+  "name": "털실 거미",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "shield": {
+  "group": "monsters",
+  "name": "냄비뚜껑 감자기사",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "shaman": {
+  "group": "monsters",
+  "name": "잠꾸러기 버섯 (치유)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "slime": {
+  "group": "monsters",
+  "name": "심술 젤리 (분열)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "giant_bat": {
+  "group": "monsters",
+  "name": "솜털 박쥐",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "golem": {
+  "group": "bosses",
+  "name": "바위곰 대왕",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "lich": {
+  "group": "bosses",
+  "name": "마녀 고양이",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "fire_guardian": {
+  "group": "bosses",
+  "name": "화난 고추 (불)",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "frost_guardian": {
+  "group": "bosses",
+  "name": "눈사람 대장 (얼음)",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "venom_guardian": {
+  "group": "bosses",
+  "name": "독버섯 여왕 (독)",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "shadow_guardian": {
+  "group": "bosses",
+  "name": "밤 부엉이 (어둠)",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "overlord": {
+  "group": "bosses",
+  "name": "천둥 먹구름 왕 (끝판왕)",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ }
+}
