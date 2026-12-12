@@ -20,6 +20,7 @@
         <span id="phase-time">3:00</span>
         <span id="monster-count" hidden></span>
         <span id="weapon-level" hidden title="대장간 무기 강화 (팀 공용)"></span>
+        <span id="final-days" title="15일차 밤에 끝판왕(천둥 먹구름 왕)이 저절로 와요 — 피해량 3배! 핵 4개로 먼저 불러도 돼요"></span>
         <span id="cores" title="수호자의 핵: 네 모서리 수호자를 쓰러뜨려 모으면 제단에서 끝판왕 소환"></span>
         <button id="btn-ready-night" type="button" hidden title="모두 누르면 바로 밤이 시작돼요">🌙 준비 <b id="ready-count">0/1</b><span class="key">R</span></button>
       </div>
@@ -27,14 +28,18 @@
     </div>
 
     <div id="hp" hidden>
-      <span>❤️</span>
-      <div class="hp-bar"><div id="hp-fill"></div></div>
+      <b id="lv-badge" title="판 안 레벨 (판이 끝나면 처음부터) · 레벨업마다 능력 고르기">Lv 1</b>
+      <div class="bars">
+        <div class="hp-bar"><div id="hp-fill"></div></div>
+        <div class="xp-bar" title="경험치: 하루 생존 · 몬스터 처치 · 채집 · 건설"><div id="xp-fill"></div></div>
+      </div>
       <b id="hp-text">100</b>
       <button id="btn-rebirth" type="button" title="환생 (영구 능력치)">⭐ <b id="rebirth-points">0</b></button>
       <button id="btn-pause" class="icon-btn" type="button" title="일시정지 (Esc)" aria-label="일시정지">⏸️</button>
       <button id="btn-settings" class="icon-btn" type="button" title="설정" aria-label="설정" data-open-settings>⚙️</button>
     </div>
     <div id="perk-row" hidden></div>
+    <div id="levelup-pop" hidden><span class="lv-stars">✨⭐✨</span><b id="levelup-text">레벨 업!</b><span id="levelup-sub"></span></div>
 
     <div id="boss-bar" hidden>
       <div class="boss-head"><b id="boss-name">보스</b><span id="boss-hp"></span></div>
@@ -115,7 +120,7 @@
 
     <div id="perk-modal" hidden>
       <div class="perk-card-wrap">
-        <h2 id="perk-title">생존 보상</h2>
+        <h2 id="perk-title">레벨 업! 능력 고르기</h2>
         <p class="rebirth-note">이번 판 동안만 · 환생 능력치와 별개로 중첩 · 숫자키 1~3</p>
         <div id="perk-cards" class="perk-cards"></div>
         <button id="perk-later" type="button" class="title-btn ghost">나중에 고르기</button>

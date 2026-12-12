@@ -96,7 +96,16 @@ export const FINAL = {
   clearBonus: 80,
   /** 클리어 후 새 판까지 (ms) */
   restartMs: 60_000,
+  /** 14단계 15일 엔딩: 이 날 밤이 되면 끝판왕이 저절로 등장 (핵 4개로 먼저 부르는 방식도 그대로) */
+  autoDay: 15,
+  /** 저절로 등장한 끝판왕의 피해량 배율 (제단 소환은 1) */
+  autoDamageMul: 3,
 };
+
+/** 끝판왕까지 남은 날 (0 = 오늘 밤) */
+export function daysUntilFinal(day: number): number {
+  return Math.max(0, FINAL.autoDay - day);
+}
 
 /** 제단 칸인지 (건물 금지) */
 export function isAltarTile(tx: number, ty: number): boolean {

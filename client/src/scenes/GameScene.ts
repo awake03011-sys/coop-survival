@@ -37,6 +37,9 @@ import {
   Stock,
   TICK_MS,
   TILE_SIZE,
+  CLASS_LEVEL_BONUS,
+  personalCostMul,
+  type ClassId,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -57,6 +60,7 @@ import type {
   EliteKilledEvent,
   BossPhaseEvent,
   FinalSummonEvent,
+  LevelUpEvent,
   GameClearEvent,
   GuardianDefeatedEvent,
   HarvestEvent,
@@ -78,7 +82,7 @@ import { getSettings } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
-import { showAnnounce, showToast } from "../ui/hud";
+import { showAnnounce, showLevelUp, showToast } from "../ui/hud";
 import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
@@ -289,13 +293,19 @@ export class GameScene extends Phaser.Scene {
     this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
   }
 
+  /** 14단계: 내가 지을 때 건설 비용 배율 (직업 × 레벨업 보너스 × 능력) — 서버와 같은 계산 */
+  private myCostMul() {
+    const p = this.localPlayer;
+    return personalCostMul(classOf(p?.cls).buildCostMul, p?.cls ?? "warrior", p?.lv ?? 1, perkStats(p?.perks).buildCost);
+  }
+
   /** 건설 바 비용/잠금, 스킬 쿨타임, 회복식 버튼 */
   private updateControls() {
     const cls = classOf(this.localPlayer?.cls);
     this.controls.updateBuildInfo({
       stock: this.stock(),
       discountLevel: this.myLevels().discount,
-      classCostMul: cls.buildCostMul,
+      classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
@@ -1027,12 +1037,27 @@ export class GameScene extends Phaser.Scene {
       this.effects.burst(e.x, e.y, { texture: "spark", tint: ELEMENT_COLORS.chaos, count: 50, speed: [100, 320], lifespan: 1100, scale: [2, 0] });
       showAnnounce(`🔥 ${e.name}`, "끝판왕이 더 강해졌어요! 잠시 무적 — 패턴을 피하세요");
     });
+    // 14단계: 레벨업 — 모두에게 반짝이 고리, 내 레벨업이면 큰 귀여운 안내 + 소리
+    this.room.onMessage("levelUp", (e: LevelUpEvent) => {
+      const p = this.room.state.players.get(e.id);
+      const x = p?.x ?? e.x;
+      const y = p?.y ?? e.y;
+      this.effects.ring(x, y, 46, 0xffb3d9, 4);
+      this.effects.ring(x, y, 72, 0xc7a6ff, 3, 120);
+      this.effects.burst(x, y - 10, { texture: "spark", tint: [0xffd6f2, 0xc7a6ff, 0x8fd3ff, 0xfff2a8], count: 26, speed: [60, 190], lifespan: 900, scale: [1.5, 0] });
+      this.floatText(x, y - 46, `⭐ Lv ${e.lv}!`, e.id === this.room.sessionId, "#ffd6f2");
+      if (e.id === this.room.sessionId) {
+        sfx.powerUp();
+        showLevelUp(e.lv, CLASS_LEVEL_BONUS[(p?.cls ?? "warrior") as ClassId]?.text ?? "");
+      }
+    });
     this.room.onMessage("finalSummon", (e: FinalSummonEvent) => {
       const who = this.room.state.players.get(e.by)?.name ?? "누군가";
       sfx.warning();
       this.time.delayedCall(500, () => sfx.warning(0.9));
       this.time.delayedCall(Math.max(0, e.inMs - 600), () => sfx.bossRoar());
-      showAnnounce("💠 제단이 깨어납니다!", `${who} 님이 끝판왕을 소환했어요 · ${Math.ceil(e.inMs / 1000)}초 뒤 등장!`);
+      if (e.auto) showAnnounce("⛈️ 15일째 밤: 천둥 먹구름 왕이 와요!", `${Math.ceil(e.inMs / 1000)}초 뒤 제단에 등장 · 피해량 3배! 잡으면 클리어`);
+      else showAnnounce("💠 제단이 깨어납니다!", `${who} 님이 끝판왕을 소환했어요 · ${Math.ceil(e.inMs / 1000)}초 뒤 등장!`);
       this.effects.warnCircle(ALTAR.x, ALTAR.y + 40, 140, e.inMs, 0xff2fd0);
       for (let i = 0; i < 5; i++) {
         this.time.delayedCall(i * (e.inMs / 5), () => {
@@ -1301,7 +1326,7 @@ export class GameScene extends Phaser.Scene {
       builder: this.prediction!.position,
       stock: this.stock(),
       discountLevel: this.myLevels().discount,
-      classCostMul: classOf(this.localPlayer?.cls).buildCostMul,
+      classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
     });
   }
