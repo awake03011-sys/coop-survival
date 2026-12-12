@@ -375,7 +375,7 @@ body {
 
 .class-cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 150px));
+  grid-template-columns: repeat(5, minmax(0, 150px));
   gap: 8px;
 }
 
@@ -629,7 +629,7 @@ body.touch .hud-row.stock {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 120px rgba(255, 0, 0, 0.7);
+  box-shadow: inset 0 0 110px rgba(255, 130, 180, 0.6);
   opacity: 0;
   transition: opacity 0.4s;
   z-index: 9;

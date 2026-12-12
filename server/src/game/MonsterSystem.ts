@@ -121,6 +121,8 @@ interface MonsterRuntime {
   /** 감속 함정 */
   slowUntil: number;
   slowMul: number;
+  /** 13-B: 기절 (이 시각까지 움직이지도 공격하지도 못함) */
+  stunUntil: number;
   /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
   fleeing?: boolean;
   boss?: BossRuntime;
@@ -514,6 +516,13 @@ export class MonsterSystem {
     return { boss: !!m.def.boss, hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind };
   }
 
+  /** 기절 (별똥별 비). 보스는 짧게(30%)만 */
+  stun(id: string, ms: number, now: number) {
+    const m = this.monsters.get(id);
+    if (!m) return;
+    m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms * 0.3 : ms));
+  }
+
   /** 감속 함정 */
   slow(id: string, mul: number, ms: number, now: number) {
     const m = this.monsters.get(id);
@@ -652,6 +661,7 @@ export class MonsterSystem {
         m.invulnUntil = undefined;
         m.schema.invuln = false;
       }
+      if (m.stunUntil && now < m.stunUntil) return; // 기절: 가만히 서 있음
       if (m.home) this.thinkHome(m, targets, dt, now);
       else if (m.boss) this.thinkBoss(m, targets, dt, now);
       else if (m.burrow) this.thinkBurrow(m, targets, dt, now);
@@ -1506,7 +1516,7 @@ export class MonsterSystem {
     const id = `m${this.nextId++}`;
     const now = this.ctx.now();
     const m: MonsterRuntime = {
-      id, kind, def, elite, schema, x: p.x, y: p.y, lastAttackAt: 0, slowUntil: 0, slowMul: 1,
+      id, kind, def, elite, schema, x: p.x, y: p.y, lastAttackAt: 0, slowUntil: 0, slowMul: 1, stunUntil: 0,
       faceX: 1, faceY: 0, lastSpecialAt: now - (def.poison?.cooldownMs ?? def.healer?.cooldownMs ?? 0) / 2, siegeRetargetAt: 0, detourUntil: 0,
     };
     if (boss) {

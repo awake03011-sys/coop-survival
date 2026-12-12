@@ -63,7 +63,7 @@ export interface ShotEvent {
   /** 쏜 사람 sessionId 또는 포탑 건물 id */
   by: string;
   /** 모양: 화살(기본) / 대포알 / 마법 번개 */
-  kind?: "arrow" | "cannon" | "magic" | "frost";
+  kind?: "arrow" | "cannon" | "magic" | "frost" | "rainbow";
 }
 
 /** 적의 투사체 (해골 화살, 보스 탄막). 날아가는 동안 피할 수 있다 */

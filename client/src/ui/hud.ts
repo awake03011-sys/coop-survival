@@ -171,7 +171,7 @@ export function setupHud(room: Room) {
     const win = !!state.victory;
     $id("gameover").classList.toggle("victory", win);
     $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : "전멸했어요";
-    $id("gameover-day").textContent = win ? "혼돈의 군주를 쓰러뜨렸어요!" : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+    $id("gameover-day").textContent = win ? "천둥 먹구름 왕을 쓰러뜨렸어요!" : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
     $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : "생존한 날 ";
     $id("gameover-survived").textContent = String(state.survivedDays);
     if (!win) $id("clear-stats").hidden = true;

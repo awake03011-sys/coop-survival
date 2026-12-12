@@ -82,7 +82,7 @@ export class NightOverlay {
     this.rt.setPosition(ox, oy);
 
     // 불투명하게 다시 칠하면 지난 구멍도 덮이므로 clear 가 필요 없다 (어둡기는 오브젝트 alpha)
-    this.rt.fill(0x060b22, 1); // 푸르스름한 밤
+    this.rt.fill(0x1c2460, 1); // 13-B: 무서운 먹빛 대신 포근한 남보라 밤
 
     // 빛마다 stamp 를 따로 부르면 같은 프레임의 두 번째 빛부터 지워지지 않는 경우가 있어(Phaser 3.90),
     // 붓 이미지 배열을 만들어 erase 한 번으로 지운다
@@ -99,5 +99,62 @@ export class NightOverlay {
       n++;
     }
     if (n > 0) this.rt.erase(this.brushes.slice(0, n));
+  }
+}
+
+/**
+ * 13-B: 포근한 밤의 별빛과 반딧불이. 화면에 고정된 작은 빛들이 밤이 깊을수록 또렷해진다.
+ * - 별: 어둠 위쪽에서 반짝반짝 (알파만 흔들림)
+ * - 반딧불이: 노란 초록 빛이 천천히 떠다니며 깜빡
+ * 이미지 몇십 개를 돌려 쓰고 트윈을 쓰지 않아 가볍다.
+ */
+interface Mote {
+  img: Phaser.GameObjects.Image;
+  x: number;
+  y: number;
+  /** 흔들림 속도·위상 */
+  f: number;
+  p: number;
+  r: number;
+}
+
+const STARS = 26;
+const FIREFLIES = 16;
+
+export class NightSky {
+  private stars: Mote[] = [];
+  private flies: Mote[] = [];
+
+  constructor(private scene: Phaser.Scene) {
+    const { width, height } = scene.scale;
+    for (let i = 0; i < STARS; i++) {
+      const img = scene.add.image(0, 0, "spark").setScrollFactor(0).setDepth(905).setTint(i % 3 === 0 ? 0xfff2b0 : 0xdfe8ff).setScale(0.35 + Math.random() * 0.45).setVisible(false);
+      this.stars.push({ img, x: Math.random(), y: Math.random() * 0.75, f: 1.5 + Math.random() * 2.5, p: Math.random() * 6.28, r: 0 });
+    }
+    for (let i = 0; i < FIREFLIES; i++) {
+      const img = scene.add.image(0, 0, "glow").setScrollFactor(0).setDepth(955).setTint(i % 2 ? 0xfff07a : 0xc8ff7a).setBlendMode(Phaser.BlendModes.ADD).setScale(0.16 + Math.random() * 0.08).setVisible(false);
+      this.flies.push({ img, x: Math.random(), y: 0.15 + Math.random() * 0.8, f: 0.4 + Math.random() * 0.6, p: Math.random() * 6.28, r: 14 + Math.random() * 26 });
+    }
+    void width;
+    void height;
+  }
+
+  update(time: number, darkness: number) {
+    const on = darkness > 0.05;
+    const { width, height } = this.scene.scale;
+    const k = Math.min(1, darkness / 0.45);
+    const t = time / 1000;
+    for (const s of this.stars) {
+      s.img.setVisible(on);
+      if (!on) continue;
+      s.img.setPosition(s.x * width, s.y * height).setAlpha(k * (0.35 + 0.65 * Math.abs(Math.sin(t * s.f + s.p))));
+    }
+    for (const f of this.flies) {
+      f.img.setVisible(on);
+      if (!on) continue;
+      const x = f.x * width + Math.sin(t * f.f + f.p) * f.r + Math.sin(t * f.f * 2.3) * 6;
+      const y = f.y * height + Math.cos(t * f.f * 0.8 + f.p) * f.r * 0.7;
+      f.img.setPosition(x, y).setAlpha(k * (0.25 + 0.75 * Math.max(0, Math.sin(t * 2.2 * f.f + f.p * 3))));
+    }
   }
 }

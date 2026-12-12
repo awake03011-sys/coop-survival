@@ -213,6 +213,29 @@ export class Effects {
     this.launch("cannonball", x1, y1, x2, y2, Math.max(120, dist / 0.7), this.now, { hop: true, rotate: false });
   }
 
+  /** 13-B 무지개 빔: 일곱 빛깔 띠가 쭉 뻗었다가 사라짐 */
+  rainbow(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const colors = [0xff6b8b, 0xffa94d, 0xffe066, 0x7be07b, 0x6bc8ff, 0x9b8bff];
+    const nx = -(y2 - y1);
+    const ny = x2 - x1;
+    const len = Math.hypot(nx, ny) || 1;
+    const w = 3; // 띠 하나의 굵기
+    this.flash(
+      360,
+      (g) => {
+        colors.forEach((c, i) => {
+          const off = (i - (colors.length - 1) / 2) * w;
+          const ox = (nx / len) * off;
+          const oy = (ny / len) * off;
+          g.lineStyle(w + 0.5, c, 0.95).lineBetween(x1 + ox, y1 + oy, x2 + ox, y2 + oy);
+        });
+      },
+      this.now,
+    );
+    this.burst(x1, y1, { texture: "spark", tint: [0xfff2a8, 0xffc8e8, 0xc8f0ff], count: 6, speed: [30, 110], lifespan: 420, scale: [1.1, 0] });
+  }
+
   /** 마법 번개: 지그재그 선이 번쩍 */
   lightning(x1: number, y1: number, x2: number, y2: number) {
     if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
@@ -351,7 +374,36 @@ export class Effects {
       case "volley":
         // 화살은 shot 이벤트로 따로 그려짐
         break;
+      case "star_rain":
+        // 13-B: 별똥별 비 — 하늘에서 별똥별이 우수수
+        this.ring(x, y, radius, 0xffe9a0, 3);
+        this.ring(x, y, radius * 0.6, 0xffc8e8, 2, 100);
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = Math.sqrt(Math.random()) * radius;
+          const tx = x + Math.cos(a) * r;
+          const ty = y + Math.sin(a) * r * 0.8;
+          this.scene.time.delayedCall(i * 55, () => this.starFall(tx, ty));
+        }
+        break;
     }
+  }
+
+  /** 별똥별 하나: 비스듬히 떨어져 반짝 */
+  private starFall(x: number, y: number) {
+    if (!this.inView(x, y)) return;
+    const star = this.scene.add.image(x - 90, y - 220, "spark").setDepth(956).setTint(0xfff2a8).setScale(1.6);
+    this.scene.tweens.add({
+      targets: star,
+      x,
+      y,
+      duration: 340,
+      ease: "Quad.In",
+      onComplete: () => {
+        star.destroy();
+        this.burst(x, y, { texture: "spark", tint: [0xfff2a8, 0xffc8e8, 0xc8f0ff, 0xffffff], count: 8, speed: [40, 150], lifespan: 520, scale: [1.3, 0] });
+      },
+    });
   }
 
   ring(x: number, y: number, radius: number, color: number, width: number, delay = 0) {

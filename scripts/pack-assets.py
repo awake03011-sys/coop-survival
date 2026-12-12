@@ -9,7 +9,7 @@ client/public/assets/ 로 옮기는 스크립트.
     git archive origin/assets-upload assets-src/ninja-adventure | tar -x -C /tmp/na
     python3 scripts/pack-assets.py /tmp/na/assets-src/ninja-adventure
 
-- 캐릭터·몬스터·보스 스프라이트 시트와 소리 파일은 그대로 복사 (이름만 게임 키로)
+- 소리 파일은 그대로 복사 (이름만 게임 키로)
 - 타일셋에서 쓰는 조각(나무, 바위, 건물, 바닥)은 잘라서 게임 크기로 키워 저장 (픽셀이 뭉개지지 않게 최근접 확대)
 - 원본 팩 폴더는 저장소에 넣지 않는다
 
@@ -24,44 +24,8 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "client", "public", "assets")
 
-# ── 그대로 복사하는 스프라이트 시트 (게임 키 → 팩 경로) ──
-# 캐릭터 시트: 16x16 칸, 4열(아래/위/왼/오른쪽) x 7행 (0~3 걷기, 4 공격, 5 점프, 6 기타)
-# 몬스터 시트: 16x16 칸, 4열(방향) x 4행(걷기)
-SHEETS = {
-    # 플레이어 (직업별)
-    "sprites/players/warrior.png": "Actor/Character/Knight/SpriteSheet.png",
-    "sprites/players/hunter.png": "Actor/Character/Hunter/SpriteSheet.png",
-    "sprites/players/builder.png": "Actor/Character/Samurai/SpriteSheet.png",
-    "sprites/players/gatherer.png": "Actor/Character/NinjaGreen/SpriteSheet.png",
-    # 몬스터 (사람형은 캐릭터 시트 → 공격 모션 있음)
-    "sprites/monsters/zombie.png": "Actor/Character/DemonGreen/SpriteSheet.png",
-    "sprites/monsters/skeleton.png": "Actor/Character/Skeleton/SpriteSheet.png",
-    "sprites/monsters/shield.png": "Actor/Character/RedGladiator/SpriteSheet.png",
-    "sprites/monsters/shaman.png": "Actor/Character/NinjaMageBlack/SpriteSheet.png",
-    "sprites/monsters/wolf.png": "Actor/Monster/Beast/Beast.png",
-    "sprites/monsters/troll.png": "Actor/Monster/Bear/SpriteSheet.png",
-    "sprites/monsters/bomb_bat.png": "Actor/Monster/YellowsBat/SpriteSheet.png",
-    "sprites/monsters/mole.png": "Actor/Monster/Mole/Mole.png",
-    "sprites/monsters/spider.png": "Actor/Monster/SpiderRed/SpriteSheet.png",
-    "sprites/monsters/slime.png": "Actor/Monster/Slime2/Slime2.png",
-    "sprites/monsters/giant_bat.png": "Actor/Monster/BlueBat/SpriteSheet.png",
-    # 보스 (가로 한 줄 애니메이션)
-    "sprites/bosses/golem_walk.png": "Actor/Boss/DemonCyclop/Walk.png",
-    "sprites/bosses/golem_hit.png": "Actor/Boss/DemonCyclop/Hit.png",
-    "sprites/bosses/lich_walk.png": "Actor/Boss/GiantSpirit/Idle.png",
-    "sprites/bosses/lich_hit.png": "Actor/Boss/GiantSpirit/Hit.png",
-    "sprites/bosses/fire_guardian_walk.png": "Actor/Boss/GiantFlam/Idle.png",
-    "sprites/bosses/fire_guardian_hit.png": "Actor/Boss/GiantFlam/Hit.png",
-    "sprites/bosses/frost_guardian_walk.png": "Actor/Boss/GiantBlueSamurai/Walk.png",
-    "sprites/bosses/frost_guardian_hit.png": "Actor/Boss/GiantBlueSamurai/Hit.png",
-    "sprites/bosses/venom_guardian_walk.png": "Actor/Boss/GiantBamboo/Walk.png",
-    "sprites/bosses/venom_guardian_hit.png": "Actor/Boss/GiantBamboo/Hit.png",
-    "sprites/bosses/venom_guardian_attack.png": "Actor/Boss/GiantBamboo/Attack.png",
-    "sprites/bosses/shadow_guardian_walk.png": "Actor/Boss/TenguBlue/Walk.png",
-    "sprites/bosses/shadow_guardian_hit.png": "Actor/Boss/TenguBlue/Hit.png",
-    "sprites/bosses/overlord_walk.png": "Actor/Boss/GiantRedSamurai/Walk.png",
-    "sprites/bosses/overlord_hit.png": "Actor/Boss/GiantRedSamurai/Hit.png",
-}
+# (13-B: 캐릭터·몬스터·보스 그림은 게임 전용 오리지널 아트로 교체됨 → scripts/copy-cute-art.py)
+SHEETS = {}
 
 # ── 소리 (그대로 복사) ──
 SOUNDS = {
@@ -148,9 +112,10 @@ def main():
         sys.exit(1)
     src = sys.argv[1]
 
-    if os.path.isdir(OUT):
-        shutil.rmtree(OUT)
-    os.makedirs(OUT)
+    # 타일·소리만 다시 만든다 (sprites/ 는 copy-cute-art.py 가 관리)
+    for sub in ("tiles", "audio"):
+        shutil.rmtree(os.path.join(OUT, sub), ignore_errors=True)
+    os.makedirs(OUT, exist_ok=True)
 
     for dst, rel in {**SHEETS, **SOUNDS}.items():
         path = os.path.join(OUT, dst)
