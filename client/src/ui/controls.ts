@@ -2,6 +2,7 @@ import {
   BUILDING_CATEGORIES,
   BuildingCategory,
   BuildingKind,
+  BUILDING_HELP,
   BUILDINGS,
   buildingsIn,
   formatStock,
@@ -62,6 +63,10 @@ export class Controls {
   private itemButtons = new Map<BuildingKind, HTMLButtonElement>();
   private selected: BuildingKind = "wood_wall";
   private lastCostKey = "";
+  private lastInfo?: BuildCostInfo;
+  private tipEl?: HTMLDivElement;
+  private tipTimer = 0;
+  private tipHide = 0;
 
   constructor(
     private handlers: {
@@ -135,6 +140,7 @@ export class Controls {
 
   setBuildMode(on: boolean, selected: BuildingKind) {
     this.bar.hidden = !on;
+    if (!on) this.hideTip();
     this.buildBtn.classList.toggle("active", on);
     this.actionBtn.innerHTML = on ? "🧱<span class=\"label\">설치</span>" : "⚔️";
     this.setSelected(selected);
@@ -149,6 +155,7 @@ export class Controls {
 
   /** 매 프레임: 비용/잠금 표시 (바뀐 게 있을 때만 DOM 수정) */
   updateBuildInfo(info: BuildCostInfo) {
+    this.lastInfo = info;
     const { stock, discountLevel, classCostMul, completed } = info;
     const key = [this.category, this.selected, discountLevel, classCostMul, [...completed].sort().join(","), Object.values(stock).join(",")].join("|");
     if (key === this.lastCostKey) return;
@@ -237,6 +244,71 @@ export class Controls {
     this.altarBtn.classList.toggle("ready", ready);
   }
 
+  /** 17단계: 건물 설명 툴팁. PC = 마우스 올리면, 터치 = 길게 누르면 */
+  private attachTip(btn: HTMLElement, kind: BuildingKind) {
+    btn.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "mouse") this.showTip(kind, btn);
+    });
+    btn.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") this.hideTip();
+      window.clearTimeout(this.tipTimer);
+    });
+    btn.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;
+      window.clearTimeout(this.tipTimer);
+      this.tipTimer = window.setTimeout(() => {
+        this.showTip(kind, btn);
+        window.clearTimeout(this.tipHide);
+        this.tipHide = window.setTimeout(() => this.hideTip(), 4000);
+      }, TIP_LONG_PRESS_MS);
+    });
+    const cancel = () => window.clearTimeout(this.tipTimer);
+    btn.addEventListener("pointerup", cancel);
+    btn.addEventListener("pointercancel", cancel);
+  }
+
+  private showTip(kind: BuildingKind, anchor: HTMLElement) {
+    let tip = this.tipEl;
+    if (!tip) {
+      tip = this.tipEl = document.createElement("div");
+      tip.id = "build-tip";
+      document.body.append(tip);
+    }
+    const def = BUILDINGS[kind];
+    tip.textContent = "";
+    const title = document.createElement("b");
+    title.textContent = `${def.icon} ${def.name}`;
+    const help = document.createElement("div");
+    help.className = "tip-help";
+    help.textContent = BUILDING_HELP[kind];
+    tip.append(title, help);
+    const info = this.lastInfo;
+    const costRow = document.createElement("div");
+    costRow.className = "tip-row";
+    costRow.append("비용: ");
+    const costEl = document.createElement("span");
+    renderCost(costEl, buildCost(kind, info?.discountLevel ?? 0, info?.classCostMul ?? 1), info?.stock ?? ({} as Stock));
+    costRow.append(costEl);
+    tip.append(costRow);
+    const lock = info ? lockReason(kind, info.completed) : null;
+    const unlock = document.createElement("div");
+    unlock.className = "tip-row" + (lock ? " tip-lock" : "");
+    unlock.textContent = lock ? `해금 조건: ${lock}` : def.requires?.length ? "해금 조건: 충족했어요" : "해금 조건: 없음 (처음부터 지을 수 있어요)";
+    tip.append(unlock);
+    tip.hidden = false;
+    const r = anchor.getBoundingClientRect();
+    const w = Math.min(260, window.innerWidth - 12);
+    tip.style.width = `${w}px`;
+    const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    tip.style.left = `${left}px`;
+    tip.style.bottom = `${window.innerHeight - r.top + 8}px`;
+  }
+
+  private hideTip() {
+    window.clearTimeout(this.tipHide);
+    if (this.tipEl) this.tipEl.hidden = true;
+  }
+
   private renderItems() {
     this.items.innerHTML = "";
     this.itemButtons.clear();
@@ -248,6 +320,7 @@ export class Controls {
       btn.innerHTML = `<span class="key">${i + 1}</span><span class="b-icon">${def.icon}</span><span class="b-name"></span><small></small>`;
       btn.querySelector(".b-name")!.textContent = def.name;
       press(btn, () => this.handlers.onSelectKind(kind));
+      this.attachTip(btn, kind);
       this.items.append(btn);
       this.itemButtons.set(kind, btn);
     });
@@ -255,6 +328,8 @@ export class Controls {
     this.lastCostKey = "";
   }
 }
+
+const TIP_LONG_PRESS_MS = 450;
 
 function tabsMarkSelected(tabs: HTMLElement, cat: string) {
   for (const t of Array.from(tabs.children) as HTMLElement[]) t.classList.toggle("selected", t.dataset.cat === cat);

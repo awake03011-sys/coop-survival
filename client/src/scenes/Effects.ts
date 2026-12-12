@@ -507,6 +507,29 @@ export class Effects {
     this.burst(x, y, { texture: "spark", tint: [0xd8d8e0, 0xffffff, 0x9aa0b0], count: 6, speed: [80, 180], lifespan: 260, scale: [1.1, 0] });
   }
 
+  /** 17단계: 유니콘 오라 가장자리/안쪽에서 반짝이는 무지개빛 알갱이 */
+  auraGlitter(x: number, y: number, radius: number) {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * radius;
+    this.burst(x + Math.cos(a) * d, y + Math.sin(a) * d, {
+      texture: "spark",
+      tint: [0xff9ad5, 0xfff2a8, 0x9ae8ff, 0xc8a8ff, 0xa8ffc8],
+      count: 1,
+      speed: [4, 18],
+      lifespan: 900,
+      scale: [1.0, 0],
+    });
+  }
+
+  /** 17단계: 오라로 회복받은 동료 머리 위 작은 하트 */
+  auraHeart(x: number, y: number) {
+    const t = this.scene.add
+      .text(x, y, "\u2665", { fontSize: "16px", color: "#ff6fa8", stroke: "#fff", strokeThickness: 2 })
+      .setOrigin(0.5)
+      .setDepth(957);
+    this.scene.tweens.add({ targets: t, y: y - 22, alpha: 0, duration: 900, ease: "Sine.easeOut", onComplete: () => t.destroy() });
+  }
+
   private sparkles(x: number, y: number, radius: number, color: number, text: string) {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;

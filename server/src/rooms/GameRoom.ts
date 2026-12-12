@@ -31,6 +31,8 @@ import {
   eliteReward,
   isPerkId,
   PERK_IDS,
+  PERK_VERSION,
+  migratePerkStacks,
   PERKS,
   perkSpeedMul,
   perkStats,
@@ -47,6 +49,7 @@ import {
   LEVEL,
   xpToNext,
   killXp,
+  buildXpFor,
   levelBonus,
   LevelBonus,
   personalCostMul,
@@ -76,7 +79,7 @@ import {
 } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
-  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, EmoteEvent, TeleportEvent,
+  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, EmoteEvent, TeleportEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
@@ -115,10 +118,6 @@ const CODE_LENGTH = 4;
 /** 한 틱에 처리할 최대 입력 수 (네트워크 지연으로 몰려 온 입력 따라잡기용) */
 /** 13-A: 회복식을 건넬 수 있는 거리 / 채팅 최대 글자 수 */
 const CHAT_MAX = 80;
-/** 13-A 범위 채집: 맞힌 자원에서 이 거리 안의 자원도 같이 캠 (최대 개수 / 채집량 배율) */
-const AREA_GATHER_RADIUS = 80;
-const AREA_GATHER_MAX = 3;
-const AREA_GATHER_MUL = 0.4;
 const MAX_INPUTS_PER_TICK = 3;
 const MAX_QUEUED_INPUTS = 10;
 
@@ -148,6 +147,8 @@ type PlayerRuntime = {
   nightRegen: number;
   /** 경험치 소수점 누적 (능력 "빠른 배움") */
   xpFrac?: number;
+  /** 철거로 회수하지 못한 경험치 */
+  xpDebt?: number;
   /** 텔레포트 패드: 다시 쓸 수 있는 시각 / 지금 서 있는 패드 (내려서야 다시 탈 수 있음) */
   padReadyAt: number;
   onPad?: string;
@@ -456,10 +457,15 @@ export class GameRoom extends Room<GameState> {
         // 14단계: 레벨업 보너스(레벨마다 +1) + 능력 "반짝반짝"
         const urt = this.runtime.get(uid);
         const extra = (urt?.lvBonus.auraHeal ?? 0) + (urt?.perk.auraHeal ?? 0);
-        this.state.players.forEach((p) => {
-          if (p.dead || p.hp >= p.maxHp || Math.hypot(p.x - u.x, p.y - u.y) > aura.radius) return;
+        const radius = aura.radius * (1 + (urt?.perk.auraRadius ?? 0));
+        const healed: string[] = [];
+        this.state.players.forEach((p, pid) => {
+          if (p.dead || p.hp >= p.maxHp || Math.hypot(p.x - u.x, p.y - u.y) > radius) return;
           p.hp = Math.min(p.maxHp, p.hp + extra + aura.healMin + Math.floor(Math.random() * (aura.healMax - aura.healMin + 1)));
+          healed.push(pid);
         });
+        const ev: AuraEvent = { id: uid, radius, healed };
+        this.broadcast("aura", ev);
       });
     }
 
@@ -591,6 +597,8 @@ export class GameRoom extends Room<GameState> {
     this.respawnAt.clear();
     this.generateResources();
     this.pets.clear(); // 15단계: 펫은 판이 끝나면 사라짐
+    this.buildXpAwards.clear();
+    this.recentDemolish.clear();
 
     this.gameNumber++;
     this.absent.clear(); // 새 판: 지난 판 팀원 진행은 버림
@@ -713,12 +721,9 @@ export class GameRoom extends Room<GameState> {
   private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean) {
     const p = this.state.players.get(by);
     if (p) p.kills++;
-    // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게) + 능력 "냠냠 간식"
+    // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게)
     const krt = p && this.runtime.get(by);
-    if (p && krt && !isBossKind(kind)) {
-      this.addXp(by, killXp(kind, elite));
-      if (krt.perk.killHeal > 0 && !p.dead) p.hp = Math.min(p.maxHp, p.hp + krt.perk.killHeal);
-    }
+    if (p && krt && !isBossKind(kind)) this.addXp(by, killXp(kind, elite));
     // 환생 "현상금": 확률로 기본 자원
     const brt = p && this.runtime.get(by);
     if (brt && brt.levels.bounty > 0 && Math.random() < brt.levels.bounty * SPECIAL.bounty.chancePerLv) {
@@ -885,6 +890,7 @@ export class GameRoom extends Room<GameState> {
     const b = this.state.buildings.get(id);
     if (!b) return;
     this.state.buildings.delete(id);
+    this.buildXpAwards.delete(id);
     this.occupancy.delete(`${b.tx},${b.ty}`);
     this.structures.remove(id);
     this.updateStorageCap();
@@ -1112,10 +1118,11 @@ export class GameRoom extends Room<GameState> {
   private repairBuilding(client: Client, id: string, cls: ClassDef) {
     const repair = cls.repair!;
     if (this.state.wood < repair.woodCost) return client.send("buildError", { reason: "수리할 목재가 없어요" });
-    if (!this.structures.repair(id, repair.amount)) return;
+    const amount = Math.round(repair.amount * (1 + (this.runtime.get(client.sessionId)?.perk.repairPower ?? 0)));
+    if (!this.structures.repair(id, amount)) return;
     this.pay({ wood: repair.woodCost });
     const st = this.structures.get(id)!;
-    this.floatAt(st.cx, st.cy - 20, `🔧 +${repair.amount}`, "#7ee0ff", client.sessionId);
+    this.floatAt(st.cx, st.cy - 20, `🔧 +${amount}`, "#7ee0ff", client.sessionId);
   }
 
   private harvest(by: string, rt: PlayerRuntime, entry: ResourceEntry, cls: ClassDef, now: number) {
@@ -1124,15 +1131,6 @@ export class GameRoom extends Room<GameState> {
     this.hitNode(entry, by, mul, rt, now, undefined, rt.lvBonus.gatherFlat);
     // 14단계: 채집 경험치
     this.addXp(by, LEVEL.gatherXp);
-    // 13-A 범위 채집: 바로 옆에 붙어 있는 자원도 같이 조금 캐진다 (가까운 순 최대 3개, 채집량 40%)
-    const near: { e: ResourceEntry; d: number }[] = [];
-    this.resourceGrid.query(entry.x, entry.y, AREA_GATHER_RADIUS + 30, (e) => {
-      if (e.id === entry.id || !e.node.alive) return;
-      const d = Math.hypot(e.x - entry.x, e.y - entry.y);
-      if (d <= AREA_GATHER_RADIUS) near.push({ e, d });
-    });
-    near.sort((p, q) => p.d - q.d);
-    for (const n of near.slice(0, AREA_GATHER_MAX)) this.hitNode(n.e, by, mul * AREA_GATHER_MUL, rt, now);
     // 능력 "약초 채집": 채집할 때마다 체력 회복
     const p = this.state.players.get(by);
     if (p && !p.dead && rt.perk.gatherHeal > 0) p.hp = Math.min(p.maxHp, p.hp + rt.perk.gatherHeal);
@@ -1306,7 +1304,7 @@ export class GameRoom extends Room<GameState> {
           const dy = m.y - player.y;
           const d = Math.hypot(dx, dy);
           if (d > radius + m.radius) return;
-          this.hitMonster(client.sessionId, rt, id, skill.damage! + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
+          this.hitMonster(client.sessionId, rt, id, Math.round(skill.damage! * (1 + rt.perk.skillPower)) + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
         });
         break;
       }
@@ -1319,7 +1317,7 @@ export class GameRoom extends Room<GameState> {
           const dx = Math.cos(a);
           const dy = Math.sin(a);
           const hit = this.rayHit(player.x, player.y, dx, dy, skill.range!, 4);
-          if (hit) this.fireArrow(client.sessionId, rt, player, hit, skill.damage! + rt.levels.damage + this.bonusDamage(rt));
+          if (hit) this.fireArrow(client.sessionId, rt, player, hit, Math.round(skill.damage! * (1 + rt.perk.skillPower)) + rt.levels.damage + this.bonusDamage(rt));
           else {
             const shot: ShotEvent = {
               x1: Math.round(player.x), y1: Math.round(player.y),
@@ -1333,7 +1331,7 @@ export class GameRoom extends Room<GameState> {
       }
       case "mass_repair": {
         this.structures.forEachNear(player.x, player.y, skill.radius!, (st) => {
-          if (this.structures.repair(st.id, st.schema.maxHp * skill.repairRatio!)) {
+          if (this.structures.repair(st.id, st.schema.maxHp * skill.repairRatio! * (1 + rt.perk.repairPower))) {
             this.floatAt(st.cx, st.cy - 20, "🔧", "#7ee0ff");
           }
         });
@@ -1347,7 +1345,7 @@ export class GameRoom extends Room<GameState> {
           const dy = m.y - player.y;
           const d = Math.hypot(dx, dy);
           if (d > radius + m.radius) return;
-          this.hitMonster(client.sessionId, rt, id, skill.damage! + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
+          this.hitMonster(client.sessionId, rt, id, Math.round(skill.damage! * (1 + rt.perk.skillPower)) + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
           this.monsters.stun(id, skill.stunMs!, now);
         });
         // 팀 창고에 모든 자원 +30 씩 (회복식은 제외, 창고 한도를 넘는 건 버려짐)
@@ -1412,6 +1410,9 @@ export class GameRoom extends Room<GameState> {
   /** 13-A: 가까운 동료에게 회복식 건네주기 (창고의 회복식 1개로 그 사람 체력을 채워 줌) */
   /** 15단계: 이모티콘 (머리 위 2초, 도배 방지 간격) */
   private lastEmoteAt = new Map<string, number>();
+  /** 건물별로 받은 경험치 (철거하면 회수) / 방금 철거한 자리 (재건설 경험치 없음) */
+  private buildXpAwards = new Map<string, { owner: string; xp: number }>();
+  private recentDemolish = new Map<string, number>();
   private handleEmote(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     const emote = (msg as { emote?: unknown } | null)?.emote;
@@ -1665,7 +1666,6 @@ export class GameRoom extends Room<GameState> {
 
     const def = BUILDINGS[kind];
     this.pay(buildCost(kind, rt.levels.discount, this.costMul(player, rt)));
-    this.addXp(client.sessionId, LEVEL.buildXp);
     // 그 자리의 나무/돌/광석은 남은 만큼 캐서(재료 획득) 치운다
     this.clearResourcesAt(tx, ty, client.sessionId, rt, cls);
 
@@ -1683,6 +1683,16 @@ export class GameRoom extends Room<GameState> {
     this.state.buildings.set(id, building);
     this.occupancy.set(`${tx},${ty}`, { id, kind });
     this.monsters.markDirty();
+    // 경험치: 재료 값에 비례. 방금 철거한 자리에 다시 지으면 없음 (반복 지었다 부수기로 경험치 벌기 방지)
+    const tileKey = `${tx},${ty}`;
+    const lastDemolish = this.recentDemolish.get(tileKey);
+    if (lastDemolish === undefined || this.gameTime - lastDemolish > LEVEL.rebuildNoXpMs) {
+      const xp = buildXpFor(def.cost);
+      this.buildXpAwards.set(id, { owner: client.sessionId, xp });
+      this.addXp(client.sessionId, xp);
+    } else {
+      this.floatAt((tx + 0.5) * TILE_SIZE, ty * TILE_SIZE - 6, "다시 지어서 경험치 없음", "#bbbbbb", client.sessionId);
+    }
     // 13-A: 몸이 살짝 걸쳐 있던 플레이어는 새 건물 밖으로 밀어냄 (중심이 그 칸 위면 애초에 못 지음)
     this.state.players.forEach((p) => {
       if (p.dead || !circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return;
@@ -1731,11 +1741,28 @@ export class GameRoom extends Room<GameState> {
     return personalCostMul(classOf(p.cls).buildCostMul, p.cls, p.lv, rt.perk.buildCost);
   }
 
+  /** 건물 경험치 회수 (철거). 지금 경험치에서 빼고, 모자라면 빚으로 남겨 다음 경험치에서 갚음 (레벨은 내려가지 않음) */
+  private takeBackXp(sessionId: string, amount: number) {
+    const p = this.state.players.get(sessionId);
+    const rt = this.runtime.get(sessionId);
+    if (!p || !rt || amount <= 0) return;
+    const take = Math.min(p.xp, amount);
+    p.xp -= take;
+    if (amount > take) rt.xpDebt = (rt.xpDebt ?? 0) + (amount - take);
+  }
+
   /** 14단계: 경험치 → 레벨업 (레벨마다 능력 선택 1번 + 직업 보너스). quiet: 따라잡기(연출 없음) */
   private addXp(sessionId: string, amount: number, quiet = false) {
     const p = this.state.players.get(sessionId);
     const rt = this.runtime.get(sessionId);
     if (!p || !rt || this.state.gameOver || amount <= 0 || p.lv >= LEVEL.max) return;
+    // 철거로 회수하지 못한 경험치(빚)가 있으면 먼저 갚는다
+    if ((rt.xpDebt ?? 0) > 0) {
+      const pay = Math.min(rt.xpDebt!, amount);
+      rt.xpDebt! -= pay;
+      amount -= pay;
+      if (amount <= 0) return;
+    }
     rt.xpFrac = (rt.xpFrac ?? 0) + amount * (1 + rt.perk.xpGain);
     const whole = Math.floor(rt.xpFrac);
     rt.xpFrac -= whole;
@@ -1909,7 +1936,10 @@ export class GameRoom extends Room<GameState> {
     const cost = upgradeCost(b.kind, b.level)!;
     if (!canPay(this.stock(), cost)) return client.send("buildError", { reason: `재료가 부족해요 (${formatStock(cost)})` });
     this.pay(cost);
-    this.addXp(client.sessionId, LEVEL.buildXp);
+    const upXp = buildXpFor(cost);
+    this.addXp(client.sessionId, upXp);
+    const award = this.buildXpAwards.get(entry.id);
+    if (award) award.xp += upXp;
     this.structures.upgrade(entry.id);
     this.broadcast("upgraded", { id: entry.id, level: b.level, by: client.sessionId });
     this.floatAt(cx, cy - 24, `⬆ Lv${b.level}`, "#ffd84a", client.sessionId);
@@ -1949,6 +1979,10 @@ export class GameRoom extends Room<GameState> {
     const owner = b.owner !== client.sessionId ? this.state.players.get(b.owner) : undefined;
     const bname = BUILDINGS[b.kind as BuildingKind].name;
     this.gain(refundFor(b.kind as BuildingKind));
+    // 철거하면 그 건물로 받은 경험치를 회수 (이미 레벨업에 썼으면 다음 경험치에서 갚음) + 같은 자리 재건설은 한동안 경험치 없음
+    const award = this.buildXpAwards.get(entry.id);
+    if (award) this.takeBackXp(award.owner, award.xp);
+    this.recentDemolish.set(`${tx},${ty}`, this.gameTime);
     this.removeBuilding(entry.id);
     if (owner) {
       client.send("notice", { text: `${owner.name}님의 건물을 철거했어요 (${bname})` });
@@ -2070,6 +2104,7 @@ export class GameRoom extends Room<GameState> {
       name: p.name,
       cls: p.cls,
       perks: Array.from(p.perks),
+      perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
       kills: p.kills,
       x: Math.round(p.x),
@@ -2219,7 +2254,8 @@ export class GameRoom extends Room<GameState> {
     if (isClassId(saved.cls)) p.cls = saved.cls;
     p.picking = false;
     p.perks.clear();
-    for (let i = 0; i < PERK_IDS.length; i++) p.perks.push(Math.max(0, saved.perks?.[i] ?? 0));
+    // 17단계: 능력을 정리해서 순서가 바뀜 → 옛 저장(perkVer 없음)은 옛 순서에서 옮김
+    for (const n of migratePerkStacks(saved.perks, saved.perkVer)) p.perks.push(n);
     rt.perk = perkStats(p.perks);
     p.lv = Math.max(1, Math.min(LEVEL.max, saved.lv ?? 1));
     p.xp = Math.max(0, Math.min(xpToNext(p.lv) - 1, saved.xp ?? 0));
