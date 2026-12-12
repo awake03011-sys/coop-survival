@@ -82,6 +82,7 @@ import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
 import { Effects, ELEMENT_COLORS } from "./Effects";
+import { DamageNumbers } from "./DamageNumbers";
 import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
@@ -150,6 +151,7 @@ export class GameScene extends Phaser.Scene {
   private minimap!: Minimap;
   private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
   private effects!: Effects;
+  private dmgNumbers!: DamageNumbers;
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
   private skillReadyAt = 0;
   private skillTotalMs = 0;
@@ -220,6 +222,7 @@ export class GameScene extends Phaser.Scene {
     this.night = new NightOverlay(this);
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement);
     this.effects = new Effects(this);
+    this.dmgNumbers = new DamageNumbers(this);
 
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
     this.cameras.main.setRoundPixels(true);
@@ -250,6 +253,8 @@ export class GameScene extends Phaser.Scene {
       if (!view.isLocal) view.updateRemote();
     });
     const now = performance.now();
+    this.effects.update(this.time.now);
+    this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
     const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
     this.monsters.forEach((m) => m.update(now, darkness));
@@ -1612,33 +1617,20 @@ export class GameScene extends Phaser.Scene {
     music.setMood(s.gameOver || s.paused ? "off" : s.phase === "night" ? "night" : "day");
   }
 
-  /** 데미지 숫자: 튀어오르며 커졌다 작아짐 */
+  /** 데미지 숫자: 튀어오르며 커졌다 작아짐 (13-A: 풀링된 비트맵 글자, 화면 밖이면 건너뜀) */
   private damageNumber(x: number, y: number, amount: number | string, color: string, big: boolean) {
-    const t = this.add
-      .text(x + Phaser.Math.Between(-8, 8), y, String(amount), {
-        fontSize: big ? "18px" : "13px",
-        fontStyle: "bold",
-        color,
-        stroke: "#000000",
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5)
-      .setDepth(961)
-      .setScale(big ? 1.6 : 1.2);
-    this.tweens.add({ targets: t, scale: 1, duration: 140, ease: "Back.Out" });
-    this.tweens.add({
-      targets: t,
-      y: y - 34,
-      x: t.x + Phaser.Math.Between(-10, 10),
-      alpha: 0,
-      delay: 200,
-      duration: 650,
-      ease: "Cubic.In",
-      onComplete: () => t.destroy(),
-    });
+    if (!this.effects.inView(x, y, 40)) return;
+    this.dmgNumbers.show(x, y, String(amount), color, big, big, this.time.now);
   }
 
+  /** 떠 있는 글자 수 (너무 많으면 남의 글자는 건너뜀) */
+  private floatCount = 0;
+
   private floatText(x: number, y: number, text: string, mine: boolean, color?: string) {
+    if (!this.effects.inView(x, y, 60)) return;
+    if (!mine && this.floatCount >= 12) return;
+    if (this.floatCount >= 30) return;
+    this.floatCount++;
     const t = this.add
       .text(x, y, text, {
         fontSize: mine ? "15px" : "12px",
@@ -1649,7 +1641,17 @@ export class GameScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setDepth(960); // 밤에도 보이게 어둠 위
-    this.tweens.add({ targets: t, y: y - 28, alpha: 0, duration: 800, ease: "Cubic.Out", onComplete: () => t.destroy() });
+    this.tweens.add({
+      targets: t,
+      y: y - 28,
+      alpha: 0,
+      duration: 800,
+      ease: "Cubic.Out",
+      onComplete: () => {
+        this.floatCount--;
+        t.destroy();
+      },
+    });
   }
 
   private createMap(mapWidth: number, mapHeight: number) {

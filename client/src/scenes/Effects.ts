@@ -25,18 +25,157 @@ export const ELEMENT_COLORS: Record<string, number[]> = {
   chaos: [0xff2fd0, 0xffd24a, 0x7fd0ff, 0xb070ff],
 };
 
+/** 날아가는 그림 하나 (풀링: 끝나면 free 로 돌아가 다시 쓰임) */
+interface Shot {
+  img: Phaser.GameObjects.Image;
+  tex: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  t0: number;
+  dur: number;
+  /** 대포알: 포물선 + 커졌다 작아짐 */
+  hop: boolean;
+  /** 끝났을 때 (맞은 자리) */
+  end?: () => void;
+}
+
+/** 번쩍하고 사라지는 선 (번개, 수리 빔) */
+interface Flash {
+  g: Phaser.GameObjects.Graphics;
+  t0: number;
+  dur: number;
+}
+
+/** 이 프레임에 터뜨릴 수 있는 파티클 묶음 수 (넘으면 건너뜀) */
+const BURST_BUDGET = 28;
+/** 화면 밖이라도 이 여유 안이면 그림 */
+const VIEW_MARGIN = 140;
+/** 안 쓰는 그림을 이만큼까지만 보관 */
+const KEEP_FREE = 40;
+
 export class Effects {
   private emitters = new Map<string, Phaser.GameObjects.Particles.ParticleEmitter>();
-  /** 날아가는 적 투사체 (서버 id → 그림) */
-  private projectiles = new Map<number, Phaser.GameObjects.Image>();
+  /** 날아가는 적 투사체 (서버 id → 날아가는 그림) */
+  private projectiles = new Map<number, Shot>();
+  /** 13-A: 날아가는 그림들 (화살·대포알·얼음·적 투사체) 과 돌려 쓰는 이미지 */
+  private shots: Shot[] = [];
+  private freeImages = new Map<string, Phaser.GameObjects.Image[]>();
+  private flashes: Flash[] = [];
+  private freeGraphics: Phaser.GameObjects.Graphics[] = [];
+  private burstsThisFrame = 0;
+  /** 화면 밖이라 건너뛴 효과 수 / 그린 효과 수 (테스트·확인용) */
+  stats = { drawn: 0, culled: 0, budget: 0 };
 
   constructor(private scene: Phaser.Scene) {}
+
+  /** 화면(+여유) 안에 있는 자리인가 */
+  inView(x: number, y: number, margin = VIEW_MARGIN): boolean {
+    const v = this.scene.cameras.main.worldView;
+    return x > v.x - margin && x < v.right + margin && y > v.y - margin && y < v.bottom + margin;
+  }
+
+  /** 두 점을 잇는 선(날아가는 길)이 화면과 겹치는가 */
+  pathInView(x1: number, y1: number, x2: number, y2: number, margin = VIEW_MARGIN): boolean {
+    const v = this.scene.cameras.main.worldView;
+    return Math.max(x1, x2) > v.x - margin && Math.min(x1, x2) < v.right + margin && Math.max(y1, y2) > v.y - margin && Math.min(y1, y2) < v.bottom + margin;
+  }
+
+  private cull(visible: boolean) {
+    if (visible) this.stats.drawn++;
+    else this.stats.culled++;
+    return !visible;
+  }
+
+  /** 매 프레임: 날아가는 그림과 번쩍이는 선을 직접 움직임 (트윈을 만들지 않음) */
+  update(now: number) {
+    this.burstsThisFrame = 0;
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i];
+      const t = (now - s.t0) / s.dur;
+      if (t >= 1) {
+        this.finishShot(s);
+        continue;
+      }
+      if (t < 0) continue;
+      if (s.hop) {
+        s.img.setPosition(s.x1 + (s.x2 - s.x1) * t, s.y1 + (s.y2 - s.y1) * (t - Math.sin(t * Math.PI) * 0.35));
+        s.img.setScale(1 + 0.5 * (1 - Math.abs(2 * t - 1)));
+      } else {
+        s.img.setPosition(s.x1 + (s.x2 - s.x1) * t, s.y1 + (s.y2 - s.y1) * t);
+      }
+    }
+    for (let i = this.flashes.length - 1; i >= 0; i--) {
+      const f = this.flashes[i];
+      const t = (now - f.t0) / f.dur;
+      if (t >= 1) {
+        f.g.clear().setVisible(false);
+        if (this.freeGraphics.length < 12) this.freeGraphics.push(f.g);
+        else f.g.destroy();
+        this.flashes[i] = this.flashes[this.flashes.length - 1];
+        this.flashes.pop();
+      } else f.g.setAlpha(1 - t);
+    }
+  }
+
+  /** 지금 날아가는 그림 / 쉬고 있는 그림 수 (테스트·확인용) */
+  get poolInfo() {
+    let free = 0;
+    this.freeImages.forEach((a) => (free += a.length));
+    return { flying: this.shots.length, free, flashes: this.flashes.length };
+  }
+
+  private launch(tex: string, x1: number, y1: number, x2: number, y2: number, durMs: number, now: number, opts: { hop?: boolean; end?: () => void; rotate?: boolean } = {}): Shot {
+    let img = this.freeImages.get(tex)?.pop();
+    if (!img) img = this.scene.add.image(x1, y1, tex).setDepth(955);
+    img.setTexture(tex).setPosition(x1, y1).setScale(1).setAlpha(1).setVisible(true);
+    img.setRotation(opts.rotate === false ? 0 : Math.atan2(y2 - y1, x2 - x1));
+    const shot: Shot = { img, tex, x1, y1, x2, y2, t0: now, dur: Math.max(16, durMs), hop: !!opts.hop, end: opts.end };
+    this.shots.push(shot);
+    return shot;
+  }
+
+  private releaseShot(s: Shot) {
+    s.img.setVisible(false);
+    let list = this.freeImages.get(s.tex);
+    if (!list) this.freeImages.set(s.tex, (list = []));
+    if (list.length < KEEP_FREE) list.push(s.img);
+    else s.img.destroy();
+  }
+
+  private finishShot(s: Shot) {
+    const i = this.shots.indexOf(s);
+    if (i >= 0) {
+      this.shots[i] = this.shots[this.shots.length - 1];
+      this.shots.pop();
+    }
+    this.releaseShot(s);
+    s.end?.();
+  }
+
+  private flash(durMs: number, draw: (g: Phaser.GameObjects.Graphics) => void, now: number) {
+    const g = this.freeGraphics.pop() ?? this.scene.add.graphics().setDepth(956).setBlendMode(Phaser.BlendModes.ADD);
+    g.clear().setAlpha(1).setVisible(true);
+    draw(g);
+    this.flashes.push({ g, t0: now, dur: durMs });
+  }
+
+  private get now() {
+    return this.scene.time.now;
+  }
 
   /**
    * 파티클 한 번 터뜨리기 (조각, 불꽃, 피 등).
    * 같은 설정의 emitter 는 재사용한다.
    */
   burst(x: number, y: number, o: BurstOpts) {
+    if (this.cull(this.inView(x, y))) return;
+    if (this.burstsThisFrame >= BURST_BUDGET) {
+      this.stats.budget++;
+      return;
+    }
+    this.burstsThisFrame++;
     const texture = o.texture ?? "particle";
     const tints = Array.isArray(o.tint) ? o.tint : [o.tint];
     const key = JSON.stringify([texture, tints, o.speed, o.lifespan, o.scale, o.gravityY, o.angle]);
@@ -62,33 +201,21 @@ export class Effects {
 
   /** 화살이 (x1,y1) → (x2,y2) 로 날아감 */
   arrow(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const dist = Math.hypot(x2 - x1, y2 - y1);
-    const img = this.scene.add
-      .image(x1, y1, "arrow")
-      .setRotation(Math.atan2(y2 - y1, x2 - x1))
-      .setDepth(955);
-    this.scene.tweens.add({
-      targets: img,
-      x: x2,
-      y: y2,
-      duration: Math.max(60, dist / 0.9), // 약 900px/s
-      onComplete: () => img.destroy(),
-    });
+    this.launch("arrow", x1, y1, x2, y2, dist / 0.9, this.now); // 약 900px/s
   }
 
   /** 대포알: 포물선 느낌으로 살짝 떠서 날아감 */
   cannonball(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const dist = Math.hypot(x2 - x1, y2 - y1);
-    const img = this.scene.add.image(x1, y1, "cannonball").setDepth(955);
-    const duration = Math.max(120, dist / 0.7);
-    this.scene.tweens.add({ targets: img, x: x2, duration, onComplete: () => img.destroy() });
-    this.scene.tweens.add({ targets: img, y: { from: y1, to: y2 }, duration, ease: (t: number) => t - Math.sin(t * Math.PI) * 0.35 });
-    this.scene.tweens.add({ targets: img, scale: { from: 1, to: 1.5 }, duration: duration / 2, yoyo: true });
+    this.launch("cannonball", x1, y1, x2, y2, Math.max(120, dist / 0.7), this.now, { hop: true, rotate: false });
   }
 
   /** 마법 번개: 지그재그 선이 번쩍 */
   lightning(x1: number, y1: number, x2: number, y2: number) {
-    const g = this.scene.add.graphics().setDepth(956).setBlendMode(Phaser.BlendModes.ADD);
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const pts: { x: number; y: number }[] = [{ x: x1, y: y1 }];
     const n = 6;
     const nx = -(y2 - y1);
@@ -99,38 +226,35 @@ export class Effects {
       pts.push({ x: x1 + ((x2 - x1) * i) / n + (nx / len) * j, y: y1 + ((y2 - y1) * i) / n + (ny / len) * j });
     }
     pts.push({ x: x2, y: y2 });
-    g.lineStyle(5, 0x7fd0ff, 0.35).strokePoints(pts);
-    g.lineStyle(2, 0xe8f8ff, 1).strokePoints(pts);
-    this.scene.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+    this.flash(
+      220,
+      (g) => {
+        g.lineStyle(5, 0x7fd0ff, 0.35).strokePoints(pts);
+        g.lineStyle(2, 0xe8f8ff, 1).strokePoints(pts);
+      },
+      this.now,
+    );
     this.burst(x2, y2, { texture: "spark", tint: [0x7fd0ff, 0xffffff], count: 5, speed: [40, 120], lifespan: 260, scale: [1, 0] });
   }
 
   /** 적 투사체 (해골 화살 / 보스 구슬): 서버와 같은 속도로 직선 비행 */
   projectile(id: number, kind: string, x1: number, y1: number, x2: number, y2: number, speed: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const dist = Math.hypot(x2 - x1, y2 - y1);
-    const img = this.scene.add
-      .image(x1, y1, kind === "orb" ? "orb" : kind === "arrow" || !this.scene.textures.exists(`orb_${kind}`) ? (kind === "arrow" ? "bone_arrow" : "orb") : `orb_${kind}`)
-      .setRotation(Math.atan2(y2 - y1, x2 - x1))
-      .setDepth(955);
-    this.projectiles.set(id, img);
-    this.scene.tweens.add({
-      targets: img,
-      x: x2,
-      y: y2,
-      duration: (dist / speed) * 1000,
-      onComplete: () => this.endProjectile(id),
-    });
+    const tex = kind === "orb" ? "orb" : kind === "arrow" || !this.scene.textures.exists(`orb_${kind}`) ? (kind === "arrow" ? "bone_arrow" : "orb") : `orb_${kind}`;
+    const shot = this.launch(tex, x1, y1, x2, y2, (dist / speed) * 1000, this.now, { end: () => this.projectiles.delete(id) });
+    this.projectiles.set(id, shot);
   }
 
   endProjectile(id: number, x?: number, y?: number) {
-    const img = this.projectiles.get(id);
-    if (!img) return;
+    const shot = this.projectiles.get(id);
+    if (!shot) return;
     this.projectiles.delete(id);
+    shot.end = undefined;
+    this.finishShot(shot);
     if (x !== undefined && y !== undefined) {
-      this.scene.tweens.killTweensOf(img);
       this.burst(x, y, { texture: "spark", tint: [0xe8e4d4, 0xc89aff], count: 4, speed: [30, 90], lifespan: 220, scale: [0.8, 0] });
     }
-    img.destroy();
   }
 
   /** 고리(도넛) 경고: 그 고리 안에 있으면 맞음 */
@@ -231,6 +355,7 @@ export class Effects {
   }
 
   ring(x: number, y: number, radius: number, color: number, width: number, delay = 0) {
+    if (this.cull(this.inView(x, y, VIEW_MARGIN + radius))) return;
     const c = this.scene.add.circle(x, y, radius * 0.3).setStrokeStyle(width, color, 0.9).setDepth(955);
     c.setFillStyle(color, 0.12);
     this.scene.tweens.add({
@@ -249,19 +374,16 @@ export class Effects {
 
   /** 얼음 포탑: 파란 얼음 조각이 날아감 */
   frost(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const dist = Math.hypot(x2 - x1, y2 - y1);
-    const img = this.scene.add.image(x1, y1, "frost_shard").setRotation(Math.atan2(y2 - y1, x2 - x1)).setDepth(955);
-    this.scene.tweens.add({
-      targets: img, x: x2, y: y2, duration: Math.max(60, dist / 0.8),
-      onComplete: () => {
-        img.destroy();
-        this.burst(x2, y2, { texture: "spark", tint: [0x9ad8ff, 0xffffff], count: 6, speed: [30, 100], lifespan: 380, scale: [1, 0] });
-      },
+    this.launch("frost_shard", x1, y1, x2, y2, Math.max(60, dist / 0.8), this.now, {
+      end: () => this.burst(x2, y2, { texture: "spark", tint: [0x9ad8ff, 0xffffff], count: 6, speed: [30, 100], lifespan: 380, scale: [1, 0] }),
     });
   }
 
   /** 화염 포탑: 주변으로 불길이 퍼짐 */
   flame(x: number, y: number, range: number) {
+    if (this.cull(this.inView(x, y, VIEW_MARGIN + range))) return;
     this.burst(x, y - 10, { tint: [0xff6a00, 0xffc21a, 0xff3b30], count: 18, speed: [range * 1.2, range * 2.2], lifespan: 420, scale: [1.6, 0.2] });
     const c = this.scene.add.circle(x, y, range).setFillStyle(0xff6a00, 0.1).setStrokeStyle(2, 0xff8a2a, 0.35).setDepth(4);
     this.scene.tweens.add({ targets: c, alpha: 0, duration: 380, onComplete: () => c.destroy() });
@@ -302,10 +424,15 @@ export class Effects {
 
   /** 수리 로봇: 노란 빔 + 불꽃 */
   repairBeam(x1: number, y1: number, x2: number, y2: number) {
-    const g = this.scene.add.graphics().setDepth(956).setBlendMode(Phaser.BlendModes.ADD);
-    g.lineStyle(5, 0x7ee0ff, 0.3).lineBetween(x1, y1, x2, y2);
-    g.lineStyle(2, 0xe8fbff, 0.9).lineBetween(x1, y1, x2, y2);
-    this.scene.tweens.add({ targets: g, alpha: 0, duration: 400, onComplete: () => g.destroy() });
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    this.flash(
+      400,
+      (g) => {
+        g.lineStyle(5, 0x7ee0ff, 0.3).lineBetween(x1, y1, x2, y2);
+        g.lineStyle(2, 0xe8fbff, 0.9).lineBetween(x1, y1, x2, y2);
+      },
+      this.now,
+    );
     this.burst(x2, y2, { texture: "spark", tint: [0x7ee0ff, 0xffe066], count: 6, speed: [30, 110], lifespan: 350, scale: [1, 0] });
   }
 

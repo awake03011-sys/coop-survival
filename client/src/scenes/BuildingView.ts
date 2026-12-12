@@ -182,8 +182,15 @@ export class BuildingView {
 
   /** 포탑이 쏠 때 살짝 반동 */
   recoil() {
+    // 13-A: 이미 움찔하는 중이면 새로 만들지 않고, 화면 밖이면 건너뜀
+    const now = this.scene.time.now;
+    if (now < this.recoilUntil) return;
+    const v = this.scene.cameras.main.worldView;
+    if (this.main.x < v.x - 60 || this.main.x > v.right + 60 || this.main.y < v.y - 60 || this.main.y > v.bottom + 60) return;
+    this.recoilUntil = now + 120;
     this.scene.tweens.add({ targets: this.main, scaleY: 0.92, duration: 60, yoyo: true });
   }
+  private recoilUntil = 0;
 
   setHp(hp: number, maxHp: number, prevHp?: number) {
     this.bar.set(hp / maxHp);

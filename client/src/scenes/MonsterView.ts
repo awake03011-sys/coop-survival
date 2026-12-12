@@ -151,8 +151,57 @@ export class MonsterView {
     const prevX = this.container.x;
     const prevY = this.container.y;
     const pos = this.interp.sample(now);
+    // 공격 튀어나옴 (80ms 나갔다 80ms 돌아옴) — 트윈 대신 시간으로 계산
+    if (this.lungeT0 > 0) {
+      const f = (this.scene.time.now - this.lungeT0) / 160;
+      if (f >= 1) {
+        this.lungeT0 = 0;
+        this.lunge.x = this.lunge.y = 0;
+      } else {
+        const k = 1 - Math.abs(2 * f - 1);
+        this.lunge.x = this.lungeDir.x * 8 * k;
+        this.lunge.y = this.lungeDir.y * 8 * k;
+      }
+    }
     const x = pos.x + this.lunge.x;
     const y = pos.y + this.lunge.y;
+    // 화면 밖 몬스터: 자리만 갱신하고 그리기·애니메이션·눈·실루엣은 건너뜀
+    const v = this.scene.cameras.main.worldView;
+    const off = x < v.x - 80 || x > v.right + 80 || y < v.y - 100 || y > v.bottom + 80;
+    if (off) {
+      if (!this.culled) {
+        this.culled = true;
+        this.container.setVisible(false);
+        this.eyes.setVisible(false);
+        this.eye2?.setVisible(false);
+        this.silhouette.setVisible(false);
+        this.halo?.setVisible(false);
+      }
+      this.container.setPosition(x, y);
+      this.halo?.setPosition(x, y);
+      return;
+    }
+    if (this.culled) {
+      this.culled = false;
+      this.container.setVisible(true);
+      this.halo?.setVisible(true);
+      this.darkness = -1; // 어둠 색을 다시 입힘
+    }
+    // 피격 번쩍임 / 움찔 끝내기 (트윈·delayedCall 대신)
+    if (this.flashUntil > 0 && this.scene.time.now >= this.flashUntil) {
+      this.flashUntil = 0;
+      this.applyTint();
+    }
+    if (this.squashing && this.scene.time.now >= this.squashUntil) {
+      this.squashing = false;
+      const sc = this.currentScale();
+      this.body.setScale(sc);
+    } else if (this.squashing) {
+      const f = 1 - (this.squashUntil - this.scene.time.now) / 120;
+      const sc = this.currentScale();
+      const e = 1 - (1 - f) * (1 - f);
+      this.body.setScale(sc * (1.15 - 0.15 * e), sc * (0.8 + 0.2 * e));
+    }
     // 날아다니는 몹은 벽·사람 위에 그림 (어둠 아래)
     this.container.setPosition(x, y).setDepth((this.flying ? 600 : this.burrowed ? 4 : 10) + y / 10000);
     if (this.flying) this.body.setY(-FLY_HEIGHT + Math.sin(now / 180) * 3);
@@ -282,21 +331,19 @@ export class MonsterView {
         this.body.anims.play(`${this.kind}_attack`);
       }
     }
-    this.scene.tweens.add({
-      targets: this.lunge,
-      x: (dx / d) * 8,
-      y: (dy / d) * 8,
-      duration: 80,
-      yoyo: true,
-      ease: "Quad.Out",
-    });
+    this.lungeDir.x = dx / d;
+    this.lungeDir.y = dy / d;
+    this.lungeT0 = this.scene.time.now;
   }
+  private lungeDir = { x: 0, y: 0 };
+  private lungeT0 = 0;
+  private culled = false;
+  private squashUntil = 0;
 
   private flashUntil = 0;
   hit() {
     this.body.setTintFill(0xffffff);
     this.flashUntil = this.scene.time.now + 70;
-    this.scene.time.delayedCall(70, () => this.applyTint());
     const sp = this.sprite;
     if (!sp || this.burrowed) return;
     if (sp.type === "boss") {
@@ -311,7 +358,7 @@ export class MonsterView {
       const sc = this.currentScale();
       this.squashing = true;
       this.body.setScale(sc * 1.15, sc * 0.8);
-      this.scene.tweens.add({ targets: this.body, scaleX: sc, scaleY: sc, duration: 120, ease: "Quad.Out", onComplete: () => (this.squashing = false) });
+      this.squashUntil = this.scene.time.now + 120;
     }
   }
   private squashing = false;
