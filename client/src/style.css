@@ -2019,7 +2019,7 @@ body.touch #btn-chat {
 body.touch #chat {
   bottom: 176px;
   left: 58px;
-  width: min(300px, calc(100vw - 150px));
+  width: min(300px, calc(100vw - 190px));
 }
 body.touch #chat.typing {
   left: 12px;
