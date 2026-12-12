@@ -1,0 +1,200 @@
+{
+ "pet_jelly": {
+  "group": "pets",
+  "name": "아기 젤리 (몸통박치기)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "pet_squirrel": {
+  "group": "pets",
+  "name": "아기 다람쥐 (도토리 주워 오기)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "pet_bat": {
+  "group": "pets",
+  "name": "아기 박쥐 (밤에 몬스터 알림)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "pet_shroom": {
+  "group": "pets",
+  "name": "아기 버섯 (주인 회복)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "pet_cloud": {
+  "group": "pets",
+  "name": "아기 구름 (농장에 비 내리기)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "pet_yarn": {
+  "group": "pets",
+  "name": "아기 털실 (적 느리게)",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ },
+ "hat_flower": {
+  "group": "hats",
+  "name": "꽃 화관",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_party": {
+  "group": "hats",
+  "name": "파티 모자",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_crown": {
+  "group": "hats",
+  "name": "보석 왕관",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_ribbon": {
+  "group": "hats",
+  "name": "분홍 리본",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_witch": {
+  "group": "hats",
+  "name": "마법 모자",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_chef": {
+  "group": "hats",
+  "name": "요리사 모자",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_sunglasses": {
+  "group": "hats",
+  "name": "선글라스",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "hat_bear_ears": {
+  "group": "hats",
+  "name": "곰돌이 귀",
+  "size": [
+   32,
+   24
+  ],
+  "anchor": "bottom-center on head top"
+ },
+ "deco_flowerbed": {
+  "group": "decor",
+  "name": "꽃밭",
+  "frame": 48,
+  "idle": 2
+ },
+ "deco_fountain": {
+  "group": "decor",
+  "name": "분수",
+  "frame": 48,
+  "idle": 2
+ },
+ "deco_flag": {
+  "group": "decor",
+  "name": "분홍 깃발",
+  "frame": 48,
+  "idle": 2
+ },
+ "deco_lanterns": {
+  "group": "decor",
+  "name": "등불 줄",
+  "frame": 48,
+  "idle": 2
+ },
+ "emote_heart": {
+  "group": "emotes",
+  "name": "하트",
+  "size": [
+   24,
+   24
+  ]
+ },
+ "emote_help": {
+  "group": "emotes",
+  "name": "도와줘",
+  "size": [
+   24,
+   24
+  ]
+ },
+ "emote_gather": {
+  "group": "emotes",
+  "name": "여기 모여",
+  "size": [
+   24,
+   24
+  ]
+ },
+ "emote_good": {
+  "group": "emotes",
+  "name": "좋아",
+  "size": [
+   24,
+   24
+  ]
+ },
+ "emote_laugh": {
+  "group": "emotes",
+  "name": "하하",
+  "size": [
+   24,
+   24
+  ]
+ },
+ "emote_sleepy": {
+  "group": "emotes",
+  "name": "졸려",
+  "size": [
+   24,
+   24
+  ]
+ }
+}
