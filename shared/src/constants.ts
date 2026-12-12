@@ -48,6 +48,7 @@ export * from "./data/leveling";
 export * from "./data/pets";
 export * from "./data/cosmetics";
 export * from "./data/adventure";
+export * from "./data/shop";
 
 /** 건설 직후 체력 비율 (다 지어질수록 최대 체력까지 오름) */
 export const CONSTRUCTION_START_HP = 0.2;

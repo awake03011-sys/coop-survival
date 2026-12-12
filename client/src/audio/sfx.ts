@@ -289,6 +289,19 @@ export const sfx = {
       tone({ type: "triangle", freq: 880, to: 1760, dur: 0.3, vol: 0.15, delay: 0.4 }, v);
     });
   },
+  /** 18단계: 코인 줍기 (짤랑) */
+  coin(vol = 1) {
+    play("coin", 40, vol, (v) => {
+      tone({ type: "square", freq: 1319, dur: 0.07, vol: 0.06, lowpass: 5000 }, v);
+      tone({ type: "square", freq: 1976, dur: 0.16, vol: 0.06, lowpass: 5000, delay: 0.06 }, v);
+    });
+  },
+  /** 18단계: 상점에서 사고팔기 (찰랑) */
+  cash() {
+    play("cash", 80, 1, (v) => {
+      for (const [f, d] of [[1568, 0], [1976, 0.05], [2349, 0.1]] as const) tone({ type: "triangle", freq: f, dur: 0.18, vol: 0.1, delay: d }, v);
+    });
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

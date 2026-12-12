@@ -11,6 +11,9 @@ const GLOW_TINT: Record<string, number> = { lamp_tower: 0xfff2b0, flame_turret: 
 /** 불꽃이 피는 건물 */
 const FIRE_BUILDINGS = new Set<string>(["campfire", "furnace", "blacksmith"]);
 
+/** 18단계: 다 자란 농작물 */
+const CROP_ICONS: Record<string, string> = { carrot: "🥕", berry: "🍓", sunflower: "🌻" };
+
 /** 이 레벨부터 은은하게 빛남 */
 const UPGRADE_GLOW_LEVEL = 5;
 /** 업그레이드 레벨별 테두리 색 (2~5레벨) */
@@ -35,10 +38,12 @@ export class BuildingView {
   constructor(private scene: Phaser.Scene, readonly kind: BuildingKind, tx: number, ty: number) {
     const x = tx * TILE_SIZE;
     const y = ty * TILE_SIZE;
-    this.cx = x + TILE_SIZE / 2;
-    this.cy = y + TILE_SIZE / 2;
+    // 18단계: 2x2 건물 (상점)
+    const span = (BUILDINGS[kind].size ?? 1) * TILE_SIZE;
+    this.cx = x + span / 2;
+    this.cy = y + span / 2;
     // 함정/농장은 땅바닥이라 사람/몬스터 아래에
-    const depth = GROUND_BUILDINGS.has(kind) ? 3 : 10 + (y + TILE_SIZE) / 10000;
+    const depth = GROUND_BUILDINGS.has(kind) ? 3 : 10 + (y + span) / 10000;
     this.depth = depth;
     const texture = scene.textures.exists(kind) ? kind : "building_default";
 
@@ -46,7 +51,14 @@ export class BuildingView {
       this.main = scene.add.image(this.cx, this.cy, texture).setDepth(depth);
     } else {
       // 가운데 아래 기준 (팩 그림은 폭이 32px 과 조금 다를 수 있음)
-      this.main = scene.add.image(this.cx, y + TILE_SIZE, texture).setOrigin(0.5, 1).setDepth(depth);
+      this.main = scene.add.image(this.cx, y + span, texture).setOrigin(0.5, 1).setDepth(depth);
+    }
+    // 18단계 상점: 간판이 흔들리는 2칸 그림 (64x64 = 2x2 칸)
+    if (kind === "shop" && scene.anims.exists("shop_sign")) {
+      this.main.destroy();
+      const sprite = scene.add.sprite(this.cx, y + span + 4, "shop_building").setOrigin(0.5, 1).setDepth(depth);
+      sprite.play("shop_sign");
+      this.main = sprite;
     }
     // 15단계 꾸미기 건물: 2칸 반복 애니메이션 (48px 그림, 바닥 가운데 기준)
     if (kind.startsWith("deco_") && scene.anims.exists(kind)) {
@@ -55,8 +67,10 @@ export class BuildingView {
       sprite.play({ key: kind, startFrame: (tx + ty) % 2 });
       this.main = sprite;
     }
-    this.main.setScale(0.6);
-    scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
+    // 18단계: 상점 그림은 조금 크게 (2x2 칸보다 살짝 넘침)
+    const full = kind === "shop" ? 1.3 : 1;
+    this.main.setScale(0.6 * full);
+    scene.tweens.add({ targets: this.main, scale: full, duration: 200, ease: "Back.Out" });
     this.objects.push(this.main);
 
     if (FIRE_BUILDINGS.has(kind)) this.createFire(depth);
@@ -66,11 +80,12 @@ export class BuildingView {
       this.scene.tweens.add({ targets: this.main, scaleX: { from: 1, to: 0.94 }, duration: 380, yoyo: true, repeat: -1, ease: "Sine.InOut", delay: 220 });
     }
 
-    this.bar = new HealthBar(scene, this.cx, y - 12, 26, 0x4cd964);
+    const barW = span > TILE_SIZE ? 48 : 26;
+    this.bar = new HealthBar(scene, this.cx, y - 12, barW, 0x4cd964);
     this.bar.bg.setDepth(depth + 0.001);
     this.bar.fill.setDepth(depth + 0.002);
     this.bar.set(1);
-    this.progressBar = new HealthBar(scene, this.cx, y - 7, 26, 0x5ab4ff, true);
+    this.progressBar = new HealthBar(scene, this.cx, y - 7, barW, 0x5ab4ff, true);
     this.progressBar.bg.setDepth(depth + 0.001);
     this.progressBar.fill.setDepth(depth + 0.002);
     this.progressBar.set(1);
@@ -207,6 +222,35 @@ export class BuildingView {
       const ox = this.main.x;
       this.scene.tweens.add({ targets: this.main, x: ox + 2, duration: 40, yoyo: true, repeat: 1, onComplete: () => this.main.setX(ox) });
     }
+  }
+
+  /** 18단계 농장: 심은 농작물 (자라는 새싹 → 다 자라면 통통 튀는 열매) */
+  private cropIcon?: Phaser.GameObjects.Text;
+  private cropKey = "";
+  setCrop(crop: string, grow: number) {
+    const ripe = !!crop && grow >= 100;
+    const key = crop ? `${crop}:${ripe}` : "";
+    if (!crop) {
+      this.cropIcon?.destroy();
+      this.cropIcon = undefined;
+      this.cropKey = "";
+      return;
+    }
+    if (key !== this.cropKey) {
+      this.cropIcon?.destroy();
+      const icon = ripe ? CROP_ICONS[crop] ?? "🌱" : "🌱";
+      this.cropIcon = this.scene.add
+        .text(this.cx, this.cy - 4, icon, { fontSize: ripe ? "20px" : "16px" })
+        .setOrigin(0.5, 0.8)
+        .setDepth(10 + this.cy / 10000);
+      this.objects.push(this.cropIcon);
+      if (ripe) {
+        this.scene.tweens.add({ targets: this.cropIcon, y: this.cy - 10, duration: 420, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      }
+      this.cropKey = key;
+    }
+    // 새싹은 자랄수록 커짐
+    if (!ripe) this.cropIcon!.setScale(0.5 + (Math.min(99, grow) / 100) * 0.6);
   }
 
   destroy() {

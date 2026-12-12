@@ -1,6 +1,8 @@
 import {
   BUILD_RANGE,
   BUILDINGS,
+  buildingCenter,
+  buildingTiles,
   canPay,
   isAltarTile,
   missingRequirements,
@@ -29,6 +31,12 @@ export interface PlacementContext {
   mapTiles?: number;
   /** 16단계 모험 모드: 이 칸에 지을 수 없으면 이유 (마을 건설 구역 밖 등) */
   zoneCheck?: (tx: number, ty: number) => string | null;
+  /** 18단계: 모험 모드 (상점 같은 모험 전용 건물) */
+  adventure?: boolean;
+  /** 18단계: 이미 있는 건물 종류인지 (한 세계에 하나만 짓는 건물) */
+  hasKind?: (kind: string) => boolean;
+  /** 18단계: 꾸미기 설치권으로 공짜로 지음 (재료 검사 안 함) */
+  free?: boolean;
 }
 
 export function canAfford(kind: BuildingKind, stock: Stock, discountLevel = 0, classCostMul = 1): boolean {
@@ -55,26 +63,38 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
   if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= (ctx.mapTiles ?? MAP_TILES) || ty >= (ctx.mapTiles ?? MAP_TILES)) {
     return "맵 밖에는 지을 수 없어요";
   }
-  const zone = ctx.zoneCheck?.(tx, ty);
-  if (zone) return zone;
+  const def = BUILDINGS[kind];
+  if (def.adventureOnly && !ctx.adventure) return `${def.name}은(는) 모험 모드에서만 지을 수 있어요`;
+  if (def.unique && ctx.hasKind?.(kind)) return `${def.name}은(는) 하나만 지을 수 있어요`;
+  const tiles = buildingTiles(kind, tx, ty);
+  const limit = ctx.mapTiles ?? MAP_TILES;
+  for (const t of tiles) {
+    if (t.tx >= limit || t.ty >= limit) return "맵 밖에는 지을 수 없어요";
+    const zone = ctx.zoneCheck?.(t.tx, t.ty);
+    if (zone) return zone;
+  }
 
-  const cx = (tx + 0.5) * TILE_SIZE;
-  const cy = (ty + 0.5) * TILE_SIZE;
+  const { x: cx, y: cy } = buildingCenter(kind, tx, ty, TILE_SIZE);
   const locked = lockReason(kind, ctx.completed);
   if (locked) return locked;
 
   if (Math.hypot(ctx.builder.x - cx, ctx.builder.y - cy) > BUILD_RANGE) return "너무 멀어요";
 
-  if (ctx.isOccupied(tx, ty)) return "이미 건물이 있어요";
-  if (isAltarTile(tx, ty)) return "제단 위에는 지을 수 없어요";
+  for (const t of tiles) {
+    if (ctx.isOccupied(t.tx, t.ty)) return "이미 건물이 있어요";
+    if (isAltarTile(t.tx, t.ty)) return "제단 위에는 지을 수 없어요";
+  }
 
   // 자원(나무/돌/광석)이 있는 칸은 막지 않는다: 지으면 서버가 그 자원을 캐서 치운다 (resourcesOnTile)
 
   // 13-A: 플레이어의 "중심"이 정확히 그 칸 위에 있을 때만 막는다 (몸이 걸친 정도는 지을 수 있음)
   for (const p of ctx.players) {
-    if (Math.floor(p.x / TILE_SIZE) === tx && Math.floor(p.y / TILE_SIZE) === ty) return "플레이어가 서 있어요";
+    const px = Math.floor(p.x / TILE_SIZE);
+    const py = Math.floor(p.y / TILE_SIZE);
+    if (tiles.some((t) => t.tx === px && t.ty === py)) return "플레이어가 서 있어요";
   }
 
+  if (ctx.free) return null;
   if (!canAfford(kind, ctx.stock, ctx.discountLevel, ctx.classCostMul)) return "자원이 부족해요";
   return null;
 }

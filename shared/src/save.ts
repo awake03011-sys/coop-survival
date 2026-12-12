@@ -44,6 +44,9 @@ export interface SavedBuilding {
   progress: number;
   /** 지은 사람의 플레이어 id (접속할 때마다 바뀌는 sessionId 가 아니라 브라우저에 저장된 id) */
   owner: string;
+  /** 18단계 농장: 심은 농작물 · 자란 시간 (ms) */
+  crop?: string;
+  grow?: number;
 }
 
 export interface SavedPlayer {
@@ -67,6 +70,9 @@ export interface SavedPlayer {
   xp?: number;
   /** 15단계: 펫 종류 (없으면 펫 없음) */
   pet?: string;
+  /** 18단계: 펫 경험치 (말랑 젤리) · 개인 가방 */
+  petXp?: number;
+  bag?: Record<string, number>;
 }
 
 export interface SaveData {
@@ -109,6 +115,8 @@ export interface SavedAdventure {
   camps?: string[];
   stones?: string[];
   regions?: string[];
+  /** 18단계: 별사탕 코인 (팀 공용) */
+  coins?: number;
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

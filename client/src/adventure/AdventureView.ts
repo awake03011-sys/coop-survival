@@ -126,7 +126,8 @@ export class AdventureView {
     room.onMessage("campConquered", (e: CampConqueredEvent) => {
       const reg = REGIONS[e.region];
       const parts = Object.entries(e.reward).map(([k, v]) => `${RESOURCE_TYPES[k as keyof typeof RESOURCE_TYPES]?.label ?? k} +${v}`);
-      showAnnounce("🌸 진지 정복!", `${reg ? regionTitle(reg) : ""} · ${parts.join(" · ")} · 경험치 +${e.xp} · 둘레는 이제 안전 구역`);
+      const coins = e.coins ? ` · 별사탕 코인 +${e.coins}` : "";
+      showAnnounce("🌸 진지 정복!", `${reg ? regionTitle(reg) : ""} · ${parts.join(" · ")}${coins} · 경험치 +${e.xp} · 둘레는 이제 안전 구역`);
     });
     // 17단계: 팀이 새 지역을 처음 발견하면 화면 가운데 크게 ("🌳 속삭이는 숲 ★")
     room.onMessage("regionFound", (e: RegionFoundEvent) => {

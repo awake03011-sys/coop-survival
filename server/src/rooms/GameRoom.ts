@@ -21,6 +21,7 @@ import {
   BUILD_RANGE,
   GIVE_RANGE,
   BUILDINGS,
+  buildingTiles,
   blocksMover,
   canPay,
   classOf,
@@ -82,7 +83,30 @@ import {
   TICK_DT,
   TICK_MS,
   TILE_SIZE,
+  COIN,
+  SHOP,
+  ITEMS,
+  isItemId,
+  itemPrice,
+  dailyDeals,
+  sellValue,
+  SELL_PRICES,
+  POTION,
+  PET_TREAT,
+  CROPS,
+  CROP_IDS,
+  cropOfSeed,
+  CROP_MEAL_COST,
+  FARM_PLANT_DIST,
+  FARM_HARVEST_DIST,
+  FREE_PREFIX,
+  buildingCenter,
+  buildingsIn,
+  HAT_IDS,
+  regionIndex,
+  dangerAt,
 } from "../../../shared/src/constants";
+import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
   BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, EmoteEvent, TeleportEvent,
@@ -114,7 +138,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
-import { Building, GameState, Player, ResourceNode } from "./schema";
+import { Building, CoinDrop, GameState, Player, ResourceNode } from "./schema";
 import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SaveMeta } from "../../../shared/src/save";
@@ -348,6 +372,10 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("saveAndExit", (client) => this.handleSaveAndExit(client));
     this.onMessage("renameVillage", (client, msg: unknown) => this.handleRenameVillage(client, msg));
     this.onMessage("warp", act((client, msg) => this.handleWarp(client, msg)));
+    // 18단계: 상점 · 가방
+    this.onMessage("shopBuy", act((client, msg) => this.handleShopBuy(client, msg)));
+    this.onMessage("shopSell", act((client, msg) => this.handleShopSell(client, msg)));
+    this.onMessage("useItem", act((client, msg) => this.handleUseItem(client, msg)));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -462,7 +490,8 @@ export class GameRoom extends Room<GameState> {
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
         const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * (classOf(player.cls).speedMul ?? 1));
+        const haste = player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1;
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1));
         player.x = next.x;
         player.y = next.y;
         player.lastSeq = input.seq;
@@ -595,6 +624,8 @@ export class GameRoom extends Room<GameState> {
 
   private startDay(day: number) {
     this.state.day = day;
+    // 18단계: 오늘의 특가 (하루마다 바뀜)
+    if (this.adv) this.state.deals = dailyDeals(this.adv.seed, day).join(",");
     this.state.phase = "day";
     this.state.phaseDuration = config.dayMs;
     this.state.phaseLeft = config.dayMs;
@@ -762,6 +793,8 @@ export class GameRoom extends Room<GameState> {
     }
     const p = this.state.players.get(by);
     if (p) p.kills++;
+    // 18단계 모험 모드: 가끔 별사탕 코인 (강한 지역일수록 자주·많이)
+    if (this.adv) this.maybeDropCoins(x, y, elite);
     // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게)
     const krt = p && this.runtime.get(by);
     if (p && krt && !isBossKind(kind)) this.addXp(by, killXp(kind, elite));
@@ -784,7 +817,9 @@ export class GameRoom extends Room<GameState> {
     const reg = REGIONS[site.region];
     for (const [id, amount] of Object.entries(reg.camp.reward) as [keyof Stock, number][]) this.state[id] += amount;
     this.state.players.forEach((_p, id) => this.addXp(id, reg.camp.xp));
-    const e: CampConqueredEvent = { id: site.id, region: site.region, x: Math.round(site.x), y: Math.round(site.y), by: this.state.players.get(by)?.name ?? "", reward: reg.camp.reward as Record<string, number>, xp: reg.camp.xp };
+    const coins = COIN.camp[site.region] ?? 0;
+    this.state.coins += coins;
+    const e: CampConqueredEvent = { id: site.id, region: site.region, x: Math.round(site.x), y: Math.round(site.y), by: this.state.players.get(by)?.name ?? "", reward: reg.camp.reward as Record<string, number>, xp: reg.camp.xp, coins };
     this.broadcast("campConquered", e);
     this.floatAt(site.x, site.y - 70, "🌸 진지 정복!", "#ffb0d8");
     console.log(`[room ${this.roomId}] camp ${site.id} conquered`);
@@ -970,7 +1005,7 @@ export class GameRoom extends Room<GameState> {
     if (!b) return;
     this.state.buildings.delete(id);
     this.buildXpAwards.delete(id);
-    this.occupancy.delete(`${b.tx},${b.ty}`);
+    for (const t of buildingTiles(b.kind, b.tx, b.ty)) this.occupancy.delete(`${t.tx},${t.ty}`);
     this.structures.remove(id);
     this.updateStorageCap();
     this.monsters.markDirty();
@@ -1130,6 +1165,8 @@ export class GameRoom extends Room<GameState> {
     const crit = rt.perk.crit > 0 && Math.random() < rt.perk.crit;
     // 버프 깃발 / 환생 "보스 사냥꾼" · "처형"
     let mul = rt.buffMul;
+    // 18단계: 별 물약
+    if ((this.state.players.get(sessionId)?.powerSec ?? 0) > 0) mul *= POTION.power.mul;
     const info = this.monsters.info(id);
     if (info?.boss) mul *= 1 + rt.levels.boss_slayer * SPECIAL.bossDamagePerLv;
     if (info && info.hpFrac <= SPECIAL.execute.threshold) mul *= 1 + rt.levels.execute * SPECIAL.execute.perLv;
@@ -1468,9 +1505,11 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
     if (!classOf(player.cls).canCook) return client.send("buildError", { reason: "채집가만 요리할 수 있어요" });
-    if (!canPay(this.stock(), MEAL_RECIPE)) return client.send("buildError", { reason: `식량이 부족해요 (${formatStock(MEAL_RECIPE)})` });
+    // 18단계: 식량이 모자라면 농작물 2개로 (당근 → 딸기 → 해바라기 순서)
+    const crops = canPay(this.stock(), MEAL_RECIPE) ? null : this.cropMealCost();
+    if (!canPay(this.stock(), MEAL_RECIPE) && !crops) return client.send("buildError", { reason: `식량이 부족해요 (${formatStock(MEAL_RECIPE)})` });
     if (this.state.meal >= this.state.storageCap) return client.send("buildError", { reason: "보관 공간이 없어요 (창고를 지으세요)" });
-    this.pay(MEAL_RECIPE);
+    this.pay(crops ?? MEAL_RECIPE);
     this.gain({ meal: 1 });
     this.floatAt(player.x, player.y - 30, "🍲 +1", "#ffe066", client.sessionId);
   }
@@ -1623,6 +1662,40 @@ export class GameRoom extends Room<GameState> {
         saveBytes: this.adv ? this.packedSaveSize() : 0,
       });
     } else if (action === "saveNow") void this.saveGame("auto");
+    else if (action === "coins" && this.adv) {
+      // { action: "coins", n } — 18단계: 코인 정하기
+      this.state.coins = Math.max(0, Math.floor(Number((msg as { n?: unknown }).n) || 0));
+    } else if (action === "dropCoins" && this.adv) {
+      // { action: "dropCoins", x, y, v }
+      const m = msg as { x?: unknown; y?: unknown; v?: unknown };
+      this.dropCoins(Number(m.x) || 0, Number(m.y) || 0, Math.max(1, Number(m.v) || 1));
+    } else if (action === "giveItem" && this.adv) {
+      // { action: "giveItem", item, n } — 가방에 넣기 (item 은 물건 id 또는 "free:<꾸미기>")
+      const m = msg as { item?: unknown; n?: unknown };
+      const p = this.state.players.get(client.sessionId);
+      if (p && typeof m.item === "string") this.bagAdd(p, m.item, Math.max(1, Number(m.n) || 1));
+    } else if (action === "growAll") {
+      // 심은 농작물 바로 다 자라게
+      for (const id of this.cropGrowMs.keys()) {
+        const b = this.state.buildings.get(id);
+        if (b && b.crop in CROPS) {
+          this.cropGrowMs.set(id, CROPS[b.crop as CropId].growMs);
+          b.grow = 100;
+        }
+      }
+    } else if (action === "killRate" && this.adv) {
+      // { action: "killRate", x, y, n } — 이 자리에서 n 마리 잡으면 코인이 얼마나 떨어지는지 (드롭 없이 계산만)
+      const m = msg as { x?: unknown; y?: unknown; n?: unknown };
+      const r = regionIndex(dangerAt(this.adv.geo, Number(m.x) || 0, Number(m.y) || 0));
+      let drops = 0;
+      let coins = 0;
+      for (let i = 0; i < Math.min(5000, Number(m.n) || 100); i++) {
+        if (Math.random() >= (COIN.dropChance[r] ?? 0)) continue;
+        drops++;
+        coins += COIN.dropMin[r] + Math.floor(Math.random() * (COIN.dropMax[r] - COIN.dropMin[r] + 1));
+      }
+      client.send("killRate", { region: r, drops, coins });
+    }
     else if (action === "spawnProbe" && this.adv) {
       // { action: "spawnProbe", x, y, n } — 17단계: 정복한 진지 안전 구역에 몬스터 자리가 잡히는지
       const m = msg as { x?: unknown; y?: unknown; n?: unknown };
@@ -1771,6 +1844,8 @@ export class GameRoom extends Room<GameState> {
     if (!isBuildingKind(kind) || typeof tx !== "number" || typeof ty !== "number") return;
 
     const cls = classOf(player.cls);
+    // 18단계: 꾸미기 설치권이 있으면 공짜
+    const free = this.hasFreeTicket(player, kind);
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
       players: [...this.state.players.values()].filter((p) => !p.dead),
@@ -1781,6 +1856,9 @@ export class GameRoom extends Room<GameState> {
       completed: this.structures.completed,
       mapTiles: this.mapTiles,
       zoneCheck: this.adv ? (x, y) => this.adv!.zoneCheck(x, y) : undefined,
+      adventure: !!this.adv,
+      hasKind: (k) => [...this.state.buildings.values()].some((b) => b.kind === k),
+      free,
     });
     if (error) {
       client.send("buildError", { reason: error });
@@ -1788,9 +1866,11 @@ export class GameRoom extends Room<GameState> {
     }
 
     const def = BUILDINGS[kind];
-    this.pay(buildCost(kind, rt.levels.discount, this.costMul(player, rt)));
+    if (free) this.useFreeTicket(client, player, kind);
+    else this.pay(buildCost(kind, rt.levels.discount, this.costMul(player, rt)));
     // 그 자리의 나무/돌/광석은 남은 만큼 캐서(재료 획득) 치운다
-    this.clearResourcesAt(tx, ty, client.sessionId, rt, cls);
+    const tiles = buildingTiles(kind, tx, ty);
+    for (const t of tiles) this.clearResourcesAt(t.tx, t.ty, client.sessionId, rt, cls);
 
     const building = new Building();
     building.kind = kind;
@@ -1804,7 +1884,7 @@ export class GameRoom extends Room<GameState> {
     // 환생 "빠른 건설"
     this.structures.add(id, building, cls.buildSpeedMul * (1 + rt.perk.buildSpeed + rt.levels.quick_build * SPECIAL.quickBuildPerLv));
     this.state.buildings.set(id, building);
-    this.occupancy.set(`${tx},${ty}`, { id, kind });
+    for (const t of tiles) this.occupancy.set(`${t.tx},${t.ty}`, { id, kind });
     this.monsters.markDirty();
     // 경험치: 재료 값에 비례. 방금 철거한 자리에 다시 지으면 없음 (반복 지었다 부수기로 경험치 벌기 방지)
     const tileKey = `${tx},${ty}`;
@@ -1818,7 +1898,7 @@ export class GameRoom extends Room<GameState> {
     }
     // 13-A: 몸이 살짝 걸쳐 있던 플레이어는 새 건물 밖으로 밀어냄 (중심이 그 칸 위면 애초에 못 지음)
     this.state.players.forEach((p) => {
-      if (p.dead || !circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return;
+      if (p.dead || !tiles.some((t) => circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, t.tx, t.ty))) return;
       const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
       p.x = spot.x;
       p.y = spot.y;
@@ -2107,13 +2187,289 @@ export class GameRoom extends Room<GameState> {
     // 철거하면 그 건물로 받은 경험치를 회수 (이미 레벨업에 썼으면 다음 경험치에서 갚음) + 같은 자리 재건설은 한동안 경험치 없음
     const award = this.buildXpAwards.get(entry.id);
     if (award) this.takeBackXp(award.owner, award.xp);
-    this.recentDemolish.set(`${tx},${ty}`, this.gameTime);
+    this.recentDemolish.set(`${b.tx},${b.ty}`, this.gameTime);
     this.removeBuilding(entry.id);
     if (owner) {
       client.send("notice", { text: `${owner.name}님의 건물을 철거했어요 (${bname})` });
       const ownerClient = this.clients.find((c) => c.sessionId === b.owner);
       ownerClient?.send("notice", { text: `${player.name}님이 내 ${bname}을(를) 철거했어요` });
     }
+  }
+
+  // ───────────────────────── 18단계: 코인 · 상점 · 가방 ─────────────────────────
+
+  private dropSeq = 1;
+  private dropBorn = new Map<string, number>();
+  /** 농장 id → 지금까지 자란 시간 (ms) */
+  private cropGrowMs = new Map<string, number>();
+  private potionTick = 0;
+
+  private maybeDropCoins(x: number, y: number, elite: boolean) {
+    const r = regionIndex(dangerAt(this.adv!.geo, x, y));
+    if (!elite && Math.random() >= (COIN.dropChance[r] ?? 0)) return;
+    const min = COIN.dropMin[r] ?? 1;
+    const max = COIN.dropMax[r] ?? 1;
+    const v = (min + Math.floor(Math.random() * (max - min + 1))) * (elite ? COIN.eliteMul : 1);
+    this.dropCoins(x, y, v);
+  }
+
+  /** 땅에 코인 떨어뜨리기 (너무 많으면 오래된 것부터 치움) */
+  private dropCoins(x: number, y: number, v: number) {
+    if (v <= 0) return;
+    while (this.state.drops.size >= COIN.maxDrops) {
+      const oldest = this.dropBorn.keys().next().value;
+      if (oldest === undefined) break;
+      this.dropBorn.delete(oldest);
+      this.state.drops.delete(oldest);
+    }
+    const d = new CoinDrop();
+    d.x = Math.max(0, Math.min(65535, Math.round(x)));
+    d.y = Math.max(0, Math.min(65535, Math.round(y)));
+    d.v = Math.min(65535, v);
+    const id = `c${this.dropSeq++}`;
+    this.state.drops.set(id, d);
+    this.dropBorn.set(id, this.gameTime);
+  }
+
+  /** 가까이 가면 자동으로 줍기 (팀 공용) · 오래된 코인은 사라짐 */
+  private updateCoins(now: number) {
+    if (this.state.drops.size === 0) return;
+    const gone: string[] = [];
+    this.state.drops.forEach((d, id) => {
+      if (now - (this.dropBorn.get(id) ?? now) > COIN.lifeMs) return void gone.push(id);
+      let by = "";
+      this.state.players.forEach((p, pid) => {
+        if (!by && !p.dead && !p.picking && Math.hypot(p.x - d.x, p.y - d.y) <= COIN.pickupDist) by = pid;
+      });
+      if (!by) return;
+      this.state.coins += d.v;
+      this.broadcast("coinPick", { id, by, v: d.v, x: d.x, y: d.y });
+      gone.push(id);
+    });
+    for (const id of gone) {
+      this.state.drops.delete(id);
+      this.dropBorn.delete(id);
+    }
+  }
+
+  /** 완성된 상점 (가운데 좌표) — 가까이(SHOP.range) 있으면 */
+  private shopNear(p: { x: number; y: number }): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    this.state.buildings.forEach((b) => {
+      if (b.kind !== "shop" || b.progress < 100) return;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      if (Math.hypot(p.x - c.x, p.y - c.y) <= SHOP.range) best = c;
+    });
+    return best;
+  }
+
+  private bagAdd(p: Player, key: string, n: number) {
+    p.bag.set(key, Math.min(SHOP.maxStack, (p.bag.get(key) ?? 0) + n));
+  }
+
+  private bagTake(p: Player, key: string, n = 1): boolean {
+    const have = p.bag.get(key) ?? 0;
+    if (have < n) return false;
+    if (have === n) p.bag.delete(key);
+    else p.bag.set(key, have - n);
+    return true;
+  }
+
+  private hasFreeTicket(p: Player, kind: string) {
+    return BUILDINGS[kind as BuildingKind]?.category === "decor" && (p.bag.get(FREE_PREFIX + kind) ?? 0) > 0;
+  }
+
+  private useFreeTicket(client: Client, p: Player, kind: string) {
+    this.bagTake(p, FREE_PREFIX + kind);
+    client.send("notice", { text: `🎟️ 꾸미기 설치권으로 ${BUILDINGS[kind as BuildingKind].name}을(를) 공짜로 지었어요` });
+  }
+
+  /** 상점: 사기 (코인 → 가방) */
+  private handleShopBuy(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || !this.adv || p.dead || p.picking) return;
+    const { item, n } = (msg ?? {}) as { item?: unknown; n?: unknown };
+    if (!isItemId(item)) return;
+    const count = Math.max(1, Math.min(SHOP.maxBuy, Math.floor(Number(n) || 1)));
+    if (!this.shopNear(p)) return client.send("buildError", { reason: "상점 가까이에서만 살 수 있어요" });
+    if ((p.bag.get(item) ?? 0) + count > SHOP.maxStack) return client.send("buildError", { reason: `가방에 ${ITEMS[item].name}이(가) 너무 많아요 (최대 ${SHOP.maxStack}개)` });
+    const price = itemPrice(item, this.state.deals.split(",")) * count;
+    if (this.state.coins < price) return client.send("buildError", { reason: `코인이 부족해요 (${price}개 필요, 지금 ${this.state.coins}개)` });
+    this.state.coins -= price;
+    this.bagAdd(p, item, count);
+    client.send("shopDone", { kind: "buy", item, n: count, coins: price });
+  }
+
+  /** 상점: 팔기 (팀 창고 자원·농작물 → 코인) */
+  private handleShopSell(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || !this.adv || p.dead || p.picking) return;
+    const { res, n } = (msg ?? {}) as { res?: unknown; n?: unknown };
+    if (typeof res !== "string" || !(res in SELL_PRICES)) return;
+    const id = res as ResourceType;
+    if (!this.shopNear(p)) return client.send("buildError", { reason: "상점 가까이에서만 팔 수 있어요" });
+    const count = Math.min(this.state[id], Math.max(1, Math.floor(Number(n) || 1)));
+    if (this.state[id] <= 0) return client.send("buildError", { reason: `${RESOURCE_TYPES[id].label}이(가) 없어요` });
+    const value = sellValue(id, count);
+    if (value < 1) return client.send("buildError", { reason: `너무 적어서 코인이 안 돼요 (${RESOURCE_TYPES[id].label} ${Math.ceil(1 / (SELL_PRICES[id] ?? 1))}개부터)` });
+    // 코인으로 바꾸지 못하는 나머지는 팔지 않음 (예: 목재 1개당 0.2 → 5개 단위)
+    const used = Math.min(count, Math.ceil(value / (SELL_PRICES[id] ?? 1) - 1e-9));
+    this.state[id] -= used;
+    this.state.coins += value;
+    client.send("shopDone", { kind: "sell", res: id, n: used, coins: value });
+  }
+
+  /** 가방 물건 쓰기 */
+  private handleUseItem(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || !this.adv || p.dead || p.picking || this.state.gameOver) return;
+    const { item, owned } = (msg ?? {}) as { item?: unknown; owned?: unknown };
+    if (!isItemId(item)) return;
+    if ((p.bag.get(item) ?? 0) <= 0) return client.send("buildError", { reason: `가방에 ${ITEMS[item].name}이(가) 없어요` });
+    const err = this.applyItem(client, p, item, owned);
+    if (err) return client.send("buildError", { reason: err });
+    this.bagTake(p, item);
+  }
+
+  /** 물건 효과. 못 쓰면 이유 (그때는 물건이 줄지 않음) */
+  private applyItem(client: Client, p: Player, item: ItemId, owned: unknown): string | null {
+    const sid = client.sessionId;
+    const crop = cropOfSeed(item);
+    if (crop) {
+      // 가장 가까운 빈 농장
+      let best: { id: string; b: Building; d: number } | null = null;
+      let ripe = false;
+      this.state.buildings.forEach((b, id) => {
+        if (b.kind !== "farm" || b.progress < 100) return;
+        const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+        const d = Math.hypot(p.x - c.x, p.y - c.y);
+        if (d > FARM_PLANT_DIST) return;
+        if (b.crop) return void (ripe = true);
+        if (!best || d < best.d) best = { id, b, d };
+      });
+      if (!best) return ripe ? "이 농장에는 이미 뭔가 자라고 있어요" : "농장 가까이에서 심을 수 있어요 (농장을 먼저 지으세요)";
+      const t = best as { id: string; b: Building };
+      t.b.crop = crop;
+      t.b.grow = 0;
+      this.cropGrowMs.set(t.id, 0);
+      const c = buildingCenter("farm", t.b.tx, t.b.ty, TILE_SIZE);
+      this.floatAt(c.x, c.y - 20, `🌱 ${ITEMS[item].name.replace(" 씨앗", "")} 심었어요`, "#9be89b", sid);
+      return null;
+    }
+    switch (item) {
+      case "potion_heal": {
+        if (p.hp >= p.maxHp) return "체력이 가득 찼어요";
+        const healed = Math.min(POTION.heal, p.maxHp - p.hp);
+        p.hp += healed;
+        this.floatAt(p.x, p.y - 30, `❤️ +${healed}`, "#ff8fb0", sid);
+        return null;
+      }
+      case "potion_speed":
+        p.speedSec = POTION.speed.sec;
+        this.floatAt(p.x, p.y - 30, `⚡ 빨라졌어요 (${POTION.speed.sec}초)`, "#ffe066", sid);
+        return null;
+      case "potion_power":
+        p.powerSec = POTION.power.sec;
+        this.floatAt(p.x, p.y - 30, `🌟 강해졌어요 (${POTION.power.sec}초)`, "#ffd0ff", sid);
+        return null;
+      case "pet_cookie": {
+        const pet = this.state.pets.get(sid);
+        if (!pet) return "펫이 없어요 (몬스터를 길들여 보세요)";
+        this.pets.cheer(sid, PET_TREAT.cookie.sec * 1000);
+        this.floatAt(pet.x, pet.y - 24, "🍪 냠냠! 신났어요", "#ffd9a0");
+        return null;
+      }
+      case "pet_jelly": {
+        const pet = this.state.pets.get(sid);
+        if (!pet) return "펫이 없어요 (몬스터를 길들여 보세요)";
+        pet.xp = Math.min(65535, pet.xp + PET_TREAT.jellyXp);
+        this.floatAt(pet.x, pet.y - 24, `🍮 펫 경험치 +${PET_TREAT.jellyXp}`, "#a8e8ff");
+        return null;
+      }
+      case "gift_hat": {
+        const have = new Set(Array.isArray(owned) ? owned.filter((h): h is string => typeof h === "string") : []);
+        const left = HAT_IDS.filter((h) => !have.has(h));
+        if (left.length === 0) return "모자를 이미 다 가지고 있어요!";
+        const hat = left[Math.floor(Math.random() * left.length)];
+        client.send("gotHat", { hat });
+        return null;
+      }
+      case "deco_box": {
+        const kinds = buildingsIn("decor");
+        const kind = kinds[Math.floor(Math.random() * kinds.length)];
+        this.bagAdd(p, FREE_PREFIX + kind, 1);
+        client.send("gotDeco", { kind });
+        return null;
+      }
+      case "teleport_scroll": {
+        const spot = this.adv!.villageSpot();
+        const e: TeleportEvent = { id: sid, x1: Math.round(p.x), y1: Math.round(p.y), x2: Math.round(spot.x), y2: Math.round(spot.y) };
+        p.x = spot.x;
+        p.y = spot.y;
+        this.unstick(p);
+        this.broadcast("teleport", e);
+        this.adv!.syncChunksNow();
+        client.send("warped", { id: "stone_village", region: 0 });
+        return null;
+      }
+    }
+    return "쓸 수 없는 물건이에요";
+  }
+
+  /** 요리: 농작물 2개 (당근 → 딸기 → 해바라기 순서로 있는 것부터). 모자라면 null */
+  private cropMealCost(): Partial<Stock> | null {
+    const cost: Partial<Stock> = {};
+    let need = CROP_MEAL_COST;
+    for (const c of CROP_IDS) {
+      const take = Math.min(need, this.state[c]);
+      if (take > 0) cost[c] = take;
+      need -= take;
+      if (need === 0) return cost;
+    }
+    return null;
+  }
+
+  /** 농장: 심은 농작물 자라기 (아기 구름 근처면 빨리) → 다 자라면 지나가는 사람이 수확 (팀 창고, 보관 한도 무시) */
+  private updateFarms() {
+    for (const [id, ms] of this.cropGrowMs) {
+      const b = this.state.buildings.get(id);
+      if (!b || !b.crop || !(b.crop in CROPS)) {
+        this.cropGrowMs.delete(id);
+        continue;
+      }
+      const def = CROPS[b.crop as CropId];
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      if (ms < def.growMs) {
+        const next = Math.min(def.growMs, ms + TICK_MS * this.pets.farmBoost(c.x, c.y));
+        this.cropGrowMs.set(id, next);
+        b.grow = Math.floor((next / def.growMs) * 100);
+        continue;
+      }
+      if (b.grow !== 100) b.grow = 100;
+      let by = "";
+      this.state.players.forEach((p, pid) => {
+        if (!by && !p.dead && Math.hypot(p.x - c.x, p.y - c.y) <= FARM_HARVEST_DIST + PLAYER_RADIUS) by = pid;
+      });
+      if (!by) continue;
+      const crop = b.crop as CropId;
+      this.state[crop] += def.yield;
+      b.crop = "";
+      b.grow = 0;
+      this.cropGrowMs.delete(id);
+      this.broadcast("cropHarvest", { x: Math.round(c.x), y: Math.round(c.y), crop, n: def.yield, by });
+      this.floatAt(c.x, c.y - 24, `${RESOURCE_TYPES[crop].icon} +${def.yield}`, "#ffe066");
+    }
+  }
+
+  /** 물약 남은 시간 (1초마다) */
+  private updatePotions() {
+    this.potionTick += TICK_MS;
+    if (this.potionTick < 1000) return;
+    this.potionTick -= 1000;
+    this.state.players.forEach((p) => {
+      if (p.speedSec > 0) p.speedSec--;
+      if (p.powerSec > 0) p.powerSec--;
+    });
   }
 
   // ───────────────────────── 16단계: 모험 모드 ─────────────────────────
@@ -2202,6 +2558,9 @@ export class GameRoom extends Room<GameState> {
 
   private updateAdventure(now: number) {
     this.adv!.update(TICK_MS);
+    this.updateCoins(now);
+    this.updateFarms();
+    this.updatePotions();
     // 쓰러진 사람: 몇 초 뒤 침대(내 침대 우선) 또는 마을에서 부활
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
@@ -2370,6 +2729,8 @@ export class GameRoom extends Room<GameState> {
       lv: p.lv,
       xp: p.xp,
       pet: this.pets.kindOf(sessionId),
+      petXp: this.state.pets.get(sessionId)?.xp || undefined,
+      bag: p.bag.size > 0 ? Object.fromEntries(p.bag.entries()) : undefined,
     };
   }
 
@@ -2398,12 +2759,13 @@ export class GameRoom extends Room<GameState> {
       nextResourceId: this.nextResourceId,
       // 16단계 모험 모드: 자원은 씨앗으로 다시 만들 수 있어서 adventure 에 바뀐 것만
       resources: this.adv ? [] : [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
-      adventure: this.adv?.toSave(this.state.villageName),
+      adventure: this.adv ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins } : undefined,
       buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
         id, kind: b.kind, tx: b.tx, ty: b.ty, hp: b.hp, maxHp: b.maxHp, level: b.level,
         baseMaxHp: this.structures.baseMaxHpOf(id) ?? b.maxHp,
         progress: this.structures.progressOf(id) ?? b.progress / 100,
         owner: pidOf.get(b.owner) ?? b.owner,
+        ...(b.crop ? { crop: b.crop, grow: this.cropGrowMs.get(id) ?? 0 } : {}),
       })),
       players,
     };
@@ -2460,6 +2822,7 @@ export class GameRoom extends Room<GameState> {
     if (data.adventure) {
       this.state.villageName = sanitizeVillageName(data.adventure.villageName) || ADV.defaultVillageName;
       this.setupAdventure(AdventureWorld.fromSave(this.advContext(), data.adventure));
+      this.state.coins = Math.max(0, Math.floor(Number(data.adventure.coins) || 0));
     }
     // 자원 (맵)
     for (const r of data.adventure ? [] : data.resources) {
@@ -2482,7 +2845,7 @@ export class GameRoom extends Room<GameState> {
 
     // 건물 (레벨·건설 진행 포함)
     for (const sb of data.buildings) {
-      if (!isBuildingKind(sb.kind) || this.occupancy.has(`${sb.tx},${sb.ty}`)) continue;
+      if (!isBuildingKind(sb.kind) || buildingTiles(sb.kind, sb.tx, sb.ty).some((t) => this.occupancy.has(`${t.tx},${t.ty}`))) continue;
       const b = new Building();
       b.kind = sb.kind;
       b.tx = sb.tx;
@@ -2492,8 +2855,15 @@ export class GameRoom extends Room<GameState> {
       b.hp = Math.max(1, Math.min(b.maxHp, sb.hp));
       b.owner = sb.owner;
       this.structures.restore(sb.id, b, sb.baseMaxHp || b.maxHp, sb.progress);
+      // 18단계: 농장에 심어 둔 농작물
+      if (sb.kind === "farm" && typeof sb.crop === "string" && sb.crop in CROPS) {
+        b.crop = sb.crop;
+        const ms = Math.max(0, Math.min(CROPS[sb.crop as CropId].growMs, Number(sb.grow) || 0));
+        this.cropGrowMs.set(sb.id, ms);
+        b.grow = Math.floor((ms / CROPS[sb.crop as CropId].growMs) * 100);
+      }
       this.state.buildings.set(sb.id, b);
-      this.occupancy.set(`${sb.tx},${sb.ty}`, { id: sb.id, kind: sb.kind });
+      for (const t of buildingTiles(sb.kind, sb.tx, sb.ty)) this.occupancy.set(`${t.tx},${t.ty}`, { id: sb.id, kind: sb.kind });
     }
     this.nextBuildingId = Math.max(data.nextBuildingId, data.buildings.length + 1);
 
@@ -2538,7 +2908,16 @@ export class GameRoom extends Room<GameState> {
     this.unstick(p);
     this.offerPerks(p, Math.max(0, saved.perkPending | 0));
     // 15단계: 펫 되살리기
-    if (isPetKind(saved.pet) && !this.state.gameOver) this.pets.add(sessionId, saved.pet, p.x - PET.followDist, p.y);
+    if (isPetKind(saved.pet) && !this.state.gameOver) this.pets.add(sessionId, saved.pet, p.x - PET.followDist, p.y, saved.petXp ?? 0);
+    // 18단계: 가방
+    p.bag.clear();
+    if (saved.bag && typeof saved.bag === "object") {
+      for (const [k, n] of Object.entries(saved.bag)) {
+        const valid = isItemId(k) || (k.startsWith(FREE_PREFIX) && buildingsIn("decor").includes(k.slice(FREE_PREFIX.length) as BuildingKind));
+        const count = Math.max(0, Math.min(SHOP.maxStack, Math.floor(Number(n) || 0)));
+        if (valid && count > 0) p.bag.set(k, count);
+      }
+    }
     // 그 사람이 지은 건물의 주인 되찾기
     this.state.buildings.forEach((b) => {
       if (b.owner === rt.pid) b.owner = sessionId;
