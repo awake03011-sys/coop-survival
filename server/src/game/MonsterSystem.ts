@@ -149,6 +149,8 @@ interface MonsterRuntime {
   home?: HomeInfo;
   /** 9단계: 아침이 와도 사라지지 않음 (둥지 몬스터 · 끝판왕) */
   persistent?: boolean;
+  /** 16단계 모험 모드: 들판에서 생긴 몬스터 (가까운 플레이어만 쫓고, 모두에게서 멀어지면 사라짐) */
+  wild?: boolean;
   /** 9단계: 이 시각까지 무적 (끝판왕 페이즈 전환) */
   invulnUntil?: number;
 }
@@ -203,6 +205,8 @@ interface Projectile {
 }
 
 const FLOW_INTERVAL_MS = 400;
+/** 16단계: 들판 몬스터가 플레이어를 알아채는 거리 */
+const WILD_AGGRO = 1000;
 /** 이 거리 안이면 길찾기 대신 플레이어에게 곧장 */
 const DIRECT_CHASE_DIST = TILE_SIZE * 1.5;
 /** 투사체 판정 반경 (플레이어 몸 + 여유) */
@@ -216,6 +220,8 @@ export class MonsterSystem {
   private monsters = new Map<string, MonsterRuntime>();
   private grid = new SpatialGrid<MonsterRuntime>(64);
   private flow = new FlowField();
+  /** 16단계: 맵 한 변 (px). 모험 모드는 configureMap 으로 바꿈 */
+  private mapPx = MAP_SIZE;
   private flowTimer = 0;
   private flowDirty = true;
   private spawnQueue: SpawnSpec[] = [];
@@ -252,6 +258,42 @@ export class MonsterSystem {
 
   get count() {
     return this.monsters.size;
+  }
+
+  /** 16단계 모험 모드: 아주 큰 맵. 길찾기는 플레이어 둘레 flowMaxCost 칸까지만 */
+  configureMap(tiles: number, flowMaxCost: number) {
+    this.mapPx = tiles * TILE_SIZE;
+    this.bossWorld.mapPx = this.mapPx;
+    this.freeWorld.mapPx = this.mapPx;
+    this.flow = new FlowField(tiles, flowMaxCost);
+    this.flowDirty = true;
+  }
+
+  /** 16단계 모험 모드: 지역 배율로 들판 몬스터 하나 */
+  spawnWild(kind: MonsterKind, x: number, y: number, mul: { hp: number; dmg: number }, elite: boolean): string {
+    const base = MONSTERS[kind];
+    const hp = Math.min(65000, Math.max(1, Math.round(base.hp * mul.hp * (elite ? ELITE.hpMul : 1))));
+    const id = this.spawn({ kind, hp, elite }, { x, y }, this.buildDef(kind, elite, mul.dmg, 1));
+    const m = this.monsters.get(id)!;
+    m.wild = true;
+    return id;
+  }
+
+  /** 16단계: (x, y) 둘레 r 안의 들판 몬스터 수 */
+  countWildNear(x: number, y: number, r: number): number {
+    let n = 0;
+    this.monsters.forEach((m) => {
+      if (m.wild && Math.hypot(m.x - x, m.y - y) <= r) n++;
+    });
+    return n;
+  }
+
+  /** 16단계: 모든 플레이어에게서 dist 보다 먼 들판 몬스터는 사라짐 (보이지 않는 곳에 쌓이지 않게) */
+  despawnFar(players: { x: number; y: number }[], dist: number) {
+    for (const [id, m] of [...this.monsters]) {
+      if (!m.wild) continue;
+      if (players.every((p) => Math.hypot(p.x - m.x, p.y - m.y) > dist)) this.remove(id);
+    }
   }
 
   /** 건물이 생기거나 부서졌을 때 → 다음 틱에 길찾기 다시 계산 */
@@ -712,6 +754,7 @@ export class MonsterSystem {
         m.schema.invuln = false;
       }
       if (m.stunUntil && now < m.stunUntil) return; // 기절: 가만히 서 있음
+      if (m.wild && !this.wildAwake(m, targets)) return void this.move(m, 0, 0, dt, now, targets, false);
       if (m.home) this.thinkHome(m, targets, dt, now);
       else if (m.boss) this.thinkBoss(m, targets, dt, now);
       else if (m.burrow) this.thinkBurrow(m, targets, dt, now);
@@ -719,6 +762,12 @@ export class MonsterSystem {
       else if (m.def.siege) this.thinkSiege(m, targets, dt, now);
       else this.think(m, targets, dt, now);
     });
+  }
+
+  /** 16단계: 들판 몬스터는 가까운(WILD_AGGRO) 플레이어가 있을 때만 움직임 */
+  private wildAwake(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
+    for (const t of targets) if (Math.hypot(t.p.x - m.x, t.p.y - m.y) <= WILD_AGGRO) return true;
+    return false;
   }
 
   // ───────────────────────── 8-B 특수 몹 ─────────────────────────
@@ -1074,8 +1123,8 @@ export class MonsterSystem {
         p.y += (dy / d) * (min - d);
       }
     }
-    m.x = Math.max(def.radius, Math.min(MAP_SIZE - def.radius, p.x));
-    m.y = Math.max(def.radius, Math.min(MAP_SIZE - def.radius, p.y));
+    m.x = Math.max(def.radius, Math.min(this.mapPx - def.radius, p.x));
+    m.y = Math.max(def.radius, Math.min(this.mapPx - def.radius, p.y));
     this.syncPosition(m);
 
     // ── 길이 건물로 막혔으면 건물 공격 ──
@@ -1154,7 +1203,7 @@ export class MonsterSystem {
         dist -= s;
         pr.x += (pr.vx / speed) * s;
         pr.y += (pr.vy / speed) * s;
-        if (pr.x < 0 || pr.y < 0 || pr.x > MAP_SIZE || pr.y > MAP_SIZE) return false;
+        if (pr.x < 0 || pr.y < 0 || pr.x > this.mapPx || pr.y > this.mapPx) return false;
         for (const t of alive) {
           if (Math.hypot(t.p.x - pr.x, t.p.y - pr.y) <= PROJECTILE_HIT) {
             this.ctx.damagePlayer(t.id, pr.damage);
@@ -1442,9 +1491,20 @@ export class MonsterSystem {
     const key = `${kind}|${elite}`;
     let def = this.defCache.get(key);
     if (!def) {
-      const dmg = this.wave.damageMultiplier * (elite ? ELITE.damageMul : 1);
-      const spd = this.wave.speedMultiplier * (elite ? ELITE.speedMul : 1);
-      def = {
+      def = this.buildDef(kind, elite, this.wave.damageMultiplier, this.wave.speedMultiplier);
+      this.defCache.set(key, def);
+    }
+    return def;
+  }
+
+  /** 배율(공격·속도) + 엘리트 배율을 적용한 능력치 */
+  private buildDef(kind: MonsterKind, elite: boolean, damageMul: number, speedMul: number): MonsterDef {
+    const base = MONSTERS[kind];
+    if (base.boss) return base;
+    {
+      const dmg = damageMul * (elite ? ELITE.damageMul : 1);
+      const spd = speedMul * (elite ? ELITE.speedMul : 1);
+      const def: MonsterDef = {
         ...base,
         radius: elite ? Math.round(base.radius * ELITE.sizeMul) : base.radius,
         speed: base.speed * spd,
@@ -1455,9 +1515,8 @@ export class MonsterSystem {
         bomb: base.bomb && { ...base.bomb, damage: Math.round(base.bomb.damage * dmg), buildingDamage: Math.round(base.bomb.buildingDamage * dmg) },
         poison: base.poison && { ...base.poison, dps: Math.round(base.poison.dps * dmg) },
       };
-      this.defCache.set(key, def);
+      return def;
     }
-    return def;
   }
 
   // ───────────────────────── 대규모 습격 ─────────────────────────
@@ -1505,7 +1564,7 @@ export class MonsterSystem {
       const y = cy + raid.dirY * (d + back) + sy * side;
       const spec = this.rollSpec();
       const r = MONSTERS[spec.kind].radius * 1.4 + 2;
-      this.spawn(spec, { x: Math.max(r, Math.min(MAP_SIZE - r, x)), y: Math.max(r, Math.min(MAP_SIZE - r, y)) });
+      this.spawn(spec, { x: Math.max(r, Math.min(this.mapPx - r, x)), y: Math.max(r, Math.min(this.mapPx - r, y)) });
     }
     const e: RaidEvent = { stage: "start", inMs: 0, dirX: raid.dirX, dirY: raid.dirY, count };
     this.ctx.broadcast("raid", e);
@@ -1539,8 +1598,8 @@ export class MonsterSystem {
       const anchor = alive[Math.floor(Math.random() * alive.length)];
       const a = Math.random() * Math.PI * 2;
       const d = min + Math.random() * (max - min);
-      const x = Math.max(inset, Math.min(MAP_SIZE - inset, anchor.x + Math.cos(a) * d));
-      const y = Math.max(inset, Math.min(MAP_SIZE - inset, anchor.y + Math.sin(a) * d));
+      const x = Math.max(inset, Math.min(this.mapPx - inset, anchor.x + Math.cos(a) * d));
+      const y = Math.max(inset, Math.min(this.mapPx - inset, anchor.y + Math.sin(a) * d));
       let nearest = Infinity;
       for (const p of alive) nearest = Math.min(nearest, Math.hypot(p.x - x, p.y - y));
       if (nearest >= min * 0.8) return { x, y };
@@ -1548,12 +1607,12 @@ export class MonsterSystem {
     }
     if (fallback) return fallback;
     // 살아있는 플레이어가 없으면 맵 가장자리
-    const t = Math.random() * MAP_SIZE;
+    const t = Math.random() * this.mapPx;
     return Math.random() < 0.5 ? { x: t, y: inset } : { x: inset, y: t };
   }
 
-  private spawn({ kind, hp, elite = false }: SpawnSpec, at?: { x: number; y: number }): string {
-    const def = this.scaledDef(kind, elite);
+  private spawn({ kind, hp, elite = false }: SpawnSpec, at?: { x: number; y: number }, defOverride?: MonsterDef): string {
+    const def = defOverride ?? this.scaledDef(kind, elite);
     const spot = at ?? this.pickSpawnPoint(def.radius);
     const boss = def.boss ? kind as BossKind : undefined;
     const p = moveCircle(spot.x, spot.y, 0, 0, def.radius, boss ? this.bossWorld : def.flying || def.burrow ? this.freeWorld : this.ctx.world);

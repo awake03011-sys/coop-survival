@@ -46,6 +46,10 @@ import {
   PETS,
   type PetKind,
   isGameDifficulty,
+  ADV,
+  isGameMode,
+  sanitizeVillageName,
+  ChunkNode,
   LEVEL,
   xpToNext,
   killXp,
@@ -84,6 +88,7 @@ import type {
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
 import {
   buildCost,
   computeReward,
@@ -107,9 +112,9 @@ import { MonsterSystem } from "../game/MonsterSystem";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
 import { Building, GameState, Player, ResourceNode } from "./schema";
-import { saves } from "../save/SaveStore";
+import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
-import type { SaveData, SavedPlayer } from "../../../shared/src/save";
+import type { SaveData, SavedPlayer, SaveMeta } from "../../../shared/src/save";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -158,6 +163,8 @@ type PlayerRuntime = {
   chillUntil: number;
   /** 10단계: 브라우저에 저장된 플레이어 id (저장·이어하기에서 사람을 알아봄) */
   pid: string;
+  /** 16단계 모험 모드: 쓰러진 뒤 이 게임 시각에 마을(침대)에서 부활 */
+  reviveAt?: number;
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
@@ -173,6 +180,14 @@ export class GameRoom extends Room<GameState> {
   /** 자원 위치 색인 (충돌 검사 최적화) */
   private resourceGrid = new SpatialGrid<ResourceEntry>(TILE_SIZE * 4);
   private resourceEntries: ResourceEntry[] = [];
+  /** 16단계: id → 자원 (모험 모드 청크를 자주 올리고 내림) */
+  private resourceById = new Map<string, ResourceEntry>();
+  /** 16단계 모험 모드 세계 (생존 모드면 없음) */
+  private adv?: AdventureWorld;
+  /** 맵 한 변 (px / 타일). 모험 모드는 훨씬 큼 */
+  private mapPx = MAP_SIZE;
+  private mapTiles = Math.round(MAP_SIZE / TILE_SIZE);
+  private autosaveAt = 0;
   private nextBuildingId = 1;
   private nextResourceId = 1;
   private restartTimer = 0;
@@ -199,6 +214,7 @@ export class GameRoom extends Room<GameState> {
         if (e.node.alive) cb(e.x, e.y, e.r);
       });
     },
+    mapPx: MAP_SIZE,
   };
 
   private monsters: MonsterSystem = new MonsterSystem({
@@ -257,7 +273,7 @@ export class GameRoom extends Room<GameState> {
     farmBoost: (x, y) => this.pets.farmBoost(x, y),
   });
 
-  async onCreate(options?: { resume?: unknown; difficulty?: unknown }) {
+  async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown }) {
     this.state.mapWidth = MAP_SIZE;
     // 15단계: 방 만들 때 고른 난이도 (이어하기는 저장된 값)
     this.state.difficulty = isGameDifficulty(options?.difficulty) ? options.difficulty : "normal";
@@ -279,7 +295,14 @@ export class GameRoom extends Room<GameState> {
     } else {
       // 친구 초대용 짧은 방 코드 (예: ABCD) 를 roomId 로 사용
       this.roomId = await this.generateRoomCode();
-      this.newGame();
+      if (isGameMode(options?.mode) && options.mode === "adventure") {
+        // 16단계: 모험 모드 새 세계 (크기는 ADV_MAP_TILES 로 바꿀 수 있음 — 측정·테스트용)
+        const tiles = clampTiles(process.env.ADV_MAP_TILES ?? ADV.mapTiles);
+        const seed = (Math.random() * 0xffffffff) >>> 0;
+        this.state.villageName = sanitizeVillageName(options?.villageName) || ADV.defaultVillageName;
+        this.setupAdventure(new AdventureWorld(this.advContext(), seed, tiles));
+        this.newAdventure();
+      } else this.newGame();
     }
 
     this.setPatchRate(TICK_MS);
@@ -320,6 +343,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("choosePerk", (client, msg: unknown) => this.handleChoosePerk(client, msg));
     this.onMessage("upgradeWeapon", act((client) => this.handleUpgradeWeapon(client)));
     this.onMessage("saveAndExit", (client) => this.handleSaveAndExit(client));
+    this.onMessage("renameVillage", (client, msg: unknown) => this.handleRenameVillage(client, msg));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -332,7 +356,7 @@ export class GameRoom extends Room<GameState> {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
-    const spawn = this.findSpawnPoint();
+    const spawn = this.adv ? this.adv.villageSpot() : this.findSpawnPoint();
     player.x = spawn.x;
     player.y = spawn.y;
 
@@ -376,8 +400,13 @@ export class GameRoom extends Room<GameState> {
     this.state.players.set(client.sessionId, player);
     this.runtime.set(client.sessionId, rt);
     if (firstDay) this.placeFreeBuildings(client.sessionId, player, levels.free_building);
-    // 판 도중에 들어오면 지난 날들의 경험치를 따라잡기로 (최대 5일치)
-    if (!this.state.gameOver && !back) this.addXp(client.sessionId, LEVEL.dayXp * Math.min(LEVEL.catchUpDays, this.state.day - config.startDay), true);
+    // 16단계 모험 모드: 탐험 안개 전체 + 주변 청크 바로 불러오기
+    if (this.adv) {
+      client.send("fogInit", this.adv.fogInit());
+      this.adv.syncChunksNow();
+    }
+    // 판 도중에 들어오면 지난 날들의 경험치를 따라잡기로 (최대 5일치) — 모험 모드는 레벨이 계속 남으므로 없음
+    if (!this.state.gameOver && !back && !this.adv) this.addXp(client.sessionId, LEVEL.dayXp * Math.min(LEVEL.catchUpDays, this.state.day - config.startDay), true);
     // 클라이언트가 화면을 다 준비한 뒤 받도록 조금 늦게
     if (back) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("resumed", { day: this.state.day }), 1000);
     this.monsters.markDirty();
@@ -396,6 +425,7 @@ export class GameRoom extends Room<GameState> {
       });
     }
     this.pets.remove(client.sessionId); // 다시 들어오면 저장해 둔 펫으로 되살림
+    this.adv?.forgetPlayer(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
     this.monsters.markDirty();
@@ -409,6 +439,7 @@ export class GameRoom extends Room<GameState> {
   async onDispose() {
     // 모두 나가면 마지막 상태를 저장 (게임 오버면 저장 안 함)
     if (!this.state.gameOver && this.absent.size > 0) await this.saveGame("leave").catch(() => undefined);
+    await this.saving.catch(() => undefined);
     console.log(`[room ${this.roomId}] disposed`);
   }
 
@@ -469,20 +500,21 @@ export class GameRoom extends Room<GameState> {
       });
     }
 
-    // 3) 낮/밤
+    // 3) 낮/밤 (16단계 모험 모드: 밤 웨이브 없이 어두워지기만)
     this.state.phaseLeft = Math.max(0, this.state.phaseLeft - TICK_MS);
     if (this.state.phaseLeft === 0) {
-      if (this.state.phase === "day") this.startNight();
+      if (this.state.phase === "day") this.adv ? this.startAdventureNight() : this.startNight();
       else this.startDay(this.state.day + 1);
     }
+    if (this.adv) this.updateAdventure(now);
 
     // 4) 몬스터 / 건물 (건설, 함정, 포탑, 생산, 치료)
     this.monsters.update(TICK_MS, now);
     this.pets.update(TICK_MS, this.state.phase === "night");
     this.structures.update(TICK_MS, now);
     if (this.state.finalState === 1 && !this.monsters.finalSummoning) this.state.finalState = 2;
-    // 밤 정리: 남은 몬스터 0 + 습격·보스 끝 → 아침 투표 가능
-    const dawn = this.state.phase === "night" && this.monsters.nightCleared();
+    // 밤 정리: 남은 몬스터 0 + 습격·보스 끝 → 아침 투표 가능 (모험 모드는 없음)
+    const dawn = !this.adv && this.state.phase === "night" && this.monsters.nightCleared();
     if (dawn !== this.state.dawnVote) {
       this.state.dawnVote = dawn;
       if (!dawn) this.resetNightReady();
@@ -564,10 +596,10 @@ export class GameRoom extends Room<GameState> {
     this.state.phaseLeft = config.dayMs;
     // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
     this.state.dawnVote = false;
-    this.monsters.clearAll(true);
+    if (!this.adv) this.monsters.clearAll(true);
     this.state.players.forEach((p, id) => {
       p.shield = 0; // 밤의 보호막은 그 밤만
-      if (!p.dead) return;
+      if (!p.dead || this.adv) return; // 모험 모드: 부활은 따로 (몇 초 뒤 마을에서)
       p.dead = false;
       p.hp = p.maxHp;
       // 침대가 있으면 침대에서 부활 (내 침대 우선)
@@ -802,7 +834,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   private checkGameOver() {
-    if (this.state.gameOver || this.state.players.size === 0) return;
+    if (this.adv || this.state.gameOver || this.state.players.size === 0) return;
     let anyAlive = false;
     this.state.players.forEach((p) => {
       if (!p.dead) anyAlive = true;
@@ -872,6 +904,11 @@ export class GameRoom extends Room<GameState> {
     if (p.hp === 0) {
       p.dead = true;
       p.nightReady = false;
+      // 16단계 모험 모드: 게임 오버 없음 → 잠시 뒤 마을(침대가 있으면 침대)에서 부활
+      if (this.adv && rt) {
+        rt.reviveAt = this.gameTime + ADV.reviveMs;
+        this.clients.find((c) => c.sessionId === sessionId)?.send("advDown", { inMs: ADV.reviveMs });
+      }
       this.monsters.markDirty();
       this.checkGameOver();
       this.updateNightReady();
@@ -899,7 +936,7 @@ export class GameRoom extends Room<GameState> {
 
   private *blockedCells(): Iterable<number> {
     for (const e of this.resourceEntries) {
-      if (e.node.alive) yield FlowField.index(Math.floor(e.x / TILE_SIZE), Math.floor(e.y / TILE_SIZE));
+      if (e.node.alive) yield Math.floor(e.y / TILE_SIZE) * this.mapTiles + Math.floor(e.x / TILE_SIZE);
     }
   }
 
@@ -1204,8 +1241,9 @@ export class GameRoom extends Room<GameState> {
       for (const c of cands) {
         const cx = (c.tx + 0.5) * TILE_SIZE;
         const cy = (c.ty + 0.5) * TILE_SIZE;
-        if (cx < EDGE_MARGIN || cy < EDGE_MARGIN || cx > MAP_SIZE - EDGE_MARGIN || cy > MAP_SIZE - EDGE_MARGIN) continue;
+        if (cx < EDGE_MARGIN || cy < EDGE_MARGIN || cx > this.mapPx - EDGE_MARGIN || cy > this.mapPx - EDGE_MARGIN) continue;
         if (this.occupancy.has(`${c.tx},${c.ty}`)) continue;
+        if (this.adv?.zoneCheck(c.tx, c.ty)) continue;
         const nodes: { x: number; y: number; kind: string }[] = [];
         this.resourceGrid.query(cx, cy, TILE_SIZE * 2, (e) => nodes.push({ x: e.x, y: e.y, kind: e.node.kind }));
         if (resourcesOnTile(c.tx, c.ty, nodes).length > 0) continue;
@@ -1525,14 +1563,50 @@ export class GameRoom extends Room<GameState> {
       const avg = t.reduce((a, b) => a + b, 0) / Math.max(1, t.length);
       client.send("perf", { avgMs: Math.round(avg * 100) / 100, maxMs: Math.round(Math.max(0, ...t) * 100) / 100, monsters: this.monsters.count, resources: this.state.resources.size });
     } else if (action === "suicide") this.damagePlayer(client.sessionId, 255);
+    else if (action === "advInfo") {
+      // { action: "advInfo" } — 16단계 모험 모드 상태 (측정·테스트)
+      const t = this.tickTimes;
+      client.send("advInfo", {
+        mode: this.state.mode,
+        mapTiles: this.mapTiles,
+        loadedChunks: this.adv?.loadedChunks ?? 0,
+        resources: this.state.resources.size,
+        monsters: this.monsters.count,
+        explored: this.adv?.exploredCount() ?? 0,
+        fogCells: this.adv ? this.adv.fogCols * this.adv.fogCols : 0,
+        avgMs: Math.round((t.reduce((a, b) => a + b, 0) / Math.max(1, t.length)) * 100) / 100,
+        maxMs: Math.round(Math.max(0, ...t) * 100) / 100,
+        rssMb: Math.round(process.memoryUsage().rss / 1048576),
+        heapMb: Math.round(process.memoryUsage().heapUsed / 1048576),
+        saveBytes: this.adv ? this.packedSaveSize() : 0,
+      });
+    } else if (action === "saveNow") void this.saveGame("auto");
+    else if (action === "fogWalk" && this.adv) {
+      // { action: "fogWalk", steps: 2000 } — 마을에서 아무렇게나 걸어 다닌 것처럼 안개를 걷어냄 (저장 크기 측정)
+      const steps = Math.max(1, Math.min(200000, Number((msg as { steps?: unknown }).steps) || 1000));
+      let x = this.adv.geo.villageX;
+      let y = this.adv.geo.villageY;
+      let a = Math.PI * 1.25;
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < steps; i++) {
+        a += (Math.random() - 0.5) * 0.6;
+        x = Math.max(200, Math.min(this.mapPx - 200, x + Math.cos(a) * 200));
+        y = Math.max(200, Math.min(this.mapPx - 200, y + Math.sin(a) * 200));
+        if (x <= 200 || y <= 200 || x >= this.mapPx - 200 || y >= this.mapPx - 200) a += Math.PI / 2;
+        pts.push({ x, y });
+        if (pts.length >= 200) this.adv.revealAround(pts.splice(0));
+      }
+      this.adv.revealAround(pts);
+    }
     else if (action === "tp") {
       // { action: "tp", x, y } — 순간이동 (테스트: 멀리 있는 칸에 짓기)
       const p = this.state.players.get(client.sessionId);
       const x = Number((msg as { x?: unknown }).x);
       const y = Number((msg as { y?: unknown }).y);
       if (p && Number.isFinite(x) && Number.isFinite(y)) {
-        p.x = Math.max(EDGE_MARGIN, Math.min(MAP_SIZE - EDGE_MARGIN, x));
-        p.y = Math.max(EDGE_MARGIN, Math.min(MAP_SIZE - EDGE_MARGIN, y));
+        p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, x));
+        p.y = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, y));
+        this.adv?.syncChunksNow();
         this.unstick(p);
       }
     } else if (action === "hurt") {
@@ -1592,7 +1666,7 @@ export class GameRoom extends Room<GameState> {
       const amount = Math.max(1, Number((msg as { amount?: unknown }).amount) || 99999);
       const nest = (msg as { nest?: unknown }).nest;
       const ids: string[] = [];
-      this.monsters.forEachNear(MAP_SIZE / 2, MAP_SIZE / 2, MAP_SIZE, (id) => {
+      this.monsters.forEachNear(this.mapPx / 2, this.mapPx / 2, this.mapPx, (id) => {
         const home = this.state.monsters.get(id)?.nest ?? -1;
         if (nest === true ? home >= 0 : typeof nest === "number" ? home === nest : home < 0) ids.push(id);
       });
@@ -1658,6 +1732,8 @@ export class GameRoom extends Room<GameState> {
       discountLevel: rt.levels.discount,
       classCostMul: this.costMul(player, rt),
       completed: this.structures.completed,
+      mapTiles: this.mapTiles,
+      zoneCheck: this.adv ? (x, y) => this.adv!.zoneCheck(x, y) : undefined,
     });
     if (error) {
       client.send("buildError", { reason: error });
@@ -1709,7 +1785,7 @@ export class GameRoom extends Room<GameState> {
       candidates.push({ ...e, kind: e.node.kind });
     });
     for (const c of resourcesOnTile(tx, ty, candidates)) {
-      const entry = this.resourceEntries.find((e) => e.id === c.id);
+      const entry = this.resourceById.get(c.id);
       if (!entry) continue;
       const { node } = entry;
       if (node.alive && node.hp > 0) {
@@ -1721,12 +1797,14 @@ export class GameRoom extends Room<GameState> {
         const event: HarvestEvent = { nodeId: entry.id, by, resource: def.gives, amount: got, full: got < amount, cleared: true };
         this.broadcast("harvest", event);
       }
+      this.adv?.markGone(entry.id); // 16단계: 모험 모드는 저장에 "없어진 자원"으로 남김
       this.removeResource(entry);
     }
   }
 
   private removeResource(entry: ResourceEntry) {
     this.resourceGrid.remove(entry);
+    this.resourceById.delete(entry.id);
     this.resourceEntries = this.resourceEntries.filter((e) => e !== entry);
     this.respawnAt.delete(entry.id);
     this.state.resources.delete(entry.id);
@@ -1861,7 +1939,7 @@ export class GameRoom extends Room<GameState> {
    */
   private handleNightReady(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
-    if (!p || p.dead || p.picking || this.state.gameOver) return;
+    if (!p || p.dead || p.picking || this.state.gameOver || this.adv) return;
     if (this.state.phase === "night" && !this.state.dawnVote) {
       client.send("buildError", { reason: `아직 아침 투표를 할 수 없어요 (${this.monsters.nightBlocker() ?? "밤이 정리되지 않았어요"})` });
       return;
@@ -1948,7 +2026,7 @@ export class GameRoom extends Room<GameState> {
   /** 제단: 수호자의 핵 4개로 끝판왕 소환 */
   private handleSummonFinal(client: Client) {
     const p = this.state.players.get(client.sessionId);
-    if (!p || p.dead || this.state.gameOver) return;
+    if (!p || p.dead || this.state.gameOver || this.adv) return;
     if (this.state.finalState !== 0) return client.send("buildError", { reason: "끝판왕이 이미 소환됐어요" });
     if (Math.hypot(p.x - ALTAR.x, p.y - ALTAR.y) > ALTAR.useRange) return client.send("buildError", { reason: "제단 가까이에서 소환할 수 있어요" });
     if (this.state.cores < FINAL.coresNeeded) {
@@ -1991,6 +2069,124 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
+  // ───────────────────────── 16단계: 모험 모드 ─────────────────────────
+
+  /** AdventureWorld 가 자원 상태를 바꿀 때 쓰는 함수들 */
+  private advContext() {
+    return {
+      state: this.state,
+      monsters: this.monsters,
+      world: this.world,
+      now: () => this.gameTime,
+      loadNode: (n: ChunkNode, alive: boolean, respawnAt?: number) => {
+        if (this.resourceById.has(n.id)) return;
+        // 건물이 있는 칸이면 (자원 위에 지었던 자리) 올리지 않음
+        if (this.occupancy.has(`${Math.floor(n.x / TILE_SIZE)},${Math.floor(n.y / TILE_SIZE)}`)) return;
+        const node = new ResourceNode();
+        node.kind = n.kind;
+        node.x = n.x;
+        node.y = n.y;
+        node.hp = alive ? RESOURCES[n.kind].hp : 0;
+        node.alive = alive;
+        this.state.resources.set(n.id, node);
+        const entry: ResourceEntry = { id: n.id, node, x: n.x, y: n.y, r: nodeRadius(n.kind) };
+        this.resourceEntries.push(entry);
+        this.resourceById.set(n.id, entry);
+        this.resourceGrid.insert(entry);
+        if (!alive && respawnAt !== undefined) this.respawnAt.set(n.id, respawnAt);
+        if (alive) this.monsters.markDirty();
+      },
+      unloadNode: (id: string) => {
+        const entry = this.resourceById.get(id);
+        if (!entry) return undefined;
+        const out = { alive: entry.node.alive, respawnAt: this.respawnAt.get(id) };
+        this.removeResource(entry);
+        return out;
+      },
+      loadedDead: () => [...this.respawnAt.entries()],
+      broadcast: (type: string, message: unknown) => this.broadcast(type, message),
+    };
+  }
+
+  private setupAdventure(world: AdventureWorld) {
+    this.adv = world;
+    this.mapTiles = world.mapTiles;
+    this.mapPx = world.geo.mapPx;
+    this.world.mapPx = this.mapPx;
+    this.state.mode = "adventure";
+    this.state.mapWidth = this.mapPx;
+    this.state.mapHeight = this.mapPx;
+    this.state.villageX = Math.round(world.geo.villageX);
+    this.state.villageY = Math.round(world.geo.villageY);
+    // 길찾기: 플레이어 둘레 약 44칸까지만 (몬스터는 그보다 가까이에서 생김)
+    this.monsters.configureMap(world.mapTiles, 44);
+    this.autosaveAt = this.gameTime + ADV.saveIntervalMs;
+  }
+
+  /** 모험 모드 새 세계: 마을 들판에서 첫날 아침 */
+  private newAdventure() {
+    this.gameNumber++;
+    for (const id of RESOURCE_TYPE_IDS) this.state[id] = id === "meal" || RESOURCE_TYPES[id].hideWhenZero ? 0 : config.startResources;
+    this.updateStorageCap();
+    this.state.gameOver = false;
+    this.restoring = true; // 첫날 아침: 하루 경험치·자동 저장 건너뜀
+    this.startDay(config.startDay);
+    this.restoring = false;
+    console.log(`[room ${this.roomId}] 🗺️ adventure world ${this.mapTiles}x${this.mapTiles} tiles (seed ${this.adv!.seed}) "${this.state.villageName}"`);
+  }
+
+  /** 모험 모드 밤: 몬스터 웨이브 없이 어두워지기만 (들판 몬스터가 조금 더 자주) */
+  private startAdventureNight() {
+    this.state.phase = "night";
+    this.state.phaseDuration = config.nightMs;
+    this.state.phaseLeft = config.nightMs;
+    this.state.dawnVote = false;
+  }
+
+  private updateAdventure(now: number) {
+    this.adv!.update(TICK_MS);
+    // 쓰러진 사람: 몇 초 뒤 침대(내 침대 우선) 또는 마을에서 부활
+    this.state.players.forEach((p, id) => {
+      const rt = this.runtime.get(id);
+      if (!p.dead || !rt || rt.reviveAt === undefined || now < rt.reviveAt) return;
+      rt.reviveAt = undefined;
+      p.dead = false;
+      p.hp = p.maxHp;
+      p.poisoned = false;
+      p.chilled = false;
+      const bed = this.structures.spawnPointFor(id, p);
+      const spot = bed ?? this.adv!.villageSpot();
+      p.x = spot.x;
+      p.y = spot.y;
+      this.unstick(p);
+      this.adv!.syncChunksNow();
+      this.monsters.markDirty();
+      this.clients.find((c) => c.sessionId === id)?.send("advRevived", { bed: !!bed });
+    });
+    // 몇 주 동안 이어서 할 수 있게 자주 저장 (압축해서 저장소에)
+    if (now >= this.autosaveAt) {
+      this.autosaveAt = now + ADV.saveIntervalMs;
+      if (this.state.players.size > 0) void this.saveGame("auto").catch(() => undefined);
+    }
+  }
+
+  /** 마을 표지판: 이름 바꾸기 (누구나) */
+  private handleRenameVillage(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    if (!this.adv || !p) return;
+    const name = sanitizeVillageName((msg as { name?: unknown } | null)?.name);
+    if (!name) return client.send("buildError", { reason: "마을 이름을 입력하세요" });
+    if (name === this.state.villageName) return;
+    this.state.villageName = name;
+    this.broadcast("notice", { text: `🏡 ${p.name}님이 마을 이름을 "${name}"(으)로 바꿨어요` });
+    void this.saveGame("auto").catch(() => undefined);
+  }
+
+  /** 측정용: 지금 저장하면 압축 크기 */
+  private packedSaveSize() {
+    return packSave(this.buildSave()).length;
+  }
+
   // ───────────────────────── 맵 생성 ─────────────────────────
 
   /** 나무/돌을 랜덤 배치. 상태에 들어가므로 모든 클라이언트가 같은 맵을 본다. */
@@ -1999,6 +2195,7 @@ export class GameRoom extends Room<GameState> {
     const margin = EDGE_MARGIN;
     this.resourceGrid.clear();
     this.resourceEntries = [];
+    this.resourceById.clear();
 
     for (const kind of Object.keys(RESOURCES) as ResourceKind[]) {
       const def = RESOURCES[kind];
@@ -2030,6 +2227,7 @@ export class GameRoom extends Room<GameState> {
         this.state.resources.set(id, node);
         const entry = { id, node, x, y, r: def.radius };
         this.resourceEntries.push(entry);
+        this.resourceById.set(id, entry);
         this.resourceGrid.insert(entry);
         made++;
       }
@@ -2066,6 +2264,7 @@ export class GameRoom extends Room<GameState> {
       this.state.resources.set(id, node);
       const entry = { id, node, x, y, r: def.radius };
       this.resourceEntries.push(entry);
+      this.resourceById.set(id, entry);
       this.resourceGrid.insert(entry);
       made++;
     }
@@ -2140,7 +2339,9 @@ export class GameRoom extends Room<GameState> {
       cores: this.state.cores,
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
-      resources: [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
+      // 16단계 모험 모드: 자원은 씨앗으로 다시 만들 수 있어서 adventure 에 바뀐 것만
+      resources: this.adv ? [] : [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
+      adventure: this.adv?.toSave(this.state.villageName),
       buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
         id, kind: b.kind, tx: b.tx, ty: b.ty, hp: b.hp, maxHp: b.maxHp, level: b.level,
         baseMaxHp: this.structures.baseMaxHpOf(id) ?? b.maxHp,
@@ -2152,15 +2353,19 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 저장 (차례대로). 게임 오버면 하지 않음 */
-  private saveGame(reason: "dawn" | "exit" | "leave"): Promise<SaveData | null> {
+  private saveGame(reason: "dawn" | "exit" | "leave" | "auto"): Promise<SaveData | null> {
     if (this.state.gameOver) return Promise.resolve(null);
     const data = this.buildSave();
     if (data.players.length === 0) return Promise.resolve(null);
-    const meta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty };
+    const meta: SaveMeta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty };
+    if (this.adv) {
+      meta.mode = "adventure";
+      meta.villageName = this.state.villageName;
+    }
     const job = this.saving.then(async () => {
       const t0 = performance.now();
       await saves.save(data, meta);
-      console.log(`[room ${this.roomId}] 💾 saved (${reason}) day ${data.day}, ${Math.round(JSON.stringify(data).length / 1024)}KB, ${Math.round(performance.now() - t0)}ms → ${saves.kind}`);
+      console.log(`[room ${this.roomId}] 💾 saved (${reason}) day ${data.day}, ${Math.round(JSON.stringify(data).length / 1024)}KB (압축 ${Math.round(packSave(data).length / 1024)}KB), ${Math.round(performance.now() - t0)}ms → ${saves.kind}`);
       this.broadcast("saved", { ...meta, reason });
       return data;
     });
@@ -2191,10 +2396,16 @@ export class GameRoom extends Room<GameState> {
     this.respawnAt.clear();
     this.resourceGrid.clear();
     this.resourceEntries = [];
+    this.resourceById.clear();
     this.gameNumber++;
 
+    // 16단계 모험 모드: 세계 (자원은 청크를 불러올 때 씨앗 + 바뀐 것으로)
+    if (data.adventure) {
+      this.state.villageName = sanitizeVillageName(data.adventure.villageName) || ADV.defaultVillageName;
+      this.setupAdventure(AdventureWorld.fromSave(this.advContext(), data.adventure));
+    }
     // 자원 (맵)
-    for (const r of data.resources) {
+    for (const r of data.adventure ? [] : data.resources) {
       const def = RESOURCES[r.kind as ResourceKind];
       if (!def) continue;
       const node = new ResourceNode();
@@ -2206,6 +2417,7 @@ export class GameRoom extends Room<GameState> {
       this.state.resources.set(r.id, node);
       const entry = { id: r.id, node, x: r.x, y: r.y, r: def.radius };
       this.resourceEntries.push(entry);
+      this.resourceById.set(r.id, entry);
       this.resourceGrid.insert(entry);
       if (!r.alive) this.respawnAt.set(r.id, this.gameTime + def.respawnMs * (0.3 + Math.random() * 0.7));
     }
@@ -2241,7 +2453,7 @@ export class GameRoom extends Room<GameState> {
     this.state.restartIn = 0;
     this.updateStorageCap();
     this.startDay(Math.max(1, data.day | 0));
-    if (config.nests) this.monsters.spawnNests(this.state.guardiansDown);
+    if (config.nests && !this.adv) this.monsters.spawnNests(this.state.guardiansDown);
     for (const p of data.players) if (typeof p.pid === "string" && p.pid) this.absent.set(p.pid, p);
     this.resetNightReady();
     this.monsters.markDirty();

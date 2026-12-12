@@ -1,5 +1,13 @@
 import { Room } from "colyseus.js";
-import { ALTAR, BUILDINGS, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
+import { ADV, AdvGeometry, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
+import type { FogStore } from "../adventure/fogStore";
+import { groundColor } from "../adventure/AdventureView";
+
+/** 16단계 모험 모드: 지역 색 땅 + 탐험 안개 + 마을 */
+export interface MinimapAdventure {
+  geo: AdvGeometry;
+  fog: FogStore;
+}
 import { PLAYER_COLORS } from "../config";
 
 /** 미니맵 색 */
@@ -40,7 +48,12 @@ export class Minimap {
   private lastDraw = -Infinity;
   private size = 0;
 
-  constructor(private room: Room, private canvas: HTMLCanvasElement) {
+  /** 16단계: 안개 (칸 하나 = 1픽셀, 늘려서 그림) */
+  private fogCanvas = document.createElement("canvas");
+  private fogVersion = -1;
+  private fogDrawnAt = -Infinity;
+
+  constructor(private room: Room, private canvas: HTMLCanvasElement, private adv?: MinimapAdventure) {
     this.ctx = canvas.getContext("2d")!;
     canvas.hidden = false;
     canvas.addEventListener("click", () => {
@@ -51,6 +64,8 @@ export class Minimap {
   }
 
   markTerrainDirty() {
+    // 모험 모드 땅은 자원을 그리지 않으니 크기가 바뀔 때만 다시 그림
+    if (this.adv) return;
     this.terrainDirty = true;
   }
 
@@ -88,6 +103,7 @@ export class Minimap {
     const g = this.ctx;
     g.clearRect(0, 0, W, H);
     g.drawImage(this.terrain, 0, 0);
+    if (this.adv) return this.drawAdventure(now, g, W, H, sx, sy, dpr, me, view);
 
     // 기지 (건물)
     const cell = Math.max(2 * dpr, 32 * sx);
@@ -220,9 +236,141 @@ export class Minimap {
     g.strokeRect(1 * dpr, 1 * dpr, W - 2 * dpr, H - 2 * dpr);
   }
 
+  /**
+   * 16단계 모험 모드: 지역 색 땅 위에 안개, 마을·장소·건물·동료·나.
+   * 맵이 아주 커서 자원 점은 그리지 않음 (멀리 있는 자원은 받지도 않음)
+   */
+  private drawAdventure(
+    now: number,
+    g: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    sx: number,
+    sy: number,
+    dpr: number,
+    me: { x: number; y: number } | undefined,
+    view: { x: number; y: number; width: number; height: number },
+  ) {
+    const state = this.room.state;
+    const { geo, fog } = this.adv!;
+    const big = this.canvas.classList.contains("big");
+    // 건설 구역
+    g.strokeStyle = "rgba(255,233,168,0.7)";
+    g.lineWidth = 1 * dpr;
+    g.beginPath();
+    g.arc(geo.villageX * sx, geo.villageY * sy, Math.max(3 * dpr, ADV.buildRadiusTiles * 32 * sx), 0, Math.PI * 2);
+    g.stroke();
+    // 건물 (마을)
+    const cell = Math.max(1.5 * dpr, 32 * sx);
+    g.fillStyle = COLORS.building;
+    state.buildings.forEach((b: any) => g.fillRect(b.tx * 32 * sx, b.ty * 32 * sy, cell, cell));
+    // 안개 (1초에 한 번까지만 다시 만듦)
+    if (fog.bits) {
+      if (fog.version !== this.fogVersion && now - this.fogDrawnAt > 1000) {
+        this.fogVersion = fog.version;
+        this.fogDrawnAt = now;
+        this.redrawFog(fog);
+      }
+      g.imageSmoothingEnabled = true;
+      g.drawImage(this.fogCanvas, 0, 0, fog.cols * fog.cellPx * sx, fog.rows * fog.cellPx * sy);
+    }
+    // 몬스터 (보이는 곳만 — 안개 속은 숨김)
+    g.fillStyle = COLORS.monster;
+    state.monsters.forEach((m: any) => {
+      if (!fog.seenAt(m.x, m.y)) return;
+      g.beginPath();
+      g.arc(m.x * sx, m.y * sy, 1.8 * dpr, 0, Math.PI * 2);
+      g.fill();
+    });
+    // 앞으로 열릴 장소 (최종 보스 자리 등)
+    g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    for (const l of LANDMARKS) {
+      g.globalAlpha = 0.85;
+      g.fillText(l.icon, l.fx * geo.mapPx * sx, l.fy * geo.mapPx * sy);
+      g.globalAlpha = 1;
+    }
+    // 마을 표시 + 이름
+    const vx = geo.villageX * sx;
+    const vy = geo.villageY * sy;
+    g.font = `${Math.round((big ? 20 : 12) * dpr)}px sans-serif`;
+    g.fillText("🏡", vx, vy);
+    if (big) {
+      g.font = `bold ${Math.round(15 * dpr)}px sans-serif`;
+      g.lineWidth = 4 * dpr;
+      g.strokeStyle = "rgba(40,24,8,0.9)";
+      const name = state.villageName || ADV.defaultVillageName;
+      g.strokeText(name, vx - 10 * dpr, vy - 22 * dpr);
+      g.fillStyle = "#fff6dc";
+      g.fillText(name, vx - 10 * dpr, vy - 22 * dpr);
+      // 탐험 비율
+      const total = fog.cols * fog.rows || 1;
+      g.textAlign = "left";
+      g.font = `bold ${Math.round(13 * dpr)}px sans-serif`;
+      const label = `🗺️ 탐험 ${((fog.explored / total) * 100).toFixed(1)}%`;
+      g.strokeText(label, 8 * dpr, H - 14 * dpr);
+      g.fillText(label, 8 * dpr, H - 14 * dpr);
+      g.textAlign = "center";
+    }
+    // 지금 화면 영역
+    g.strokeStyle = COLORS.view;
+    g.lineWidth = 1 * dpr;
+    g.strokeRect(view.x * sx, view.y * sy, Math.max(2, view.width * sx), Math.max(2, view.height * sy));
+    // 동료 · 나
+    state.players.forEach((p: any, id: string) => {
+      if (id === this.room.sessionId) return;
+      g.globalAlpha = p.dead ? 0.45 : 1;
+      g.fillStyle = `#${PLAYER_COLORS[p.color % PLAYER_COLORS.length].toString(16).padStart(6, "0")}`;
+      g.beginPath();
+      g.arc(p.x * sx, p.y * sy, 3 * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#111";
+      g.lineWidth = 1 * dpr;
+      g.stroke();
+    });
+    g.globalAlpha = 1;
+    const mine = state.players.get(this.room.sessionId);
+    if (mine && me) {
+      g.fillStyle = `#${PLAYER_COLORS[mine.color % PLAYER_COLORS.length].toString(16).padStart(6, "0")}`;
+      g.beginPath();
+      g.arc(me.x * sx, me.y * sy, (3.6 + Math.sin(now / 200) * 0.6) * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#fff";
+      g.lineWidth = 1.6 * dpr;
+      g.stroke();
+    }
+    g.strokeStyle = COLORS.border;
+    g.lineWidth = 2 * dpr;
+    g.strokeRect(1 * dpr, 1 * dpr, W - 2 * dpr, H - 2 * dpr);
+  }
+
+  /** 안개 칸 → 1픽셀 (가 본 곳은 투명) */
+  private redrawFog(fog: FogStore) {
+    const c = this.fogCanvas;
+    if (c.width !== fog.cols || c.height !== fog.rows) {
+      c.width = fog.cols;
+      c.height = fog.rows;
+    }
+    const ctx = c.getContext("2d")!;
+    const img = ctx.createImageData(fog.cols, fog.rows);
+    const d = img.data;
+    const bits = fog.bits!;
+    for (let i = 0, n = fog.cols * fog.rows; i < n; i++) {
+      if (bits[i >> 3] & (1 << (i & 7))) continue;
+      const k = i * 4;
+      d[k] = 16;
+      d[k + 1] = 20;
+      d[k + 2] = 36;
+      d[k + 3] = 235;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
   /** 땅 + 자원 점 (자원이 생기거나 없어질 때만 다시) */
   private drawTerrain(sx: number, sy: number, dpr: number) {
     const g = this.terrain.getContext("2d")!;
+    if (this.adv) return this.drawAdventureTerrain(g);
     g.fillStyle = COLORS.ground;
     g.fillRect(0, 0, this.terrain.width, this.terrain.height);
     const r = Math.max(0.8 * dpr, 1);
@@ -232,5 +380,25 @@ export class Minimap {
       g.fillRect(n.x * sx - r, n.y * sy - r, r * 2, r * 2);
     });
     g.globalAlpha = 1;
+  }
+
+  /** 16단계: 지역 색 (마을 → 11시 방향으로 점점 어두운 땅). 크기가 바뀔 때만 다시 */
+  private drawAdventureTerrain(g: CanvasRenderingContext2D) {
+    const { geo } = this.adv!;
+    const W = this.terrain.width;
+    const H = this.terrain.height;
+    const img = g.createImageData(W, H);
+    const d = img.data;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const c = groundColor(dangerAt(geo, ((x + 0.5) / W) * geo.mapPx, ((y + 0.5) / H) * geo.mapPx));
+        const k = (y * W + x) * 4;
+        d[k] = (c >> 16) & 255;
+        d[k + 1] = (c >> 8) & 255;
+        d[k + 2] = c & 255;
+        d[k + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
   }
 }

@@ -1,4 +1,4 @@
-import { GHOST_SPEED, MAP_SIZE, MAP_TILES, Mover, PLAYER_RADIUS, PLAYER_SPEED, TILE_SIZE } from "./constants";
+import { GHOST_SPEED, MAP_SIZE, Mover, PLAYER_RADIUS, PLAYER_SPEED, TILE_SIZE } from "./constants";
 
 /** 이동 충돌 판정에 필요한 월드 정보 (서버/클라이언트가 각자 상태로 구현) */
 export interface CollisionWorld {
@@ -6,6 +6,8 @@ export interface CollisionWorld {
   isSolidTile(tx: number, ty: number, mover: Mover): boolean;
   /** (x, y) 주변 range 안의 원형 장애물(살아있는 나무/돌)을 넘겨준다 */
   forEachObstacleNear(x: number, y: number, range: number, cb: (ox: number, oy: number, or: number) => void): void;
+  /** 16단계: 맵 한 변 (px). 없으면 생존 모드 크기 (MAP_SIZE) */
+  mapPx?: number;
 }
 
 export interface Vec2 {
@@ -63,17 +65,17 @@ export function moveCircle(
     for (let iter = 0; iter < 3; iter++) {
       resolveTiles(pos, r, world, mover);
       world.forEachObstacleNear(pos.x, pos.y, r + 32, (ox, oy, or) => resolveCircle(pos, r, ox, oy, or));
-      clampToMap(pos, r);
+      clampToMap(pos, r, world.mapPx ?? MAP_SIZE);
     }
   } else {
-    clampToMap(pos, r);
+    clampToMap(pos, r, world.mapPx ?? MAP_SIZE);
   }
   return pos;
 }
 
-function clampToMap(pos: Vec2, r: number) {
-  pos.x = clamp(pos.x, r, MAP_SIZE - r);
-  pos.y = clamp(pos.y, r, MAP_SIZE - r);
+function clampToMap(pos: Vec2, r: number, size: number) {
+  pos.x = clamp(pos.x, r, size - r);
+  pos.y = clamp(pos.y, r, size - r);
 }
 
 function resolveTiles(pos: Vec2, r: number, world: CollisionWorld, mover: Mover) {
@@ -174,13 +176,14 @@ export function findFreeSpot(x: number, y: number, r: number, world: CollisionWo
   const ty0 = Math.floor(y / TILE_SIZE);
   let best: Vec2 | null = null;
   let bestD = Infinity;
+  const tiles = Math.round((world.mapPx ?? MAP_SIZE) / TILE_SIZE);
   for (let ring = 0; ring <= 12; ring++) {
     for (let dy = -ring; dy <= ring; dy++) {
       for (let dx = -ring; dx <= ring; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue; // 이번 고리만
         const tx = tx0 + dx;
         const ty = ty0 + dy;
-        if (tx < 0 || ty < 0 || tx >= MAP_TILES || ty >= MAP_TILES) continue;
+        if (tx < 0 || ty < 0 || tx >= tiles || ty >= tiles) continue;
         const cx = (tx + 0.5) * TILE_SIZE;
         const cy = (ty + 0.5) * TILE_SIZE;
         if (isStuck(cx, cy, r, world, mover, 0.01)) continue;

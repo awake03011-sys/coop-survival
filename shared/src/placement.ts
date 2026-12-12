@@ -25,6 +25,10 @@ export interface PlacementContext {
   classCostMul?: number;
   /** 완성된 건물 종류 (기술 단계 확인) */
   completed: ReadonlySet<string>;
+  /** 16단계: 맵 한 변 (타일). 없으면 생존 모드 크기 */
+  mapTiles?: number;
+  /** 16단계 모험 모드: 이 칸에 지을 수 없으면 이유 (마을 건설 구역 밖 등) */
+  zoneCheck?: (tx: number, ty: number) => string | null;
 }
 
 export function canAfford(kind: BuildingKind, stock: Stock, discountLevel = 0, classCostMul = 1): boolean {
@@ -48,9 +52,11 @@ function objectParticle(word: string): string {
 
 /** 설치 가능 여부. 가능하면 null, 아니면 이유(한국어)를 돌려준다. 서버/클라이언트 공용. */
 export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ctx: PlacementContext): string | null {
-  if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= MAP_TILES || ty >= MAP_TILES) {
+  if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= (ctx.mapTiles ?? MAP_TILES) || ty >= (ctx.mapTiles ?? MAP_TILES)) {
     return "맵 밖에는 지을 수 없어요";
   }
+  const zone = ctx.zoneCheck?.(tx, ty);
+  if (zone) return zone;
 
   const cx = (tx + 0.5) * TILE_SIZE;
   const cy = (ty + 0.5) * TILE_SIZE;

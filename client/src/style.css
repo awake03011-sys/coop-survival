@@ -2574,3 +2574,117 @@ body.touch .xp-bar {
 #build-tip .tip-row { color: #ffe9a8; }
 #build-tip .tip-lock { color: #ffb3a8; }
 #upgrade-info small.help { color: #d8e8d0; }
+
+/* ───────── 16단계: 모험 모드 ───────── */
+.title-mode {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.mode-btn {
+  flex: 1;
+  padding: 10px 6px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.mode-btn.on {
+  border-color: #ffd84a;
+  background: rgba(255, 216, 74, 0.18);
+}
+.mode-btn[data-mode="adventure"].on {
+  border-color: #7fe0a0;
+  background: rgba(127, 224, 160, 0.18);
+}
+#title-village-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+#title-village-row[hidden] {
+  display: none;
+}
+#title-village {
+  width: 100%;
+  box-sizing: border-box;
+}
+.save-item.adv .save-head::before {
+  content: "🗺️ ";
+}
+
+#village-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+#village-modal[hidden] {
+  display: none;
+}
+.village-card {
+  width: min(340px, 90vw);
+  border: 2px solid #c89a5a;
+  background: #2a2216;
+}
+.village-card h2 {
+  margin: 0;
+}
+.village-card input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px;
+  font-size: 18px;
+  border-radius: 8px;
+  border: 1px solid #c89a5a;
+  background: #1a140c;
+  color: #fff;
+  text-align: center;
+}
+.village-card .modal-actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.village-card .modal-actions .title-btn {
+  flex: 1;
+}
+
+#village-badge,
+#region-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(127, 224, 160, 0.22);
+  font-weight: bold;
+}
+#village-badge[hidden],
+#region-badge[hidden] {
+  display: none;
+}
+#region-badge .stars {
+  color: #ffd84a;
+  margin-left: 4px;
+  font-size: 11px;
+}
+body.adventure #final-days,
+body.adventure #cores,
+body.adventure #btn-ready-night,
+body.adventure #diff-badge {
+  display: none !important;
+}
+
+/* 16단계 모험 모드: 세계가 넓으니 큰 지도도 더 크게 */
+body.adventure #minimap.big {
+  width: min(560px, 62vw, 78vh);
+}
+
+body.adventure.touch #minimap.big {
+  width: min(340px, 88vw, 60vh);
+}

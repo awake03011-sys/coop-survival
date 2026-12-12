@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import type { SaveData, SaveMeta } from "../../../shared/src/save";
 import { isRoomCode } from "../../../shared/src/save";
 
@@ -16,6 +17,19 @@ export interface SaveStore {
   /** 있는 것만 돌려줌 */
   list(codes: string[]): Promise<SaveMeta[]>;
   exists(code: string): Promise<boolean>;
+}
+
+/**
+ * 16단계: 저장 데이터 압축 (모험 모드 세계는 몇 주 동안 쌓이므로). JSON → deflate → base64, 앞에 "z1:".
+ * 읽을 때는 압축 안 된 옛 저장(JSON 그대로)도 읽는다.
+ */
+export function packSave(data: SaveData): string {
+  return "z1:" + zlib.deflateRawSync(Buffer.from(JSON.stringify(data)), { level: 9 }).toString("base64");
+}
+
+export function unpackSave(text: string): SaveData {
+  if (text.startsWith("z1:")) return JSON.parse(zlib.inflateRawSync(Buffer.from(text.slice(3), "base64")).toString("utf8")) as SaveData;
+  return JSON.parse(text) as SaveData;
 }
 
 /** 이 기간 동안 아무도 이어하지 않으면 지움 */
@@ -35,7 +49,7 @@ export class FileSaveStore implements SaveStore {
 
   async load(code: string) {
     try {
-      return JSON.parse(await fs.promises.readFile(this.file(code, "save"), "utf8")) as SaveData;
+      return unpackSave(await fs.promises.readFile(this.file(code, "save"), "utf8"));
     } catch {
       return null;
     }
@@ -43,10 +57,10 @@ export class FileSaveStore implements SaveStore {
 
   async save(data: SaveData, meta: SaveMeta) {
     // 쓰다가 꺼져도 깨진 파일이 남지 않게: 임시 파일에 쓰고 이름 바꾸기
-    for (const [ext, value] of [["save", data], ["meta", meta]] as const) {
+    for (const [ext, text] of [["save", packSave(data)], ["meta", JSON.stringify(meta)]] as const) {
       const file = this.file(data.code, ext);
       const tmp = `${file}.${process.pid}.tmp`;
-      await fs.promises.writeFile(tmp, JSON.stringify(value));
+      await fs.promises.writeFile(tmp, text);
       await fs.promises.rename(tmp, file);
     }
   }
@@ -109,12 +123,12 @@ export class UpstashSaveStore implements SaveStore {
 
   async load(code: string) {
     const v = await this.cmd(["GET", this.key(code, "save")]);
-    return typeof v === "string" ? (JSON.parse(v) as SaveData) : null;
+    return typeof v === "string" ? unpackSave(v) : null;
   }
 
   async save(data: SaveData, meta: SaveMeta) {
     const ttl = SAVE_TTL_DAYS * 86_400;
-    await this.cmd(["SET", this.key(data.code, "save"), JSON.stringify(data), "EX", ttl]);
+    await this.cmd(["SET", this.key(data.code, "save"), packSave(data), "EX", ttl]);
     await this.cmd(["SET", this.key(data.code, "meta"), JSON.stringify(meta), "EX", ttl]);
   }
 

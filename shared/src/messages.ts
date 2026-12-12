@@ -55,6 +55,20 @@ export interface MonsterAttackEvent {
 }
 
 /** 화살 (사냥꾼/포탑): 시각 효과용. 피해는 monsterHit 로 따로 옴 */
+/** 16단계 모험 모드: 처음 들어올 때 탐험 안개 전체 (비트 배열 base64, 1 = 가 본 곳) */
+export interface FogInitEvent {
+  cols: number;
+  rows: number;
+  /** 안개 칸 한 변 (px) */
+  cellPx: number;
+  data: string;
+}
+
+/** 16단계: 새로 드러난 안개 칸 (row * cols + col) */
+export interface FogEvent {
+  c: number[];
+}
+
 /** 17단계: 유니콘 반짝이 오라가 1초마다 터질 때 (범위 표시 + 회복받은 동료 머리 위 하트) */
 export interface AuraEvent {
   /** 유니콘 플레이어 id */

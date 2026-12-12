@@ -1,0 +1,336 @@
+import {
+  ADV,
+  advGeometry,
+  AdvGeometry,
+  base64ToBits,
+  bitsToBase64,
+  chunkCount,
+  ChunkNode,
+  dangerAt,
+  fogGet,
+  fogSet,
+  fogSize,
+  generateChunk,
+  inBuildZone,
+  MonsterKind,
+  PLAYER_RADIUS,
+  regionFor,
+  RESOURCES,
+  rollMonster,
+  signTile,
+  TILE_SIZE,
+} from "../../../shared/src/constants";
+import type { SavedAdventure } from "../../../shared/src/save";
+import type { FogEvent, FogInitEvent } from "../../../shared/src/messages";
+import { CollisionWorld, isStuck } from "../../../shared/src/movement";
+import type { GameState } from "../rooms/schema";
+import type { MonsterSystem } from "../game/MonsterSystem";
+
+/** GameRoom 이 해 주는 일 (자원 상태는 GameRoom 이 가짐) */
+export interface AdventureContext {
+  state: GameState;
+  monsters: MonsterSystem;
+  world: CollisionWorld;
+  now(): number;
+  /** 자원 하나를 상태에 올림 (respawnAt: 죽어 있으면 다시 자랄 게임 시각) */
+  loadNode(n: ChunkNode, alive: boolean, respawnAt?: number): void;
+  /** 자원 하나를 상태에서 내림 → 죽어 있었으면 다시 자랄 게임 시각 */
+  unloadNode(id: string): { alive: boolean; respawnAt?: number } | undefined;
+  /** 지금 올라와 있는 죽은 자원: [id, 다시 자랄 게임 시각] */
+  loadedDead(): [string, number][];
+  broadcast(type: string, message: unknown): void;
+}
+
+/**
+ * 16단계 모험 모드 세계.
+ * - 청크: 플레이어 근처(ADV.loadRadius)만 자원을 상태에 올리고, 멀어지면(unloadRadius) 내린다
+ * - 탐험 안개: 팀 공용 비트 배열. 새로 드러난 칸만 모두에게 보냄
+ * - 들판 몬스터: 플레이어마다 지역(위험도)에 맞춰 조금씩
+ * - 저장: 씨앗 + 안개 + 바뀐 자원만
+ */
+export class AdventureWorld {
+  readonly geo: AdvGeometry;
+  readonly chunks: number;
+  readonly fog: Uint8Array;
+  readonly fogCols: number;
+  private loaded = new Map<number, string[]>();
+  /** 내려 둔 청크의 죽은 자원: id → 다시 자랄 게임 시각 */
+  private deadUntil = new Map<string, number>();
+  /** 건물을 지어서 영영 없어진 자원 */
+  private gone = new Set<string>();
+  private chunkTimer = 0;
+  private fogTimer = 0;
+  private spawnAt = new Map<string, number>();
+  /** 저장 전까지 흐른 게임 시간 (이어하기마다 더해짐) */
+  private playMsBase = 0;
+
+  constructor(
+    private ctx: AdventureContext,
+    readonly seed: number,
+    readonly mapTiles: number,
+  ) {
+    this.geo = advGeometry(mapTiles);
+    this.chunks = chunkCount(mapTiles);
+    const f = fogSize(mapTiles);
+    this.fogCols = f.cols;
+    this.fog = new Uint8Array(Math.ceil((f.cols * f.rows) / 8));
+  }
+
+  static fromSave(ctx: AdventureContext, s: SavedAdventure): AdventureWorld {
+    const w = new AdventureWorld(ctx, s.seed >>> 0, clampTiles(s.mapTiles));
+    w.fog.set(base64ToBits(s.fog ?? "", w.fog.length));
+    const now = ctx.now();
+    for (const [id, left] of s.dead ?? []) if (typeof id === "string") w.deadUntil.set(id, now + Math.max(0, Number(left) || 0));
+    for (const id of s.gone ?? []) if (typeof id === "string") w.gone.add(id);
+    w.playMsBase = Math.max(0, Number(s.playMs) || 0);
+    return w;
+  }
+
+  toSave(villageName: string): SavedAdventure {
+    const now = this.ctx.now();
+    const dead: [string, number][] = [];
+    this.deadUntil.forEach((at, id) => {
+      if (at > now) dead.push([id, Math.round(at - now)]);
+    });
+    for (const [id, at] of this.ctx.loadedDead()) if (at > now) dead.push([id, Math.round(at - now)]);
+    return {
+      seed: this.seed,
+      mapTiles: this.mapTiles,
+      villageName,
+      fog: bitsToBase64(this.fog),
+      dead,
+      gone: [...this.gone],
+      playMs: this.playMsBase + now,
+    };
+  }
+
+  /** 건물을 지어서 자원이 영영 없어짐 */
+  markGone(id: string) {
+    this.gone.add(id);
+    this.deadUntil.delete(id);
+  }
+
+  get loadedChunks() {
+    return this.loaded.size;
+  }
+
+  /** 플레이어 위치들 (유령 포함: 관전하는 곳도 보이게) */
+  private playerSpots() {
+    const out: { id: string; x: number; y: number; dead: boolean }[] = [];
+    this.ctx.state.players.forEach((p, id) => {
+      if (!p.picking) out.push({ id, x: p.x, y: p.y, dead: p.dead });
+    });
+    return out;
+  }
+
+  update(dtMs: number) {
+    const players = this.playerSpots();
+    this.chunkTimer -= dtMs;
+    if (this.chunkTimer <= 0) {
+      this.chunkTimer = ADV.chunkCheckMs;
+      this.updateChunks(players);
+      this.ctx.monsters.despawnFar(players, ADV.despawnDist);
+    }
+    this.fogTimer -= dtMs;
+    if (this.fogTimer <= 0) {
+      this.fogTimer = ADV.fogCheckMs;
+      this.revealAround(players);
+    }
+    this.spawnWild(players);
+  }
+
+  // ───────────────────────── 청크 ─────────────────────────
+
+  private chunkOf(x: number, y: number) {
+    const c = ADV.chunkTiles * TILE_SIZE;
+    return { cx: Math.floor(x / c), cy: Math.floor(y / c) };
+  }
+
+  /** 모든 청크를 지금 바로 맞춤 (접속 직후 · 순간이동) */
+  syncChunksNow() {
+    this.updateChunks(this.playerSpots());
+  }
+
+  private updateChunks(players: { x: number; y: number }[]) {
+    const want = new Set<number>();
+    const keep = new Set<number>();
+    for (const p of players) {
+      const { cx, cy } = this.chunkOf(p.x, p.y);
+      for (let dy = -ADV.unloadRadius; dy <= ADV.unloadRadius; dy++) {
+        for (let dx = -ADV.unloadRadius; dx <= ADV.unloadRadius; dx++) {
+          const x = cx + dx;
+          const y = cy + dy;
+          if (x < 0 || y < 0 || x >= this.chunks || y >= this.chunks) continue;
+          const key = y * this.chunks + x;
+          keep.add(key);
+          if (Math.abs(dx) <= ADV.loadRadius && Math.abs(dy) <= ADV.loadRadius) want.add(key);
+        }
+      }
+    }
+    for (const key of want) if (!this.loaded.has(key)) this.loadChunk(key);
+    for (const key of [...this.loaded.keys()]) if (!keep.has(key)) this.unloadChunk(key);
+  }
+
+  private loadChunk(key: number) {
+    const cx = key % this.chunks;
+    const cy = Math.floor(key / this.chunks);
+    const now = this.ctx.now();
+    const ids: string[] = [];
+    for (const n of generateChunk(this.seed, this.geo, cx, cy)) {
+      if (this.gone.has(n.id)) continue;
+      const until = this.deadUntil.get(n.id);
+      if (until !== undefined) this.deadUntil.delete(n.id);
+      const dead = until !== undefined && until > now;
+      this.ctx.loadNode(n, !dead, dead ? until : undefined);
+      ids.push(n.id);
+    }
+    this.loaded.set(key, ids);
+  }
+
+  private unloadChunk(key: number) {
+    for (const id of this.loaded.get(key) ?? []) {
+      const s = this.ctx.unloadNode(id);
+      if (s && !s.alive && s.respawnAt !== undefined) this.deadUntil.set(id, s.respawnAt);
+    }
+    this.loaded.delete(key);
+  }
+
+  // ───────────────────────── 탐험 안개 ─────────────────────────
+
+  /** 처음 들어온 사람에게 보낼 전체 안개 */
+  fogInit(): FogInitEvent {
+    return { cols: this.fogCols, rows: this.fogCols, cellPx: ADV.fogCellTiles * TILE_SIZE, data: bitsToBase64(this.fog) };
+  }
+
+  exploredCount(): number {
+    let n = 0;
+    for (const b of this.fog) for (let v = b; v; v &= v - 1) n++;
+    return n;
+  }
+
+  /** 플레이어 둘레를 드러냄 → 새로 드러난 칸만 모두에게 */
+  revealAround(players: { x: number; y: number }[]) {
+    const cellPx = ADV.fogCellTiles * TILE_SIZE;
+    const r = ADV.revealRadiusTiles * TILE_SIZE;
+    const fresh: number[] = [];
+    for (const p of players) {
+      const c0 = Math.max(0, Math.floor((p.x - r) / cellPx));
+      const c1 = Math.min(this.fogCols - 1, Math.floor((p.x + r) / cellPx));
+      const r0 = Math.max(0, Math.floor((p.y - r) / cellPx));
+      const r1 = Math.min(this.fogCols - 1, Math.floor((p.y + r) / cellPx));
+      for (let row = r0; row <= r1; row++) {
+        for (let col = c0; col <= c1; col++) {
+          const idx = row * this.fogCols + col;
+          if (fogGet(this.fog, idx)) continue;
+          // 칸에서 플레이어에게 가장 가까운 점
+          const nx = Math.max(col * cellPx, Math.min(p.x, (col + 1) * cellPx));
+          const ny = Math.max(row * cellPx, Math.min(p.y, (row + 1) * cellPx));
+          if (Math.hypot(nx - p.x, ny - p.y) > r) continue;
+          fogSet(this.fog, idx);
+          fresh.push(idx);
+        }
+      }
+    }
+    if (fresh.length > 0) {
+      const e: FogEvent = { c: fresh };
+      this.ctx.broadcast("fog", e);
+    }
+  }
+
+  // ───────────────────────── 들판 몬스터 ─────────────────────────
+
+  private spawnWild(players: { id: string; x: number; y: number; dead: boolean }[]) {
+    const now = this.ctx.now();
+    const night = this.ctx.state.phase === "night";
+    for (const p of players) {
+      if (p.dead) continue;
+      const danger = dangerAt(this.geo, p.x, p.y);
+      const region = regionFor(danger);
+      const every = region.spawnEveryMs * (night ? 0.7 : 1);
+      let next = this.spawnAt.get(p.id);
+      // 마을(느린 지역)에서 위험한 곳으로 옮겨 가면 기다리던 시간을 그 지역 기준으로 줄임
+      if (next !== undefined && next - now > every) {
+        next = now + every * (0.5 + Math.random() * 0.5);
+        this.spawnAt.set(p.id, next);
+      }
+      if (next === undefined) {
+        this.spawnAt.set(p.id, now + every * (0.5 + Math.random() * 0.5));
+        continue;
+      }
+      if (now < next) continue;
+      this.spawnAt.set(p.id, now + every * (0.7 + Math.random() * 0.6));
+      const cap = region.maxNear + (night ? 1 : 0);
+      if (this.ctx.monsters.countWildNear(p.x, p.y, ADV.despawnDist * 0.7) >= cap) continue;
+      const spot = this.pickSpawnSpot(p.x, p.y);
+      if (!spot) continue;
+      // 몬스터는 "생기는 자리"의 지역을 따름 (마을 쪽은 약하게)
+      const reg = regionFor(dangerAt(this.geo, spot.x, spot.y));
+      const kind: MonsterKind = rollMonster(reg, Math.random());
+      const elite = Math.random() < reg.eliteChance;
+      this.ctx.monsters.spawnWild(kind, spot.x, spot.y, { hp: reg.hpMul, dmg: reg.dmgMul }, elite);
+    }
+  }
+
+  forgetPlayer(id: string) {
+    this.spawnAt.delete(id);
+  }
+
+  /** 플레이어 둘레 고리에서 빈 자리 (마을 안전 구역 · 맵 밖 · 막힌 곳 제외) */
+  private pickSpawnSpot(px: number, py: number) {
+    const safe = ADV.safeRadiusTiles * TILE_SIZE;
+    const margin = TILE_SIZE * 2;
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = ADV.spawnMinDist + Math.random() * (ADV.spawnMaxDist - ADV.spawnMinDist);
+      const x = px + Math.cos(a) * d;
+      const y = py + Math.sin(a) * d;
+      if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
+      if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
+      // 다른 플레이어 바로 옆에도 안 생기게
+      let tooClose = false;
+      this.ctx.state.players.forEach((q) => {
+        if (Math.hypot(q.x - x, q.y - y) < ADV.spawnMinDist * 0.8) tooClose = true;
+      });
+      if (tooClose) continue;
+      if (isStuck(x, y, PLAYER_RADIUS, this.ctx.world, "monster", 0.5)) continue;
+      return { x, y };
+    }
+    return null;
+  }
+
+  // ───────────────────────── 마을 ─────────────────────────
+
+  /** 건설 가능 구역 검사 (안 되면 이유) */
+  zoneCheck(tx: number, ty: number): string | null {
+    const s = signTile(this.geo);
+    if (tx === s.tx && ty === s.ty) return "마을 표지판 자리예요";
+    if (!inBuildZone(this.geo, tx, ty)) return "마을 건설 구역 밖이에요 (마을 둘레에만 지을 수 있어요)";
+    return null;
+  }
+
+  /** 마을 가운데 근처 빈 자리 (처음 들어올 때 · 침대 없이 부활) */
+  villageSpot(): { x: number; y: number } {
+    const { villageX, villageY } = this.geo;
+    for (let i = 0; i < 120; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 50 + i * 3;
+      const x = villageX + Math.cos(a) * d;
+      const y = villageY + Math.sin(a) * d;
+      if (!isStuck(x, y, PLAYER_RADIUS, this.ctx.world, "player", 0.5)) return { x, y };
+    }
+    return { x: villageX, y: villageY + 60 };
+  }
+}
+
+export function clampTiles(n: unknown): number {
+  const v = Math.round(Number(n));
+  if (!Number.isFinite(v)) return ADV.mapTiles;
+  // 청크 크기의 배수로 (자원 칸·청크 경계 맞추기)
+  const c = ADV.chunkTiles;
+  return Math.max(ADV.minMapTiles, Math.min(ADV.maxMapTiles, Math.round(v / c) * c));
+}
+
+/** 자원 반경 (상태에 올릴 때) */
+export function nodeRadius(kind: string) {
+  return RESOURCES[kind as keyof typeof RESOURCES]?.radius ?? 12;
+}

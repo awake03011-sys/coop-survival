@@ -14,7 +14,7 @@ export function setupSaveUi(room: Room) {
   const label = saveBtn.textContent ?? "";
 
   room.onMessage("saved", (m: SaveMeta & { reason: string }) => {
-    rememberSave({ code: m.code, day: m.day, savedAt: m.savedAt, players: m.players, cores: m.cores });
+    rememberSave({ code: m.code, day: m.day, savedAt: m.savedAt, players: m.players, cores: m.cores, mode: m.mode, villageName: m.villageName });
     if (m.reason === "dawn") showToast(`💾 자동 저장됨 (${m.day}일차 아침)`, 2200);
   });
 
