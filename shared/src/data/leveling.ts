@@ -14,8 +14,15 @@ export const LEVEL = {
   dayXp: 60,
   /** 채집 한 번 (자원을 한 번 칠 때마다) */
   gatherXp: 1,
-  /** 건물 하나 짓기 (설치할 때) / 업그레이드 */
-  buildXp: 6,
+  /**
+   * 건물 짓기·업그레이드: 재료 값에 비례 (재료는 이미 채집으로 경험치를 줬으니 채집의 절반 이하로).
+   * 벽 하나(재료 5) ≈ 2, 대포(재료 ~25) ≈ 10 (최대). 채집 20번(≈재료 25개)에 20, 건설 ≈ 재료 25개어치에 10 → 비슷하게 기여
+   */
+  buildXpPerCost: 0.4,
+  buildXpMin: 1,
+  buildXpMax: 10,
+  /** 같은 자리·같은 건물을 철거하고 다시 지을 때 경험치를 안 주는 시간 */
+  rebuildNoXpMs: 120_000,
   /** 보스(골렘·리치) 처치: 모두에게 */
   bossXp: 80,
   /** 수호자 처치: 모두에게 */
@@ -29,6 +36,12 @@ export const LEVEL = {
 /** level → level+1 에 필요한 경험치 */
 export function xpToNext(level: number): number {
   return 30 + 20 * (Math.max(1, level) - 1);
+}
+
+/** 건물 하나 짓기(또는 업그레이드) 경험치: 재료 개수에 비례, 1~10 */
+export function buildXpFor(cost: Partial<Record<string, number>>): number {
+  const total = Object.values(cost).reduce<number>((sum, n) => sum + (n ?? 0), 0);
+  return Math.max(LEVEL.buildXpMin, Math.min(LEVEL.buildXpMax, Math.round(total * LEVEL.buildXpPerCost)));
 }
 
 /** 일반 몬스터 처치 경험치 (체력에 비례) */

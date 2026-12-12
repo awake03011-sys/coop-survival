@@ -14,23 +14,40 @@
 //   armor        받는 피해 -비율
 //   ── 14단계 추가 ──
 //   xpGain       경험치 +비율           dodge       피해를 통째로 피할 확률
-//   killHeal     몬스터를 잡을 때마다 체력 회복
 //   buildCost    건설 비용 -비율        bowRange    활 사거리 +비율
 //   skillHeal    약초 치료 회복량 +값    auraHeal    반짝이 오라 회복량 +값
+//   ── 17단계 정리 (겹치는 능력을 합침: 같은 효과는 한 능력만 남김) ──
+//   skillPower   스킬 피해 +비율        repairPower 수리량 +비율 (망치 수리·긴급 보수)
+//   auraRadius   반짝이 오라 범위 +비율
 
 import type { ClassId } from "./classes";
 
 export type PerkId =
-  | "swift_strikes" | "sharp_blade" | "vampire" | "piercing_arrow" | "master_builder" | "herbal_gather"
+  // 모두 (효과가 서로 겹치지 않게: 한 효과당 능력 하나)
+  | "swift_strikes" | "sharp_blade" | "vampire" | "master_builder" | "herbal_gather"
   | "tough_body" | "light_feet" | "lucky_hands" | "second_wind" | "focus" | "critical_eye" | "iron_skin"
-  // 14단계: 모두
-  | "quick_learner" | "lucky_dodge" | "kill_snack" | "thrifty" | "sturdy_heart" | "night_owl" | "big_swing"
-  // 14단계: 직업 전용
-  | "eagle_eye" | "quick_draw" | "hunter_snack"
-  | "berserker" | "guard_stance" | "whirl_master"
-  | "green_thumb" | "healer_heart" | "forager_luck"
-  | "architect" | "penny_pincher" | "sturdy_tools"
-  | "prism" | "glitter_more" | "stardust";
+  | "quick_learner" | "lucky_dodge" | "thrifty"
+  // 직업 전용 (그 직업만의 효과)
+  | "piercing_arrow" | "eagle_eye"
+  | "whirl_master"
+  | "healer_heart"
+  | "fix_master"
+  | "glitter_more" | "wide_glitter";
+
+/**
+ * 17단계 이전 저장 파일의 능력 순서 (옛 저장은 "고른 횟수"를 이 순서로 저장했다).
+ * 옛 저장을 불러올 때만 쓰고, 새 PERK_IDS 로 옮긴다 (없어진 능력은 사라짐). 바꾸지 말 것.
+ */
+export const LEGACY_PERK_ORDER = [
+  "swift_strikes", "sharp_blade", "vampire", "piercing_arrow", "master_builder", "herbal_gather",
+  "tough_body", "light_feet", "lucky_hands", "second_wind", "focus", "critical_eye", "iron_skin",
+  "quick_learner", "lucky_dodge", "kill_snack", "thrifty", "sturdy_heart", "night_owl", "big_swing",
+  "eagle_eye", "quick_draw", "hunter_snack",
+  "berserker", "guard_stance", "whirl_master",
+  "green_thumb", "healer_heart", "forager_luck",
+  "architect", "penny_pincher", "sturdy_tools",
+  "prism", "glitter_more", "stardust",
+] as const;
 
 export interface PerkStats {
   attackSpeed: number;
@@ -48,11 +65,13 @@ export interface PerkStats {
   armor: number;
   xpGain: number;
   dodge: number;
-  killHeal: number;
   buildCost: number;
   bowRange: number;
   skillHeal: number;
   auraHeal: number;
+  skillPower: number;
+  repairPower: number;
+  auraRadius: number;
 }
 
 export interface PerkDef {
@@ -68,12 +87,12 @@ export interface PerkDef {
 
 // prettier-ignore
 export const PERKS: Record<PerkId, PerkDef> = {
+  // ── 모두 ──
   swift_strikes:  { name: "빠른 손놀림", icon: "⚡", description: "공격 속도 +12%",          maxStacks: 4, effect: { attackSpeed: 0.12 } },
   sharp_blade:    { name: "날카로운 날", icon: "🗡️", description: "공격 피해 +3",            maxStacks: 5, effect: { damage: 3 } },
-  vampire:        { name: "흡혈",       icon: "🦇", description: "준 피해의 8%만큼 체력 회복", maxStacks: 3, effect: { lifesteal: 0.08 } },
-  piercing_arrow: { name: "관통 화살",   icon: "🏹", description: "화살이 몬스터 1마리 더 관통", maxStacks: 3, effect: { pierce: 1 }, classes: ["hunter"] },
+  vampire:        { name: "흡혈",       icon: "🦇", description: "공격으로 준 피해의 8%만큼 체력 회복 (몬스터를 때릴 때)", maxStacks: 3, effect: { lifesteal: 0.08 } },
   master_builder: { name: "숙련 목수",   icon: "🔨", description: "건설 속도 +35%",          maxStacks: 3, effect: { buildSpeed: 0.35 } },
-  herbal_gather:  { name: "약초 채집",   icon: "🌿", description: "채집할 때마다 체력 +2",     maxStacks: 3, effect: { gatherHeal: 2 } },
+  herbal_gather:  { name: "약초 채집",   icon: "🌿", description: "자원을 캘 때마다 체력 +2",  maxStacks: 3, effect: { gatherHeal: 2 } },
   tough_body:     { name: "튼튼한 몸",   icon: "❤️", description: "최대 체력 +20",           maxStacks: 4, effect: { maxHp: 20 } },
   light_feet:     { name: "가벼운 발",   icon: "👟", description: "이동 속도 +7%",           maxStacks: 3, effect: { moveSpeed: 0.07 } },
   lucky_hands:    { name: "풍족한 손",   icon: "🍀", description: "채집량 +30%",             maxStacks: 3, effect: { gather: 0.3 } },
@@ -81,37 +100,20 @@ export const PERKS: Record<PerkId, PerkDef> = {
   focus:          { name: "집중",       icon: "🌀", description: "스킬 쿨타임 -15%",         maxStacks: 3, effect: { skillCooldown: 0.15 } },
   critical_eye:   { name: "급소 찌르기", icon: "🎯", description: "15% 확률로 피해 2배",       maxStacks: 3, effect: { crit: 0.15 } },
   iron_skin:      { name: "강철 피부",   icon: "🛡️", description: "받는 피해 -10%",          maxStacks: 4, effect: { armor: 0.1 } },
-  // ── 14단계: 모두 ──
   quick_learner:  { name: "빠른 배움",   icon: "📚", description: "경험치 +20%",             maxStacks: 3, effect: { xpGain: 0.2 } },
   lucky_dodge:    { name: "살랑 피하기", icon: "🍃", description: "10% 확률로 피해를 피함",   maxStacks: 3, effect: { dodge: 0.1 } },
-  kill_snack:     { name: "냠냠 간식",   icon: "🍪", description: "몬스터를 잡을 때마다 체력 +4", maxStacks: 3, effect: { killHeal: 4 } },
-  thrifty:        { name: "알뜰 살림",   icon: "💰", description: "내가 지을 때 건설 비용 -6%", maxStacks: 3, effect: { buildCost: 0.06 } },
-  sturdy_heart:   { name: "든든한 마음", icon: "💓", description: "최대 체력 +12, 초당 체력 +0.5", maxStacks: 3, effect: { maxHp: 12, regen: 0.5 } },
-  night_owl:      { name: "밤샘 체질",   icon: "🌙", description: "받는 피해 -6%, 공격 속도 +6%", maxStacks: 3, effect: { armor: 0.06, attackSpeed: 0.06 } },
-  big_swing:      { name: "힘찬 한 방",  icon: "💥", description: "공격 피해 +2, 치명타 +5%", maxStacks: 3, effect: { damage: 2, crit: 0.05 } },
-  // ── 14단계: 사냥꾼 전용 ──
+  thrifty:        { name: "알뜰 살림",   icon: "💰", description: "내가 지을 때 건설 비용 -6%", maxStacks: 4, effect: { buildCost: 0.06 } },
+  // ── 직업 전용: 그 직업만의 효과 ──
+  piercing_arrow: { name: "관통 화살",   icon: "🏹", description: "화살이 몬스터 1마리 더 관통", maxStacks: 3, effect: { pierce: 1 }, classes: ["hunter"] },
   eagle_eye:      { name: "매의 눈",     icon: "🦅", description: "활 사거리 +15%",           maxStacks: 3, effect: { bowRange: 0.15 }, classes: ["hunter"] },
-  quick_draw:     { name: "속사",       icon: "🏹", description: "공격 속도 +20%",           maxStacks: 3, effect: { attackSpeed: 0.2 }, classes: ["hunter"] },
-  hunter_snack:   { name: "사냥꾼의 식사", icon: "🍖", description: "잡을 때마다 체력 +6",      maxStacks: 2, effect: { killHeal: 6 }, classes: ["hunter"] },
-  // ── 전사 전용 ──
-  berserker:      { name: "불끈 힘",     icon: "🔥", description: "공격 피해 +6",             maxStacks: 3, effect: { damage: 6 }, classes: ["warrior"] },
-  guard_stance:   { name: "버티기",     icon: "🧱", description: "받는 피해 -12%",           maxStacks: 2, effect: { armor: 0.12 }, classes: ["warrior"] },
-  whirl_master:   { name: "회오리 달인", icon: "🌪️", description: "스킬 쿨타임 -20%",         maxStacks: 2, effect: { skillCooldown: 0.2 }, classes: ["warrior"] },
-  // ── 채집가 전용 ──
-  green_thumb:    { name: "초록 손",     icon: "🌱", description: "채집량 +50%",              maxStacks: 3, effect: { gather: 0.5 }, classes: ["gatherer"] },
+  whirl_master:   { name: "스킬 달인",   icon: "🌪️", description: "스킬 피해 +25% (회오리)",  maxStacks: 3, effect: { skillPower: 0.25 }, classes: ["warrior"] },
   healer_heart:   { name: "따뜻한 손길", icon: "💚", description: "약초 치료 회복량 +15",      maxStacks: 3, effect: { skillHeal: 15 }, classes: ["gatherer"] },
-  forager_luck:   { name: "숲의 선물",   icon: "🍄", description: "채집할 때마다 체력 +3, 경험치 +10%", maxStacks: 2, effect: { gatherHeal: 3, xpGain: 0.1 }, classes: ["gatherer"] },
-  // ── 건축가 전용 ──
-  architect:      { name: "설계 천재",   icon: "📐", description: "건설 속도 +60%",           maxStacks: 3, effect: { buildSpeed: 0.6 }, classes: ["builder"] },
-  penny_pincher:  { name: "자재 절약",   icon: "🔩", description: "내가 지을 때 건설 비용 -10%", maxStacks: 2, effect: { buildCost: 0.1 }, classes: ["builder"] },
-  sturdy_tools:   { name: "튼튼한 연장", icon: "🧰", description: "최대 체력 +25, 받는 피해 -8%", maxStacks: 2, effect: { maxHp: 25, armor: 0.08 }, classes: ["builder"] },
-  // ── 무지개 유니콘 전용 ──
-  prism:          { name: "프리즘",     icon: "🌈", description: "공격 피해 +5",              maxStacks: 3, effect: { damage: 5 }, classes: ["unicorn"] },
+  fix_master:     { name: "튼튼한 수리", icon: "🧰", description: "수리량 +40% (망치 수리·긴급 보수)", maxStacks: 3, effect: { repairPower: 0.4 }, classes: ["builder"] },
   glitter_more:   { name: "반짝반짝",   icon: "✨", description: "오라 회복량 +2",            maxStacks: 3, effect: { auraHeal: 2 }, classes: ["unicorn"] },
-  stardust:       { name: "별가루",     icon: "⭐", description: "스킬 쿨타임 -20%",          maxStacks: 2, effect: { skillCooldown: 0.2 }, classes: ["unicorn"] },
+  wide_glitter:   { name: "넓은 반짝이", icon: "🌈", description: "반짝이 오라 범위 +20%",     maxStacks: 3, effect: { auraRadius: 0.2 }, classes: ["unicorn"] },
 };
 
-/** 순서가 곧 네트워크 동기화 순서(Player.perks 배열 인덱스)이므로 바꾸지 말고 뒤에만 추가할 것 */
+/** 순서가 곧 네트워크 동기화 순서(Player.perks 배열 인덱스). 저장 파일은 perkVer 로 구분하니 17단계처럼 정리해도 된다 */
 export const PERK_IDS = Object.keys(PERKS) as PerkId[];
 
 /** 한 번에 보여주는 선택지 수 */
@@ -126,7 +128,7 @@ export function isPerkId(v: unknown): v is PerkId {
 }
 
 export function emptyPerkStats(): PerkStats {
-  return { attackSpeed: 0, damage: 0, lifesteal: 0, pierce: 0, buildSpeed: 0, gatherHeal: 0, maxHp: 0, moveSpeed: 0, gather: 0, regen: 0, skillCooldown: 0, crit: 0, armor: 0, xpGain: 0, dodge: 0, killHeal: 0, buildCost: 0, bowRange: 0, skillHeal: 0, auraHeal: 0 };
+  return { attackSpeed: 0, damage: 0, lifesteal: 0, pierce: 0, buildSpeed: 0, gatherHeal: 0, maxHp: 0, moveSpeed: 0, gather: 0, regen: 0, skillCooldown: 0, crit: 0, armor: 0, xpGain: 0, dodge: 0, buildCost: 0, bowRange: 0, skillHeal: 0, auraHeal: 0, skillPower: 0, repairPower: 0, auraRadius: 0 };
 }
 
 /** 고른 횟수 (PERK_IDS 순서 배열) → 합산 효과 */
@@ -164,3 +166,22 @@ export function rollPerks(stacks: ArrayLike<number>, cls: string, n = PERK_CHOIC
 export function perkSpeedMul(stacks: ArrayLike<number> | Iterable<number> | undefined): number {
   return 1 + perkStats(stacks).moveSpeed;
 }
+
+/** 저장된 "고른 횟수" 배열 → 지금의 PERK_IDS 순서 배열 (옛 저장이면 옛 순서에서 옮김, 없어진 능력은 버림) */
+export function migratePerkStacks(saved: number[] | undefined, perkVer: number | undefined): number[] {
+  const out = PERK_IDS.map(() => 0);
+  if (!saved) return out;
+  if (perkVer === PERK_VERSION) {
+    for (let i = 0; i < out.length; i++) out[i] = Math.max(0, saved[i] ?? 0);
+    return out;
+  }
+  saved.forEach((n, i) => {
+    const id = LEGACY_PERK_ORDER[i];
+    const j = id ? PERK_IDS.indexOf(id as PerkId) : -1;
+    if (j >= 0) out[j] = Math.min(PERKS[PERK_IDS[j]].maxStacks, Math.max(0, n));
+  });
+  return out;
+}
+
+/** 저장 형식 버전: 2 = 17단계 정리 이후 (PERK_IDS 순서 그대로) */
+export const PERK_VERSION = 2;

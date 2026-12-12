@@ -48,6 +48,8 @@ export interface SavedPlayer {
   cls: string;
   /** 능력 (PERK_IDS 순서의 고른 횟수) */
   perks: number[];
+  /** 능력 저장 형식 (없으면 17단계 이전 순서) */
+  perkVer?: number;
   /** 아직 못 고른 능력 선택 (지금 선택지 포함) */
   perkPending: number;
   kills: number;

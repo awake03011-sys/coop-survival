@@ -15,6 +15,7 @@ import {
   BUILD_RANGE,
   GIVE_RANGE,
   BuildingKind,
+  BUILDING_HELP,
   BUILDINGS,
   blocksMover,
   canPay,
@@ -77,6 +78,7 @@ import type {
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
+  AuraEvent,
   ShotEvent,
   SkillEvent,
   SwingEvent,
@@ -197,6 +199,8 @@ export class GameScene extends Phaser.Scene {
   // 내 캐릭터 예측
   private prediction?: Prediction;
   private localView?: PlayerView;
+  private auraGfx?: Phaser.GameObjects.Graphics;
+  private lastAuraGlitter = 0;
   private localPlayer?: any;
   private accumulator = 0;
   private lastInput: Vec2 = { x: 0, y: 0 };
@@ -266,6 +270,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
+    this.updateUnicornAura(time);
     // ── 고정 틱(20Hz)마다 입력 전송 + 예측 이동 ──
     this.accumulator = Math.min(this.accumulator + delta, 250);
     while (this.accumulator >= TICK_MS) {
@@ -932,7 +937,7 @@ export class GameScene extends Phaser.Scene {
       if (!view) return;
       view.hit();
       const mine = e.by === this.room.sessionId;
-      // 범위 채집은 한 번 휘두를 때 여러 개가 오므로 한 번만 셈
+      // 한 번 휘두를 때 한 번만 셈
       if (mine && this.time.now - this.lastGatherCount > 150) {
         this.lastGatherCount = this.time.now;
         collection.add("gathers");
@@ -955,6 +960,14 @@ export class GameScene extends Phaser.Scene {
       if (mine && e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
       const text = e.full ? `창고 가득! (${label})` : `${e.cleared ? "⛏️ " : ""}+${e.amount} ${label}`;
       this.floatText(view.x, view.y - 30, text, mine, e.full ? "#ffb347" : undefined);
+    });
+
+    // 17단계: 유니콘 오라가 터질 때 회복받은 동료 머리 위에 하트
+    this.room.onMessage("aura", (e: AuraEvent) => {
+      for (const pid of e.healed) {
+        const v = this.players.get(pid);
+        if (v) this.effects.auraHeart(v.container.x, v.container.y - 52);
+      }
     });
 
     this.room.onMessage("shot", (e: ShotEvent) => {
@@ -1689,6 +1702,7 @@ export class GameScene extends Phaser.Scene {
     const info = document.getElementById("upgrade-info")!;
     const btn = document.getElementById("btn-upgrade") as HTMLButtonElement;
     const lines: string[] = [`<b>${def.icon ?? ""} ${def.name}</b> <span class="lv">Lv${level}${level >= UPGRADE_MAX_LEVEL ? " (최고)" : ""}</span>`];
+    lines.push(`<small class="help">${BUILDING_HELP[kind]}</small>`);
     if (!upgradable) {
       lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
     } else if (cost) {
@@ -1705,6 +1719,31 @@ export class GameScene extends Phaser.Scene {
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
+  }
+
+  /** 17단계: 유니콘 주변 은은한 무지개빛 원 + 반짝이 (실제 회복 범위와 같은 크기) */
+  private updateUnicornAura(time: number) {
+    if (!this.auraGfx) this.auraGfx = this.add.graphics().setDepth(2);
+    const g = this.auraGfx;
+    g.clear();
+    this.room.state.players.forEach((p: any, id: string) => {
+      const aura = classOf(p.cls).aura;
+      const v = this.players.get(id);
+      if (!aura || p.dead || !v) return;
+      const r = aura.radius * (1 + perkStats(p.perks).auraRadius);
+      const x = v.container.x;
+      const y = v.container.y;
+      const pulse = 0.85 + Math.sin(time / 400) * 0.15;
+      g.fillStyle(0xffd0f0, 0.08 * pulse);
+      g.fillCircle(x, y, r);
+      const colors = [0xff8ab8, 0xffd28a, 0xfff08a, 0x9aff9a, 0x8ad8ff, 0xc09aff];
+      colors.forEach((c, i) => {
+        g.lineStyle(2, c, 0.35 * pulse);
+        g.strokeCircle(x, y, r - i * 2.2);
+      });
+      if (time - this.lastAuraGlitter > 160) this.effects.auraGlitter(x, y, r);
+    });
+    if (time - this.lastAuraGlitter > 160) this.lastAuraGlitter = time;
   }
 
   private tryUpgrade() {

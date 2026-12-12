@@ -55,6 +55,16 @@ export interface MonsterAttackEvent {
 }
 
 /** 화살 (사냥꾼/포탑): 시각 효과용. 피해는 monsterHit 로 따로 옴 */
+/** 17단계: 유니콘 반짝이 오라가 1초마다 터질 때 (범위 표시 + 회복받은 동료 머리 위 하트) */
+export interface AuraEvent {
+  /** 유니콘 플레이어 id */
+  id: string;
+  /** 실제 적용된 반경 (능력 "넓은 반짝이" 포함) */
+  radius: number;
+  /** 이번에 회복받은 플레이어 id */
+  healed: string[];
+}
+
 export interface ShotEvent {
   x1: number;
   y1: number;

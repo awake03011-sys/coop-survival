@@ -2554,3 +2554,23 @@ body.touch .xp-bar {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }
 }
+
+/* 17단계: 건물 설명 툴팁 */
+#build-tip {
+  position: fixed;
+  z-index: 40;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 216, 74, 0.6);
+  background: rgba(10, 14, 10, 0.94);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+  text-align: left;
+}
+#build-tip[hidden] { display: none; }
+#build-tip .tip-help { margin: 3px 0 5px; color: #e8f0e0; }
+#build-tip .tip-row { color: #ffe9a8; }
+#build-tip .tip-lock { color: #ffb3a8; }
+#upgrade-info small.help { color: #d8e8d0; }
