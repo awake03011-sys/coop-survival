@@ -17,7 +17,7 @@ import {
   signTile,
   TILE_SIZE,
 } from "../../../shared/src/constants";
-import type { CampConqueredEvent, RegionFoundEvent } from "../../../shared/src/messages";
+import type { CampConqueredEvent, RegionFoundEvent, StoneLitEvent } from "../../../shared/src/messages";
 import { RESOURCE_TYPES, SITE } from "../../../shared/src/constants";
 import { showAnnounce, showToast } from "../ui/hud";
 import { fogStore } from "./fogStore";
@@ -113,6 +113,16 @@ export class AdventureView {
       this.drawSite(id, site);
       $(site).listen("on", () => this.drawSite(id, site));
     });
+    room.onMessage("stoneLit", (e: StoneLitEvent) => {
+      const reg = REGIONS[e.region];
+      showToast(`⭐ ${e.by ? `${e.by}님이 ` : ""}${reg ? reg.name : ""} 순간이동 돌을 켰어요! 켜진 돌 근처에서 G (⭐ 버튼)로 순간이동`, 3600);
+      const v = this.siteViews.get(e.id)?.[0] as Phaser.GameObjects.Sprite | undefined;
+      if (v?.active) this.scene.tweens.add({ targets: v, scaleX: v.scaleX * 1.25, scaleY: v.scaleY * 1.25, duration: 160, yoyo: true, repeat: 1 });
+    });
+    room.onMessage("warped", (e: { id: string; region: number }) => {
+      const reg = REGIONS[e.region];
+      showToast(e.id === "stone_village" ? "🏡 마을로 순간이동했어요" : `⭐ ${reg ? regionTitle(reg) : ""} 순간이동 돌로 왔어요`, 2200);
+    });
     room.onMessage("campConquered", (e: CampConqueredEvent) => {
       const reg = REGIONS[e.region];
       const parts = Object.entries(e.reward).map(([k, v]) => `${RESOURCE_TYPES[k as keyof typeof RESOURCE_TYPES]?.label ?? k} +${v}`);
@@ -143,6 +153,15 @@ export class AdventureView {
       ring.strokeCircle(site.x, site.y, r);
       out.push(ring);
       out.push(this.scene.add.image(site.x, site.y + 26, "adv_camp", 2).setOrigin(0.5, 0.78).setScale(1.5).setDepth(10 + (site.y + 26) / 10000));
+    }
+    if (site.type === "stone") {
+      // 순간이동 돌: 꺼짐(회색 별) / 켜짐(파란 별 반짝임)
+      const st = this.scene.add.sprite(site.x, site.y + 14, "adv_waystone", 0).setOrigin(0.5, 0.94).setScale(1.25).setDepth(10 + (site.y + 14) / 10000);
+      if (site.on && this.scene.anims.exists("adv_waystone_on")) st.anims.play("adv_waystone_on");
+      out.push(st);
+      if (id === "stone_village") {
+        out.push(this.scene.add.text(site.x, site.y - 72, "⭐ 순간이동 돌", { fontSize: "11px", color: "#cfeeff", stroke: "#000", strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(961));
+      }
     }
     this.siteViews.set(id, out);
   }

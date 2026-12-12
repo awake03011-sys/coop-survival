@@ -56,11 +56,59 @@ export class Minimap {
   constructor(private room: Room, private canvas: HTMLCanvasElement, private adv?: MinimapAdventure) {
     this.ctx = canvas.getContext("2d")!;
     canvas.hidden = false;
-    canvas.addEventListener("click", () => {
+    canvas.addEventListener("click", (e) => {
+      // 17단계: 순간이동 목적지 고르는 중이면 누른 곳의 돌로 (빈 곳이면 취소)
+      if (this.picking) return this.pickAt(e.clientX, e.clientY);
       canvas.classList.toggle("big");
       this.size = 0; // 크기 다시 계산
       this.terrainDirty = true;
     });
+  }
+
+  /** 17단계: 순간이동 목적지 고르기 (큰 지도를 열고, 켜진 돌을 누르면 onPick) */
+  private picking?: { targets: { id: string; x: number; y: number }[]; onPick: (id: string) => void };
+
+  get isPicking() {
+    return !!this.picking;
+  }
+
+  pickWarp(targets: { id: string; x: number; y: number }[], onPick: (id: string) => void) {
+    this.picking = { targets, onPick };
+    this.setBig(true);
+    this.canvas.classList.add("picking");
+  }
+
+  cancelPick() {
+    if (!this.picking) return;
+    this.picking = undefined;
+    this.canvas.classList.remove("picking");
+    this.setBig(false);
+  }
+
+  private setBig(on: boolean) {
+    if (this.canvas.classList.contains("big") === on) return;
+    this.canvas.classList.toggle("big", on);
+    this.size = 0;
+    this.terrainDirty = true;
+  }
+
+  /** 누른 화면 좌표 → 가장 가까운 목적지 돌 (지도에서 22px 안) */
+  private pickAt(clientX: number, clientY: number) {
+    const pick = this.picking!;
+    const rect = this.canvas.getBoundingClientRect();
+    const mapPx = this.room.state.mapWidth;
+    const k = rect.width / mapPx;
+    let best: string | null = null;
+    let bestD = 22;
+    for (const t of pick.targets) {
+      const d = Math.hypot(rect.left + t.x * k - clientX, rect.top + t.y * k - clientY);
+      if (d < bestD) {
+        bestD = d;
+        best = t.id;
+      }
+    }
+    this.cancelPick();
+    if (best) pick.onPick(best);
   }
 
   markTerrainDirty() {
@@ -313,6 +361,14 @@ export class Minimap {
       const label = `🗺️ 탐험 ${((fog.explored / total) * 100).toFixed(1)}%`;
       g.strokeText(label, 8 * dpr, H - 14 * dpr);
       g.fillText(label, 8 * dpr, H - 14 * dpr);
+      if (this.picking) {
+        g.textAlign = "center";
+        g.font = `bold ${Math.round(16 * dpr)}px sans-serif`;
+        const t = "⭐ 어디로 갈까요? 파란 별(켜진 돌)을 누르세요";
+        g.strokeText(t, W / 2, 26 * dpr);
+        g.fillStyle = "#cfeeff";
+        g.fillText(t, W / 2, 26 * dpr);
+      }
       g.textAlign = "center";
     }
     // 지금 화면 영역
@@ -347,11 +403,42 @@ export class Minimap {
     g.strokeRect(1 * dpr, 1 * dpr, W - 2 * dpr, H - 2 * dpr);
   }
 
+  /** 17단계: 순간이동 돌 별 (켜짐: 파랑 / 꺼짐: 회색) */
+  private star(g: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string, dpr: number) {
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 === 0 ? r : r * 0.45;
+      g.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+    g.strokeStyle = "#1a2236";
+    g.lineWidth = 1 * dpr;
+    g.stroke();
+  }
+
   /** 17단계: 진지 (빨간 천막 / 정복: 분홍 천막 + 초록 안전 구역) */
   private drawSites(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
     const fog = this.adv!.fog;
     const s = big ? 1.6 : 1;
-    this.room.state.sites?.forEach((site: any) => {
+    const now = performance.now();
+    this.room.state.sites?.forEach((site: any, id: string) => {
+      if (site.type === "stone") {
+        // 켜진 돌은 늘, 꺼진 돌은 가 본 곳만
+        if (!site.on && !fog.seenAt(site.x, site.y)) return;
+        const target = this.picking?.targets.some((t) => t.id === id);
+        if (target) {
+          g.strokeStyle = `rgba(127,208,255,${0.55 + Math.sin(now / 180) * 0.35})`;
+          g.lineWidth = 2.5 * dpr;
+          g.beginPath();
+          g.arc(site.x * sx, site.y * sy, 11 * dpr, 0, Math.PI * 2);
+          g.stroke();
+        }
+        this.star(g, site.x * sx, site.y * sy, (target ? 7 : 4.5) * dpr * s, site.on ? "#6ec8ff" : "#9a9aa8", dpr);
+        return;
+      }
       if (site.type !== "camp" || !fog.seenAt(site.x, site.y)) return;
       const x = site.x * sx;
       const y = site.y * sy;

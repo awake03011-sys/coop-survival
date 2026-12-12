@@ -54,6 +54,7 @@ export class Controls {
   private tameBtn = $id<HTMLButtonElement>("btn-tame");
   private forgeBtn = $id<HTMLButtonElement>("btn-forge");
   private altarBtn = $id<HTMLButtonElement>("btn-altar");
+  private warpBtn = $id<HTMLButtonElement>("btn-warp");
   private lastAltarKey = "";
   private lastForgeKey = "";
   private bar = $id("build-bar");
@@ -80,6 +81,7 @@ export class Controls {
       onTame: () => void;
       onForge: () => void;
       onAltar: () => void;
+      onWarp: () => void;
     },
   ) {
     $id("controls").hidden = false;
@@ -93,6 +95,7 @@ export class Controls {
     press(this.tameBtn, handlers.onTame);
     press(this.forgeBtn, handlers.onForge);
     press(this.altarBtn, handlers.onAltar);
+    press(this.warpBtn, handlers.onWarp);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -233,6 +236,12 @@ export class Controls {
   }
 
   /** 제단 근처: 끝판왕 소환 버튼 (label: "핵 n/4", null 이면 숨김) */
+  /** 17단계: 켜진 순간이동 돌 근처에서만 */
+  setWarp(show: boolean) {
+    if (this.warpBtn.hidden === !show) return;
+    this.warpBtn.hidden = !show;
+  }
+
   setAltar(label: string | null, ready: boolean) {
     const key = `${label}|${ready}`;
     if (key === this.lastAltarKey) return;

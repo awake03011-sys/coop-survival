@@ -1281,6 +1281,7 @@ body.touch #tutorial {
 #perk-reopen[hidden],
 #perk-row[hidden],
 #btn-forge[hidden],
+#btn-warp[hidden],
 #weapon-level[hidden] {
   display: none;
 }
@@ -2687,4 +2688,28 @@ body.adventure #minimap.big {
 
 body.adventure.touch #minimap.big {
   width: min(340px, 88vw, 60vh);
+}
+
+/* 17단계 모험 모드: 순간이동 돌 버튼 · 큰 지도에서 목적지 고르기 */
+#btn-warp {
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+  border-color: #7fd0ff !important;
+}
+
+#btn-warp small {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 10px;
+  color: #a8e0ff;
+  text-shadow: 0 1px 2px #000;
+}
+
+#minimap.picking {
+  cursor: pointer;
+  box-shadow: 0 0 0 3px #7fd0ff, 0 0 18px rgba(127, 208, 255, 0.7);
 }
