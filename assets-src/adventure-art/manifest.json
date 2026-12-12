@@ -1,0 +1,39 @@
+{
+ "tile": 32,
+ "regions": {
+  "meadow": {
+   "ground": "ground/meadow.png (4 variants 32x32)",
+   "prop": "props/meadow_prop.png",
+   "tree": "trees/meadow_tree.png (32x48)"
+  },
+  "forest": {
+   "ground": "ground/forest.png (4 variants 32x32)",
+   "prop": "props/forest_prop.png",
+   "tree": "trees/forest_tree.png (32x48)"
+  },
+  "hills": {
+   "ground": "ground/hills.png (4 variants 32x32)",
+   "prop": "props/hills_prop.png",
+   "tree": "trees/hills_tree.png (32x48)"
+  },
+  "swamp": {
+   "ground": "ground/swamp.png (4 variants 32x32)",
+   "prop": "props/swamp_prop.png",
+   "tree": "trees/swamp_tree.png (32x48)"
+  },
+  "ashland": {
+   "ground": "ground/ashland.png (4 variants 32x32)",
+   "prop": "props/ashland_prop.png",
+   "tree": "trees/ashland_tree.png (32x48)"
+  },
+  "shadow": {
+   "ground": "ground/shadow.png (4 variants 32x32)",
+   "prop": "props/shadow_prop.png",
+   "tree": "trees/shadow_tree.png (32x48)"
+  }
+ },
+ "landmarks": {
+  "waystone": "landmarks/waystone.png 32x64 x4: [0]=꺼짐, [1..3]=켜짐 반복",
+  "monster_camp": "landmarks/monster_camp.png 96x96 x3: [0,1]=진지(반복), [2]=정복 후"
+ }
+}
