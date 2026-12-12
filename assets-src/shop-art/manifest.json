@@ -1,0 +1,19 @@
+{
+ "shop_building": "64x64 x2 (간판 흔들림), 2x2 타일",
+ "merchant": "56x56 walk4/attack3(인사)/hit2, 왼쪽을 봄",
+ "coin16": "16x16 x4 회전",
+ "coin24": "24x24 x4 회전",
+ "items": {
+  "seed_carrot": "당근 씨앗",
+  "seed_berry": "딸기 씨앗",
+  "seed_sunflower": "해바라기 씨앗",
+  "potion_heal": "하트 물약 (회복)",
+  "potion_speed": "번개 물약 (빨라짐)",
+  "potion_power": "별 물약 (강해짐)",
+  "pet_cookie": "펫 쿠키 (펫 기분↑)",
+  "pet_jelly": "말랑 젤리 (펫 성장)",
+  "gift_hat": "깜짝 선물 (랜덤 모자)",
+  "deco_box": "꾸미기 상자 (랜덤 꾸미기)",
+  "teleport_scroll": "귀환 두루마리 (마을로)"
+ }
+}
