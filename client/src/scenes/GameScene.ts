@@ -86,7 +86,7 @@ import { Effects, ELEMENT_COLORS } from "./Effects";
 import { DamageNumbers } from "./DamageNumbers";
 import { setupChat } from "../ui/chat";
 import { MonsterView } from "./MonsterView";
-import { Light, NightOverlay } from "./NightOverlay";
+import { Light, NightOverlay, NightSky } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
 import { Minimap } from "../ui/minimap";
 import { stockHtml, stockText } from "../ui/resIcons";
@@ -106,21 +106,22 @@ const HEAR_FULL = 220;
 const HEAR_FADE = 600;
 
 /** 파티클 색 */
+/** 맞거나 쓰러질 때 터지는 반짝이 색 (13-B: 피 대신 파스텔 별빛, 몬스터 몸 색을 살짝 섞음) */
 const MONSTER_COLORS: Record<string, number[]> = {
-  zombie: [0x6b9b4e, 0x3d5f30, 0x8fbf6a],
-  wolf: [0x8a8a96, 0x6e6e78, 0xb0b0bc],
-  skeleton: [0xeeeadc, 0xd8d4c4, 0x9a9686],
-  golem: [0x76767f, 0x8e8e98, 0x4cff9a],
-  lich: [0x6a3a9a, 0xeeeadc, 0xc070ff],
-  troll: [0x7a8a6a, 0x5a4a3a, 0x8c9c7a],
-  bomb_bat: [0x4a2e66, 0xc0302a, 0xffc21a],
-  mole: [0x5a4030, 0x6e503c, 0xff9aa8],
-  spider: [0x2a2430, 0x7cff4a, 0x3a3240],
-  shield: [0x5a5a68, 0x8a5a2b, 0xd0d0dc],
-  shaman: [0x2e5a3a, 0x5cff8a, 0x3d7a4a],
-  slime: [0x4acf6a, 0x7cff9a, 0x2e9a4a],
-  slime_small: [0x4acf6a, 0x7cff9a],
-  giant_bat: [0x4a4a58, 0x5e5e6e, 0x34343f],
+  zombie: [0xffffff, 0xd8c8ff, 0xfff2a8],
+  wolf: [0xffd9a0, 0xfff2a8, 0xffffff],
+  skeleton: [0xffe9c8, 0xfff2a8, 0xc8f0ff],
+  golem: [0xe0e0ea, 0xfff2a8, 0xffffff],
+  lich: [0xd8b0ff, 0xfff2a8, 0xffffff],
+  troll: [0xe0e0ea, 0xffd9a0, 0xfff2a8],
+  bomb_bat: [0xffb0d0, 0xfff2a8, 0xffffff],
+  mole: [0xffd0b0, 0xffb0c8, 0xfff2a8],
+  spider: [0xffb0d8, 0xc8ffb0, 0xfff2a8],
+  shield: [0xffe0a0, 0xe0e0ea, 0xffffff],
+  shaman: [0xd8c8ff, 0xc8ffd0, 0xfff2a8],
+  slime: [0xc8ffb0, 0xfff2a8, 0xb0f0ff],
+  slime_small: [0xc8ffb0, 0xfff2a8],
+  giant_bat: [0xd8c8ff, 0xffc8e8, 0xffffff],
 };
 
 /** 처음 본 몬스터 종류 (설명 알림은 한 번만, 브라우저에 저장) */
@@ -165,6 +166,7 @@ export class GameScene extends Phaser.Scene {
   private joystick!: VirtualJoystick;
   private controls!: Controls;
   private night!: NightOverlay;
+  private nightSky!: NightSky;
 
   // 내 캐릭터 예측
   private prediction?: Prediction;
@@ -223,6 +225,7 @@ export class GameScene extends Phaser.Scene {
     this.createMap(mapWidth, mapHeight);
     this.createBuildPreview();
     this.night = new NightOverlay(this);
+    this.nightSky = new NightSky(this);
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement);
     this.effects = new Effects(this);
     this.dmgNumbers = new DamageNumbers(this);
@@ -262,6 +265,7 @@ export class GameScene extends Phaser.Scene {
     const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
     this.monsters.forEach((m) => m.update(now, darkness));
     this.updateDoors();
+    this.updateAuras(this.time.now);
 
     // ── 행동: Space / 모바일 버튼 / 마우스 왼쪽 버튼 누르고 있기 ──
     if (!this.buildMode && this.canAct) {
@@ -277,6 +281,7 @@ export class GameScene extends Phaser.Scene {
     this.updateVision(delta);
     this.updateBuildPreview();
     this.updateNight(time, darkness);
+    this.nightSky.update(this.time.now, darkness);
     this.updateControls();
     this.updateNestWarning();
     this.updateUpgradePanel();
@@ -622,7 +627,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (classOf(player.cls).speedMul ?? 1),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -636,8 +641,8 @@ export class GameScene extends Phaser.Scene {
         const c = view.container;
         if (hp < prev) {
           // 맞음: 데미지 숫자 + 빨간 파티클, 나라면 화면 흔들림 + 소리
-          this.damageNumber(c.x, c.y - 26, prev - hp, isLocal ? "#ff4d4d" : "#ff9a9a", isLocal);
-          this.effects.burst(c.x, c.y, { tint: [0xff3b30, 0xc0392b, PLAYER_COLORS[player.color % 4]], count: isLocal ? 10 : 6, speed: [60, 170], lifespan: 380, scale: [0.9, 0] });
+          this.damageNumber(c.x, c.y - 26, prev - hp, isLocal ? "#ff86b4" : "#ffb8d0", isLocal);
+          this.effects.burst(c.x, c.y, { texture: "spark", tint: [0xffd1e8, 0xfff2a8, 0xffffff, PLAYER_COLORS[player.color % 4]], count: isLocal ? 10 : 6, speed: [60, 170], lifespan: 420, scale: [1.1, 0] });
           if (isLocal) {
             sfx.playerHurt();
             this.shake(140, 0.006);
@@ -831,7 +836,10 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("shot", (e: ShotEvent) => {
       const vol = this.hearVolume(e.x1, e.y1);
-      if (e.kind === "frost") {
+      if (e.kind === "rainbow") {
+        this.effects.rainbow(e.x1, e.y1, e.x2, e.y2);
+        sfx.zap(vol * 0.7);
+      } else if (e.kind === "frost") {
         this.effects.frost(e.x1, e.y1, e.x2, e.y2);
         sfx.shoot(vol * 0.8);
       } else if (e.kind === "cannon") {
@@ -938,11 +946,11 @@ export class GameScene extends Phaser.Scene {
       this.effects.burst(view.x, view.y, { texture: "spark", tint: [0xffffff, 0xfff2a8], count: 3, speed: [80, 180], lifespan: 220, scale: [1, 0.2] });
       if (e.killed) {
         sfx.monsterDie(vol);
-        this.effects.burst(view.x, view.y, { tint: colors, count: 16, speed: [60, 220], lifespan: 600, scale: [1.2, 0], gravityY: 120 });
+        this.effects.burst(view.x, view.y, { texture: "spark", tint: colors, count: 16, speed: [60, 220], lifespan: 700, scale: [1.5, 0], gravityY: 80 });
         if (mine) this.shake(90, 0.003);
       } else {
         sfx.monsterHit(vol);
-        this.effects.burst(view.x, view.y, { tint: colors, count: 4, speed: [40, 120], lifespan: 350, scale: [0.8, 0] });
+        this.effects.burst(view.x, view.y, { texture: "spark", tint: colors, count: 4, speed: [40, 120], lifespan: 380, scale: [1, 0] });
       }
     });
 
@@ -962,7 +970,7 @@ export class GameScene extends Phaser.Scene {
       this.effects.dirt(e.x, e.y);
       sfx.mineStone(this.hearVolume(e.x, e.y), false);
       const me = this.localView?.container;
-      if (me && Math.hypot(me.x - e.x, me.y - e.y) < 400) this.floatText(e.x, e.y - 28, "🕳️ 두더지 출현!", true, "#e0b080");
+      if (me && Math.hypot(me.x - e.x, me.y - e.y) < 400) this.floatText(e.x, e.y - 28, "🕳️ 고글 두더지 출현!", true, "#e0b080");
     });
     this.room.onMessage("repairBeam", (e: RepairBeamEvent) => this.effects.repairBeam(e.x1, e.y1, e.x2, e.y2));
     this.room.onMessage("flame", (e: FlameEvent) => {
@@ -1171,6 +1179,23 @@ export class GameScene extends Phaser.Scene {
       else if (p.isLocal) lights.push({ x: c.x, y: c.y, radius: PLAYER_LIGHT_RADIUS * 0.6 });
     });
     this.night.update(darkness, lights, time);
+  }
+
+  /** 13-B: 유니콘의 반짝이 오라 — 주변에 별가루가 살랑살랑 */
+  private nextAuraFx = 0;
+  private updateAuras(now: number) {
+    if (now < this.nextAuraFx) return;
+    this.nextAuraFx = now + 350;
+    this.room.state.players.forEach((p: { cls: string; dead: boolean }, id: string) => {
+      const aura = classOf(p.cls).aura;
+      const v = this.players.get(id);
+      if (!aura || p.dead || !v) return;
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.sqrt(Math.random()) * aura.radius;
+      this.effects.burst(v.container.x + Math.cos(a) * r, v.container.y + Math.sin(a) * r * 0.8, {
+        texture: "spark", tint: [0xfff2a8, 0xffc8e8, 0xc8f0ff], count: 1, speed: [4, 14], lifespan: 900, scale: [0.9, 0], gravityY: -18,
+      });
+    });
   }
 
   /** 문 위에 플레이어가 있으면 열린 모습 */

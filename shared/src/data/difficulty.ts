@@ -59,40 +59,40 @@ export interface MonsterDef {
 // prettier-ignore
 export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   //        이름      반경        속도        체력     피해          건물 피해            공격 간격               식량
-  zombie: { name: "좀비", radius: 13, speed: 58,  hp: 70, damage: 12, buildingDamage: 8, attackCooldownMs: 1000, food: 0,  knockback: 7 },
-  wolf:   { name: "늑대", radius: 11, speed: 135, hp: 28, damage: 7,  buildingDamage: 3, attackCooldownMs: 650,  food: 3, knockback: 14 },
+  zombie: { name: "외짝 양말 유령", radius: 13, speed: 58,  hp: 70, damage: 12, buildingDamage: 8, attackCooldownMs: 1000, food: 0,  knockback: 7 },
+  wolf:   { name: "도토리 도둑 다람쥐", radius: 11, speed: 135, hp: 28, damage: 7,  buildingDamage: 3, attackCooldownMs: 650,  food: 3, knockback: 14 },
   // 해골 궁수: 사거리 170 (사냥꾼 활 300 · 화살 포탑 230 보다 확실히 짧음). 가까이 가면 도망
-  skeleton: { name: "해골 궁수", radius: 12, speed: 72, hp: 38, damage: 5, buildingDamage: 4, attackCooldownMs: 1000, food: 0, knockback: 10,
+  skeleton: { name: "새총 너구리", radius: 12, speed: 72, hp: 38, damage: 5, buildingDamage: 4, attackCooldownMs: 1000, food: 0, knockback: 10,
     ranged: { range: 170, flee: 105, damage: 9, cooldownMs: 1700, speed: 300, hitRadius: 18 } },
   // ── 8-B 공성 몹 (3일차부터) ──
-  troll: { name: "파괴 트롤", radius: 17, speed: 50, hp: 240, damage: 16, buildingDamage: 60, attackCooldownMs: 1300, food: 4, knockback: 3, siege: true,
+  troll: { name: "바위곰", radius: 17, speed: 50, hp: 240, damage: 16, buildingDamage: 60, attackCooldownMs: 1300, food: 4, knockback: 3, siege: true,
     description: "벽을 먼저 부숴요 (건물에 큰 피해)" },
-  bomb_bat: { name: "자폭 박쥐", radius: 10, speed: 120, hp: 22, damage: 0, buildingDamage: 0, attackCooldownMs: 1000, food: 0, knockback: 12, siege: true, flying: true,
+  bomb_bat: { name: "풍선 박쥐", radius: 10, speed: 120, hp: 22, damage: 0, buildingDamage: 0, attackCooldownMs: 1000, food: 0, knockback: 12, siege: true, flying: true,
     bomb: { radius: 70, damage: 22, buildingDamage: 160 }, description: "벽으로 날아와 폭발해요 — 다가오기 전에 쏘세요" },
-  mole: { name: "땅굴 두더지", radius: 12, speed: 62, hp: 80, damage: 12, buildingDamage: 18, attackCooldownMs: 900, food: 2, knockback: 8,
+  mole: { name: "고글 두더지", radius: 12, speed: 62, hp: 80, damage: 12, buildingDamage: 18, attackCooldownMs: 900, food: 2, knockback: 8,
     burrow: { speed: 85 }, description: "벽 아래로 파고들어 기지 안에서 튀어나와요" },
   // ── 8-B 특수 몹 ──
-  spider: { name: "독 거미", radius: 12, speed: 85, hp: 50, damage: 8, buildingDamage: 4, attackCooldownMs: 800, food: 1, knockback: 10,
+  spider: { name: "털실 거미", radius: 12, speed: 85, hp: 50, damage: 8, buildingDamage: 4, attackCooldownMs: 800, food: 1, knockback: 10,
     poison: { range: 160, cooldownMs: 3800, radius: 42, dps: 8, durationMs: 4500, delayMs: 600 }, description: "독 장판을 뱉어요 (회복 토템 근처는 독 면역)" },
-  shield: { name: "방패병", radius: 14, speed: 52, hp: 110, damage: 14, buildingDamage: 10, attackCooldownMs: 1100, food: 0, knockback: 3,
+  shield: { name: "냄비뚜껑 감자기사", radius: 14, speed: 52, hp: 110, damage: 14, buildingDamage: 10, attackCooldownMs: 1100, food: 0, knockback: 3,
     shield: { frontMul: 0.25 }, description: "정면 공격은 막아요 — 옆이나 뒤를 노리세요" },
-  shaman: { name: "치유 주술사", radius: 12, speed: 60, hp: 70, damage: 6, buildingDamage: 4, attackCooldownMs: 1200, food: 0, knockback: 10,
+  shaman: { name: "잠꾸러기 버섯", radius: 12, speed: 60, hp: 70, damage: 6, buildingDamage: 4, attackCooldownMs: 1200, food: 0, knockback: 10,
     healer: { radius: 180, frac: 0.15, cooldownMs: 3000, keepAway: 130 }, description: "뒤에서 주변 몬스터를 회복시켜요 — 먼저 잡으세요" },
-  slime: { name: "분열 슬라임", radius: 15, speed: 55, hp: 90, damage: 10, buildingDamage: 8, attackCooldownMs: 1000, food: 1, knockback: 9,
-    split: { into: "slime_small", count: 2 }, description: "죽으면 작은 슬라임 둘로 나뉘어요" },
-  slime_small: { name: "꼬마 슬라임", radius: 9, speed: 78, hp: 30, damage: 5, buildingDamage: 3, attackCooldownMs: 800, food: 0, knockback: 14 },
-  giant_bat: { name: "거대 박쥐", radius: 14, speed: 105, hp: 55, damage: 10, buildingDamage: 0, attackCooldownMs: 800, food: 1, knockback: 12, flying: true,
+  slime: { name: "심술 젤리", radius: 15, speed: 55, hp: 90, damage: 10, buildingDamage: 8, attackCooldownMs: 1000, food: 1, knockback: 9,
+    split: { into: "slime_small", count: 2 }, description: "죽으면 꼬마 심술 젤리 둘로 나뉘어요" },
+  slime_small: { name: "꼬마 심술 젤리", radius: 9, speed: 78, hp: 30, damage: 5, buildingDamage: 3, attackCooldownMs: 800, food: 0, knockback: 14 },
+  giant_bat: { name: "솜털 박쥐", radius: 14, speed: 105, hp: 55, damage: 10, buildingDamage: 0, attackCooldownMs: 800, food: 1, knockback: 12, flying: true,
     description: "벽 위로 날아서 넘어와요" },
   // ── 보스 (BOSSES 표에 패턴) ──
-  golem: { name: "바위 골렘", radius: 30, speed: 46, hp: 1200, damage: 22, buildingDamage: 60, attackCooldownMs: 1200, food: 40, knockback: 0, boss: true },
-  lich:  { name: "해골 군주", radius: 22, speed: 60, hp: 900,  damage: 14, buildingDamage: 25, attackCooldownMs: 1000, food: 30, knockback: 2, boss: true },
+  golem: { name: "바위곰 대왕", radius: 30, speed: 46, hp: 1200, damage: 22, buildingDamage: 60, attackCooldownMs: 1200, food: 40, knockback: 0, boss: true },
+  lich:  { name: "마녀 고양이", radius: 22, speed: 60, hp: 900,  damage: 14, buildingDamage: 25, attackCooldownMs: 1000, food: 30, knockback: 2, boss: true },
   // ── 9단계: 수호자 (둥지를 지킴, 체력은 날짜와 무관하게 고정 × 인원수 보정) ──
-  fire_guardian:   { name: "화염 수호자", radius: 34, speed: 70, hp: 14000, damage: 48, buildingDamage: 120, attackCooldownMs: 1100, food: 60, knockback: 0, boss: true },
-  frost_guardian:  { name: "서리 수호자", radius: 32, speed: 62, hp: 13000, damage: 42, buildingDamage: 100, attackCooldownMs: 1200, food: 60, knockback: 0, boss: true },
-  venom_guardian:  { name: "맹독 수호자", radius: 32, speed: 74, hp: 12000, damage: 40, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
-  shadow_guardian: { name: "암흑 수호자", radius: 30, speed: 82, hp: 13000, damage: 45, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  fire_guardian:   { name: "화난 고추", radius: 34, speed: 70, hp: 14000, damage: 48, buildingDamage: 120, attackCooldownMs: 1100, food: 60, knockback: 0, boss: true },
+  frost_guardian:  { name: "눈사람 대장", radius: 32, speed: 62, hp: 13000, damage: 42, buildingDamage: 100, attackCooldownMs: 1200, food: 60, knockback: 0, boss: true },
+  venom_guardian:  { name: "독버섯 여왕", radius: 32, speed: 74, hp: 12000, damage: 40, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  shadow_guardian: { name: "밤 부엉이", radius: 30, speed: 82, hp: 13000, damage: 45, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
   // ── 9단계: 끝판왕 (제단에서 소환, 3페이즈) ──
-  overlord: { name: "혼돈의 군주", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
+  overlord: { name: "천둥 먹구름 왕", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
 };
 
 
@@ -168,7 +168,7 @@ export function waveFor(day: number, playerCount: number) {
 
 // ───────────────────────── 날짜별 몹 조합 ─────────────────────────
 // fromDay 일차부터 등장. 비중 = weight + perDay·(n-fromDay), 최대 max. 비중이 클수록 자주 나옴.
-// 공성 몹(트롤·자폭 박쥐·두더지)은 3일차부터 섞여 나온다.
+// 공성 몹(바위곰·풍선 박쥐·고글 두더지)은 3일차부터 섞여 나온다.
 
 // prettier-ignore
 export const SPAWN_TABLE: { kind: MonsterKind; fromDay: number; weight: number; perDay: number; max: number }[] = [
@@ -342,8 +342,8 @@ export const BOSSES = {
     patternEveryMs: [3000, 4800],
     hpMul: 1,
     patterns: [
-      { id: "barrage", name: "뼈 탄막", count: 14, damage: 12, speed: 260, range: 380, waves: 2 },
-      { id: "summon", name: "해골 소환", kind: "skeleton", count: 4 },
+      { id: "barrage", name: "별사탕 탄막", count: 14, damage: 12, speed: 260, range: 380, waves: 2 },
+      { id: "summon", name: "새총 너구리 소환", kind: "skeleton", count: 4 },
       { id: "blink", name: "순간이동", distance: 150 },
     ],
     reward: { gold: 15, crystal: 8, copper: 20, iron: 20 },
@@ -377,9 +377,9 @@ Object.assign(BOSSES, {
   venom_guardian: {
     patternEveryMs: [2600, 3800], hpMul: 1, engage: 520,
     patterns: [
-      { id: "puddles", name: "독 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 800, fx: "venom" },
+      { id: "puddles", name: "독버섯 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 800, fx: "venom" },
       { id: "barrage", name: "독침 난사", count: 18, damage: 24, speed: 320, range: 460, waves: 2, fx: "venom" },
-      { id: "summon", name: "새끼 거미 소환", kind: "spider", count: 5, elite: true },
+      { id: "summon", name: "털실 거미 소환", kind: "spider", count: 5, elite: true },
       { id: "charge", name: "독 돌진", speed: 400, durationMs: 1000, damage: 45, windupMs: 600, buildingDamage: 300, fx: "venom" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
@@ -387,19 +387,19 @@ Object.assign(BOSSES, {
   shadow_guardian: {
     patternEveryMs: [2400, 3600], hpMul: 1, engage: 520,
     patterns: [
-      { id: "blink", name: "그림자 걸음", distance: 120 },
-      { id: "spiral", name: "암흑 나선", arms: 4, waves: 10, intervalMs: 220, turn: 0.32, damage: 22, speed: 260, range: 460, fx: "shadow" },
-      { id: "summon", name: "망령 소환", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], elite: true },
-      { id: "slam", name: "어둠의 손아귀", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 250, fx: "shadow" },
+      { id: "blink", name: "소리 없는 날갯짓", distance: 120 },
+      { id: "spiral", name: "별빛 나선", arms: 4, waves: 10, intervalMs: 220, turn: 0.32, damage: 22, speed: 260, range: 460, fx: "shadow" },
+      { id: "summon", name: "밤 친구 소환", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], elite: true },
+      { id: "slam", name: "밤하늘 손바닥", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 250, fx: "shadow" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
   overlord: {
     patternEveryMs: [2600, 3600], hpMul: 1, engage: 900,
     patterns: [
-      { id: "barrage", name: "혼돈의 구슬", count: 24, damage: 26, speed: 280, range: 520, waves: 2, fx: "chaos" },
+      { id: "barrage", name: "천둥 구슬", count: 24, damage: 26, speed: 280, range: 520, waves: 2, fx: "chaos" },
       { id: "slam", name: "대지 붕괴", radius: 170, damage: 60, delayMs: 1100, buildingDamage: 400, fx: "chaos" },
-      { id: "charge", name: "군주의 돌진", speed: 460, durationMs: 1100, damage: 60, windupMs: 700, buildingDamage: 500, fx: "chaos" },
+      { id: "charge", name: "먹구름 돌진", speed: 460, durationMs: 1100, damage: 60, windupMs: 700, buildingDamage: 500, fx: "chaos" },
     ],
     phases: [
       {
@@ -410,7 +410,7 @@ Object.assign(BOSSES, {
           { id: "spiral", name: "혼돈 나선", arms: 5, waves: 12, intervalMs: 200, turn: 0.28, damage: 26, speed: 280, range: 560, fx: "chaos" },
           { id: "nova", name: "서리 파동", rings: 5, gap: 90, width: 36, damage: 45, delayMs: 900, stepMs: 340, fx: "ice", chillMs: 3000 },
           { id: "slam", name: "대지 붕괴", radius: 180, damage: 65, delayMs: 1000, buildingDamage: 400, fx: "chaos" },
-          { id: "charge", name: "군주의 돌진", speed: 500, durationMs: 1100, damage: 65, windupMs: 650, buildingDamage: 500, fx: "chaos" },
+          { id: "charge", name: "먹구름 돌진", speed: 500, durationMs: 1100, damage: 65, windupMs: 650, buildingDamage: 500, fx: "chaos" },
         ],
       },
       {
@@ -422,7 +422,7 @@ Object.assign(BOSSES, {
           { id: "puddles", name: "역병의 비", range: 700, extra: 6, radius: 62, dps: 26, durationMs: 6000, delayMs: 800, fx: "venom" },
           { id: "nova", name: "종말의 파동", rings: 6, gap: 90, width: 38, damage: 55, delayMs: 800, stepMs: 300, fx: "chaos" },
           { id: "boulders", name: "화염 운석우", count: 14, radius: 64, damage: 55, delayMs: 1100, range: 760, fx: "fire" },
-          { id: "barrage", name: "혼돈의 구슬", count: 30, damage: 28, speed: 300, range: 600, waves: 3, fx: "chaos" },
+          { id: "barrage", name: "천둥 구슬", count: 30, damage: 28, speed: 300, range: 600, waves: 3, fx: "chaos" },
         ],
       },
     ],

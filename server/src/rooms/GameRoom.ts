@@ -384,7 +384,7 @@ export class GameRoom extends Room<GameState> {
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
         const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill);
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * (classOf(player.cls).speedMul ?? 1));
         player.x = next.x;
         player.y = next.y;
         player.lastSeq = input.seq;
@@ -403,6 +403,19 @@ export class GameRoom extends Room<GameState> {
       this.state.restartIn = Math.max(0, Math.ceil(this.restartTimer / 1000));
       if (this.restartTimer <= 0) this.newGame();
       return;
+    }
+
+    // 2.5) 13-B 유니콘 반짝이 오라: 1초마다 주변 동료(본인 포함) 체력 3~5 회복
+    if (now - this.lastAuraAt >= 1000) {
+      this.lastAuraAt = now;
+      this.state.players.forEach((u) => {
+        const aura = classOf(u.cls).aura;
+        if (!aura || u.dead) return;
+        this.state.players.forEach((p) => {
+          if (p.dead || p.hp >= p.maxHp || Math.hypot(p.x - u.x, p.y - u.y) > aura.radius) return;
+          p.hp = Math.min(p.maxHp, p.hp + aura.healMin + Math.floor(Math.random() * (aura.healMax - aura.healMin + 1)));
+        });
+      });
     }
 
     // 3) 낮/밤
@@ -681,7 +694,7 @@ export class GameRoom extends Room<GameState> {
   /** 끝판왕 처치 = 게임 클리어 (클리어 화면 + 큰 환생 포인트) */
   private onFinalKilled(x: number, y: number) {
     if (this.state.gameOver) return;
-    this.floatAt(x, y - 60, "🏆 혼돈의 군주 처치!", "#ffd84a");
+    this.floatAt(x, y - 60, "🏆 천둥 먹구름 왕 처치!", "#ffd84a");
     this.state.victory = true;
     this.state.gameOver = true;
     this.state.finalState = 0;
@@ -763,6 +776,9 @@ export class GameRoom extends Room<GameState> {
     // 능력 "강철 피부" + 환생 "단단한 몸": 받는 피해 감소 (자살 디버그 255 는 그대로)
     const reduce = (rt?.perk.armor ?? 0) + (rt?.levels.tough ?? 0) * SPECIAL.toughPerLv;
     if (amount < 255 && reduce > 0) amount = Math.max(1, Math.round(amount * (1 - Math.min(0.8, reduce))));
+    // 13-B 무지개 유니콘: 받는 피해 50% 감소
+    const classMul = classOf(p.cls).damageTakenMul;
+    if (amount < 255 && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
     // 환생 "밤의 보호막": 먼저 흡수
     if (amount < 255 && p.shield > 0) {
       const absorbed = Math.min(p.shield, amount);
@@ -849,6 +865,30 @@ export class GameRoom extends Room<GameState> {
 
     const swing: SwingEvent = { id: client.sessionId, ax: aim.x, ay: aim.y };
     this.broadcast("swing", swing, { except: client });
+
+    // 0) 13-B 무지개 빔: 조준 방향(없으면 가장 가까운 몬스터 쪽) 일직선 위 모든 몬스터를 관통
+    if (cls.beam) {
+      let dir = hasAim ? aim : null;
+      if (!dir) {
+        const near = this.nearestMonster(player.x, player.y, cls.beam.range);
+        if (near) {
+          const d = near.dist || 1;
+          dir = { x: (near.x - player.x) / d, y: (near.y - player.y) / d };
+        }
+      }
+      const hits = dir ? this.rayHits(player.x, player.y, dir.x, dir.y, cls.beam.range, 12) : [];
+      if (dir && hits.length > 0) {
+        const damage = cls.beam.damage + rt.levels.damage + this.bonusDamage(rt);
+        const shot: ShotEvent = {
+          x1: Math.round(player.x), y1: Math.round(player.y),
+          x2: Math.round(player.x + dir.x * cls.beam.range), y2: Math.round(player.y + dir.y * cls.beam.range),
+          by: client.sessionId, kind: "rainbow",
+        };
+        this.broadcast("shot", shot);
+        for (const h of hits) this.hitMonster(client.sessionId, rt, h.id, damage, dir.x, dir.y);
+        return;
+      }
+    }
 
     // 1) 활 (능력 "관통 화살": 일직선 위 몬스터 여러 마리)
     if (cls.bow) {
@@ -1226,6 +1266,24 @@ export class GameRoom extends Room<GameState> {
         });
         break;
       }
+      case "star_rain": {
+        // 주변 적에게 큰 피해 + 기절
+        const radius = skill.radius!;
+        this.monsters.forEachNear(player.x, player.y, radius + 30, (id, m) => {
+          const dx = m.x - player.x;
+          const dy = m.y - player.y;
+          const d = Math.hypot(dx, dy);
+          if (d > radius + m.radius) return;
+          this.hitMonster(client.sessionId, rt, id, skill.damage! + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
+          this.monsters.stun(id, skill.stunMs!, now);
+        });
+        // 팀 창고에 모든 자원 +30 씩 (회복식은 제외, 창고 한도를 넘는 건 버려짐)
+        const grant: Partial<Stock> = {};
+        for (const id of RESOURCE_TYPE_IDS) if (id !== "meal") grant[id] = skill.grantEach!;
+        this.gain(grant);
+        this.floatAt(player.x, player.y - 56, `🌠 모든 자원 +${skill.grantEach}`, "#ffe9a0", client.sessionId);
+        break;
+      }
       case "heal_aura": {
         this.state.players.forEach((p) => {
           if (p.dead || Math.hypot(p.x - player.x, p.y - player.y) > skill.radius!) return;
@@ -1311,6 +1369,8 @@ export class GameRoom extends Room<GameState> {
 
   /** 13-A: 채팅 — 길이·도배 제한, 글자 정리 후 모두에게 전달 */
   private chatLast = new Map<string, number[]>();
+  /** 마지막 반짝이 오라 회복 시각 (게임 시간) */
+  private lastAuraAt = 0;
   private handleChat(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player) return;

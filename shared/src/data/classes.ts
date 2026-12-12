@@ -2,8 +2,8 @@
 // 직업은 판마다 고를 수 있고, 같은 직업을 여러 명이 골라도 된다.
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
-export type ClassId = "warrior" | "hunter" | "builder" | "gatherer";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura";
+export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain";
 
 export interface SkillDef {
   id: SkillId;
@@ -21,6 +21,9 @@ export interface SkillDef {
   arrows?: number;
   spreadDeg?: number;
   range?: number;
+  /** 별똥별 비: 기절 시간 / 팀 창고에 모든 자원 이만큼씩 추가 */
+  stunMs?: number;
+  grantEach?: number;
 }
 
 export interface ClassDef {
@@ -45,6 +48,14 @@ export interface ClassDef {
   repair?: { amount: number; woodCost: number };
   /** 식량으로 회복식 만들기 */
   canCook?: boolean;
+  /** 13-B 무지개 빔: 조준 방향 일직선 위 모든 몬스터를 꿰뚫는 원거리 공격 */
+  beam?: { range: number; damage: number };
+  /** 13-B 반짝이 오라: 주변 살아있는 동료(본인 포함) 체력을 1초마다 healMin~healMax 회복 */
+  aura?: { radius: number; healMin: number; healMax: number };
+  /** 받는 피해 배율 (기본 1) */
+  damageTakenMul?: number;
+  /** 이동 속도 배율 (기본 1) */
+  speedMul?: number;
   skill: SkillDef;
 }
 
@@ -82,6 +93,19 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     skill: {
       id: "heal_aura", name: "약초 치료", icon: "💚", description: "나와 주변 동료 체력 40 회복",
       cooldownMs: 18000, radius: 130, heal: 40,
+    },
+  },
+  // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔
+  unicorn: {
+    name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    beam: { range: 280, damage: 9 },
+    aura: { radius: 150, healMin: 3, healMax: 5 },
+    damageTakenMul: 0.5,
+    speedMul: 1.25,
+    skill: {
+      id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
+      cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
     },
   },
 };

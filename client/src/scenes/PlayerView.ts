@@ -3,7 +3,7 @@ import { PLAYER_MAX_HP, PLAYER_RADIUS } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
-import { attackFrame, Dir, dirOf, idleFrame, PLAYER_SCALE, PLAYER_SHEETS, walkAnim } from "../assets/sprites";
+import { animKey, playerSprite } from "../assets/sprites";
 
 /**
  * 플레이어 한 명의 화면 표시.
@@ -12,12 +12,11 @@ import { attackFrame, Dir, dirOf, idleFrame, PLAYER_SCALE, PLAYER_SHEETS, walkAn
  */
 export class PlayerView {
   readonly container: Phaser.GameObjects.Container;
-  /** 11단계: 직업별 캐릭터 그림 (Ninja Adventure) — 걷기/공격 애니메이션 */
+  /** 13-B: 직업별 귀여운 캐릭터 그림 — 걷기/공격/피격 애니메이션 (왼쪽을 보는 그림, 오른쪽이면 뒤집기) */
   private body: Phaser.GameObjects.Sprite;
   /** 발밑 색 고리 (플레이어 색), 내 캐릭터는 흰 테두리 */
   private ring: Phaser.GameObjects.Graphics;
-  private sheet = PLAYER_SHEETS.warrior;
-  private dir: Dir = "down";
+  private spec = playerSprite("warrior");
   /** 이 시각까지는 걷는 중으로 봄 (프레임마다 깜빡이지 않게) */
   private movingUntil = 0;
   /** 이 시각까지는 공격 자세 */
@@ -54,11 +53,11 @@ export class PlayerView {
     const ry = PLAYER_RADIUS - 3;
     this.ring.fillStyle(fill, 0.35).fillEllipse(0, ry, PLAYER_RADIUS * 2.2, PLAYER_RADIUS * 0.95);
     this.ring.lineStyle(isLocal ? 2.5 : 2, isLocal ? 0xffffff : fill, 0.95).strokeEllipse(0, ry, PLAYER_RADIUS * 2.2, PLAYER_RADIUS * 0.95);
-    this.body = scene.add.sprite(0, 0, this.sheet, idleFrame("down")).setOrigin(0.5, 0.72).setScale(PLAYER_SCALE);
-    this.bar = new HealthBar(scene, 0, -PLAYER_RADIUS - 6, 28);
+    this.body = scene.add.sprite(0, 0, animKey(this.spec.base, "walk"), 0).setOrigin(0.5, this.spec.originY).setScale(this.spec.scale);
+    this.bar = new HealthBar(scene, 0, this.spec.top - 3, 28);
     this.bar.set(1);
     this.label = scene.add
-      .text(0, -PLAYER_RADIUS - 11, isLocal ? `${name} (나)` : name, {
+      .text(0, this.spec.top - 8, isLocal ? `${name} (나)` : name, {
         fontSize: "12px",
         fontFamily: "sans-serif",
         color: "#ffffff",
@@ -67,7 +66,7 @@ export class PlayerView {
       })
       .setOrigin(0.5, 1);
     this.levelText = scene.add
-      .text(0, -PLAYER_RADIUS - 12, "", {
+      .text(0, this.spec.top - 9, "", {
         fontSize: "10px",
         fontFamily: "sans-serif",
         fontStyle: "bold",
@@ -117,35 +116,36 @@ export class PlayerView {
   setFacing(dx: number, dy: number) {
     if (dx === 0 && dy === 0) return;
     this.facing.set(dx, dy).normalize();
-    this.dir = dirOf(dx, dy);
+    if (Math.abs(dx) > 0.01) this.facingRight = dx > 0;
   }
 
-  /** 걷기 / 멈춤 / 공격 자세 */
+  /** 걷기 / 멈춤 / 공격 / 맞음 (공격·맞는 그림이 끝날 때까지는 걷기로 덮어쓰지 않음) */
+  private facingRight = false;
+  private hitUntil = 0;
   private animate() {
     const now = this.scene.time.now;
-    if (now < this.attackUntil) {
-      this.body.anims.stop();
-      this.body.setFrame(attackFrame(this.dir));
-    } else if (now < this.movingUntil && !this.ghost) {
-      this.body.anims.play(walkAnim(this.sheet, this.dir), true);
+    this.body.setFlipX(this.facingRight);
+    if (now < this.attackUntil || now < this.hitUntil) return;
+    if (now < this.movingUntil && !this.ghost) {
+      this.body.anims.play(animKey(this.spec.base, "walk"), true);
     } else {
       this.body.anims.stop();
-      this.body.setFrame(idleFrame(this.dir));
+      this.body.setTexture(animKey(this.spec.base, "walk"), 0);
     }
   }
 
-  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer) */
+  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer/unicorn) */
   setSprite(cls: string | undefined) {
-    const sheet = PLAYER_SHEETS[cls ?? ""] ?? PLAYER_SHEETS.warrior;
-    if (sheet === this.sheet || !this.scene.textures.exists(sheet)) return;
-    this.sheet = sheet;
+    const spec = playerSprite(cls);
+    if (spec.base === this.spec.base || !this.scene.textures.exists(animKey(spec.base, "walk"))) return;
+    this.spec = spec;
     this.body.anims.stop();
-    this.body.setTexture(sheet, idleFrame(this.dir));
+    this.body.setTexture(animKey(spec.base, "walk"), 0);
   }
 
   /** 지금 그림 (테스트·확인용) */
   get spriteKey() {
-    return this.sheet;
+    return this.spec.base;
   }
 
   private labelText() {
@@ -174,9 +174,12 @@ export class PlayerView {
     this.hp = hp;
     this.bar.set(hp / this.maxHp, !this.ghost);
     if (prevHp !== undefined && hp < prevHp && !this.ghost) {
-      // 맞으면 빨갛게 번쩍
-      this.body.setTintFill(0xffffff);
-      this.scene.time.delayedCall(80, () => this.refreshTint());
+      // 맞으면 맞는 그림(2칸, 첫 칸이 밝게) — 피 대신 반짝이는 별은 GameScene 이 터뜨림
+      const now = this.scene.time.now;
+      if (now >= this.hitUntil) {
+        this.hitUntil = now + 160;
+        this.body.anims.play(animKey(this.spec.base, "hit"));
+      }
     }
   }
 
@@ -237,8 +240,9 @@ export class PlayerView {
   /** 공격 모션: (ax, ay) 방향으로 호 이펙트 */
   swing(ax = this.facing.x, ay = this.facing.y) {
     if (ax !== 0 || ay !== 0) this.setFacing(ax, ay);
-    // 공격 자세 (캐릭터 시트의 공격 프레임)
-    this.attackUntil = this.scene.time.now + 220;
+    // 공격 그림 (준비 → 타격 → 회복)
+    this.attackUntil = this.scene.time.now + 260;
+    this.body.anims.play(animKey(this.spec.base, "attack"));
     this.animate();
     const angle = Math.atan2(this.facing.y, this.facing.x);
     const fx = this.scene.add
@@ -263,7 +267,7 @@ export class PlayerView {
     const shown = [...text].length > 28 ? [...text].slice(0, 28).join("") + "…" : text;
     if (!this.speech) {
       this.speech = this.scene.add
-        .text(0, -PLAYER_RADIUS - 28, "", {
+        .text(0, this.spec.top - 24, "", {
           fontSize: "13px",
           fontFamily: "sans-serif",
           color: "#222222",
