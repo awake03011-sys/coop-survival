@@ -236,6 +236,19 @@ export interface FinalSummonEvent {
   /** 14단계: 15일차 밤에 저절로 (피해량 3배) */
   auto?: boolean;
 }
+/** 15단계: 펫 길들이기 시도 결과 */
+export interface TameEvent {
+  by: string;
+  x: number;
+  y: number;
+  ok: boolean;
+  kind: string;
+}
+/** 15단계: 이모티콘 */
+export interface EmoteEvent {
+  id: string;
+  emote: string;
+}
 /** 14단계: 판 안 레벨업 */
 export interface LevelUpEvent {
   id: string;

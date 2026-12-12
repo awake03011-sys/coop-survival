@@ -15,7 +15,10 @@ import { setupHud } from "./ui/hud";
 import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupSettingsPanel } from "./ui/settingsPanel";
-import { normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
+import { setupCollectionPanel } from "./ui/collectionPanel";
+import { collection } from "./progress/collection";
+import { lastDifficulty, normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
+import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
@@ -39,7 +42,7 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
   // pid: 저장된 판에 다시 들어올 때 내 직업·능력을 찾는 id (브라우저에 저장)
-  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId() };
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat };
   const params = new URLSearchParams(window.location.search);
 
   if (choice.mode === "join") {
@@ -66,7 +69,10 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
     }
   }
 
-  const room = await client.create("game", options);
+  // 15단계: 난이도 (?diff=easy 로도 — 자동 테스트용)
+  const qd = params.get("diff");
+  const difficulty = choice.mode === "create" ? (isGameDifficulty(qd) ? qd : choice.difficulty ?? lastDifficulty()) : "normal";
+  const room = await client.create("game", { ...options, difficulty });
   // 주소창을 ?room=CODE 로 바꿔서 그대로 공유할 수 있게
   params.set("room", room.roomId);
   params.delete("quick");
@@ -79,6 +85,7 @@ async function start() {
   const progression = await Progression.load(new LocalStorageProgressStore());
 
   setupSettingsPanel();
+  setupCollectionPanel();
 
   // 타이틀 → 접속. 실패하면 이유를 보여주며 타이틀로 돌아간다
   // (?quick=1 이면 타이틀 없이 바로: 개발/자동 테스트용)

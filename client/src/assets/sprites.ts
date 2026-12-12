@@ -56,8 +56,43 @@ for (const kind of Object.keys(MONSTERS)) {
   MONSTER_SPRITES[kind] = boss ? make(base, 112, (r * 2.9) / 95) : make(base, 56, (r * 2.6) / 45);
 }
 
+/** 15단계: 펫 6종 (56x56 칸, 플레이어보다 작게 그려져 있음 → 같은 배율) */
+export const PET_ART = ["pet_jelly", "pet_squirrel", "pet_bat", "pet_shroom", "pet_cloud", "pet_yarn"] as const;
+export const petSprite = (kind: string): SpriteSpec => make((PET_ART as readonly string[]).includes(kind) ? kind : "pet_jelly", 56, PLAYER_SCALE);
+
+/** 15단계: 모자(32x24) · 이모티콘(24x24) · 꾸미기 건물(48x48 2칸) */
+export const HAT_ART = ["hat_flower", "hat_party", "hat_crown", "hat_ribbon", "hat_witch", "hat_chef", "hat_sunglasses", "hat_bear_ears"] as const;
+export const EMOTE_ART = ["emote_heart", "emote_help", "emote_gather", "emote_good", "emote_laugh", "emote_sleepy"] as const;
+export const DECOR_ART = ["deco_flowerbed", "deco_fountain", "deco_flag", "deco_lanterns"] as const;
+
+/**
+ * 15단계 모자 얹는 자리: 직업마다 머리 꼭대기 (56x56 칸 안 픽셀, 왼쪽을 보는 그림 기준).
+ * eyeY: 선글라스 높이. 화면 위치는 hatOffset() 으로 (오른쪽을 보면 x 를 뒤집음)
+ */
+// prettier-ignore
+const HEAD: Record<string, { x: number; y: number; eyeY: number }> = {
+  warrior:  { x: 28, y: 12, eyeY: 21 },
+  hunter:   { x: 28, y: 12, eyeY: 21 },
+  builder:  { x: 28, y: 11, eyeY: 21 },
+  gatherer: { x: 28, y: 11, eyeY: 18 },
+  unicorn:  { x: 25, y: 11, eyeY: 19 },
+};
+/** 모자 크기 배율 (32x24 그림) */
+export const HAT_SCALE = PLAYER_SCALE * 0.8;
+
+/** 모자 위치 (캐릭터 원점 기준 화면 좌표) */
+export function hatOffset(cls: string | undefined, hat: string, facingRight: boolean) {
+  const h = HEAD[cls ?? "warrior"] ?? HEAD.warrior;
+  const glasses = hat === "hat_sunglasses";
+  const fx = (h.x - 28) * PLAYER_SCALE;
+  // 모자 아래쪽 가운데를 머리 꼭대기에 (조금 겹치게), 선글라스는 눈 높이 가운데
+  const y = ((glasses ? h.eyeY : h.y + 3) - 56 * ORIGIN_Y) * PLAYER_SCALE;
+  return { x: facingRight ? -fx : fx, y, originY: glasses ? 0.5 : 1 };
+}
+
 /** 불러올 그림 (이름, 폴더, 칸 크기) */
 const ART: { base: string; dir: string; frame: number }[] = [
+  ...PET_ART.map((b) => ({ base: b, dir: "pets", frame: 56 })),
   ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: 56 })),
   ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
   ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),
@@ -69,6 +104,9 @@ export function spriteKeys(): string[] {
 }
 
 export function preloadSprites(scene: Phaser.Scene) {
+  for (const h of HAT_ART) scene.load.image(h, `assets/sprites/hats/${h}.png`);
+  for (const e of EMOTE_ART) scene.load.image(e, `assets/sprites/emotes/${e}.png`);
+  for (const d of DECOR_ART) scene.load.spritesheet(d, `assets/sprites/decor/${d}.png`, { frameWidth: 48, frameHeight: 48 });
   for (const a of ART) {
     for (const s of STATES) {
       scene.load.spritesheet(`${a.base}_${s.state}`, `assets/sprites/${a.dir}/${a.base}_${s.state}.png`, { frameWidth: a.frame, frameHeight: a.frame });
@@ -79,6 +117,10 @@ export function preloadSprites(scene: Phaser.Scene) {
 /** Scene.create 에서: 애니메이션 만들기 */
 export function createAnimations(scene: Phaser.Scene) {
   const anims = scene.anims;
+  // 15단계 꾸미기 건물: 2칸 반복 (분수 물결·깃발 펄럭임)
+  for (const d of DECOR_ART) {
+    if (scene.textures.exists(d) && !anims.exists(d)) anims.create({ key: d, frames: anims.generateFrameNumbers(d, { start: 0, end: 1 }), frameRate: 3, repeat: -1 });
+  }
   for (const a of ART) {
     for (const s of STATES) {
       const key = `${a.base}_${s.state}`;

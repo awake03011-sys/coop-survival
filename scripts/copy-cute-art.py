@@ -5,6 +5,10 @@
     git archive origin/cute-art assets-src/cute-art | tar -x -C /tmp/cute
     python3 scripts/copy-cute-art.py /tmp/cute/assets-src/cute-art
 
+    # 15단계 추가 그림 (펫·모자·꾸미기 건물·이모티콘)
+    git archive origin/cute-extras assets-src/cute-extras | tar -x -C /tmp/cute
+    python3 scripts/copy-cute-art.py /tmp/cute/assets-src/cute-extras
+
   client/public/assets/sprites/ 로 복사한다 (미리보기 그림·그림 생성 코드는 저장소에 넣지 않음).
 - 원본 폴더(assets-src/)는 저장소에 넣지 않는다.
 """
@@ -22,9 +26,12 @@ def main():
         print(__doc__)
         sys.exit(1)
     src = sys.argv[1]
-    shutil.rmtree(OUT, ignore_errors=True)
     n = 0
-    for group in ("players", "monsters", "bosses"):
+    # 원본에 있는 그룹 폴더만 새로 덮어쓴다 (다른 그룹은 그대로)
+    for group in ("players", "monsters", "bosses", "pets", "hats", "decor", "emotes"):
+        if not os.path.isdir(os.path.join(src, group)):
+            continue
+        shutil.rmtree(os.path.join(OUT, group), ignore_errors=True)
         os.makedirs(os.path.join(OUT, group))
         for f in sorted(glob.glob(os.path.join(src, group, "*.png"))):
             shutil.copyfile(f, os.path.join(OUT, group, os.path.basename(f)))

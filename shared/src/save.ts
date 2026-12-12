@@ -5,6 +5,8 @@ export const SAVE_VERSION = 1;
 
 /** 이어하기 목록에 보이는 요약 */
 export interface SaveMeta {
+  /** 15단계: 난이도 */
+  difficulty?: string;
   code: string;
   day: number;
   /** 저장 시각 (ms, Date.now) */
@@ -57,6 +59,8 @@ export interface SavedPlayer {
   /** 14단계: 판 안 레벨 · 경험치 (옛 저장에는 없음 → Lv1) */
   lv?: number;
   xp?: number;
+  /** 15단계: 펫 종류 (없으면 펫 없음) */
+  pet?: string;
 }
 
 export interface SaveData {
@@ -73,6 +77,8 @@ export interface SaveData {
   resources: SavedResource[];
   buildings: SavedBuilding[];
   players: SavedPlayer[];
+  /** 15단계: 난이도 (옛 저장에는 없음 → 보통) */
+  difficulty?: string;
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

@@ -1,5 +1,11 @@
 import {
   scaleBossDamage,
+  PET,
+  TAME_INTO,
+  type PetKind,
+  difficultyOf,
+  isGameDifficulty,
+  type GameDifficulty,
   BOSS_DELAY_MS,
   BossDef,
   bossFor,
@@ -255,7 +261,7 @@ export class MonsterSystem {
 
   /** 밤 시작: 몬스터 줄 세우기 + 대규모 습격·보스 일정. nightMs: 이번 밤 길이 */
   startWave(day: number, playerCount: number, nightMs: number) {
-    const wave = waveFor(day, playerCount);
+    const wave = waveFor(day, playerCount, this.difficulty);
     this.wave = wave;
     this.defCache.clear();
     // 날짜별 몹 조합: 그날 나올 수 있는 몹 + "오늘 밤 많이 나오는 몹"
@@ -358,7 +364,7 @@ export class MonsterSystem {
   /** 수호자 체력: 고정 × 인원수 보정 */
   private guardianHp(kind: BossKind) {
     const players = Math.max(1, this.ctx.state.players.size);
-    return Math.min(65000, Math.round(MONSTERS[kind].hp * (1 + NEST.hpPerPlayer * (players - 1))));
+    return Math.min(65000, Math.round(MONSTERS[kind].hp * (1 + NEST.hpPerPlayer * (players - 1)) * difficultyOf(this.difficulty).hpMul));
   }
 
   /** 인원이 바뀌면 수호자·끝판왕 체력 비율 그대로 다시 맞춤 */
@@ -388,6 +394,11 @@ export class MonsterSystem {
       out.push({ kind: m.kind, damage: m.def.damage, patterns: m.boss.patterns.map((p) => (p as { damage?: number; dps?: number }).damage ?? (p as { dps?: number }).dps ?? 0) });
     });
     return out;
+  }
+
+  /** 15단계: 이 방의 난이도 */
+  private get difficulty(): GameDifficulty {
+    return isGameDifficulty(this.ctx.state.difficulty) ? this.ctx.state.difficulty : "normal";
   }
 
   get finalSummoning() {
@@ -534,6 +545,23 @@ export class MonsterSystem {
     const m = this.monsters.get(id);
     if (!m) return;
     m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms * 0.3 : ms));
+  }
+
+  /** 15단계 펫 길들이기: 길들일 수 있으면 펫 종류 (약해진 일반 밤 몬스터만) */
+  tameable(id: string): PetKind | null {
+    const m = this.monsters.get(id);
+    if (!m || m.boss || m.elite || m.home || m.persistent || m.schema.burrowed) return null;
+    const into = TAME_INTO[m.kind];
+    if (!into) return null;
+    if (m.schema.hp > m.schema.maxHp * PET.tameHpFrac) return null;
+    return into;
+  }
+
+  /** 길들여진 몬스터는 처치 없이 사라짐 */
+  removeTamed(id: string) {
+    if (!this.monsters.has(id)) return;
+    this.remove(id);
+    this.markDirty();
   }
 
   /** 감속 함정 */
@@ -1486,7 +1514,7 @@ export class MonsterSystem {
   private bossHp(kind: BossKind) {
     const players = Math.max(1, this.ctx.state.players.size);
     // 보스 체력: 그날 몬스터 체력 배율 × 보스 배율 (uint16 한도 안에서)
-    const wave = waveFor(this.ctx.state.day, players);
+    const wave = waveFor(this.ctx.state.day, players, this.difficulty);
     return Math.min(65000, Math.round(MONSTERS[kind].hp * BOSSES[kind].hpMul * wave.hpMultiplier));
   }
 
@@ -1542,7 +1570,10 @@ export class MonsterSystem {
       faceX: 1, faceY: 0, lastSpecialAt: now - (def.poison?.cooldownMs ?? def.healer?.cooldownMs ?? 0) / 2, siegeRetargetAt: 0, detourUntil: 0,
     };
     if (boss) {
-      const def = BOSSES[boss];
+      // 15단계 난이도: 보스·수호자·끝판왕 피해도 배율 (몸통 + 패턴)
+      const dmul = difficultyOf(this.difficulty).damageMul;
+      const def = dmul === 1 ? BOSSES[boss] : scaleBossDamage(BOSSES[boss], dmul);
+      if (dmul !== 1) m.def = { ...m.def, damage: Math.round(m.def.damage * dmul), buildingDamage: Math.round(m.def.buildingDamage * dmul) };
       m.boss = { kind: boss, def, nextPatternAt: now + 2500, patterns: def.patterns, everyMul: 1, speedMul: 1, phase: 0 };
     }
     if (def.burrow) {
