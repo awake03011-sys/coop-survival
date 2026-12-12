@@ -93,7 +93,7 @@ import { getSettings } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
-import { showAnnounce, showLevelUp, showToast } from "../ui/hud";
+import { showAnnounce, showLevelUp, showToast, showCelebrate } from "../ui/hud";
 import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
@@ -911,7 +911,7 @@ export class GameScene extends Phaser.Scene {
           sfx.powerUp();
           collection.add("pets");
           const def = isPetKind(e.kind) ? PETS[e.kind] : undefined;
-          showToast(`🐾 ${def?.name ?? "펫"}이(가) 가족이 됐어요! ${def?.ability ?? ""}`, 3500);
+          showCelebrate(`🐾 ${def?.name ?? "펫"}이(가) 가족이 됐어요!`, def?.ability ?? "");
         }
       } else if (mine) showToast("🍲 회복식을 먹었지만 아직 경계해요… 다시 해 봐요");
     });

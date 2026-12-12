@@ -73,12 +73,12 @@ export const DECOR_ART = ["deco_flowerbed", "deco_fountain", "deco_flag", "deco_
 const HEAD: Record<string, { x: number; y: number; eyeY: number }> = {
   warrior:  { x: 28, y: 12, eyeY: 21 },
   hunter:   { x: 28, y: 12, eyeY: 21 },
-  builder:  { x: 28, y: 11, eyeY: 21 },
+  builder:  { x: 28, y: 9, eyeY: 30 }, // 헬멧 꼭대기(10줄)에 얹고, 선글라스는 헬멷 아래 얼굴 눈 높이
   gatherer: { x: 28, y: 11, eyeY: 18 },
   unicorn:  { x: 25, y: 11, eyeY: 19 },
 };
-/** 모자 크기 배율 (32x24 그림) */
-export const HAT_SCALE = PLAYER_SCALE * 0.8;
+/** 모자 크기 배율 (32x24 그림) — 16단계 수정: 이전보다 1.5배 */
+export const HAT_SCALE = PLAYER_SCALE * 0.8 * 1.5;
 
 /** 모자 위치 (캐릭터 원점 기준 화면 좌표) */
 export function hatOffset(cls: string | undefined, hat: string, facingRight: boolean) {

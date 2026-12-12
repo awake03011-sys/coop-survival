@@ -141,7 +141,8 @@ async function start() {
       width: window.innerWidth,
       height: window.innerHeight,
     },
-    input: { activePointers: 3 },
+    // 터치 5개까지 (왼손 조이스틱 + 오른손 버튼·탭 + 손바닥 닿는 경우 대비)
+    input: { activePointers: 5 },
     scene: [new GameScene(room)],
   });
 
