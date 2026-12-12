@@ -1,6 +1,7 @@
 import type { Room } from "colyseus.js";
 import {
   beautyPrice,
+  SHOP_MEAL,
   beautyTier,
   ITEM_IDS,
   ITEMS,
@@ -102,7 +103,7 @@ function build() {
   }
   room?.onMessage("shopDone", (e: ShopDoneEvent) => {
     sfx.cash();
-    const what = e.kind === "buy" ? `${ITEMS[e.item as ItemId]?.name ?? e.item} ×${e.n} 샀어요 (−${e.coins} 코인) · 🎒 가방(I)에 들어갔어요` : `${RESOURCE_TYPES[e.res as ResourceType]?.label ?? e.res} ${e.n}개 팔았어요 (+${e.coins} 코인)`;
+    const what = e.kind === "buyMeal" ? `🍲 회복식 ×${e.n} 샀어요 (−${e.coins} 코인) · 팀 창고에 들어갔어요` : e.kind === "buy" ? `${ITEMS[e.item as ItemId]?.name ?? e.item} ×${e.n} 샀어요 (−${e.coins} 코인) · 🎒 가방(I)에 들어갔어요` : `${RESOURCE_TYPES[e.res as ResourceType]?.label ?? e.res} ${e.n}개 팔았어요 (+${e.coins} 코인)`;
     note(what);
   });
 }
@@ -127,7 +128,7 @@ function render() {
   const bag: Record<string, number> = {};
   me?.bag?.forEach((v: number, k: string) => (bag[k] = v));
   const stock = RESOURCE_TYPE_IDS.map((id) => s[id] ?? 0).join(",");
-  const key = [tab, s.coins, deals.join(","), JSON.stringify(bag), stock, s.beauty].join("|");
+  const key = [tab, s.coins, deals.join(","), JSON.stringify(bag), stock, s.beauty, s.meal, s.storageCap].join("|");
   if (key === renderKey) return;
   renderKey = key;
 
@@ -145,6 +146,40 @@ function render() {
     sub.textContent =
       `✨ 오늘의 특가 ${deals.length}개는 ${Math.round((1 - SHOP.dealMul) * 100)}% 할인! (하루마다 바뀌어요) · 산 물건은 내 가방으로` +
       (tier.shopDiscount > 0 ? ` · 🌸 ${tier.name}: 모두 ${Math.round(tier.shopDiscount * 100)}% 더 할인` : "");
+    // 회복식 (팀 창고로 바로)
+    {
+      const price = beautyPrice(SHOP_MEAL.price, s.beauty ?? 0);
+      const row = document.createElement("div");
+      row.className = "shop-row";
+      row.dataset.item = "meal";
+      const ic = document.createElement("span");
+      ic.className = "item-ic meal-ic";
+      ic.style.cssText = "width:40px;height:40px;background:none;font-size:30px;line-height:40px;text-align:center";
+      ic.textContent = SHOP_MEAL.icon;
+      const info = document.createElement("div");
+      info.className = "shop-info";
+      const name = document.createElement("b");
+      name.textContent = SHOP_MEAL.name;
+      const desc = document.createElement("small");
+      desc.textContent = `${SHOP_MEAL.desc} · 창고에 ${s.meal ?? 0}개`;
+      info.append(name, desc);
+      const priceEl = document.createElement("span");
+      priceEl.className = "shop-price";
+      priceEl.append(coinIc(), String(price));
+      const btns = document.createElement("div");
+      btns.className = "shop-btns";
+      for (const n of [1, 5]) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = n === 1 ? "사기" : `×${n}`;
+        b.disabled = (s.coins ?? 0) < price * n || (s.meal ?? 0) + n > (s.storageCap ?? 100);
+        b.title = `${SHOP_MEAL.name} ${n}개 — ${price * n} 코인`;
+        b.addEventListener("click", () => room!.send("shopBuyMeal", { n }));
+        btns.append(b);
+      }
+      row.append(ic, info, priceEl, btns);
+      list.append(row);
+    }
     // 특가 먼저
     const order = [...ITEM_IDS].sort((a, b) => Number(deals.includes(b)) - Number(deals.includes(a)));
     for (const id of order) {

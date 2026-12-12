@@ -69,6 +69,8 @@ import {
   MAX_PLAYERS,
   MEAL_HEAL,
   MEAL_RECIPE,
+  MEAL_RECIPE_GATHERER,
+  MEAL_YIELD_GATHERER,
   MONSTERS,
   MonsterKind,
   PLAYER_RADIUS,
@@ -105,6 +107,8 @@ import {
   CROP_IDS,
   cropOfSeed,
   CROP_MEAL_COST,
+  CROP_MEAL_COST_GATHERER,
+  SHOP_MEAL,
   FARM_PLANT_DIST,
   FARM_HARVEST_DIST,
   FREE_PREFIX,
@@ -367,7 +371,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("ready", (client) => this.handleReady(client));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
-    this.onMessage("cook", act((client) => this.handleCook(client)));
+    this.onMessage("cook", act((client, msg) => this.handleCook(client, msg)));
+    this.onMessage("shopBuyMeal", act((client, msg) => this.handleShopBuyMeal(client, msg)));
     this.onMessage("eat", act((client) => this.handleEat(client)));
     this.onMessage("giveMeal", act((client, msg) => this.handleGiveMeal(client, msg)));
     this.onMessage("tame", act((client, msg) => this.handleTame(client, msg)));
@@ -1532,18 +1537,23 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("skill", event);
   }
 
-  /** 채집가: 식량으로 회복식 만들기 */
-  private handleCook(client: Client) {
+  /** 누구나: 식량(없으면 농작물 2개)으로 회복식 만들기. 채집가는 재료 절반 · 2개씩. crop:true 면 농작물로 */
+  private handleCook(client: Client, msg?: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
-    if (!classOf(player.cls).canCook) return client.send("buildError", { reason: "채집가만 요리할 수 있어요" });
-    // 18단계: 식량이 모자라면 농작물 2개로 (당근 → 딸기 → 해바라기 순서)
-    const crops = canPay(this.stock(), MEAL_RECIPE) ? null : this.cropMealCost();
-    if (!canPay(this.stock(), MEAL_RECIPE) && !crops) return client.send("buildError", { reason: `식량이 부족해요 (${formatStock(MEAL_RECIPE)})` });
+    const gatherer = !!classOf(player.cls).canCook;
+    const recipe = gatherer ? MEAL_RECIPE_GATHERER : MEAL_RECIPE;
+    const cropN = gatherer ? CROP_MEAL_COST_GATHERER : CROP_MEAL_COST;
+    const forceCrop = !!(msg as { crop?: unknown } | null)?.crop;
+    const crops = !forceCrop && canPay(this.stock(), recipe) ? null : this.cropMealCost(cropN);
+    if (forceCrop ? !crops : !canPay(this.stock(), recipe) && !crops) {
+      return client.send("buildError", { reason: forceCrop ? `농작물이 부족해요 (당근·딸기·해바라기 ${cropN}개)` : `식량이 부족해요 (${formatStock(recipe)} 또는 농작물 ${cropN}개)` });
+    }
+    const n = gatherer ? MEAL_YIELD_GATHERER : 1;
     if (this.state.meal >= this.state.storageCap) return client.send("buildError", { reason: "보관 공간이 없어요 (창고를 지으세요)" });
-    this.pay(crops ?? MEAL_RECIPE);
-    this.gain({ meal: 1 });
-    this.floatAt(player.x, player.y - 30, "🍲 +1", "#ffe066", client.sessionId);
+    this.pay(crops ?? recipe);
+    this.gain({ meal: n });
+    this.floatAt(player.x, player.y - 30, `🍲 +${n}`, "#ffe066", client.sessionId);
   }
 
   /** 누구나: 회복식 먹기 */
@@ -1586,7 +1596,9 @@ export class GameRoom extends Room<GameState> {
       if (!yardOk) return client.send("buildError", { reason: "🏠 펫 집을 지으면 펫을 여러 마리 키울 수 있어요" });
       if (this.pets.count(client.sessionId) >= PET_YARD.maxPets) return client.send("buildError", { reason: `펫은 ${PET_YARD.maxPets}마리까지 키울 수 있어요` });
     }
-    if (this.state.meal < PET.mealCost) return client.send("buildError", { reason: "회복식이 없어요 (채집가가 요리해요)" });
+    // 회복식이 있으면 회복식, 없으면 🍪 펫 쿠키 (가방, 성공 확률 더 높음)
+    const useCookie = this.state.meal < PET.mealCost;
+    if (useCookie && (player.bag.get("pet_cookie") ?? 0) < 1) return client.send("buildError", { reason: "회복식이나 🍪 펫 쿠키가 있어야 해요 (C키로 요리 · 상점에서 사요)" });
     const want = (msg as { id?: unknown } | null)?.id;
     // 대상: 정했으면 그 몬스터, 아니면 가까운 약해진 몬스터
     let best: { id: string; d: number; kind: PetKind } | null = null;
@@ -1600,12 +1612,13 @@ export class GameRoom extends Room<GameState> {
     if (!best) return client.send("buildError", { reason: "가까이에 약해진 몬스터가 없어요 (체력이 40% 이하일 때)" });
     const target = best as { id: string; d: number; kind: PetKind };
     const m = this.state.monsters.get(target.id)!;
-    this.state.meal -= PET.mealCost;
-    const ok = Math.random() < PET.chance;
+    if (useCookie) this.bagTake(player, "pet_cookie", 1);
+    else this.state.meal -= PET.mealCost;
+    const ok = Math.random() < (useCookie ? PET.cookieChance : PET.chance);
     const e: TameEvent = { by: client.sessionId, x: m.x, y: m.y, ok, kind: target.kind };
     this.broadcast("tame", e);
     if (!ok) {
-      this.floatAt(m.x, m.y - 30, "🍲 냠… 아직 경계해요", "#ffd0e8", client.sessionId);
+      this.floatAt(m.x, m.y - 30, useCookie ? "🍪 냠… 아직 경계해요" : "🍲 냠… 아직 경계해요", "#ffd0e8", client.sessionId);
       return;
     }
     this.monsters.removeTamed(target.id);
@@ -2591,6 +2604,20 @@ export class GameRoom extends Room<GameState> {
     client.send("shopDone", { kind: "buy", item, n: count, coins: price });
   }
 
+  /** 상점: 회복식 사기 (코인 → 팀 창고) */
+  private handleShopBuyMeal(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || !this.adv || p.dead || p.picking) return;
+    const count = Math.max(1, Math.min(SHOP.maxBuy, Math.floor(Number((msg as { n?: unknown } | null)?.n) || 1)));
+    if (!this.shopNear(p)) return client.send("buildError", { reason: "상점 가까이에서만 살 수 있어요" });
+    if (this.state.meal + count > this.state.storageCap) return client.send("buildError", { reason: "보관 공간이 없어요 (창고를 지으세요)" });
+    const price = beautyPrice(SHOP_MEAL.price, this.state.beauty) * count;
+    if (this.state.coins < price) return client.send("buildError", { reason: `코인이 부족해요 (${price}개 필요, 지금 ${this.state.coins}개)` });
+    this.state.coins -= price;
+    this.gain({ meal: count });
+    client.send("shopDone", { kind: "buyMeal", item: "meal", n: count, coins: price });
+  }
+
   /** 상점: 팔기 (팀 창고 자원·농작물 → 코인) */
   private handleShopSell(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
@@ -2708,9 +2735,9 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 요리: 농작물 2개 (당근 → 딸기 → 해바라기 순서로 있는 것부터). 모자라면 null */
-  private cropMealCost(): Partial<Stock> | null {
+  private cropMealCost(count = CROP_MEAL_COST): Partial<Stock> | null {
     const cost: Partial<Stock> = {};
-    let need = CROP_MEAL_COST;
+    let need = count;
     for (const c of CROP_IDS) {
       const take = Math.min(need, this.state[c]);
       if (take > 0) cost[c] = take;

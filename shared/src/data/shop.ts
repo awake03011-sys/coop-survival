@@ -105,6 +105,11 @@ export function cropOfSeed(item: string): CropId | undefined {
 
 /** 요리: 식량이 모자라면 농작물 2개로 회복식 1개 */
 export const CROP_MEAL_COST = 2;
+/** 채집가는 농작물 1개로 (절반) */
+export const CROP_MEAL_COST_GATHERER = 1;
+
+/** 모험 모드 상점: 회복식 (팀 창고에 바로 들어감, 가방이 아님) */
+export const SHOP_MEAL = { price: 12, name: "회복식", icon: "🍲", desc: "팀 창고에 바로 들어가요. 먹으면 체력 +40, 펫 길들이기에도 써요" };
 
 /** 팔기: 자원 1개당 코인 (소수는 모아서 내림). 없는 자원은 못 팜 */
 // prettier-ignore

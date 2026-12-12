@@ -51,6 +51,9 @@ export const BASE_STORAGE = 100;
 
 /** 채집가가 식량으로 만드는 회복식 */
 export const MEAL_RECIPE = { food: 5 } as const;
+/** 채집가는 재료가 절반만 들고(식량 3 / 농작물 1) 한 번에 2개가 나옴 */
+export const MEAL_RECIPE_GATHERER = { food: 3 } as const;
+export const MEAL_YIELD_GATHERER = 2;
 /** 회복식 하나로 회복하는 체력 */
 export const MEAL_HEAL = 40;
 

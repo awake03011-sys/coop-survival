@@ -380,7 +380,7 @@ export class GameScene extends Phaser.Scene {
       tickets: this.freeTickets(),
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
-    this.controls.setMeals(this.room.state.meal ?? 0, !!cls.canCook);
+    this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
     this.controls.setTame(!!this.tameTarget());
@@ -681,7 +681,7 @@ export class GameScene extends Phaser.Scene {
       });
       k.q.on("down", () => this.trySkill());
       k.e.on("down", () => this.room.send("eat"));
-      k.c.on("down", () => this.room.send("cook"));
+      k.c.on("down", (ev: KeyboardEvent) => this.room.send("cook", { crop: !!ev?.shiftKey }));
       k.r.on("down", () => this.toggleNightReady());
       k.f.on("down", () => this.tryForge());
       k.u.on("down", () => this.tryUpgrade());
@@ -2185,7 +2185,9 @@ export class GameScene extends Phaser.Scene {
   private tameTarget(): string | undefined {
     if (!this.prediction || !this.canAct) return;
     const s = this.room.state;
-    if ((s.meal ?? 0) < PET.mealCost || s.pets.has(this.room.sessionId)) return;
+    // 회복식이 없어도 가방에 🍪 펫 쿠키가 있으면 길들일 수 있음
+    const cookies = this.room.state.players.get(this.room.sessionId)?.bag?.get("pet_cookie") ?? 0;
+    if (((s.meal ?? 0) < PET.mealCost && cookies < 1) || (s.pets.has(this.room.sessionId) && !this.adv)) return;
     const me = this.prediction.position;
     let best: string | undefined;
     let bd = Infinity;
@@ -2207,8 +2209,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.canAct) return;
     const id = this.tameTarget();
     if (!id) {
-      if (this.room.state.pets.has(this.room.sessionId)) return showToast("펫은 한 사람당 한 마리만 키울 수 있어요");
-      if ((this.room.state.meal ?? 0) < PET.mealCost) return showToast("회복식이 있어야 길들일 수 있어요");
+      if (this.room.state.pets.has(this.room.sessionId) && !this.adv) return showToast("펫은 한 사람당 한 마리만 키울 수 있어요");
+      const ck = this.room.state.players.get(this.room.sessionId)?.bag?.get("pet_cookie") ?? 0;
+      if ((this.room.state.meal ?? 0) < PET.mealCost && ck < 1) return showToast("회복식(C키로 요리) 또는 🍪 펫 쿠키가 있어야 길들일 수 있어요");
       return showToast("가까이에 약해진 밤 손님이 없어요 (체력 40% 이하)");
     }
     this.room.send("tame", { id });

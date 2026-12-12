@@ -325,7 +325,7 @@ export interface CoinPickEvent {
 
 /** 18단계: 상점에서 사고팔기 성공 */
 export interface ShopDoneEvent {
-  kind: "buy" | "sell";
+  kind: "buy" | "buyMeal" | "sell";
   item?: string;
   res?: string;
   n: number;
