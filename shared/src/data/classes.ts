@@ -87,7 +87,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
   },
   gatherer: {
-    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 식량으로 회복식 요리",
+    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩",
     hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     canCook: true,
     skill: {
