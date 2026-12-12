@@ -21,6 +21,7 @@ import {
   canPay,
   classOf,
   FORGE_RANGE,
+  SITE,
   formatStock,
   perkSpeedMul,
   perkStats,
@@ -355,6 +356,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.setTame(!!this.tameTarget());
     this.updateForgeButton();
     this.updateAltarButton();
+    this.controls.setWarp(!!this.adv && this.canAct && !!this.warpStone());
   }
 
   /** 13-A: 건네줄 수 있는 가장 가까운 동료 */
@@ -556,7 +558,7 @@ export class GameScene extends Phaser.Scene {
       k.r.on("down", () => this.toggleNightReady());
       k.f.on("down", () => this.tryForge());
       k.u.on("down", () => this.tryUpgrade());
-      k.g.on("down", () => this.trySummonFinal());
+      k.g.on("down", () => (this.adv ? this.openWarp() : this.trySummonFinal()));
       k.h.on("down", () => this.tryGiveMeal());
       // 15단계: T 이모티콘 고르기 / Y 펫 길들이기
       k.t.on("down", () => toggleEmotePicker());
@@ -613,6 +615,7 @@ export class GameScene extends Phaser.Scene {
       onTame: () => this.tryTame(),
       onForge: () => this.tryForge(),
       onAltar: () => this.trySummonFinal(),
+      onWarp: () => this.openWarp(),
     });
     document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
@@ -772,7 +775,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).resources.onAdd((node: any, id: string) => {
-      const view = new ResourceView(this, node.kind, node.x, node.y, node.alive);
+      const view = new ResourceView(this, node.kind, node.x, node.y, node.alive, this.adv?.treeSkin(node.x, node.y));
       this.resources.set(id, view);
       const entry = { x: node.x, y: node.y, r: RESOURCES[node.kind as ResourceKind]?.radius ?? 12, kind: node.kind, node };
       this.resourceEntries.set(id, entry);
@@ -841,7 +844,7 @@ export class GameScene extends Phaser.Scene {
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
-      if ((m.nest ?? -1) < 0) this.introduceMonster(m.kind as MonsterKind);
+      if ((m.nest ?? -1) < 0 && !MONSTERS[m.kind as MonsterKind]?.structure) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -1669,6 +1672,32 @@ export class GameScene extends Phaser.Scene {
     this.controls.setAltar(near ? `${cores}/${FINAL.coresNeeded}` : null, cores >= FINAL.coresNeeded);
   }
 
+  /** 17단계: 내 근처의 켜진 순간이동 돌 */
+  private warpStone(): { id: string; x: number; y: number } | null {
+    if (!this.adv || !this.prediction) return null;
+    const me = this.prediction.position;
+    let out: { id: string; x: number; y: number } | null = null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.sites?.forEach((s: any, id: string) => {
+      if (!out && s.type === "stone" && s.on && Math.hypot(s.x - me.x, s.y - me.y) <= SITE.useDist) out = { id, x: s.x, y: s.y };
+    });
+    return out;
+  }
+
+  /** 17단계: 큰 지도를 열어 켜진 돌 중 목적지 고르기 */
+  private openWarp() {
+    if (!this.adv || !this.canAct) return;
+    const from = this.warpStone();
+    if (!from) return showToast("⭐ 켜진 순간이동 돌 가까이에서 쓸 수 있어요");
+    const targets: { id: string; x: number; y: number; region: number }[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.sites.forEach((s: any, id: string) => {
+      if (s.type === "stone" && s.on && id !== from.id) targets.push({ id, x: s.x, y: s.y, region: s.region });
+    });
+    if (targets.length === 0) return showToast("⭐ 아직 다른 켜진 돌이 없어요 — 세상 곳곳의 돌을 찾아 만져 보세요");
+    this.minimap.pickWarp(targets, (id) => this.room.send("warp", { to: id }));
+  }
+
   private trySummonFinal() {
     if (!this.canAct || !this.prediction) return;
     const s = this.room.state;
@@ -1781,6 +1810,8 @@ export class GameScene extends Phaser.Scene {
     if (e.key !== "Escape" || e.repeat) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+    // 17단계: 순간이동 목적지 고르기 취소
+    if (this.minimap?.isPicking) return this.minimap.cancelPick();
     // 15단계: 이모티콘 창 / 도감 창 먼저 닫기
     if (isEmotePickerOpen()) return closeEmotePicker();
     const col = document.getElementById("collection-modal")!;
@@ -1884,7 +1915,7 @@ export class GameScene extends Phaser.Scene {
     const me = this.localView.container;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.monsters.forEach((m: any) => {
-      if (collection.dex.includes(m.kind)) return;
+      if (collection.dex.includes(m.kind) || MONSTERS[m.kind as MonsterKind]?.structure) return;
       if (Math.hypot(m.x - me.x, m.y - me.y) > 560) return;
       if (collection.see(m.kind)) showToast(`📖 도감 등록: ${MONSTERS[m.kind as MonsterKind]?.name ?? m.kind}`);
     });

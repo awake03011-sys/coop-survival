@@ -11,7 +11,9 @@ export type MonsterKind =
   | "spider" | "shield" | "shaman" | "slime" | "slime_small" | "giant_bat"
   | "golem" | "lich"
   // 9단계: 네 모서리 수호자 + 끝판왕 (data/guardians.ts)
-  | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
+  | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord"
+  // 17단계 모험 모드: 몬스터 진지 (움직이지 않는 건물 — 부수면 정복)
+  | "camp";
 export type BossKind = "golem" | "lich" | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
 
 export interface MonsterDef {
@@ -54,6 +56,8 @@ export interface MonsterDef {
   healer?: { radius: number; frac: number; cooldownMs: number; keepAway: number };
   /** 분열: 죽으면 into 를 count 마리 */
   split?: { into: MonsterKind; count: number };
+  /** 17단계: 움직이지도 공격하지도 않는 구조물 (몬스터 진지). 도감·길들이기·처치 수에서 빠짐 */
+  structure?: boolean;
 }
 
 // prettier-ignore
@@ -92,6 +96,7 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   venom_guardian:  { name: "독버섯 여왕", radius: 32, speed: 74, hp: 12000, damage: 40, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
   shadow_guardian: { name: "밤 부엉이", radius: 30, speed: 82, hp: 13000, damage: 45, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
   // ── 9단계: 끝판왕 (제단에서 소환, 3페이즈) ──
+  camp: { name: "몬스터 진지", radius: 46, speed: 0, hp: 1000, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true },
   overlord: { name: "천둥 먹구름 왕", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
 };
 

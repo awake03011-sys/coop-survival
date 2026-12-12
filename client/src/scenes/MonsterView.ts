@@ -72,6 +72,8 @@ export class MonsterView {
   private aura?: Phaser.GameObjects.Image;
   private ring?: Phaser.GameObjects.Graphics;
   readonly flying: boolean;
+  /** 17단계: 몬스터 진지 (구조물) */
+  readonly structure: boolean;
   /** 땅속 (흙더미로 표시, 공격 불가) */
   burrowed = false;
   private shadow?: Phaser.GameObjects.Image;
@@ -84,7 +86,13 @@ export class MonsterView {
     this.look = LOOKS[kind] ?? LOOKS.zombie;
     this.interp = new Interpolator(x, y);
     const sprite = MONSTER_SPRITES[kind];
-    if (sprite && scene.textures.exists(animKey(sprite.base, "walk"))) {
+    this.structure = !!def.structure;
+    if (this.structure) {
+      // 17단계: 몬스터 진지 (움직이지 않음, 깃발만 펄럭)
+      this.body = scene.add.sprite(0, 26, "adv_camp", 0).setOrigin(0.5, 0.78).setScale(1.5);
+      this.baseScale = 1.5;
+      if (scene.anims.exists("adv_camp_idle")) this.body.anims.play("adv_camp_idle");
+    } else if (sprite && scene.textures.exists(animKey(sprite.base, "walk"))) {
       this.sprite = sprite;
       this.baseScale = sprite.scale;
       this.body = scene.add.sprite(0, 0, animKey(sprite.base, "walk"), 0).setOrigin(0.5, sprite.originY).setScale(sprite.scale);
@@ -93,15 +101,17 @@ export class MonsterView {
       // 그림 파일이 없으면 예전처럼 코드로 그린 텍스처
       this.body = scene.add.sprite(0, 0, scene.textures.exists(kind) ? kind : "zombie");
     }
-    this.topY = sprite ? sprite.top - 6 : -r - 8;
-    this.bar = new HealthBar(scene, 0, this.topY, this.boss ? 24 : Math.max(24, r * 2), 0xff8aa8);
+    this.topY = this.structure ? -88 : sprite ? sprite.top - 6 : -r - 8;
+    this.bar = new HealthBar(scene, 0, this.topY, this.boss ? 24 : this.structure ? 100 : Math.max(24, r * 2), 0xff8aa8);
     this.bar.set(1);
     // 보스는 화면 위 큰 체력바로 표시
     if (this.boss) this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false));
     this.container = scene.add.container(x, y, [this.body, ...this.bar.objects]);
     // 발밑 그림자 (날아다니는 몹은 땅에 흐리게, 몸은 떠 있음)
-    this.shadow = scene.add.image(0, r * 0.55, "shadow").setDisplaySize(r * 2.1, r * 0.75).setAlpha(this.flying ? 0.35 : 0.7);
-    this.container.addAt(this.shadow, 0);
+    if (!this.structure) {
+      this.shadow = scene.add.image(0, r * 0.55, "shadow").setDisplaySize(r * 2.1, r * 0.75).setAlpha(this.flying ? 0.35 : 0.7);
+      this.container.addAt(this.shadow, 0);
+    }
     if (this.flying) this.body.setY(-FLY_HEIGHT);
     // 보스: 부드러운 별빛 후광. 밤의 어둠 위에 그려서 어두울수록 진하게 번짐
     if (this.boss) {
@@ -109,7 +119,7 @@ export class MonsterView {
       scene.tweens.add({ targets: this.halo, scale: this.halo.scale * 1.12, duration: 700, yoyo: true, repeat: -1, ease: "Sine.InOut" });
     }
     // 그림 파일이 없을 때만: 예전처럼 코드로 그린 눈
-    if (!this.sprite) this.eyes = scene.add.image(x, y, "eyes").setDepth(950).setAlpha(0.9).setScale(this.look.eyeScale ?? 1);
+    if (!this.sprite && !this.structure) this.eyes = scene.add.image(x, y, "eyes").setDepth(950).setAlpha(0.9).setScale(this.look.eyeScale ?? 1);
 
     // 등장 연출 (보스는 커지면서)
     this.container.setAlpha(0);
@@ -206,7 +216,9 @@ export class MonsterView {
 
     let wobble = 0;
     const sp = this.sprite;
-    if (sp && !this.burrowed) {
+    if (this.structure) {
+      // 진지: 가만히
+    } else if (sp && !this.burrowed) {
       this.animate(t);
       // 그림은 모두 왼쪽을 봄 → 오른쪽으로 갈 때 뒤집기
       this.body.setFlipX(this.facingRight);

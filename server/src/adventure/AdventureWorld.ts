@@ -11,7 +11,13 @@ import {
   fogSet,
   fogSize,
   generateChunk,
+  generateSites,
+  AdvSiteDef,
+  campHp,
   inBuildZone,
+  REGIONS,
+  regionIndex,
+  SITE,
   MonsterKind,
   PLAYER_RADIUS,
   regionFor,
@@ -23,7 +29,7 @@ import {
 import type { SavedAdventure } from "../../../shared/src/save";
 import type { FogEvent, FogInitEvent } from "../../../shared/src/messages";
 import { CollisionWorld, isStuck } from "../../../shared/src/movement";
-import type { GameState } from "../rooms/schema";
+import { AdvSite, type GameState } from "../rooms/schema";
 import type { MonsterSystem } from "../game/MonsterSystem";
 
 /** GameRoom 이 해 주는 일 (자원 상태는 GameRoom 이 가짐) */
@@ -39,6 +45,10 @@ export interface AdventureContext {
   /** 지금 올라와 있는 죽은 자원: [id, 다시 자랄 게임 시각] */
   loadedDead(): [string, number][];
   broadcast(type: string, message: unknown): void;
+  /** 17단계: 진지를 부숨 (보상은 GameRoom) · 돌을 켬 · 새 지역 발견 */
+  onCampConquered(site: AdvSiteDef, by: string): void;
+  onStoneLit(site: AdvSiteDef, by: string): void;
+  onRegionFound(region: number, by: string): void;
 }
 
 /**
@@ -64,6 +74,17 @@ export class AdventureWorld {
   /** 저장 전까지 흐른 게임 시간 (이어하기마다 더해짐) */
   private playMsBase = 0;
 
+  /** 17단계: 진지 · 순간이동 돌 (씨앗으로 정해짐) */
+  readonly sites: AdvSiteDef[];
+  private siteById = new Map<string, AdvSiteDef>();
+  /** 정복한 진지 · 켜진 돌 · 가 본 지역 */
+  readonly conquered = new Set<string>();
+  readonly lit = new Set<string>(["stone_village"]);
+  readonly regionsFound = new Set<number>([0]);
+  /** 지금 나와 있는 진지 몬스터 id · 지키는 몬스터 다시 채울 시각 */
+  private campMonster = new Map<string, string>();
+  private guardRefillAt = new Map<string, number>();
+
   constructor(
     private ctx: AdventureContext,
     readonly seed: number,
@@ -74,6 +95,28 @@ export class AdventureWorld {
     const f = fogSize(mapTiles);
     this.fogCols = f.cols;
     this.fog = new Uint8Array(Math.ceil((f.cols * f.rows) / 8));
+    this.sites = generateSites(seed, this.geo);
+    ctx.state.sites.clear();
+    for (const site of this.sites) {
+      this.siteById.set(site.id, site);
+      const sc = new AdvSite();
+      sc.type = site.type;
+      sc.x = Math.round(site.x);
+      sc.y = Math.round(site.y);
+      sc.region = site.region;
+      sc.on = this.lit.has(site.id);
+      ctx.state.sites.set(site.id, sc);
+    }
+    this.syncRegions();
+  }
+
+  private syncRegions() {
+    this.ctx.state.regionsFound = [...this.regionsFound].sort((a, b) => a - b).map((i) => REGIONS[i].id).join(",");
+  }
+
+  private setSiteOn(id: string) {
+    const sc = this.ctx.state.sites.get(id);
+    if (sc) sc.on = true;
   }
 
   static fromSave(ctx: AdventureContext, s: SavedAdventure): AdventureWorld {
@@ -83,6 +126,20 @@ export class AdventureWorld {
     for (const [id, left] of s.dead ?? []) if (typeof id === "string") w.deadUntil.set(id, now + Math.max(0, Number(left) || 0));
     for (const id of s.gone ?? []) if (typeof id === "string") w.gone.add(id);
     w.playMsBase = Math.max(0, Number(s.playMs) || 0);
+    // 17단계 (옛 저장에는 없음)
+    for (const id of s.camps ?? []) if (w.siteById.get(id)?.type === "camp") {
+      w.conquered.add(id);
+      w.setSiteOn(id);
+    }
+    for (const id of s.stones ?? []) if (w.siteById.get(id)?.type === "stone") {
+      w.lit.add(id);
+      w.setSiteOn(id);
+    }
+    for (const id of s.regions ?? []) {
+      const i = REGIONS.findIndex((r) => r.id === id);
+      if (i >= 0) w.regionsFound.add(i);
+    }
+    w.syncRegions();
     return w;
   }
 
@@ -101,6 +158,9 @@ export class AdventureWorld {
       dead,
       gone: [...this.gone],
       playMs: this.playMsBase + now,
+      camps: [...this.conquered],
+      stones: [...this.lit],
+      regions: [...this.regionsFound].map((i) => REGIONS[i].id),
     };
   }
 
@@ -130,11 +190,14 @@ export class AdventureWorld {
       this.chunkTimer = ADV.chunkCheckMs;
       this.updateChunks(players);
       this.ctx.monsters.despawnFar(players, ADV.despawnDist);
+      this.updateCamps(players);
     }
     this.fogTimer -= dtMs;
     if (this.fogTimer <= 0) {
       this.fogTimer = ADV.fogCheckMs;
       this.revealAround(players);
+      this.touchStones(players);
+      this.findRegions(players);
     }
     this.spawnWild(players);
   }
@@ -178,6 +241,7 @@ export class AdventureWorld {
     const ids: string[] = [];
     for (const n of generateChunk(this.seed, this.geo, cx, cy)) {
       if (this.gone.has(n.id)) continue;
+      if (this.nearSite(n.x, n.y)) continue; // 17단계: 진지·돌 자리는 비움
       const until = this.deadUntil.get(n.id);
       if (until !== undefined) this.deadUntil.delete(n.id);
       const dead = until !== undefined && until > now;
@@ -286,6 +350,7 @@ export class AdventureWorld {
       const y = py + Math.sin(a) * d;
       if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
       if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
+      if (this.inCampSafeZone(x, y)) continue; // 17단계: 정복한 진지 둘레
       // 다른 플레이어 바로 옆에도 안 생기게
       let tooClose = false;
       this.ctx.state.players.forEach((q) => {
@@ -304,8 +369,138 @@ export class AdventureWorld {
   zoneCheck(tx: number, ty: number): string | null {
     const s = signTile(this.geo);
     if (tx === s.tx && ty === s.ty) return "마을 표지판 자리예요";
+    const vs = this.siteById.get("stone_village");
+    if (vs && tx === Math.floor(vs.x / TILE_SIZE) && ty === Math.floor(vs.y / TILE_SIZE)) return "순간이동 돌 자리예요";
     if (!inBuildZone(this.geo, tx, ty)) return "마을 건설 구역 밖이에요 (마을 둘레에만 지을 수 있어요)";
     return null;
+  }
+
+  // ───────────────────────── 17단계: 진지 · 순간이동 돌 · 지역 발견 ─────────────────────────
+
+  site(id: string) {
+    return this.siteById.get(id);
+  }
+
+  /** 자원이 생기면 안 되는 진지·돌 자리 */
+  private nearSite(x: number, y: number) {
+    for (const s of this.sites) {
+      const r = (s.type === "camp" ? SITE.campClearTiles : SITE.stoneClearTiles) * TILE_SIZE;
+      if (Math.abs(s.x - x) < r && Math.abs(s.y - y) < r && Math.hypot(s.x - x, s.y - y) < r) return true;
+    }
+    return false;
+  }
+
+  /** 정복한 진지 둘레 안전 구역 */
+  inCampSafeZone(x: number, y: number) {
+    const r = SITE.safeRadiusTiles * TILE_SIZE;
+    for (const id of this.conquered) {
+      const s = this.siteById.get(id)!;
+      if (Math.hypot(s.x - x, s.y - y) < r) return true;
+    }
+    return false;
+  }
+
+  /** 진지: 가까이 오면 진지 + 지키는 무리 등장, 모두 멀어지면 사라짐 (체력 원래대로). 무리는 천천히 다시 채움 */
+  private updateCamps(players: { x: number; y: number; dead: boolean }[]) {
+    const now = this.ctx.now();
+    const count = Math.max(1, this.ctx.state.players.size);
+    for (const s of this.sites) {
+      if (s.type !== "camp" || this.conquered.has(s.id)) continue;
+      let near = Infinity;
+      for (const p of players) near = Math.min(near, Math.hypot(p.x - s.x, p.y - s.y));
+      const mid = this.campMonster.get(s.id);
+      const alive = mid !== undefined && this.ctx.monsters.has(mid);
+      const reg = REGIONS[s.region];
+      if (!alive && near <= SITE.campLoadDist) {
+        this.campMonster.set(s.id, this.ctx.monsters.spawnCamp(s.id, s.x, s.y, campHp(reg, count)));
+        for (let i = 0; i < reg.camp.guards; i++) this.spawnGuard(s);
+        this.guardRefillAt.set(s.id, now + SITE.guardRefillMs);
+      } else if (alive && near > SITE.campUnloadDist) {
+        this.ctx.monsters.removeCamp(s.id);
+        this.campMonster.delete(s.id);
+      } else if (alive && now >= (this.guardRefillAt.get(s.id) ?? 0)) {
+        this.guardRefillAt.set(s.id, now + SITE.guardRefillMs);
+        if (this.ctx.monsters.countCampGuards(s.id) < reg.camp.guards) this.spawnGuard(s);
+      }
+    }
+  }
+
+  private spawnGuard(s: AdvSiteDef) {
+    const reg = REGIONS[s.region];
+    const kind = rollMonster(reg, Math.random());
+    const elite = Math.random() < reg.eliteChance;
+    this.ctx.monsters.spawnCampGuard(s.id, { x: s.x, y: s.y, aggro: SITE.guardAggro, leash: SITE.guardLeash }, kind, { hp: reg.hpMul, dmg: reg.dmgMul }, elite);
+  }
+
+  /** 테스트용: (x, y) 둘레에 n 번 몬스터 자리를 골라 봄 → 고른 수 / 정복한 진지 안전 구역에 들어간 수 */
+  probeSpawns(x: number, y: number, n: number) {
+    let picked = 0;
+    let inSafe = 0;
+    const r = SITE.safeRadiusTiles * TILE_SIZE;
+    for (let i = 0; i < n; i++) {
+      const s = this.pickSpawnSpot(x, y);
+      if (!s) continue;
+      picked++;
+      for (const id of this.conquered) {
+        const c = this.siteById.get(id)!;
+        if (Math.hypot(c.x - s.x, c.y - s.y) < r) inSafe++;
+      }
+    }
+    return { picked, inSafe };
+  }
+
+  /** 진지 몬스터가 쓰러짐 → (x, y) 의 진지를 정복 */
+  conquerAt(x: number, y: number, by: string): AdvSiteDef | null {
+    let best: AdvSiteDef | null = null;
+    let bestD = 120;
+    for (const s of this.sites) {
+      if (s.type !== "camp" || this.conquered.has(s.id)) continue;
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    if (!best) return null;
+    this.conquered.add(best.id);
+    this.setSiteOn(best.id);
+    this.campMonster.delete(best.id);
+    // 무리는 흩어짐 (정복한 진지 둘레는 안전 구역)
+    this.ctx.monsters.removeCamp(best.id, true);
+    this.ctx.onCampConquered(best, by);
+    return best;
+  }
+
+  /** 돌을 만지면 켜짐 */
+  private touchStones(players: { id: string; x: number; y: number; dead: boolean }[]) {
+    for (const s of this.sites) {
+      if (s.type !== "stone" || this.lit.has(s.id)) continue;
+      const p = players.find((q) => !q.dead && Math.hypot(q.x - s.x, q.y - s.y) <= SITE.touchDist);
+      if (!p) continue;
+      this.lit.add(s.id);
+      this.setSiteOn(s.id);
+      this.ctx.onStoneLit(s, p.id);
+    }
+  }
+
+  /** (x, y) 에서 쓸 수 있는 켜진 돌 */
+  stoneNear(x: number, y: number): AdvSiteDef | null {
+    for (const s of this.sites) {
+      if (s.type === "stone" && this.lit.has(s.id) && Math.hypot(s.x - x, s.y - y) <= SITE.useDist) return s;
+    }
+    return null;
+  }
+
+  /** 새 지역 발견 (팀 공용, 처음 한 번만 알림) */
+  private findRegions(players: { id: string; x: number; y: number; dead: boolean }[]) {
+    for (const p of players) {
+      if (p.dead) continue;
+      const i = regionIndex(dangerAt(this.geo, p.x, p.y));
+      if (this.regionsFound.has(i)) continue;
+      this.regionsFound.add(i);
+      this.syncRegions();
+      this.ctx.onRegionFound(i, p.id);
+    }
   }
 
   /** 마을 가운데 근처 빈 자리 (처음 들어올 때 · 침대 없이 부활) */
