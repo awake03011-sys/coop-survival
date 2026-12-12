@@ -172,6 +172,7 @@ export class GameScene extends Phaser.Scene {
   private dexCheckAt = 0;
   private lastGatherCount = 0;
   private achvToastAt = 0;
+  private achvHideTimer = 0;
   /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
   private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
   /** 자원 위치 색인 (넓은 맵에서 충돌 검사/건설 미리보기를 빠르게) */
@@ -566,12 +567,19 @@ export class GameScene extends Phaser.Scene {
     collection.onUnlock((id) => {
       const a = ACHIEVEMENTS[id as AchievementId];
       if (!a) return;
-      // 아침 자동 저장 알림 등과 겹치지 않게 조금 뒤에 (여러 개면 차례로)
-      const at = Math.max(this.time.now + 1800, this.achvToastAt);
+      // 토스트와 따로 뜨는 업적 알림 (여러 개면 차례로 3초씩)
+      const at = Math.max(this.time.now, this.achvToastAt);
       this.achvToastAt = at + 3000;
       this.time.delayedCall(at - this.time.now, () => {
         sfx.powerUp();
-        showToast(`🏆 업적 달성: ${a.icon} ${a.name} — ${HATS[a.hat].name}을(를) 받았어요! (👒에서 쓰기)`, 2800);
+        const el = document.getElementById("achv-pop")!;
+        el.textContent = `🏆 업적 달성: ${a.icon} ${a.name} — ${HATS[a.hat].name}을(를) 받았어요! (👒에서 쓰기)`;
+        el.hidden = false;
+        el.style.animation = "none";
+        void el.offsetWidth;
+        el.style.animation = "";
+        window.clearTimeout(this.achvHideTimer);
+        this.achvHideTimer = window.setTimeout(() => (el.hidden = true), 2900);
       });
     });
     collection.check();

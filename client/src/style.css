@@ -2492,3 +2492,25 @@ body.touch .xp-bar {
   font-size: 9px;
   line-height: 1;
 }
+
+/* 15단계: 업적 달성 알림 (토스트와 따로, 왼쪽 위 아래쪽) */
+#achv-pop {
+  position: fixed;
+  top: 140px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 12px;
+  border: 2px solid #ffd84a;
+  background: rgba(60, 40, 90, 0.92);
+  color: #fff3c4;
+  font-size: 14px;
+  font-weight: 700;
+  z-index: 21;
+  pointer-events: none;
+  animation: achv-in 0.35s ease-out;
+}
+@keyframes achv-in {
+  from { transform: translate(-50%, -12px) scale(0.8); opacity: 0; }
+  to { transform: translate(-50%, 0) scale(1); opacity: 1; }
+}
