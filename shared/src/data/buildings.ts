@@ -53,7 +53,9 @@ export type BuildingKind =
   | "barricade" | "spike_wall" | "flame_turret" | "frost_turret"
   | "heal_totem" | "war_banner" | "repair_workshop" | "well" | "teleport_pad"
   // 15단계: 꾸미기 (기능 없이 예쁘기만)
-  | "deco_flowerbed" | "deco_fountain" | "deco_flag" | "deco_lanterns";
+  | "deco_flowerbed" | "deco_fountain" | "deco_flag" | "deco_lanterns"
+  // 18단계: 모험 모드 상점 (2x2)
+  | "shop";
 
 export interface BuildingDef {
   name: string;
@@ -106,6 +108,12 @@ export interface BuildingDef {
   storage?: number;
   spawnPoint?: boolean;
   heal?: { radius: number; perSec: number };
+  /** 18단계: 차지하는 칸 수 (한 변, 기본 1). (tx, ty) 는 왼쪽 위 칸 */
+  size?: number;
+  /** 18단계: 모험 모드에서만 지을 수 있음 */
+  adventureOnly?: boolean;
+  /** 18단계: 한 세계에 하나만 */
+  unique?: boolean;
 }
 
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
@@ -227,6 +235,11 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     teleport: { cooldownMs: 1500 },
   },
 
+  shop: {
+    name: "상점", icon: "🏪", category: "production", description: "알파카 상인이 와요 · 코인으로 사고팔기 (V)",
+    cost: { wood: 30, stone: 20 }, maxHp: 600, buildTime: 4, size: 2, adventureOnly: true, unique: true, light: 140,
+  },
+
   // ── 생존 · 지원 ──
   deco_flowerbed: {
     name: "꽃밭", icon: "🌷", category: "decor", description: "기능 없음 · 예쁜 꽃밭 (지나갈 수 있음)",
@@ -312,8 +325,22 @@ export function isBuildingKind(v: unknown): v is BuildingKind {
   return typeof v === "string" && v in BUILDINGS;
 }
 
-export function buildingsIn(category: BuildingCategory): BuildingKind[] {
-  return BUILDING_KINDS.filter((k) => BUILDINGS[k].category === category);
+export function buildingsIn(category: BuildingCategory, adventure = false): BuildingKind[] {
+  return BUILDING_KINDS.filter((k) => BUILDINGS[k].category === category && (adventure || !BUILDINGS[k].adventureOnly));
+}
+
+/** 18단계: 건물이 차지하는 칸들 ((tx, ty) = 왼쪽 위) */
+export function buildingTiles(kind: string, tx: number, ty: number): { tx: number; ty: number }[] {
+  const n = BUILDINGS[kind as BuildingKind]?.size ?? 1;
+  const out: { tx: number; ty: number }[] = [];
+  for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) out.push({ tx: tx + dx, ty: ty + dy });
+  return out;
+}
+
+/** 건물 가운데 (px) */
+export function buildingCenter(kind: string, tx: number, ty: number, tile = 32): { x: number; y: number } {
+  const n = BUILDINGS[kind as BuildingKind]?.size ?? 1;
+  return { x: (tx + n / 2) * tile, y: (ty + n / 2) * tile };
 }
 
 /** 철거하면 돌려받는 비율 */
@@ -374,6 +401,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   repair_workshop: "범위 안에서 가장 많이 부서진 건물을 2초마다 30씩 자동으로 고쳐요. 재료는 안 들어요.",
   war_banner: "범위 안 플레이어의 공격력이 +25% 올라요. 전투가 벌어지는 곳 가까이에 세우세요.",
   lamp_tower: "모닥불보다 훨씬 넓게 밝혀요. 밤에 먼 곳까지 환해져요.",
+  shop: "모험 모드 전용, 마을 건설 구역에 하나만 지을 수 있는 2x2 건물이에요. 알파카 상인이 와서 별사탕 코인으로 씨앗·물약·펫 간식 등을 팔고, 남는 자원·농작물을 사 줘요. 근처에서 V 키(폰은 🏪 버튼).",
 };
 
 /** 기술 단계: 아직 안 지은 선행 건물 (다 있으면 빈 배열) */

@@ -15,6 +15,7 @@ import {
   BOSSES,
   BossPhase,
   blocksMover,
+  buildingTiles,
   FINAL,
   NEST,
   NESTS,
@@ -780,7 +781,9 @@ export class MonsterSystem {
       const buildings: { tx: number; ty: number; hp: number }[] = [];
       // 함정처럼 몬스터가 밟고 지나가는 건물은 길을 막지 않는다
       state.buildings.forEach((b) => {
-        if (blocksMover(b.kind, "monster")) buildings.push(b);
+        if (!blocksMover(b.kind, "monster")) return;
+        // 18단계: 2x2 건물(상점)은 모든 칸
+        for (const t of buildingTiles(b.kind, b.tx, b.ty)) buildings.push({ tx: t.tx, ty: t.ty, hp: b.hp });
       });
       this.flow.setCells(this.ctx.blockedCells(), buildings);
       this.flow.compute(targets.map((t) => t.p));

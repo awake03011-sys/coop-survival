@@ -33,6 +33,8 @@ export interface BuildCostInfo {
   discountLevel: number;
   classCostMul: number;
   completed: ReadonlySet<string>;
+  /** 18단계: 꾸미기 설치권 (건물 종류 → 개수) */
+  tickets?: Record<string, number>;
 }
 
 /**
@@ -55,6 +57,10 @@ export class Controls {
   private forgeBtn = $id<HTMLButtonElement>("btn-forge");
   private altarBtn = $id<HTMLButtonElement>("btn-altar");
   private warpBtn = $id<HTMLButtonElement>("btn-warp");
+  private shopBtn = $id<HTMLButtonElement>("btn-shop");
+  private bagBtn = $id<HTMLButtonElement>("btn-bag");
+  /** 18단계: 모험 모드 (상점처럼 모험 전용 건물이 건설 바에 보임) */
+  private adventure = false;
   private lastAltarKey = "";
   private lastForgeKey = "";
   private bar = $id("build-bar");
@@ -82,6 +88,8 @@ export class Controls {
       onForge: () => void;
       onAltar: () => void;
       onWarp: () => void;
+      onShop: () => void;
+      onBag: () => void;
     },
   ) {
     $id("controls").hidden = false;
@@ -96,6 +104,8 @@ export class Controls {
     press(this.forgeBtn, handlers.onForge);
     press(this.altarBtn, handlers.onAltar);
     press(this.warpBtn, handlers.onWarp);
+    press(this.shopBtn, handlers.onShop);
+    press(this.bagBtn, handlers.onBag);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -124,7 +134,7 @@ export class Controls {
 
   /** 지금 카테고리의 건물들 (숫자키 1~N 순서) */
   get kindsInCategory(): BuildingKind[] {
-    return buildingsIn(this.category);
+    return buildingsIn(this.category, this.adventure);
   }
 
   setCategory(cat: BuildingCategory, selectFirst = false) {
@@ -160,16 +170,20 @@ export class Controls {
   updateBuildInfo(info: BuildCostInfo) {
     this.lastInfo = info;
     const { stock, discountLevel, classCostMul, completed } = info;
-    const key = [this.category, this.selected, discountLevel, classCostMul, [...completed].sort().join(","), Object.values(stock).join(",")].join("|");
+    const tickets = info.tickets ?? {};
+    const key = [this.category, this.selected, discountLevel, classCostMul, [...completed].sort().join(","), Object.values(stock).join(","), JSON.stringify(tickets)].join("|");
     if (key === this.lastCostKey) return;
     this.lastCostKey = key;
 
     for (const [kind, btn] of this.itemButtons) {
       const locked = !!lockReason(kind, completed);
+      const free = tickets[kind] ?? 0;
       btn.classList.toggle("locked", locked);
-      btn.classList.toggle("unaffordable", !locked && !canAfford(kind, stock, discountLevel, classCostMul));
+      btn.classList.toggle("unaffordable", !locked && free <= 0 && !canAfford(kind, stock, discountLevel, classCostMul));
+      btn.classList.toggle("free", free > 0);
       const small = btn.querySelector("small")!;
       if (locked) small.textContent = "🔒";
+      else if (free > 0) small.textContent = `🎟️ 공짜 ×${free}`;
       else renderCost(small, buildCost(kind, discountLevel, classCostMul), stock);
     }
     tabsMarkSelected(this.tabs, this.category);
@@ -182,6 +196,7 @@ export class Controls {
     head.textContent = `${def.icon} ${def.name} · ${def.description} · `;
     this.info.append(head);
     if (lock) this.info.append(`🔒 ${lock}`);
+    else if ((tickets[this.selected] ?? 0) > 0) this.info.append(`🎟️ 꾸미기 설치권으로 공짜 (${tickets[this.selected]}장)`);
     else {
       const costEl = document.createElement("span");
       costEl.className = "info-cost";
@@ -233,6 +248,26 @@ export class Controls {
     setRich(this.forgeBtn.querySelector("small")!, label ?? "");
     this.forgeBtn.title = title;
     this.forgeBtn.classList.toggle("unaffordable", !affordable);
+  }
+
+  /** 18단계: 모험 모드 — 상점 건물 · 가방 버튼 */
+  setAdventure(on: boolean) {
+    this.adventure = on;
+    this.bagBtn.hidden = !on;
+    this.renderItems();
+  }
+
+  /** 18단계: 완성된 상점 근처에서만 🏪 버튼 */
+  setShop(show: boolean) {
+    if (this.shopBtn.hidden === !show) return;
+    this.shopBtn.hidden = !show;
+  }
+
+  /** 18단계: 가방 버튼에 물건 개수 */
+  setBagCount(n: number) {
+    const b = this.bagBtn.querySelector("b")!;
+    const t = n > 0 ? String(n) : "";
+    if (b.textContent !== t) b.textContent = t;
   }
 
   /** 제단 근처: 끝판왕 소환 버튼 (label: "핵 n/4", null 이면 숨김) */

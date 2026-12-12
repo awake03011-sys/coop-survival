@@ -6,7 +6,9 @@
 // 순서가 곧 화면(창고 줄) 표시 순서. 새 종류를 넣으면 server/src/rooms/schema.ts 의 GameState 에도 같은 이름 필드를 추가할 것
 export type ResourceType =
   | "wood" | "stone" | "ore" | "iron" | "food" | "meal"
-  | "copper_ore" | "copper" | "gold_ore" | "gold" | "crystal_ore" | "crystal";
+  | "copper_ore" | "copper" | "gold_ore" | "gold" | "crystal_ore" | "crystal"
+  // 18단계 모험 모드: 농장에 씨앗을 심어 얻는 농작물 (상점에 팔거나 요리 재료)
+  | "carrot" | "berry" | "sunflower";
 
 export interface ResourceTypeDef {
   label: string;
@@ -29,6 +31,9 @@ export const RESOURCE_TYPES: Record<ResourceType, ResourceTypeDef> = {
   gold:        { label: "금",        icon: "🥇", hideWhenZero: true },
   crystal_ore: { label: "수정 원석", icon: "🔹", hideWhenZero: true },
   crystal:     { label: "정제 수정", icon: "💎", hideWhenZero: true },
+  carrot:      { label: "당근",      icon: "🥕", hideWhenZero: true },
+  berry:       { label: "딸기",      icon: "🍓", hideWhenZero: true },
+  sunflower:   { label: "해바라기",  icon: "🌻", hideWhenZero: true },
 };
 
 export const RESOURCE_TYPE_IDS = Object.keys(RESOURCE_TYPES) as ResourceType[];

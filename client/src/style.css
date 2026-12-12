@@ -2713,3 +2713,398 @@ body.adventure.touch #minimap.big {
   cursor: pointer;
   box-shadow: 0 0 0 3px #7fd0ff, 0 0 18px rgba(127, 208, 255, 0.7);
 }
+
+/* ───────── 18단계: 상점 · 코인 · 가방 ───────── */
+
+.coin-ic {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  vertical-align: -3px;
+  margin-right: 3px;
+  background: url("/assets/shop/coin24.png") 0 0 / 72px 18px no-repeat;
+  image-rendering: pixelated;
+  animation: coin-spin 0.6s steps(4) infinite;
+}
+
+@keyframes coin-spin {
+  from { background-position: 0 0; }
+  to { background-position: -72px 0; }
+}
+
+#coin-badge {
+  color: #ffe066;
+  font-weight: bold;
+}
+
+#coin-badge[hidden],
+#btn-shop[hidden],
+#btn-bag[hidden],
+#potion-row[hidden],
+#shop-modal[hidden],
+#bag-panel[hidden],
+.shop-note[hidden],
+.bag-empty[hidden] {
+  display: none;
+}
+
+#coin-badge.bump b {
+  display: inline-block;
+  animation: coin-bump 0.35s ease-out;
+}
+
+@keyframes coin-bump {
+  40% { transform: scale(1.35); color: #fff6b0; }
+}
+
+#potion-row {
+  position: fixed;
+  top: 64px;
+  left: 12px;
+  z-index: 6;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: rgba(20, 16, 40, 0.75);
+  color: #fff3b0;
+  font-size: 13px;
+  font-weight: bold;
+  pointer-events: none;
+  white-space: pre;
+}
+
+#btn-shop,
+#btn-bag {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+}
+
+#btn-shop {
+  border-color: #ffb3d1 !important;
+}
+
+#btn-shop small,
+#btn-bag small {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 10px;
+  color: #ffe0ee;
+  text-shadow: 0 1px 2px #000;
+}
+
+#btn-bag b {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #ff6b8a;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+#btn-bag b:empty {
+  display: none;
+}
+
+.item-ic {
+  display: inline-block;
+  flex: none;
+  background-image: url("/assets/shop/items.png");
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+#shop-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(30, 18, 10, 0.55);
+  z-index: 60;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.shop-card {
+  width: min(620px, 96vw);
+  max-height: 90vh;
+  align-items: stretch !important;
+  background: linear-gradient(#fff6e6, #fbe8cf) !important;
+  color: #4a3520;
+  border: 3px solid #e7a0b8;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+
+.shop-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+}
+
+.shop-head .shop-coins {
+  margin-left: auto;
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: #4a3520;
+  color: #ffe066;
+  font-weight: bold;
+}
+
+.shop-close,
+.bag-close {
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+  color: inherit;
+}
+
+.shop-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.shop-tabs button {
+  flex: 1;
+  border: 2px solid #e7c39a;
+  border-radius: 12px;
+  padding: 6px;
+  background: #fff;
+  font: inherit;
+  font-weight: bold;
+  color: #8a6440;
+  cursor: pointer;
+}
+
+.shop-tabs button.selected {
+  background: #ff9ec0;
+  border-color: #e7739c;
+  color: #fff;
+}
+
+.shop-sub {
+  margin: 0;
+  font-size: 12px;
+  color: #8a6440;
+}
+
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  min-height: 120px;
+}
+
+.shop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.shop-row.deal {
+  background: #fff3a8;
+  box-shadow: inset 0 0 0 2px #ffcf3a;
+}
+
+.shop-info {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-info small {
+  color: #8a6c50;
+  font-size: 11px;
+}
+
+.deal-tag {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #ff6b8a;
+  color: #fff;
+  font-size: 10px;
+  vertical-align: 2px;
+}
+
+.shop-price {
+  white-space: nowrap;
+  font-weight: bold;
+  color: #6b4a10;
+}
+
+.shop-price s {
+  color: #b08a6a;
+  font-weight: normal;
+}
+
+.shop-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.shop-btns button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+  border: 0;
+  border-radius: 9px;
+  padding: 5px 8px;
+  background: #6cc56c;
+  color: #fff;
+  font: inherit;
+  font-weight: bold;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.shop-btns button small {
+  font-size: 10px;
+  color: #fff6b0;
+}
+
+.shop-btns button:disabled {
+  background: #c9b9a8;
+  cursor: default;
+}
+
+.sell-ic {
+  width: 32px !important;
+  height: 32px !important;
+}
+
+.shop-note {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #4a3520;
+  color: #fff3b0;
+  font-size: 13px;
+  text-align: center;
+}
+
+.shop-note.pop {
+  animation: coin-bump 0.3s ease-out;
+}
+
+.shop-empty {
+  text-align: center;
+  color: #8a6c50;
+}
+
+#bag-panel {
+  position: fixed;
+  right: 70px;
+  bottom: 150px;
+  z-index: 40;
+  width: min(330px, 80vw);
+  padding: 8px 10px 10px;
+  border-radius: 14px;
+  background: rgba(40, 28, 20, 0.92);
+  border: 2px solid #c98a5a;
+  color: #fff3dd;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.bag-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.bag-head small {
+  color: #d9b894;
+  font-size: 10px;
+}
+
+.bag-head .bag-close {
+  margin-left: auto;
+  color: #fff;
+}
+
+.bag-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.bag-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 2px 3px;
+  border: 2px solid #8a5f3c;
+  border-radius: 10px;
+  background: #5a3e28;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bag-slot:hover {
+  border-color: #ffcf7a;
+}
+
+.bag-slot b {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 12px;
+  color: #ffe066;
+  text-shadow: 0 1px 2px #000;
+}
+
+.bag-slot small {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.bag-slot .key {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-size: 10px;
+  color: #d9b894;
+}
+
+.bag-tickets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.bag-ticket {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #3c6b4a;
+  font-size: 12px;
+}
+
+.bag-empty {
+  margin: 8px 0 2px;
+  font-size: 12px;
+  color: #d9b894;
+}
+
+#build-items button.free {
+  box-shadow: inset 0 0 0 2px #7fe0a0;
+}

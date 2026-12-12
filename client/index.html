@@ -24,6 +24,7 @@
         <span id="monster-count" hidden></span>
         <span id="weapon-level" hidden title="대장간 무기 강화 (팀 공용)"></span>
         <span id="final-days" title="15일차 밤에 끝판왕(천둥 먹구름 왕)이 저절로 와요 — 피해량 3배! 핵 4개로 먼저 불러도 돼요"></span>
+        <span id="coin-badge" hidden title="별사탕 코인 (팀 공용) — 몬스터·진지·상점에 팔기로 모아요"><i class="coin-ic"></i><b id="coin-count">0</b></span>
         <span id="cores" title="수호자의 핵: 네 모서리 수호자를 쓰러뜨려 모으면 제단에서 끝판왕 소환"></span>
         <button id="btn-ready-night" type="button" hidden title="모두 누르면 바로 밤이 시작돼요">🌙 준비 <b id="ready-count">0/1</b><span class="key">R</span></button>
       </div>
@@ -43,6 +44,7 @@
       <button id="btn-settings" class="icon-btn" type="button" title="설정" aria-label="설정" data-open-settings>⚙️</button>
     </div>
     <div id="perk-row" hidden></div>
+    <div id="potion-row" hidden></div>
     <div id="levelup-pop" hidden><span class="lv-stars">✨⭐✨</span><b id="levelup-text">레벨 업!</b><span id="levelup-sub"></span></div>
 
     <div id="boss-bar" hidden>
@@ -88,7 +90,7 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      이동 WASD · 채팅 Enter · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비/아침 투표 R · 대장간 강화 F · 제단 소환 G · 건설 B (Tab 분류, 1~8 선택, 클릭 설치, 우클릭 철거, 내 건물 가리키고 U 업그레이드) · 일시정지 Esc
+      이동 WASD · 채팅 Enter · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비/아침 투표 R · 대장간 강화 F · 제단 소환 G · 건설 B (Tab 분류, 1~8 선택, 클릭 설치, 우클릭 철거, 내 건물 가리키고 U 업그레이드) · 모험 모드: 순간이동 G · 상점 V · 가방 I · 하트 물약 Z · 일시정지 Esc
     </div>
 
     <div id="build-bar" hidden>
@@ -106,6 +108,8 @@
         <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span></button>
       </div>
       <div class="ctl-col">
+        <button id="btn-shop" type="button" aria-label="상점" hidden>🏪<span class="key">V</span><small>상점</small></button>
+        <button id="btn-bag" type="button" aria-label="가방" hidden>🎒<span class="key">I</span><small>가방</small><b></b></button>
         <button id="btn-warp" type="button" aria-label="순간이동" hidden>⭐<span class="key">G</span><small>순간이동</small></button>
         <button id="btn-altar" type="button" aria-label="끝판왕 소환" hidden>💠<span class="key">G</span><small></small></button>
         <button id="btn-forge" type="button" aria-label="무기 강화" hidden>⚒️<span class="key">F</span><small></small></button>

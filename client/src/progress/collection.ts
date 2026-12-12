@@ -1,4 +1,4 @@
-import { ACHIEVEMENTS, ACHIEVEMENT_IDS, HATS, HatId, isHatId, MONSTERS } from "../../../shared/src/constants";
+import { ACHIEVEMENTS, ACHIEVEMENT_IDS, HAT_IDS, HATS, HatId, isHatId, MONSTERS } from "../../../shared/src/constants";
 
 /**
  * 15단계: 도감 · 업적 · 꾸미기 모자 — 이 브라우저에 저장 (localStorage).
@@ -13,6 +13,8 @@ interface CollectionData {
   stats: Record<string, number>;
   unlocked: string[];
   hat: string;
+  /** 18단계: 상점 깜짝 선물로 받은 모자 */
+  gifts?: string[];
 }
 
 type UnlockListener = (id: string) => void;
@@ -31,6 +33,7 @@ class Collection {
         this.data.stats = raw.stats && typeof raw.stats === "object" ? raw.stats : {};
         this.data.unlocked = Array.isArray(raw.unlocked) ? raw.unlocked.filter((a: unknown) => typeof a === "string" && a in ACHIEVEMENTS) : [];
         this.data.hat = isHatId(raw.hat) ? raw.hat : "";
+        this.data.gifts = Array.isArray(raw.gifts) ? raw.gifts.filter(isHatId) : [];
       }
     } catch {
       /* 깨진 저장은 무시 */
@@ -113,7 +116,20 @@ class Collection {
 
   // ── 모자 ──
   hatUnlocked(hat: string): boolean {
+    if (this.data.gifts?.includes(hat)) return true;
     return ACHIEVEMENT_IDS.some((id) => ACHIEVEMENTS[id].hat === hat && this.data.unlocked.includes(id));
+  }
+
+  /** 18단계: 가진 모자 전부 (깜짝 선물은 이것 말고 나옴) */
+  ownedHats(): HatId[] {
+    return HAT_IDS.filter((h) => this.hatUnlocked(h));
+  }
+
+  /** 18단계: 깜짝 선물 모자 받기 */
+  giftHat(hat: string) {
+    if (!isHatId(hat) || this.hatUnlocked(hat)) return;
+    (this.data.gifts ??= []).push(hat);
+    this.save();
   }
 
   get hat(): HatId | "" {

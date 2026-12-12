@@ -68,6 +68,19 @@ export class PetView {
     }
   }
 
+  /** 18단계 펫 쿠키: 기분 좋음 (머리 위 하트가 둥실) */
+  private heart?: Phaser.GameObjects.Text;
+  setHappy(on: boolean) {
+    if (on && !this.heart) {
+      this.heart = this.scene.add.text(0, -26, "💕", { fontSize: "13px" }).setOrigin(0.5);
+      this.container.add(this.heart);
+      this.scene.tweens.add({ targets: this.heart, y: -32, duration: 500, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    } else if (!on && this.heart) {
+      this.heart.destroy();
+      this.heart = undefined;
+    }
+  }
+
   get spriteKey() {
     return this.spec.base;
   }

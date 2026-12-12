@@ -47,6 +47,11 @@ export class Player extends Schema {
   @type("boolean") secondLife = false;
   /** 9단계: 서리 수호자에게 맞아 느려짐 */
   @type("boolean") chilled = false;
+  /** 18단계: 개인 가방 (물건 id 또는 "free:<꾸미기 건물>" → 개수) */
+  @type({ map: "uint16" }) bag = new MapSchema<number>();
+  /** 18단계: 번개 물약(빨라짐) / 별 물약(강해짐) 남은 초 */
+  @type("uint16") speedSec = 0;
+  @type("uint16") powerSec = 0;
 }
 
 export class ResourceNode extends Schema {
@@ -71,6 +76,16 @@ export class Building extends Schema {
   @type("string") link = "";
   /** 9단계: 업그레이드 레벨 (1~5) */
   @type("uint8") level = 1;
+  /** 18단계 농장: 심은 농작물 ("" = 없음) / 자란 정도 0~100 (100 = 수확 가능) */
+  @type("string") crop = "";
+  @type("uint8") grow = 0;
+}
+
+/** 18단계: 땅에 떨어진 별사탕 코인 */
+export class CoinDrop extends Schema {
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  @type("uint16") v = 1;
 }
 
 /** 17단계 모험 모드: 몬스터 진지 · 순간이동 돌 (자리는 세계 씨앗으로 정해짐) */
@@ -114,6 +129,9 @@ export class Pet extends Schema {
   @type("string") owner = "";
   @type("uint16") x = 0;
   @type("uint16") y = 0;
+  /** 18단계: 펫 쿠키로 기분 좋음 (능력 세짐) / 말랑 젤리로 모은 펫 경험치 */
+  @type("boolean") happy = false;
+  @type("uint16") xp = 0;
 }
 
 export class GameState extends Schema {
@@ -140,6 +158,10 @@ export class GameState extends Schema {
   @type("uint32") gold = 0;
   @type("uint32") crystal_ore = 0;
   @type("uint32") crystal = 0;
+  /** 18단계: 농작물 */
+  @type("uint32") carrot = 0;
+  @type("uint32") berry = 0;
+  @type("uint32") sunflower = 0;
   /** 자원 종류별 최대 보관량 (창고로 늘어남) */
   @type("uint32") storageCap = 0;
 
@@ -188,4 +210,8 @@ export class GameState extends Schema {
   @type({ map: AdvSite }) sites = new MapSchema<AdvSite>();
   /** 17단계: 팀이 가 본 지역 id (쉼표로 구분) */
   @type("string") regionsFound = "";
+  /** 18단계: 별사탕 코인 (팀 공용) · 땅에 떨어진 코인 · 오늘의 특가 (쉼표로 구분된 물건 id) */
+  @type("uint32") coins = 0;
+  @type({ map: CoinDrop }) drops = new MapSchema<CoinDrop>();
+  @type("string") deals = "";
 }

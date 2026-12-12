@@ -1,4 +1,4 @@
-import { isPetKind, PET, PETS, PetKind, RESOURCE_TYPES, Stock } from "../../../shared/src/constants";
+import { isPetKind, PET, PET_TREAT, PETS, PetKind, RESOURCE_TYPES, Stock } from "../../../shared/src/constants";
 import { MonsterSystem } from "./MonsterSystem";
 import { GameState, Pet } from "../rooms/schema";
 
@@ -18,6 +18,8 @@ interface PetRuntime {
   /** 능력 타이머 (ms) */
   timer: number;
   regenFrac: number;
+  /** 18단계 펫 쿠키: 이 게임 시각까지 기분 좋음 (능력 세짐) */
+  happyUntil?: number;
 }
 
 /**
@@ -39,13 +41,14 @@ export class PetSystem {
     return isPetKind(k) ? k : undefined;
   }
 
-  add(owner: string, kind: PetKind, x: number, y: number) {
+  add(owner: string, kind: PetKind, x: number, y: number, xp = 0) {
     const pet = new Pet();
     pet.kind = kind;
     pet.owner = owner;
     // 16단계: 좌표는 부호 없는 16비트 → 0 아래로 내려가지 않게
     pet.x = Math.max(0, Math.round(x));
     pet.y = Math.max(0, Math.round(y));
+    pet.xp = Math.max(0, Math.min(65535, Math.floor(xp) || 0));
     this.ctx.state.pets.set(owner, pet);
     this.runtime.set(owner, { x, y, timer: 0, regenFrac: 0 });
   }
@@ -59,11 +62,25 @@ export class PetSystem {
     for (const id of [...this.ctx.state.pets.keys()]) this.remove(id);
   }
 
-  /** 아기 구름: 이 농장 근처에 구름이 있으면 생산 배율 */
+  /** 18단계 펫 쿠키: 잠깐 기분 좋음 → 능력 세짐 */
+  cheer(owner: string, ms: number) {
+    const rt = this.runtime.get(owner);
+    const pet = this.ctx.state.pets.get(owner);
+    if (!rt || !pet) return;
+    rt.happyUntil = this.ctx.now() + ms;
+    pet.happy = true;
+  }
+
+  /** 기분 좋으면 능력 배율 */
+  private mood(owner: string) {
+    return this.ctx.state.pets.get(owner)?.happy ? PET_TREAT.cookie.mul : 1;
+  }
+
+  /** 아기 구름: 이 농장 근처에 구름이 있으면 생산 배율 (기분 좋으면 더) */
   farmBoost(x: number, y: number): number {
     let mul = 1;
-    this.ctx.state.pets.forEach((pet) => {
-      if (pet.kind === "pet_cloud" && Math.hypot(pet.x - x, pet.y - y) <= PET.cloud.radius) mul = PET.cloud.farmMul;
+    this.ctx.state.pets.forEach((pet, owner) => {
+      if (pet.kind === "pet_cloud" && Math.hypot(pet.x - x, pet.y - y) <= PET.cloud.radius) mul = Math.max(mul, 1 + (PET.cloud.farmMul - 1) * this.mood(owner));
     });
     return mul;
   }
@@ -94,9 +111,14 @@ export class PetSystem {
       }
       pet.x = Math.max(0, Math.round(rt.x));
       pet.y = Math.max(0, Math.round(rt.y));
+      if (rt.happyUntil !== undefined && now >= rt.happyUntil) {
+        rt.happyUntil = undefined;
+        pet.happy = false;
+      }
       if (p.dead) return; // 주인이 쓰러지면 능력 쉼
 
-      rt.timer += dtMs;
+      const mood = this.mood(owner);
+      rt.timer += dtMs * mood; // 기분 좋으면 능력을 더 자주
       switch (pet.kind as PetKind) {
         case "pet_jelly": {
           if (rt.timer < PET.jelly.intervalMs) break;
@@ -109,7 +131,7 @@ export class PetSystem {
           rt.timer = 0;
           const b = best as { id: string; d: number; x: number; y: number };
           const len = Math.hypot(b.x - rt.x, b.y - rt.y) || 1;
-          const dmg = PET.jelly.damage + PET.jelly.damagePerDay * Math.max(0, state.day - 1);
+          const dmg = (PET.jelly.damage + PET.jelly.damagePerDay * Math.max(0, state.day - 1)) * mood;
           this.ctx.monsters.damage(b.id, dmg, owner, (b.x - rt.x) / len, (b.y - rt.y) / len);
           this.ctx.broadcast("petAct", { owner, x: Math.round(b.x), y: Math.round(b.y) });
           break;
@@ -126,7 +148,7 @@ export class PetSystem {
         }
         case "pet_shroom": {
           if (p.hp >= p.maxHp) break;
-          rt.regenFrac += PET.shroom.healPerSec * dt;
+          rt.regenFrac += PET.shroom.healPerSec * dt * mood;
           const whole = Math.floor(rt.regenFrac);
           if (whole > 0) {
             rt.regenFrac -= whole;
@@ -137,8 +159,9 @@ export class PetSystem {
         case "pet_yarn": {
           if (rt.timer < 400) break;
           rt.timer = 0;
-          this.ctx.monsters.forEachNear(rt.x, rt.y, PET.yarn.radius + 30, (id, m) => {
-            if (Math.hypot(m.x - rt!.x, m.y - rt!.y) <= PET.yarn.radius + m.radius) this.ctx.monsters.slow(id, PET.yarn.slowMul, PET.yarn.slowMs, now);
+          const yr = PET.yarn.radius * (mood > 1 ? 1.3 : 1);
+          this.ctx.monsters.forEachNear(rt.x, rt.y, yr + 30, (id, m) => {
+            if (Math.hypot(m.x - rt!.x, m.y - rt!.y) <= yr + m.radius) this.ctx.monsters.slow(id, PET.yarn.slowMul, PET.yarn.slowMs, now);
           });
           break;
         }

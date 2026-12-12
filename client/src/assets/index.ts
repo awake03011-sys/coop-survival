@@ -37,10 +37,17 @@ export function preloadAssets(scene: Phaser.Scene) {
   for (const r of REGIONS) scene.load.image(`adv_tree_${r.id}`, `assets/adventure/tree_${r.id}.png`);
   scene.load.spritesheet("adv_waystone", "assets/adventure/waystone.png", { frameWidth: 32, frameHeight: 64 });
   scene.load.spritesheet("adv_camp", "assets/adventure/monster_camp.png", { frameWidth: 96, frameHeight: 96 });
+  // 18단계: 상점 · 알파카 상인 · 별사탕 코인 · 물건 아이콘
+  scene.load.spritesheet("shop_building", "assets/shop/shop_building.png", { frameWidth: 64, frameHeight: 64 });
+  scene.load.spritesheet("merchant_walk", "assets/shop/merchant_walk.png", { frameWidth: 56, frameHeight: 56 });
+  scene.load.spritesheet("merchant_wave", "assets/shop/merchant_attack.png", { frameWidth: 56, frameHeight: 56 });
+  scene.load.spritesheet("merchant_hit", "assets/shop/merchant_hit.png", { frameWidth: 56, frameHeight: 56 });
+  scene.load.spritesheet("coin16", "assets/shop/coin16.png", { frameWidth: 16, frameHeight: 16 });
+  scene.load.spritesheet("shop_items", "assets/shop/items.png", { frameWidth: 24, frameHeight: 24 });
 }
 
 /** 17단계: 모험 모드 그림 키 (픽셀 그림이라 번지지 않게) */
-const ADV_KEYS = ["adv_ground", "adv_props", "adv_waystone", "adv_camp", ...REGIONS.map((r) => `adv_tree_${r.id}`)];
+const ADV_KEYS = ["adv_ground", "adv_props", "adv_waystone", "adv_camp", "shop_building", "merchant_walk", "merchant_wave", "merchant_hit", "coin16", "shop_items", ...REGIONS.map((r) => `adv_tree_${r.id}`)];
 
 /** Scene.create 에서 호출: 파일로 불러오지 않은 텍스처를 코드로 그린다 */
 export function createTextures(scene: Phaser.Scene) {
@@ -56,6 +63,16 @@ export function createTextures(scene: Phaser.Scene) {
   if (scene.textures.exists("adv_waystone") && !scene.anims.exists("adv_waystone_on")) {
     scene.anims.create({ key: "adv_waystone_on", frames: scene.anims.generateFrameNumbers("adv_waystone", { frames: [1, 2, 3] }), frameRate: 5, repeat: -1 });
   }
+
+  // 18단계: 상점 간판 · 알파카 상인 · 코인 회전
+  const anim = (key: string, tex: string, frames: number[], rate: number, repeat = -1) => {
+    if (scene.textures.exists(tex) && !scene.anims.exists(key)) scene.anims.create({ key, frames: scene.anims.generateFrameNumbers(tex, { frames }), frameRate: rate, repeat });
+  };
+  anim("shop_sign", "shop_building", [0, 1], 2);
+  anim("merchant_walk", "merchant_walk", [0, 1, 2, 3], 6);
+  anim("merchant_idle", "merchant_walk", [0], 1);
+  anim("merchant_wave", "merchant_wave", [0, 1, 2, 1], 7, 1);
+  anim("coin_spin", "coin16", [0, 1, 2, 3], 8);
 
   const g = scene.make.graphics({ x: 0, y: 0 }, false);
   for (const [key, tex] of Object.entries(SHAPE_TEXTURES)) {

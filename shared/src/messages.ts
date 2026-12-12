@@ -297,6 +297,8 @@ export interface CampConqueredEvent {
   by: string;
   reward: Record<string, number>;
   xp: number;
+  /** 18단계: 받은 별사탕 코인 */
+  coins?: number;
 }
 
 /** 17단계: 순간이동 돌이 켜짐 */
@@ -309,5 +311,32 @@ export interface StoneLitEvent {
 /** 17단계: 팀이 새 지역을 처음 발견 */
 export interface RegionFoundEvent {
   region: number;
+  by: string;
+}
+
+/** 18단계: 코인 줍기 */
+export interface CoinPickEvent {
+  id: string;
+  by: string;
+  v: number;
+  x: number;
+  y: number;
+}
+
+/** 18단계: 상점에서 사고팔기 성공 */
+export interface ShopDoneEvent {
+  kind: "buy" | "sell";
+  item?: string;
+  res?: string;
+  n: number;
+  coins: number;
+}
+
+/** 18단계: 농작물 수확 */
+export interface CropHarvestEvent {
+  x: number;
+  y: number;
+  crop: string;
+  n: number;
   by: string;
 }

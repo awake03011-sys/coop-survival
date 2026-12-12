@@ -145,6 +145,38 @@ const DRAW: Record<ResourceType, (c: Ctx) => void> = {
     gem(c, 36, 28, 0.85, "#5fd3f5", "#c8f4ff", "#2f9cc4");
   },
   crystal: (c) => gem(c, 32, 30, 1.45, "#6fe0ff", "#d4f8ff", "#2a96c8"),
+  carrot: (c) => {
+    c.fillStyle = "#4caf50";
+    for (const a of [-0.5, 0, 0.5]) {
+      c.save(); c.translate(40, 18); c.rotate(a); c.beginPath(); c.ellipse(0, -8, 4, 10, 0, 0, Math.PI * 2); c.fill(); c.restore();
+    }
+    const body = () => { c.beginPath(); c.moveTo(30, 18); c.quadraticCurveTo(52, 16, 48, 28); c.lineTo(14, 56); c.quadraticCurveTo(10, 56, 12, 50); c.closePath(); };
+    outline(c, body, 5);
+    c.fillStyle = "#f28a2e"; body(); c.fill();
+    c.strokeStyle = "#c9651a"; c.lineWidth = 2;
+    for (const [x, y] of [[30, 30], [24, 38], [19, 46]]) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + 6, y + 3); c.stroke(); }
+  },
+  berry: (c) => {
+    const body = () => { c.beginPath(); c.moveTo(12, 24); c.quadraticCurveTo(32, 10, 52, 24); c.quadraticCurveTo(50, 46, 32, 58); c.quadraticCurveTo(14, 46, 12, 24); c.closePath(); };
+    outline(c, body, 5);
+    c.fillStyle = "#e8394f"; body(); c.fill();
+    c.fillStyle = "#ffe48a";
+    for (const [x, y] of [[22, 28], [32, 26], [42, 28], [26, 38], [38, 38], [32, 48]]) { c.beginPath(); c.arc(x, y, 1.8, 0, Math.PI * 2); c.fill(); }
+    c.fillStyle = "#4caf50";
+    c.beginPath(); c.moveTo(18, 18); c.lineTo(32, 24); c.lineTo(46, 18); c.lineTo(38, 12); c.lineTo(32, 18); c.lineTo(26, 12); c.closePath(); c.fill();
+  },
+  sunflower: (c) => {
+    c.fillStyle = "#4caf50"; c.fillRect(30, 40, 4, 20);
+    outline(c, () => { c.beginPath(); c.arc(32, 28, 22, 0, Math.PI * 2); }, 5);
+    c.fillStyle = "#ffcf2e";
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      c.beginPath(); c.ellipse(32 + Math.cos(a) * 13, 28 + Math.sin(a) * 13, 8, 4.5, a, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = "#7a4a1e"; c.beginPath(); c.arc(32, 28, 9, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "#5a3412";
+    for (const [x, y] of [[29, 25], [35, 26], [31, 31], [36, 31]]) { c.beginPath(); c.arc(x, y, 1.5, 0, Math.PI * 2); c.fill(); }
+  },
 };
 
 const urls = new Map<ResourceType, string>();
