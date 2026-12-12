@@ -171,6 +171,7 @@ export class GameScene extends Phaser.Scene {
   private batArrow?: Phaser.GameObjects.Container;
   private dexCheckAt = 0;
   private lastGatherCount = 0;
+  private achvToastAt = 0;
   /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
   private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
   /** 자원 위치 색인 (넓은 맵에서 충돌 검사/건설 미리보기를 빠르게) */
@@ -565,8 +566,13 @@ export class GameScene extends Phaser.Scene {
     collection.onUnlock((id) => {
       const a = ACHIEVEMENTS[id as AchievementId];
       if (!a) return;
-      sfx.powerUp();
-      showToast(`🏆 업적 달성: ${a.icon} ${a.name} — ${HATS[a.hat].name}을(를) 받았어요! (👒에서 쓰기)`, 3500);
+      // 아침 자동 저장 알림 등과 겹치지 않게 조금 뒤에 (여러 개면 차례로)
+      const at = Math.max(this.time.now + 1800, this.achvToastAt);
+      this.achvToastAt = at + 3000;
+      this.time.delayedCall(at - this.time.now, () => {
+        sfx.powerUp();
+        showToast(`🏆 업적 달성: ${a.icon} ${a.name} — ${HATS[a.hat].name}을(를) 받았어요! (👒에서 쓰기)`, 2800);
+      });
     });
     collection.check();
 
