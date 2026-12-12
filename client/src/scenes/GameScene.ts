@@ -54,6 +54,13 @@ import {
   buildingTiles,
   FREE_PREFIX,
   POTION,
+  moodHearts,
+  PET_SPECIES,
+  PET_STAGES,
+  PET_YARD,
+  petDisplayName,
+  petStage,
+  type PetKind,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -101,6 +108,7 @@ import { AdventureView } from "../adventure/AdventureView";
 import { ShopView } from "../adventure/ShopView";
 import { closeShop, isShopOpen, openShop } from "../ui/shopPanel";
 import { closeBag, isBagOpen, listenBag, openBag, useBagSlot, useItemNow } from "../ui/bagPanel";
+import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
@@ -124,7 +132,7 @@ import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicke
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z"
+  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -402,6 +410,45 @@ export class GameScene extends Phaser.Scene {
     openShop(this.room);
   }
 
+  /** 19단계: 펫 창 (P · 내 펫 누르기 · 펫 배지) */
+  private togglePetPanel() {
+    if (isPetPanelOpen()) return closePetPanel();
+    openPetPanel(this.room, { nearHouse: () => this.nearPetHouse() });
+  }
+
+  /** 19단계 펫 마당: 쉬는 펫이 노는 곳 (펫 집 가운데, 없으면 마을 가운데) */
+  yardHome(): { x: number; y: number } | undefined {
+    const s = this.room.state;
+    let home: { x: number; y: number } | undefined;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    s.buildings?.forEach((b: any) => {
+      if (!home && b.kind === "pet_house" && b.progress >= 100) home = { x: (b.tx + 1) * TILE_SIZE, y: (b.ty + 1) * TILE_SIZE + 40 };
+    });
+    if (!home && s.villageX) home = { x: s.villageX + 80, y: s.villageY + 60 };
+    return home;
+  }
+
+  /** 펫 집 가까이인지 (데리고 다닐 펫 바꾸기) */
+  nearPetHouse(): boolean {
+    if (!this.prediction) return false;
+    const me = this.prediction.position;
+    let near = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.buildings?.forEach((b: any) => {
+      if (b.kind === "pet_house" && b.progress >= 100 && Math.hypot((b.tx + 1) * TILE_SIZE - me.x, (b.ty + 1) * TILE_SIZE - me.y) <= PET_YARD.useRange) near = true;
+    });
+    return near;
+  }
+
+  /** 쉬는 펫들이 놀 곳을 다시 (펫 집이 생기거나 없어짐) */
+  private refreshYard() {
+    const home = this.yardHome();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.pets?.forEach((p: any, key: string) => {
+      if (p.resting) this.pets.get(key)?.setResting(home);
+    });
+  }
+
   /** 18단계: 가방 (I / 🎒) */
   private toggleBag() {
     if (!this.adv) return;
@@ -578,7 +625,7 @@ export class GameScene extends Phaser.Scene {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
           space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
-          v: K.V, i: K.I, z: K.Z,
+          v: K.V, i: K.I, z: K.Z, p: K.P,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -620,10 +667,14 @@ export class GameScene extends Phaser.Scene {
       k.v.on("down", () => this.tryOpenShop());
       k.i.on("down", () => this.toggleBag());
       k.z.on("down", () => this.adv && useItemNow(this.room, "potion_heal"));
+      // 19단계: P 펫 창
+      k.p.on("down", () => this.togglePetPanel());
     }
     // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
     window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
     document.getElementById("btn-pause")?.addEventListener("click", () => this.togglePause());
+    // 19단계: 펫 배지를 누르면 펫 창 (폰에서도)
+    document.getElementById("pet-badge")?.addEventListener("click", () => this.togglePetPanel());
     document.getElementById("pause-resume")?.addEventListener("click", () => this.room.send("pause", { on: false }));
     document.getElementById("btn-upgrade")?.addEventListener("click", () => this.tryUpgrade());
     document.getElementById("btn-demolish")?.addEventListener("click", () => {
@@ -694,6 +745,7 @@ export class GameScene extends Phaser.Scene {
         //       내 건물을 탭하면 철거 준비, 한 번 더 탭하면 철거
         this.mouseActive = false;
         if (this.buildMode && p.x > this.scale.width / 2) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
+        else if (!this.buildMode && p.x > this.scale.width / 2 && this.myPetAt(p.worldX, p.worldY)) this.togglePetPanel();
         return;
       }
       this.mouseActive = true;
@@ -705,11 +757,19 @@ export class GameScene extends Phaser.Scene {
       if (this.buildMode) {
         this.mouseTile = this.worldToTile(p.worldX, p.worldY);
         this.tryPlace();
+      } else if (this.myPetAt(p.worldX, p.worldY)) {
+        // 19단계: 내 펫을 누르면 펫 창 (이름 짓기 · 쓰다듬기)
+        this.togglePetPanel();
       } else {
         this.tryAttack(this.aimAtPointer(p));
       }
     });
     this.input.on("gameout", () => (this.mouseActive = false));
+  }
+
+  /** 이 자리에 내 펫(데리고 다니는 펫)이 있는지 */
+  private myPetAt(x: number, y: number) {
+    return !!this.pets.get(this.room.sessionId)?.hitTest(x, y);
   }
 
   private aimAtPointer(p: Phaser.Input.Pointer): Vec2 | undefined {
@@ -936,22 +996,32 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 15단계: 펫
-    $(state).pets.onAdd((pet: any, owner: string) => {
-      const view = new PetView(this, pet.kind, pet.x, pet.y);
-      this.pets.set(owner, view);
-      $(pet).onChange(() => view.pushSnapshot(pet.x, pet.y));
-      if (owner === this.room.sessionId) this.updatePetBadge(pet.kind);
+    // 19단계: 키 = 데리고 다니는 펫은 주인 id, 펫 마당에서 쉬는 펫은 "<주인>#<번호>" (resting)
+    $(state).pets.onAdd((pet: any, key: string) => {
+      const view = new PetView(this, pet.kind, pet.x, pet.y, pet.lv || 1);
+      this.pets.set(key, view);
+      const mine = key === this.room.sessionId;
+      const refresh = () => {
+        view.setLook(pet.kind, pet.lv || 1);
+        view.setName(isPetKind(pet.kind) ? petDisplayName(pet.kind, pet.lv || 1, pet.name) : "");
+        view.setResting(pet.resting ? this.yardHome() : undefined);
+        if (mine) this.updatePetBadge(pet.kind);
+      };
+      refresh();
+      $(pet).onChange(() => {
+        view.pushSnapshot(pet.x, pet.y);
+        refresh();
+      });
       // 18단계: 펫 쿠키(신남) · 말랑 젤리(경험치)
       $(pet).listen("happy", (on: boolean) => {
         view.setHappy(on);
-        if (owner === this.room.sessionId) this.updatePetBadge(pet.kind);
+        if (mine) this.updatePetBadge(pet.kind);
       });
-      $(pet).listen("xp", () => owner === this.room.sessionId && this.updatePetBadge(pet.kind));
     });
-    $(state).pets.onRemove((_pet: any, owner: string) => {
-      this.pets.get(owner)?.destroy();
-      this.pets.delete(owner);
-      if (owner === this.room.sessionId) this.updatePetBadge("");
+    $(state).pets.onRemove((_pet: any, key: string) => {
+      this.pets.get(key)?.destroy();
+      this.pets.delete(key);
+      if (key === this.room.sessionId) this.updatePetBadge("");
     });
 
     $(state).monsters.onRemove((_m: any, id: string) => {
@@ -1012,6 +1082,22 @@ export class GameScene extends Phaser.Scene {
   private listenToMessages() {
     // ── 15단계: 펫 · 길들이기 · 이모티콘 ──
     this.room.onMessage("petAct", (e: { owner: string; x?: number; y?: number }) => this.pets.get(e.owner)?.act(e.x, e.y));
+    // 19단계: 펫이 자람 (단계가 바뀌면 반짝이 축하) · 쓰다듬기
+    this.room.onMessage("petGrow", (e: { key: string; owner: string; lv: number; stage: string; grew: boolean }) => {
+      const view = this.pets.get(e.key);
+      const pet = this.room.state.pets.get(e.key);
+      if (view && pet) view.setLook(pet.kind, e.lv);
+      if (!e.grew) return;
+      view?.celebrate();
+      if (e.owner !== this.room.sessionId || !pet || !isPetKind(pet.kind)) return;
+      sfx.powerUp();
+      const st = PET_STAGES.find((d) => d.id === e.stage);
+      showCelebrate(`🎉 ${pet.name || PET_SPECIES[pet.kind as PetKind]}이(가) ${st?.name ?? ""}(으)로 자랐어요!`, `Lv${e.lv} · 능력 세기 ×${st?.power ?? 1}`);
+    });
+    this.room.onMessage("petPat", (e: { owner: string }) => {
+      this.pets.get(e.owner)?.patted();
+      if (e.owner === this.room.sessionId) sfx.ding();
+    });
     this.room.onMessage("tame", (e: TameEvent) => {
       const mine = e.by === this.room.sessionId;
       if (e.ok) {
@@ -1918,6 +2004,7 @@ export class GameScene extends Phaser.Scene {
     // 18단계: 상점 · 가방 창
     if (isShopOpen()) return closeShop();
     if (isBagOpen()) return closeBag();
+    if (isPetPanelOpen()) return closePetPanel();
     // 15단계: 이모티콘 창 / 도감 창 먼저 닫기
     if (isEmotePickerOpen()) return closeEmotePicker();
     const col = document.getElementById("collection-modal")!;
@@ -1979,8 +2066,12 @@ export class GameScene extends Phaser.Scene {
     const el = document.getElementById("pet-badge")!;
     el.hidden = !isPetKind(kind);
     const pet = this.room.state.pets?.get(this.room.sessionId);
-    const extra = (pet?.happy ? " · 🍪 신났어요! (능력 UP)" : "") + (pet?.xp ? ` · 🍮 경험치 ${pet.xp}` : "");
-    if (isPetKind(kind)) el.textContent = `${PETS[kind].icon} ${PETS[kind].name} · ${PETS[kind].ability}${extra}`;
+    const extra = pet?.happy ? " · 🍪 신났어요! (능력 UP)" : "";
+    if (isPetKind(kind) && pet) {
+      const lv = pet.lv || 1;
+      const hearts = moodHearts(pet.mood);
+      el.textContent = `${PETS[kind].icon} ${petDisplayName(kind, lv, pet.name)} Lv${lv} ${"❤️".repeat(hearts)}${"🤍".repeat(5 - hearts)} · ${PETS[kind].ability}${extra}`;
+    }
   }
 
   /** 아기 박쥐: 밤에 가장 가까운 몬스터 방향 화살표 (내 펫일 때만) */
@@ -1990,7 +2081,7 @@ export class GameScene extends Phaser.Scene {
     const me = this.localView?.container;
     let target: { x: number; y: number } | undefined;
     if (mine?.kind === "pet_bat" && s.phase === "night" && me && !this.localPlayer?.dead) {
-      let bd = PET.bat.range;
+      let bd = PET.bat.range * petStage(mine.lv || 1).power; // 19단계: 자랄수록 멀리
       this.monsters.forEach((m) => {
         const c = { x: m.x, y: m.y };
         const d = Math.hypot(c.x - me.x, c.y - me.y);

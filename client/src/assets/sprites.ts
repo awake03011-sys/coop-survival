@@ -58,7 +58,13 @@ for (const kind of Object.keys(MONSTERS)) {
 
 /** 15단계: 펫 6종 (56x56 칸, 플레이어보다 작게 그려져 있음 → 같은 배율) */
 export const PET_ART = ["pet_jelly", "pet_squirrel", "pet_bat", "pet_shroom", "pet_cloud", "pet_yarn"] as const;
-export const petSprite = (kind: string): SpriteSpec => make((PET_ART as readonly string[]).includes(kind) ? kind : "pet_jelly", 56, PLAYER_SCALE);
+/** 19단계: 단계별 그림 (아기는 원래 그림, 어린이·어른은 <펫>_child / <펫>_adult) */
+export const PET_GROWN_STAGES = ["child", "adult"] as const;
+export const petSprite = (kind: string, stage = "baby", scale = 1): SpriteSpec => {
+  const k = (PET_ART as readonly string[]).includes(kind) ? kind : "pet_jelly";
+  const base = stage === "child" || stage === "adult" ? `${k}_${stage}` : k;
+  return make(base, 56, PLAYER_SCALE * scale);
+};
 
 /** 15단계: 모자(32x24) · 이모티콘(24x24) · 꾸미기 건물(48x48 2칸) */
 export const HAT_ART = ["hat_flower", "hat_party", "hat_crown", "hat_ribbon", "hat_witch", "hat_chef", "hat_sunglasses", "hat_bear_ears"] as const;
@@ -93,6 +99,7 @@ export function hatOffset(cls: string | undefined, hat: string, facingRight: boo
 /** 불러올 그림 (이름, 폴더, 칸 크기) */
 const ART: { base: string; dir: string; frame: number }[] = [
   ...PET_ART.map((b) => ({ base: b, dir: "pets", frame: 56 })),
+  ...PET_ART.flatMap((b) => PET_GROWN_STAGES.map((st) => ({ base: `${b}_${st}`, dir: "pets", frame: 56 }))),
   ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: 56 })),
   ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
   ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),

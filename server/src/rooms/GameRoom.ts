@@ -93,6 +93,8 @@ import {
   SELL_PRICES,
   POTION,
   PET_TREAT,
+  PET_YARD,
+  cleanPetName,
   CROPS,
   CROP_IDS,
   cropOfSeed,
@@ -359,6 +361,12 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("eat", act((client) => this.handleEat(client)));
     this.onMessage("giveMeal", act((client, msg) => this.handleGiveMeal(client, msg)));
     this.onMessage("tame", act((client, msg) => this.handleTame(client, msg)));
+    // 19단계: 펫 쓰다듬기 · 이름 짓기
+    this.onMessage("petPat", act((client) => {
+      const err = this.pets.pat(client.sessionId);
+      if (err) client.send("buildError", { reason: err });
+    }));
+    this.onMessage("petName", act((client, msg) => this.handlePetName(client, msg)));
     this.onMessage("setHat", (client, msg: unknown) => {
       const p = this.state.players.get(client.sessionId);
       const hat = (msg as { hat?: unknown } | null)?.hat;
@@ -798,6 +806,8 @@ export class GameRoom extends Room<GameState> {
     // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게)
     const krt = p && this.runtime.get(by);
     if (p && krt && !isBossKind(kind)) this.addXp(by, killXp(kind, elite));
+    // 19단계: 펫과 같이 싸움 → 펫 경험치
+    if (p) this.pets.onOwnerKill(by, x, y, isBossKind(kind) ? "boss" : elite ? "elite" : "normal");
     // 환생 "현상금": 확률로 기본 자원
     const brt = p && this.runtime.get(by);
     if (brt && brt.levels.bounty > 0 && Math.random() < brt.levels.bounty * SPECIAL.bounty.chancePerLv) {
@@ -1575,6 +1585,15 @@ export class GameRoom extends Room<GameState> {
     this.floatAt(m.x, m.y - 30, `💕 ${PETS[target.kind].name} 길들이기 성공!`, "#ffb3d9");
   }
 
+  /** 19단계: 펫 이름 짓기 (데리고 다니는 펫, 또는 key 로 쉬는 내 펫) — 빈 이름이면 기본 이름 */
+  private handlePetName(client: Client, msg: unknown) {
+    const m = msg as { name?: unknown; key?: unknown } | null;
+    const key = typeof m?.key === "string" && m.key ? m.key : client.sessionId;
+    const pet = this.state.pets.get(key);
+    if (!pet || pet.owner !== client.sessionId) return client.send("buildError", { reason: "내 펫만 이름을 지을 수 있어요" });
+    pet.name = cleanPetName(m?.name);
+  }
+
   private handleGiveMeal(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
@@ -1763,7 +1782,18 @@ export class GameRoom extends Room<GameState> {
       const kind = (msg as { kind?: unknown }).kind;
       const p = this.state.players.get(client.sessionId);
       this.pets.remove(client.sessionId);
-      if (p && isPetKind(kind)) this.pets.add(client.sessionId, kind, p.x - PET.followDist, p.y);
+      if (p && isPetKind(kind)) this.pets.add(client.sessionId, kind, p.x - PET.followDist, p.y, Number((msg as { xp?: unknown }).xp) || 0);
+    } else if (action === "petXp") {
+      // { action: "petXp", n: 50 } — 데리고 다니는 펫 경험치 (19단계)
+      this.pets.gainXp(client.sessionId, Math.max(0, Number((msg as { n?: unknown }).n) || 0));
+    } else if (action === "petMoodTick") {
+      // { action: "petMoodTick", sec: 600 } — 펫 기분이 sec 초 흐른 것처럼 (19단계)
+      this.pets.advanceMood(Math.max(0, Math.min(36000, Number((msg as { sec?: unknown }).sec) || 0)) * 1000);
+    } else if (action === "petMood") {
+      // { action: "petMood", n: 30, key? } — 펫 기분 정하기 (19단계)
+      const m = msg as { n?: unknown; key?: unknown };
+      const pet = this.state.pets.get(typeof m.key === "string" ? m.key : client.sessionId);
+      if (pet) pet.mood = Math.max(0, Math.min(100, Number(m.n) || 0));
     } else if (action === "meal") {
       // { action: "meal", n: 5 } — 회복식 (15단계 길들이기 테스트)
       this.state.meal = Math.max(0, Math.min(999, Number((msg as { n?: unknown }).n) || 5));
@@ -2382,7 +2412,7 @@ export class GameRoom extends Room<GameState> {
       case "pet_jelly": {
         const pet = this.state.pets.get(sid);
         if (!pet) return "펫이 없어요 (몬스터를 길들여 보세요)";
-        pet.xp = Math.min(65535, pet.xp + PET_TREAT.jellyXp);
+        this.pets.gainXp(sid, PET_TREAT.jellyXp);
         this.floatAt(pet.x, pet.y - 24, `🍮 펫 경험치 +${PET_TREAT.jellyXp}`, "#a8e8ff");
         return null;
       }
@@ -2730,6 +2760,9 @@ export class GameRoom extends Room<GameState> {
       xp: p.xp,
       pet: this.pets.kindOf(sessionId),
       petXp: this.state.pets.get(sessionId)?.xp || undefined,
+      petName: this.state.pets.get(sessionId)?.name || undefined,
+      petMood: this.state.pets.get(sessionId)?.mood,
+      yard: this.pets.restingKeys(sessionId).map((k) => this.pets.data(k)!).filter(Boolean),
       bag: p.bag.size > 0 ? Object.fromEntries(p.bag.entries()) : undefined,
     };
   }
@@ -2908,7 +2941,15 @@ export class GameRoom extends Room<GameState> {
     this.unstick(p);
     this.offerPerks(p, Math.max(0, saved.perkPending | 0));
     // 15단계: 펫 되살리기
-    if (isPetKind(saved.pet) && !this.state.gameOver) this.pets.add(sessionId, saved.pet, p.x - PET.followDist, p.y, saved.petXp ?? 0);
+    if (isPetKind(saved.pet) && !this.state.gameOver) {
+      this.pets.add(sessionId, saved.pet, p.x - PET.followDist, p.y, saved.petXp ?? 0, { name: cleanPetName(saved.petName), mood: saved.petMood });
+    }
+    // 19단계: 펫 마당에서 쉬는 펫들
+    if (Array.isArray(saved.yard) && !this.state.gameOver) {
+      for (const y of saved.yard.slice(0, PET_YARD.maxPets)) {
+        if (y && isPetKind(y.kind)) this.pets.addResting(sessionId, { kind: y.kind, xp: y.xp, name: cleanPetName(y.name), mood: y.mood });
+      }
+    }
     // 18단계: 가방
     p.bag.clear();
     if (saved.bag && typeof saved.bag === "object") {

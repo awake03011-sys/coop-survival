@@ -73,6 +73,10 @@ export interface SavedPlayer {
   /** 18단계: 펫 경험치 (말랑 젤리) · 개인 가방 */
   petXp?: number;
   bag?: Record<string, number>;
+  /** 19단계: 펫 이름 · 기분 / 펫 마당에서 쉬는 펫들 (모험 모드) */
+  petName?: string;
+  petMood?: number;
+  yard?: { kind: string; xp?: number; name?: string; mood?: number }[];
 }
 
 export interface SaveData {
