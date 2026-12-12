@@ -1,0 +1,409 @@
+{
+ "zombie": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    14,
+    25
+   ],
+   [
+    8,
+    26
+   ]
+  ]
+ },
+ "wolf": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    11,
+    22
+   ],
+   [
+    12,
+    22
+   ]
+  ]
+ },
+ "skeleton": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    28,
+    14
+   ],
+   [
+    35,
+    14
+   ]
+  ]
+ },
+ "troll": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    14,
+    21
+   ],
+   [
+    15,
+    21
+   ],
+   [
+    20,
+    21
+   ],
+   [
+    21,
+    21
+   ]
+  ]
+ },
+ "bomb_bat": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    28,
+    19
+   ],
+   [
+    36,
+    19
+   ]
+  ]
+ },
+ "mole": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": []
+ },
+ "spider": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    21,
+    26
+   ],
+   [
+    18,
+    27
+   ],
+   [
+    24,
+    27
+   ],
+   [
+    15,
+    29
+   ],
+   [
+    22,
+    30
+   ],
+   [
+    17,
+    31
+   ]
+  ]
+ },
+ "shield": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    31,
+    12
+   ],
+   [
+    37,
+    12
+   ]
+  ]
+ },
+ "shaman": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": []
+ },
+ "slime": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    37,
+    30
+   ],
+   [
+    25,
+    31
+   ]
+  ]
+ },
+ "giant_bat": {
+  "group": "monsters",
+  "frame": 64,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    27,
+    13
+   ],
+   [
+    28,
+    13
+   ],
+   [
+    35,
+    13
+   ],
+   [
+    36,
+    13
+   ]
+  ]
+ },
+ "golem": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    33,
+    38
+   ],
+   [
+    34,
+    38
+   ],
+   [
+    35,
+    38
+   ],
+   [
+    36,
+    38
+   ],
+   [
+    45,
+    38
+   ],
+   [
+    46,
+    38
+   ],
+   [
+    47,
+    38
+   ],
+   [
+    48,
+    38
+   ]
+  ]
+ },
+ "lich": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": []
+ },
+ "fire_guardian": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": []
+ },
+ "frost_guardian": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": []
+ },
+ "venom_guardian": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    43,
+    10
+   ],
+   [
+    44,
+    10
+   ],
+   [
+    49,
+    10
+   ],
+   [
+    50,
+    10
+   ],
+   [
+    43,
+    11
+   ],
+   [
+    44,
+    11
+   ],
+   [
+    49,
+    11
+   ],
+   [
+    50,
+    11
+   ]
+  ]
+ },
+ "shadow_guardian": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    52,
+    17
+   ],
+   [
+    53,
+    17
+   ],
+   [
+    54,
+    17
+   ],
+   [
+    55,
+    17
+   ],
+   [
+    72,
+    17
+   ],
+   [
+    73,
+    17
+   ],
+   [
+    74,
+    17
+   ],
+   [
+    75,
+    17
+   ]
+  ]
+ },
+ "overlord": {
+  "group": "bosses",
+  "frame": 128,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "eyes": [
+   [
+    65,
+    17
+   ],
+   [
+    66,
+    17
+   ],
+   [
+    67,
+    17
+   ],
+   [
+    68,
+    17
+   ],
+   [
+    65,
+    18
+   ],
+   [
+    66,
+    18
+   ],
+   [
+    67,
+    18
+   ],
+   [
+    68,
+    18
+   ]
+  ]
+ }
+}
