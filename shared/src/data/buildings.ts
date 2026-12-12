@@ -55,7 +55,10 @@ export type BuildingKind =
   // 15단계: 꾸미기 (기능 없이 예쁘기만)
   | "deco_flowerbed" | "deco_fountain" | "deco_flag" | "deco_lanterns"
   // 18단계: 모험 모드 상점 (2x2)
-  | "shop";
+  | "shop"
+  // 19단계: 꾸미기 8종 추가 · 펫 마당 (펫 집 · 울타리 · 밥그릇 · 물그릇)
+  | "deco_bench" | "deco_swing" | "deco_picnic" | "deco_mailbox" | "deco_lamp" | "deco_flower_arch" | "deco_duck_pond" | "deco_rainbow"
+  | "pet_house" | "fence_h" | "fence_v" | "fence_gate" | "bowl_food" | "bowl_water";
 
 export interface BuildingDef {
   name: string;
@@ -114,6 +117,8 @@ export interface BuildingDef {
   adventureOnly?: boolean;
   /** 18단계: 한 세계에 하나만 */
   unique?: boolean;
+  /** 19단계: 다시 짓지 않고 옮기기 · 돌리기 가능 (꾸미기 · 펫 마당) */
+  movable?: boolean;
 }
 
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
@@ -257,6 +262,64 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     name: "등불 줄", icon: "🏮", category: "decor", description: "기능 없음 · 반짝이는 등불 장식 (지나갈 수 있음)",
     cost: { wood: 3 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
   },
+  // 19단계: 꾸미기 8종 (그네는 앉으면 흔들림 · 오리 연못 · 우체통은 하루 한 번 편지 · 가로등은 밤에 빛)
+  deco_bench: {
+    name: "쿠션 벤치", icon: "💺", category: "decor", description: "분홍 쿠션 벤치 (지나갈 수 있음)",
+    cost: { wood: 6 }, maxHp: 60, buildTime: 1, passable: { player: true, monster: true },
+  },
+  deco_swing: {
+    name: "그네", icon: "🎠", category: "decor", description: "올라서면 흔들흔들 (지나갈 수 있음)",
+    cost: { wood: 10 }, maxHp: 60, buildTime: 1.5, passable: { player: true, monster: true },
+  },
+  deco_picnic: {
+    name: "피크닉 돗자리", icon: "🧺", category: "decor", description: "맛있는 소풍 돗자리 (지나갈 수 있음)",
+    cost: { wood: 4, food: 4 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+  },
+  deco_mailbox: {
+    name: "우체통", icon: "📮", category: "decor", description: "하루에 한 번 편지(작은 선물)가 와요",
+    cost: { wood: 6, stone: 2 }, maxHp: 80, buildTime: 1.5, unique: true,
+  },
+  deco_lamp: {
+    name: "가로등", icon: "🏮", category: "decor", description: "밤에 은은하게 빛나요",
+    cost: { stone: 6, wood: 2 }, maxHp: 80, buildTime: 1.5, light: 200,
+  },
+  deco_flower_arch: {
+    name: "꽃 아치", icon: "💐", category: "decor", description: "알록달록 꽃 아치 (지나갈 수 있음)",
+    cost: { wood: 8, food: 2 }, maxHp: 60, buildTime: 1.5, passable: { player: true, monster: true },
+  },
+  deco_duck_pond: {
+    name: "오리 연못", icon: "🐤", category: "decor", description: "아기 오리가 헤엄쳐요",
+    cost: { stone: 10 }, maxHp: 100, buildTime: 2,
+  },
+  deco_rainbow: {
+    name: "무지개 구름", icon: "🌈", category: "decor", description: "반짝이는 무지개 (지나갈 수 있음)",
+    cost: { wood: 10, stone: 10 }, maxHp: 80, buildTime: 2, passable: { player: true, monster: true },
+  },
+  // 19단계 펫 마당 (모험 모드): 펫 집이 있으면 펫을 여러 마리 키우고, 쉬는 펫이 집 근처에서 놂
+  pet_house: {
+    name: "펫 집", icon: "🏠", category: "decor", description: "펫 마당 · 펫을 여러 마리 키워요 (데리고 다닐 펫 바꾸기)",
+    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 3, size: 2, adventureOnly: true, unique: true,
+  },
+  fence_h: {
+    name: "울타리 (가로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 세로",
+    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5, adventureOnly: true,
+  },
+  fence_v: {
+    name: "울타리 (세로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 가로",
+    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5, adventureOnly: true,
+  },
+  fence_gate: {
+    name: "울타리 문", icon: "🚪", category: "decor", description: "사람만 지나가는 울타리 문",
+    cost: { wood: 4 }, maxHp: 100, buildTime: 1, adventureOnly: true, passable: { player: true },
+  },
+  bowl_food: {
+    name: "밥그릇", icon: "🥣", category: "decor", description: "펫 쿠키를 넣으면 쉬는 펫 기분·경험치 UP",
+    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 0.5, adventureOnly: true, passable: { player: true, monster: true },
+  },
+  bowl_water: {
+    name: "물그릇", icon: "💧", category: "decor", description: "근처 펫 기분이 천천히 내려가요",
+    cost: { stone: 3 }, maxHp: 40, buildTime: 0.5, adventureOnly: true, passable: { player: true, monster: true },
+  },
   campfire: {
     name: "모닥불", icon: "🔥", category: "survival", description: "넓게 밝힘",
     cost: { wood: 10 }, maxHp: 60, buildTime: 1, light: 420,
@@ -393,6 +456,20 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   deco_fountain: "꾸미기용 분수예요. 기능은 없어요.",
   deco_flag: "꾸미기용 깃발이에요. 기능은 없고 지나갈 수 있어요. (공격력이 오르는 건 '버프 깃발')",
   deco_lanterns: "꾸미기용 등불 줄이에요. 기능은 없고 지나갈 수 있어요.",
+  deco_bench: "분홍 쿠션 벤치예요. 지나갈 수 있어요. 마을 예쁨 점수 +2.",
+  deco_swing: "그네예요. 위에 올라서면 흔들흔들 흔들려요. 예쁨 +3.",
+  deco_picnic: "소풍 돗자리예요. 지나갈 수 있어요. 예쁨 +3.",
+  deco_mailbox: "하루에 한 번(아침) 편지가 와요. 가까이 가면 작은 선물(코인·펫 간식·물약, 생존 모드는 식량)을 받아요. 하나만 지을 수 있어요. 예쁨 +2.",
+  deco_lamp: "밤에 주변을 은은하게 밝혀요. 예쁨 +2.",
+  deco_flower_arch: "알록달록 꽃 아치예요. 지나갈 수 있어요. 예쁨 +4.",
+  deco_duck_pond: "아기 오리가 헤엄치는 연못이에요. 예쁨 +5.",
+  deco_rainbow: "반짝이는 무지개 구름이에요. 예쁨 +6.",
+  pet_house: "모험 모드 전용 2x2 건물이에요. 지으면 펫을 여러 마리(최대 6) 길들일 수 있고, 데리고 다니지 않는 펫은 집 근처에서 놀아요. 집 가까이에서 펫 창(P)을 열어 데리고 다닐 펫을 바꿔요.",
+  fence_h: "펫 마당을 두르는 울타리예요. 사람·몬스터 모두 막아요. 건설 모드에서 가리키고 돌리면 세로가 돼요.",
+  fence_v: "펫 마당을 두르는 세로 울타리예요. 돌리면 가로가 돼요.",
+  fence_gate: "울타리 문이에요. 사람만 지나갈 수 있어요.",
+  bowl_food: "펫 쿠키를 넣어 두면(눌러서 넣기) 5분 동안 근처에서 쉬는 펫들 기분이 오르고 천천히 경험치를 얻어요.",
+  bowl_water: "근처에 있는 펫들의 기분이 절반 속도로 내려가요.",
   campfire: "밤에 주변을 넓게 밝혀요. 어두우면 몬스터가 잘 안 보이니 기지 곳곳에 두세요.",
   bed: "쓰러진 동료가 아침에 이 침대에서 부활해요. 침대가 없으면 기본 위치에서 살아나요.",
   healer: "주변에 있는 플레이어의 체력을 초당 4씩 회복해요.",

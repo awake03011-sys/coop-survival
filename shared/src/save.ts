@@ -47,6 +47,10 @@ export interface SavedBuilding {
   /** 18단계 농장: 심은 농작물 · 자란 시간 (ms) */
   crop?: string;
   grow?: number;
+  /** 19단계: 꾸미기 돌림 · 우체통 편지 · 밥그릇 남은 초 */
+  rot?: number;
+  letter?: boolean;
+  fill?: number;
 }
 
 export interface SavedPlayer {
@@ -73,6 +77,10 @@ export interface SavedPlayer {
   /** 18단계: 펫 경험치 (말랑 젤리) · 개인 가방 */
   petXp?: number;
   bag?: Record<string, number>;
+  /** 19단계: 펫 이름 · 기분 / 펫 마당에서 쉬는 펫들 (모험 모드) */
+  petName?: string;
+  petMood?: number;
+  yard?: { kind: string; xp?: number; name?: string; mood?: number }[];
 }
 
 export interface SaveData {

@@ -79,6 +79,10 @@ export class Building extends Schema {
   /** 18단계 농장: 심은 농작물 ("" = 없음) / 자란 정도 0~100 (100 = 수확 가능) */
   @type("string") crop = "";
   @type("uint8") grow = 0;
+  /** 19단계 꾸미기: 좌우 돌림 (0 / 1) · 우체통 편지 도착 · 밥그릇 남은 시간(초) */
+  @type("uint8") rot = 0;
+  @type("boolean") letter = false;
+  @type("uint16") fill = 0;
 }
 
 /** 18단계: 땅에 떨어진 별사탕 코인 */
@@ -132,6 +136,12 @@ export class Pet extends Schema {
   /** 18단계: 펫 쿠키로 기분 좋음 (능력 세짐) / 말랑 젤리로 모은 펫 경험치 */
   @type("boolean") happy = false;
   @type("uint16") xp = 0;
+  /** 19단계: 펫 레벨(경험치로 정해짐) · 지은 이름 · 기분 (0~100, 하트 = 20) */
+  @type("uint8") lv = 1;
+  @type("string") name = "";
+  @type("uint8") mood = 70;
+  /** 19단계 펫 마당: 쉬는 펫이면 true (주인을 따라다니지 않고 펫 집 근처에서 놂) */
+  @type("boolean") resting = false;
 }
 
 export class GameState extends Schema {
@@ -214,4 +224,6 @@ export class GameState extends Schema {
   @type("uint32") coins = 0;
   @type({ map: CoinDrop }) drops = new MapSchema<CoinDrop>();
   @type("string") deals = "";
+  /** 19단계: 마을 예쁨 점수 (꾸미기 건물) */
+  @type("uint16") beauty = 0;
 }
