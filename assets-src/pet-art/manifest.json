@@ -1,0 +1,148 @@
+{
+ "pets": {
+  "pet_jelly_baby": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_jelly_child": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_jelly_adult": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_squirrel_baby": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_squirrel_child": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_squirrel_adult": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_bat_baby": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_bat_child": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_bat_adult": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_shroom_baby": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_shroom_child": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_shroom_adult": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_cloud_baby": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_cloud_child": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_cloud_adult": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_yarn_baby": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_yarn_child": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "pet_yarn_adult": {
+   "frame": 56,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  }
+ },
+ "yard": {
+  "pet_house": "48x48 펫 집",
+  "fence_h": "32x32 울타리 (가로)",
+  "fence_v": "32x32 울타리 (세로)",
+  "fence_gate": "32x32 울타리 (문)",
+  "bowl_food": "16x16 밥그릇",
+  "bowl_water": "16x16 물그릇"
+ },
+ "decor": {
+  "deco_bench": "분홍 쿠션 벤치",
+  "deco_swing": "그네",
+  "deco_picnic": "피크닉 돗자리",
+  "deco_mailbox": "우체통",
+  "deco_lamp": "가로등",
+  "deco_flower_arch": "꽃 아치",
+  "deco_duck_pond": "오리 연못",
+  "deco_rainbow": "무지개 구름"
+ }
+}
