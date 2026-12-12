@@ -19,6 +19,7 @@ export class VirtualJoystick {
   private pointerId: number | null = null;
   private origin = new Phaser.Math.Vector2();
   private readonly showWhenIdle: boolean;
+  private readonly cleanups: (() => void)[] = [];
 
   constructor(private scene: Phaser.Scene) {
     this.showWhenIdle = window.matchMedia("(pointer: coarse)").matches;
@@ -41,7 +42,42 @@ export class VirtualJoystick {
     scene.input.on("pointerupoutside", this.onUp, this);
     scene.scale.on("resize", this.onResize, this);
 
+    // ── 멈춤 방지 ──
+    // 브라우저가 터치를 취소(touchcancel: 알림·제스처·앱 전환 등)하면 Phaser 는 pointerup 을 알려 주지 않아서
+    // 조이스틱이 "아직 누르는 중"으로 남아 새 터치를 계속 무시했다. 아래 안전장치로 항상 풀어 준다.
+    scene.input.on("gameout", this.release, this);
+    scene.events.on("update", this.watchdog, this);
+    const onWindowTouchEnd = (e: TouchEvent) => {
+      // 화면에 남은 손가락이 없으면 (취소 포함) 무조건 초기화
+      if (e.touches.length === 0) this.release();
+    };
+    const add = <K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void) => {
+      window.addEventListener(type, fn as EventListener, true);
+      this.cleanups.push(() => window.removeEventListener(type, fn as EventListener, true));
+    };
+    add("touchend", onWindowTouchEnd);
+    add("touchcancel", onWindowTouchEnd);
+    add("blur", () => this.release());
+    add("pagehide", () => this.release());
+    add("orientationchange", () => this.release());
+    const onVisibility = () => document.hidden && this.release();
+    document.addEventListener("visibilitychange", onVisibility);
+    this.cleanups.push(() => document.removeEventListener("visibilitychange", onVisibility));
+
+    // 화면을 덮는 창(설정·능력 선택·일시정지 등)이 열리고 닫힐 때도 초기화.
+    // (업그레이드 창·이모티콘 창은 오른손으로 여는 거라 왼손 조이스틱은 그대로 둠)
+    const modalIds = ["rebirth-modal", "class-modal", "perk-modal", "pause-overlay", "collection-modal", "settings-modal", "overlay"];
+    const observer = new MutationObserver(() => this.release());
+    for (const id of modalIds) {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el, { attributes: true, attributeFilter: ["hidden"] });
+    }
+    this.cleanups.push(() => observer.disconnect());
+
     scene.events.once("shutdown", () => {
+      scene.input.off("gameout", this.release, this);
+      scene.events.off("update", this.watchdog, this);
+      for (const c of this.cleanups) c();
       scene.input.off("pointerdown", this.onDown, this);
       scene.input.off("pointermove", this.onMove, this);
       scene.input.off("pointerup", this.onUp, this);
@@ -68,10 +104,32 @@ export class VirtualJoystick {
   }
 
   private onResize() {
-    if (!this.active) this.resetToIdle();
+    // 화면 크기가 바뀌면 (회전·주소창) 쥔 손가락 위치가 틀어지니 초기화
+    this.release();
+    this.resetToIdle();
+  }
+
+  /** 조이스틱을 쥐고 있던 손가락이 이미 떨어졌는지 (pointerup 을 못 받은 경우) */
+  private heldPointerLost() {
+    if (this.pointerId === null) return false;
+    const p = this.scene.input.manager.pointers.find((q) => q.id === this.pointerId);
+    return !p || !p.isDown || p.wasCanceled;
+  }
+
+  /** 상태 초기화 (손가락 id 를 잊고 가운데로 되돌림). 언제 불러도 안전 */
+  release() {
+    if (this.pointerId === null && this.vector.lengthSq() === 0) return;
+    this.pointerId = null;
+    this.resetToIdle();
+  }
+
+  private watchdog() {
+    if (this.heldPointerLost()) this.release();
   }
 
   private onDown(pointer: Phaser.Input.Pointer) {
+    // 이미 쥔 손가락이 있어도 그게 사실은 떨어진 상태면 새 터치로 바로 되살림
+    if (this.pointerId !== null && this.heldPointerLost()) this.release();
     if (this.pointerId !== null) return;
     if (!pointer.wasTouch) return; // 마우스 클릭은 건설 등에 사용
     if (pointer.x > this.scene.scale.width / 2) return; // 왼쪽 절반만

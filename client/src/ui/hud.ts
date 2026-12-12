@@ -347,3 +347,27 @@ export function showToast(message: string, ms = 1500) {
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (el.hidden = true), ms);
 }
+
+let tameTimer = 0;
+/** 분홍·하트 축하 알림 (펫 길들이기 성공 등). 빨간 토스트와 따로 뜸 */
+export function showCelebrate(title: string, sub = "", ms = 3500) {
+  const el = $id("tame-pop");
+  el.replaceChildren();
+  const hearts = document.createElement("span");
+  hearts.className = "hearts";
+  hearts.textContent = "💕 💗 💕";
+  const b = document.createElement("b");
+  b.textContent = title;
+  el.append(hearts, b);
+  if (sub) {
+    const small = document.createElement("small");
+    small.textContent = sub;
+    el.append(small);
+  }
+  el.hidden = false;
+  el.style.animation = "none";
+  void el.offsetWidth;
+  el.style.animation = "";
+  window.clearTimeout(tameTimer);
+  tameTimer = window.setTimeout(() => (el.hidden = true), ms);
+}
