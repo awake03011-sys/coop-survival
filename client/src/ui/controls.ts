@@ -8,8 +8,22 @@ import {
   Stock,
 } from "../../../shared/src/constants";
 import { canAfford, lockReason } from "../../../shared/src/placement";
-import { setRich } from "./resIcons";
+import { resIcon, setRich } from "./resIcons";
+import { RESOURCE_TYPE_IDS } from "../../../shared/src/constants";
 import { buildCost } from "../../../shared/src/rebirth";
+
+/** 13-A: 재료 아이콘 + 숫자를 크게, 모자란 재료는 빨간색 */
+function renderCost(el: Element, cost: Partial<Stock>, stock: Stock) {
+  el.textContent = "";
+  for (const id of RESOURCE_TYPE_IDS) {
+    const n = cost[id] ?? 0;
+    if (n <= 0) continue;
+    const span = document.createElement("span");
+    span.className = "cost-amt" + ((stock[id] ?? 0) < n ? " short" : "");
+    span.append(resIcon(id), String(n));
+    el.append(span);
+  }
+}
 
 const $id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -35,6 +49,7 @@ export class Controls {
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
+  private giveBtn = $id<HTMLButtonElement>("btn-give");
   private forgeBtn = $id<HTMLButtonElement>("btn-forge");
   private altarBtn = $id<HTMLButtonElement>("btn-altar");
   private lastAltarKey = "";
@@ -55,6 +70,7 @@ export class Controls {
       onSkill: () => void;
       onEat: () => void;
       onCook: () => void;
+      onGive: () => void;
       onForge: () => void;
       onAltar: () => void;
     },
@@ -66,6 +82,7 @@ export class Controls {
     press(this.skillBtn, handlers.onSkill);
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
+    press(this.giveBtn, handlers.onGive);
     press(this.forgeBtn, handlers.onForge);
     press(this.altarBtn, handlers.onAltar);
 
@@ -138,14 +155,26 @@ export class Controls {
       const locked = !!lockReason(kind, completed);
       btn.classList.toggle("locked", locked);
       btn.classList.toggle("unaffordable", !locked && !canAfford(kind, stock, discountLevel, classCostMul));
-      setRich(btn.querySelector("small")!, locked ? "🔒" : formatStock(buildCost(kind, discountLevel, classCostMul)));
+      const small = btn.querySelector("small")!;
+      if (locked) small.textContent = "🔒";
+      else renderCost(small, buildCost(kind, discountLevel, classCostMul), stock);
     }
     tabsMarkSelected(this.tabs, this.category);
 
     const def = BUILDINGS[this.selected];
     const lock = lockReason(this.selected, completed);
-    const cost = formatStock(buildCost(this.selected, discountLevel, classCostMul));
-    setRich(this.info, `${def.icon} ${def.name} · ${def.description} · ${lock ? `🔒 ${lock}` : cost}`);
+    this.info.textContent = "";
+    const head = document.createElement("span");
+    head.className = "info-text";
+    head.textContent = `${def.icon} ${def.name} · ${def.description} · `;
+    this.info.append(head);
+    if (lock) this.info.append(`🔒 ${lock}`);
+    else {
+      const costEl = document.createElement("span");
+      costEl.className = "info-cost";
+      renderCost(costEl, buildCost(this.selected, discountLevel, classCostMul), stock);
+      this.info.append(costEl);
+    }
     this.info.classList.toggle("locked", !!lock);
   }
 
@@ -162,6 +191,12 @@ export class Controls {
     const sec = this.skillBtn.querySelector(".cd-text")!;
     const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
     if (sec.textContent !== text) sec.textContent = text;
+  }
+
+  /** 13-A: 가까이에 동료가 있고 회복식이 있으면 "건네주기" 버튼 */
+  setGive(show: boolean, name = "") {
+    this.giveBtn.hidden = !show;
+    this.giveBtn.title = name ? `${name}님에게 회복식 건네주기 (H)` : "회복식 건네주기 (H)";
   }
 
   setMeals(count: number, canCook: boolean) {

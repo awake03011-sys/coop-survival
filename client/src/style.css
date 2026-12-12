@@ -1937,3 +1937,154 @@ body.touch .pause-card h1 {
 .credits a {
   color: rgba(255, 255, 255, 0.8);
 }
+
+/* ── 13단계 A: 채팅 / 건네주기 ── */
+#chat {
+  position: fixed;
+  left: 12px;
+  bottom: 14px;
+  width: min(360px, calc(100vw - 24px));
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#chat[hidden],
+#btn-chat[hidden],
+#chat-form[hidden] {
+  display: none;
+}
+#chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.chat-line {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  word-break: break-all;
+  transition: opacity 0.6s;
+}
+.chat-line.old {
+  opacity: 0.35;
+}
+#chat.typing .chat-line.old {
+  opacity: 1;
+}
+#chat-form {
+  pointer-events: auto;
+}
+#chat-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+  font-size: 14px;
+  outline: none;
+}
+#btn-chat {
+  position: fixed;
+  left: 12px;
+  bottom: 14px;
+  z-index: 11;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.6);
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+  font-size: 20px;
+  cursor: pointer;
+}
+body:not(.touch) #btn-chat {
+  display: none;
+}
+/* 폰: 💬 버튼은 조이스틱 위쪽 (왼쪽 아래), 채팅 로그는 그 옆 */
+body.touch #btn-chat {
+  bottom: 176px;
+  width: 38px;
+  height: 38px;
+  font-size: 17px;
+}
+body.touch #chat {
+  bottom: 176px;
+  left: 58px;
+  width: min(300px, calc(100vw - 190px));
+}
+body.touch #chat.typing {
+  left: 12px;
+  width: calc(100vw - 24px);
+}
+#btn-give {
+  background: rgba(40, 120, 60, 0.7);
+  font-size: 22px;
+}
+#btn-give small {
+  display: block;
+  font-size: 9px;
+  line-height: 1;
+}
+#btn-give[hidden] {
+  display: none;
+}
+
+/* 13단계 A: 건설 바 재료 — 아이콘과 숫자를 크게, 모자란 재료는 빨간색 */
+.cost-amt {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 3px;
+  font-weight: 800;
+  font-size: 15px;
+  color: #fff;
+}
+.cost-amt .ri {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+}
+.cost-amt.short {
+  color: #ff5a4d;
+  text-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+#build-items button small {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-height: 22px;
+  line-height: 1;
+}
+#build-items button.unaffordable small {
+  color: inherit;
+}
+#build-info .info-cost .cost-amt {
+  font-size: 18px;
+}
+#build-info .info-cost .cost-amt .ri {
+  width: 26px;
+  height: 26px;
+}
+#build-info {
+  font-size: 13px;
+}
+body.touch .cost-amt {
+  font-size: 13px;
+  margin: 0 1px;
+}
+body.touch .cost-amt .ri {
+  width: 16px;
+  height: 16px;
+}
+body.touch #build-items button {
+  width: calc((100vw - 12px - 3 * 4px) / 4);
+}

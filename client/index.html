@@ -79,7 +79,7 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      이동 WASD · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비/아침 투표 R · 대장간 강화 F · 제단 소환 G · 건설 B (Tab 분류, 1~8 선택, 클릭 설치, 우클릭 철거, 내 건물 가리키고 U 업그레이드) · 일시정지 Esc
+      이동 WASD · 채팅 Enter · 공격/채집 클릭·Space · 스킬 Q · 먹기 E · 요리 C · 밤 준비/아침 투표 R · 대장간 강화 F · 제단 소환 G · 건설 B (Tab 분류, 1~8 선택, 클릭 설치, 우클릭 철거, 내 건물 가리키고 U 업그레이드) · 일시정지 Esc
     </div>
 
     <div id="build-bar" hidden>
@@ -90,6 +90,7 @@
 
     <div id="controls" hidden>
       <div class="ctl-col">
+        <button id="btn-give" type="button" aria-label="회복식 건네주기" hidden>🤝<small>건네주기</small></button>
         <button id="btn-cook" type="button" aria-label="요리" hidden>🍳<span class="key">C</span><small>요리</small></button>
         <button id="btn-eat" type="button" aria-label="회복식 먹기">🍲<b>0</b><span class="key">E</span></button>
         <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span></button>
@@ -128,6 +129,14 @@
     </div>
 
     <div id="toast" hidden></div>
+
+    <div id="chat" hidden>
+      <div id="chat-log" aria-live="polite"></div>
+      <form id="chat-form" hidden autocomplete="off">
+        <input id="chat-input" type="text" maxlength="80" placeholder="메시지 (Enter 로 보내기, Esc 로 닫기)" autocomplete="off" enterkeyhint="send" />
+      </form>
+    </div>
+    <button id="btn-chat" type="button" aria-label="채팅" hidden>💬</button>
 
     <div id="pause-overlay" hidden>
       <div class="pause-card">

@@ -32,7 +32,7 @@ export interface StructureContext {
   /**
    * 자동 채집기: (x,y) 반경 안 가장 가까운 자원을 한 번 캠 (채집량 ×mul, 소수점은 frac 에 모아 둠). 캤으면 true
    */
-  harvestNear(x: number, y: number, radius: number, by: string, mul: number, frac: { gatherFrac: number }): boolean;
+  harvestNear(x: number, y: number, radius: number, by: string, amount: number): boolean;
 }
 
 interface Structure {
@@ -357,8 +357,7 @@ export class Structures {
       }
     });
     const w = worst as Structure | null;
-    if (!w || !this.ctx.canPay(r.cost)) return;
-    this.ctx.pay(r.cost);
+    if (!w) return;
     w.schema.hp = Math.min(w.schema.maxHp, w.schema.hp + r.amount);
     const e: RepairBeamEvent = { x1: Math.round(s.cx), y1: Math.round(s.cy - 14), x2: Math.round(w.cx), y2: Math.round(w.cy) };
     this.ctx.broadcast("repairBeam", e);
@@ -512,15 +511,13 @@ export class Structures {
     this.ctx.gain(r.gives);
   }
 
-  /** 자동 채집기: 주기마다 주변 자원을 한 번 캠 */
+  /** 자동 채집기: 주기마다 주변 자원을 한 번에 1씩 캠 (공격 없음) */
   private updateHarvester(s: Structure, dtMs: number) {
     const h = s.def.harvester!;
     s.timer += dtMs;
     if (s.timer < h.intervalMs) return;
     s.timer -= h.intervalMs;
-    const frac = { gatherFrac: s.gatherFrac ?? 0 };
-    this.ctx.harvestNear(s.cx, s.cy, h.radius, s.id, h.mul, frac);
-    s.gatherFrac = frac.gatherFrac;
+    this.ctx.harvestNear(s.cx, s.cy, h.radius, s.id, h.amount);
   }
 
   /** 농장: 주기마다 생산 (consumes 가 있으면 소비해서 변환) */

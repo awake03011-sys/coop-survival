@@ -17,6 +17,7 @@ import {
   BASE_STORAGE,
   BOSSES,
   BUILD_RANGE,
+  GIVE_RANGE,
   BUILDINGS,
   blocksMover,
   canPay,
@@ -63,7 +64,7 @@ import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
   BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent, TeleportEvent,
 } from "../../../shared/src/messages";
-import { CollisionWorld, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
+import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import {
@@ -97,6 +98,12 @@ const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 4;
 
 /** 한 틱에 처리할 최대 입력 수 (네트워크 지연으로 몰려 온 입력 따라잡기용) */
+/** 13-A: 회복식을 건넬 수 있는 거리 / 채팅 최대 글자 수 */
+const CHAT_MAX = 80;
+/** 13-A 범위 채집: 맞힌 자원에서 이 거리 안의 자원도 같이 캠 (최대 개수 / 채집량 배율) */
+const AREA_GATHER_RADIUS = 80;
+const AREA_GATHER_MAX = 3;
+const AREA_GATHER_MUL = 0.4;
 const MAX_INPUTS_PER_TICK = 3;
 const MAX_QUEUED_INPUTS = 10;
 
@@ -216,7 +223,7 @@ export class GameRoom extends Room<GameState> {
       this.monsters.markDirty();
     },
     broadcast: (type, message) => this.broadcast(type, message),
-    harvestNear: (x, y, radius, by, mul, frac) => this.harvestNear(x, y, radius, by, mul, frac),
+    harvestNear: (x, y, radius, by, amount) => this.harvestNear(x, y, radius, by, amount),
   });
 
   async onCreate(options?: { resume?: unknown }) {
@@ -267,6 +274,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("cook", act((client) => this.handleCook(client)));
     this.onMessage("eat", act((client) => this.handleEat(client)));
+    this.onMessage("giveMeal", act((client, msg) => this.handleGiveMeal(client, msg)));
+    this.onMessage("chat", (client, msg: unknown) => this.handleChat(client, msg));
     this.onMessage("nightReady", act((client, msg) => this.handleNightReady(client, msg)));
     this.onMessage("choosePerk", (client, msg: unknown) => this.handleChoosePerk(client, msg));
     this.onMessage("upgradeWeapon", act((client) => this.handleUpgradeWeapon(client)));
@@ -363,14 +372,8 @@ export class GameRoom extends Room<GameState> {
   // ───────────────────────── 시뮬레이션 ─────────────────────────
 
   private update() {
-    // 0) 일시정지: 아무것도 움직이지 않음 (여럿이면 최대 시간 뒤 자동 재개)
-    if (this.state.paused) {
-      if (this.state.players.size > 1) {
-        this.state.pauseLeft = Math.max(0, this.state.pauseLeft - TICK_MS);
-        if (this.state.pauseLeft === 0) this.setPaused(false, "", true);
-      }
-      return;
-    }
+    // 0) 일시정지: 아무것도 움직이지 않음 (13-A: 시간 제한 없이 누가 풀 때까지 계속 멈춤)
+    if (this.state.paused) return;
     this.gameTime += TICK_MS;
     const now = this.gameTime;
 
@@ -1008,7 +1011,17 @@ export class GameRoom extends Room<GameState> {
 
   private harvest(by: string, rt: PlayerRuntime, entry: ResourceEntry, cls: ClassDef, now: number) {
     // 채집량 (환생 × 직업 × 능력 "풍족한 손")
-    this.hitNode(entry, by, gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather), rt, now);
+    const mul = gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather);
+    this.hitNode(entry, by, mul, rt, now);
+    // 13-A 범위 채집: 바로 옆에 붙어 있는 자원도 같이 조금 캐진다 (가까운 순 최대 3개, 채집량 40%)
+    const near: { e: ResourceEntry; d: number }[] = [];
+    this.resourceGrid.query(entry.x, entry.y, AREA_GATHER_RADIUS + 30, (e) => {
+      if (e.id === entry.id || !e.node.alive) return;
+      const d = Math.hypot(e.x - entry.x, e.y - entry.y);
+      if (d <= AREA_GATHER_RADIUS) near.push({ e, d });
+    });
+    near.sort((p, q) => p.d - q.d);
+    for (const n of near.slice(0, AREA_GATHER_MAX)) this.hitNode(n.e, by, mul * AREA_GATHER_MUL, rt, now);
     // 능력 "약초 채집": 채집할 때마다 체력 회복
     const p = this.state.players.get(by);
     if (p && !p.dead && rt.perk.gatherHeal > 0) p.hp = Math.min(p.maxHp, p.hp + rt.perk.gatherHeal);
@@ -1098,7 +1111,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 자동 채집기: 반경 안 가장 가까운 살아있는 자원을 한 번 캠 */
-  private harvestNear(x: number, y: number, radius: number, by: string, mul: number, frac: { gatherFrac: number }): boolean {
+  private harvestNear(x: number, y: number, radius: number, by: string, amount: number): boolean {
     let best: ResourceEntry | null = null;
     let bestDist = Infinity;
     this.resourceGrid.query(x, y, radius + 20, (e) => {
@@ -1110,18 +1123,19 @@ export class GameRoom extends Room<GameState> {
       }
     });
     if (!best) return false;
-    this.hitNode(best, by, mul, frac, this.gameTime);
+    this.hitNode(best, by, 1, { gatherFrac: 0 }, this.gameTime, amount);
     return true;
   }
 
   /** 자원 노드를 한 번 캠. mul: 채집량 배율 (소수점은 frac 에 모아 뒀다가 1이 되면 지급) */
-  private hitNode(entry: ResourceEntry, by: string, mul: number, frac: { gatherFrac: number }, now: number) {
+  private hitNode(entry: ResourceEntry, by: string, mul: number, frac: { gatherFrac: number }, now: number, exact?: number) {
     const { id, node } = entry;
     const def = RESOURCES[node.kind as ResourceKind];
     node.hp = Math.max(0, node.hp - 1);
     frac.gatherFrac += def.perHit * mul;
-    const amount = Math.floor(frac.gatherFrac + 1e-9);
+    let amount = Math.floor(frac.gatherFrac + 1e-9);
     frac.gatherFrac -= amount;
+    if (exact !== undefined) amount = exact; // 자동 채집기: 정확히 이만큼
     const got = this.gain({ [def.gives]: amount })[def.gives] ?? 0;
 
     const event: HarvestEvent = { nodeId: id, by, resource: def.gives, amount: got, full: got < amount };
@@ -1262,6 +1276,56 @@ export class GameRoom extends Room<GameState> {
     const healed = Math.min(MEAL_HEAL, player.maxHp - player.hp);
     player.hp += healed;
     this.floatAt(player.x, player.y - 30, `🍲 +${healed}`, "#5cff8a", client.sessionId);
+  }
+
+  /** 13-A: 가까운 동료에게 회복식 건네주기 (창고의 회복식 1개로 그 사람 체력을 채워 줌) */
+  private handleGiveMeal(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver) return;
+    const to = (msg as { to?: unknown } | null)?.to;
+    // 대상을 안 정하면 가장 가까운 동료
+    let target: Player | undefined;
+    let targetId = "";
+    let best = GIVE_RANGE;
+    this.state.players.forEach((p, id) => {
+      if (id === client.sessionId || p.dead) return;
+      if (typeof to === "string" && to !== id) return;
+      const d = Math.hypot(p.x - player.x, p.y - player.y);
+      if (d <= best) {
+        best = d;
+        target = p;
+        targetId = id;
+      }
+    });
+    if (!target) return client.send("buildError", { reason: "가까이에 동료가 없어요" });
+    const t: Player = target;
+    if (this.state.meal <= 0) return client.send("buildError", { reason: "회복식이 없어요" });
+    if (t.hp >= t.maxHp) return client.send("buildError", { reason: `${t.name}님은 체력이 가득 찼어요` });
+    this.state.meal--;
+    const healed = Math.min(MEAL_HEAL, t.maxHp - t.hp);
+    t.hp += healed;
+    this.floatAt(t.x, t.y - 30, `🍲 +${healed}`, "#5cff8a", targetId);
+    this.floatAt(player.x, player.y - 30, `🍲 → ${t.name}`, "#ffe066", client.sessionId);
+    this.clients.find((c) => c.sessionId === targetId)?.send("notice", { text: `${player.name}님이 회복식을 건네줬어요 (+${healed})` });
+  }
+
+  /** 13-A: 채팅 — 길이·도배 제한, 글자 정리 후 모두에게 전달 */
+  private chatLast = new Map<string, number[]>();
+  private handleChat(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player) return;
+    const raw = (msg as { text?: unknown } | null)?.text;
+    if (typeof raw !== "string") return;
+    // 제어문자 제거, 공백 정리, 최대 80자
+    const text = [...raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()].slice(0, CHAT_MAX).join("");
+    if (!text) return;
+    // 도배 방지: 5초에 5번까지
+    const now = Date.now();
+    const log = (this.chatLast.get(client.sessionId) ?? []).filter((t) => now - t < 5000);
+    if (log.length >= 5) return client.send("buildError", { reason: "채팅이 너무 빨라요" });
+    log.push(now);
+    this.chatLast.set(client.sessionId, log);
+    this.broadcast("chat", { id: client.sessionId, name: player.name, text, color: player.color });
   }
 
   /** 테스트용 (DEBUG_COMMANDS=1 일 때만) */
@@ -1419,6 +1483,13 @@ export class GameRoom extends Room<GameState> {
     this.state.buildings.set(id, building);
     this.occupancy.set(`${tx},${ty}`, { id, kind });
     this.monsters.markDirty();
+    // 13-A: 몸이 살짝 걸쳐 있던 플레이어는 새 건물 밖으로 밀어냄 (중심이 그 칸 위면 애초에 못 지음)
+    this.state.players.forEach((p) => {
+      if (p.dead || !circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return;
+      const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
+      p.x = spot.x;
+      p.y = spot.y;
+    });
   }
 
   /** 건설 자리의 자원을 한 번에 캐고 맵에서 없앤다 (다시 자라지 않음) */
@@ -1567,7 +1638,7 @@ export class GameRoom extends Room<GameState> {
 
   // ───────────────────────── 9단계: 일시정지 / 업그레이드 / 끝판왕 소환 ─────────────────────────
 
-  /** ESC / ⏸: 누구나 멈추고 누구나 재개. 여럿이면 최대 pauseMaxMs 뒤 자동 재개 */
+  /** ESC / ⏸: 누구나 멈추고 누구나 재개. 시간 제한 없음 (13-A) */
   private handlePause(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     if (!p || this.state.gameOver) return;
@@ -1580,7 +1651,7 @@ export class GameRoom extends Room<GameState> {
   private setPaused(on: boolean, by: string, auto = false) {
     this.state.paused = on;
     this.state.pausedBy = on ? by : "";
-    this.state.pauseLeft = on ? config.pauseMaxMs : 0;
+    this.state.pauseLeft = 0;
     this.broadcast("pause", { on, by, auto });
     console.log(`[room ${this.roomId}] ${on ? "paused" : "resumed"} by ${auto ? "timer" : by}`);
   }
@@ -1635,15 +1706,20 @@ export class GameRoom extends Room<GameState> {
     const entry = this.occupancy.get(`${tx},${ty}`);
     const b = entry && this.state.buildings.get(entry.id);
     if (!entry || !b) return client.send("buildError", { reason: "철거할 건물이 없어요" });
-    if (b.owner !== client.sessionId && this.state.players.has(b.owner)) {
-      return client.send("buildError", { reason: "다른 사람이 지은 건물이에요" });
-    }
     const cx = (tx + 0.5) * TILE_SIZE;
     const cy = (ty + 0.5) * TILE_SIZE;
     if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
 
+    // 13-A: 다른 사람이 지은 건물도 철거 가능 → 철거한 사람·주인 모두에게 알림
+    const owner = b.owner !== client.sessionId ? this.state.players.get(b.owner) : undefined;
+    const bname = BUILDINGS[b.kind as BuildingKind].name;
     this.gain(refundFor(b.kind as BuildingKind));
     this.removeBuilding(entry.id);
+    if (owner) {
+      client.send("notice", { text: `${owner.name}님의 건물을 철거했어요 (${bname})` });
+      const ownerClient = this.clients.find((c) => c.sessionId === b.owner);
+      ownerClient?.send("notice", { text: `${player.name}님이 내 ${bname}을(를) 철거했어요` });
+    }
   }
 
   // ───────────────────────── 맵 생성 ─────────────────────────

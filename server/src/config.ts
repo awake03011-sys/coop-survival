@@ -21,5 +21,4 @@ export const config = {
   /** 9단계 수호자 둥지 (예전 단계 자동 테스트용으로 NO_NESTS=1 이면 끔) */
   nests: process.env.NO_NESTS !== "1",
   /** 일시정지 최대 시간 (여럿이 할 때, ms) */
-  pauseMaxMs: num("PAUSE_SECONDS", 300) * 1000,
 };
