@@ -1678,7 +1678,10 @@ export class GameRoom extends Room<GameState> {
       // 심은 농작물 바로 다 자라게
       for (const id of this.cropGrowMs.keys()) {
         const b = this.state.buildings.get(id);
-        if (b && b.crop in CROPS) this.cropGrowMs.set(id, CROPS[b.crop as CropId].growMs);
+        if (b && b.crop in CROPS) {
+          this.cropGrowMs.set(id, CROPS[b.crop as CropId].growMs);
+          b.grow = 100;
+        }
       }
     } else if (action === "killRate" && this.adv) {
       // { action: "killRate", x, y, n } — 이 자리에서 n 마리 잡으면 코인이 얼마나 떨어지는지 (드롭 없이 계산만)
@@ -2442,6 +2445,7 @@ export class GameRoom extends Room<GameState> {
         b.grow = Math.floor((next / def.growMs) * 100);
         continue;
       }
+      if (b.grow !== 100) b.grow = 100;
       let by = "";
       this.state.players.forEach((p, pid) => {
         if (!by && !p.dead && Math.hypot(p.x - c.x, p.y - c.y) <= FARM_HARVEST_DIST + PLAYER_RADIUS) by = pid;
