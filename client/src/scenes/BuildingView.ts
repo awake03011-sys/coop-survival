@@ -48,6 +48,13 @@ export class BuildingView {
       // 가운데 아래 기준 (팩 그림은 폭이 32px 과 조금 다를 수 있음)
       this.main = scene.add.image(this.cx, y + TILE_SIZE, texture).setOrigin(0.5, 1).setDepth(depth);
     }
+    // 15단계 꾸미기 건물: 2칸 반복 애니메이션 (48px 그림, 바닥 가운데 기준)
+    if (kind.startsWith("deco_") && scene.anims.exists(kind)) {
+      this.main.destroy();
+      const sprite = scene.add.sprite(this.cx, y + TILE_SIZE + 4, kind).setOrigin(0.5, 1).setDepth(depth);
+      sprite.play({ key: kind, startFrame: (tx + ty) % 2 });
+      this.main = sprite;
+    }
     this.main.setScale(0.6);
     scene.tweens.add({ targets: this.main, scale: 1, duration: 200, ease: "Back.Out" });
     this.objects.push(this.main);

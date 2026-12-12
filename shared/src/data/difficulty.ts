@@ -152,14 +152,35 @@ function perPlayers(table: readonly number[], playerCount: number) {
 }
 
 /** n일차 밤: 몬스터 수 / 체력·공격·속도 배율 / 종류 비율 / 엘리트 확률 / 대규모 습격 수 */
-export function waveFor(day: number, playerCount: number) {
+// ───────────────────────── 15단계: 난이도 선택 (방 만들 때) ─────────────────────────
+// 밤 몬스터 수·체력·피해 배율. 보스·수호자·끝판왕도 hpMul / damageMul 을 함께 받는다.
+export type GameDifficulty = "easy" | "normal" | "hard";
+
+// prettier-ignore
+export const GAME_DIFFICULTIES: Record<GameDifficulty, { name: string; icon: string; description: string; countMul: number; hpMul: number; damageMul: number }> = {
+  easy:   { name: "쉬움",   icon: "🌱", description: "몬스터 수·체력·피해가 크게 줄어요 (처음 하는 친구와 함께)", countMul: 0.55, hpMul: 0.6, damageMul: 0.5 },
+  normal: { name: "보통",   icon: "⭐", description: "원래 세기",                                             countMul: 1,    hpMul: 1,   damageMul: 1 },
+  hard:   { name: "어려움", icon: "🔥", description: "몬스터가 더 많고 튼튼하고 아파요",                         countMul: 1.4,  hpMul: 1.4, damageMul: 1.35 },
+};
+export const GAME_DIFFICULTY_IDS = Object.keys(GAME_DIFFICULTIES) as GameDifficulty[];
+
+export function isGameDifficulty(v: unknown): v is GameDifficulty {
+  return typeof v === "string" && v in GAME_DIFFICULTIES;
+}
+
+export function difficultyOf(v: unknown) {
+  return GAME_DIFFICULTIES[isGameDifficulty(v) ? v : "normal"];
+}
+
+export function waveFor(day: number, playerCount: number, difficulty: GameDifficulty = "normal") {
   const d = Math.max(0, day - 1);
   const D = DIFFICULTY;
-  const countMul = perPlayers(D.players.countMul, playerCount);
+  const G = difficultyOf(difficulty);
+  const countMul = perPlayers(D.players.countMul, playerCount) * G.countMul;
   const baseCount = D.count.base + D.count.linear * d + D.count.quad * d * d;
   const count = Math.round(baseCount * countMul);
-  const hpMultiplier = (1 + D.hp.linear * d + D.hp.quad * d * d) * perPlayers(D.players.hpMul, playerCount);
-  const damageMultiplier = 1 + D.damage.linear * d + D.damage.quad * d * d;
+  const hpMultiplier = (1 + D.hp.linear * d + D.hp.quad * d * d) * perPlayers(D.players.hpMul, playerCount) * G.hpMul;
+  const damageMultiplier = (1 + D.damage.linear * d + D.damage.quad * d * d) * G.damageMul;
   const speedMultiplier = Math.min(D.speed.max, 1 + D.speed.perDay * d);
   const eliteChance = Math.min(D.eliteChance.max, D.eliteChance.base + D.eliteChance.perDay * d);
   const raidCount = Math.max(Math.round(D.raid.min * countMul), Math.round(count * D.raid.countFrac));

@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import { difficultyOf, daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
@@ -103,6 +103,12 @@ export function setupHud(room: Room) {
   $(state).listen("cores", (n: number) => {
     coresEl.hidden = !n;
     coresEl.textContent = `💠 ${n}/${FINAL.coresNeeded}`;
+  });
+
+  // ── 15단계: 난이도 표시 ──
+  $(state).listen("difficulty", (v: string) => {
+    const d = difficultyOf(v);
+    $id("diff-badge").textContent = `${d.icon} ${d.name}`;
   });
 
   // ── 14단계: 끝판왕까지 N일 (15일차 밤에 저절로) ──

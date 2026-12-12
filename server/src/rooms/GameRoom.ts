@@ -36,6 +36,14 @@ import {
   perkStats,
   PerkStats,
   rollPerks,
+  isHatId,
+  isEmoteId,
+  EMOTE_COOLDOWN_MS,
+  isPetKind,
+  PET,
+  PETS,
+  type PetKind,
+  isGameDifficulty,
   LEVEL,
   xpToNext,
   killXp,
@@ -68,7 +76,7 @@ import {
 } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
-  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent, TeleportEvent,
+  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, EmoteEvent, TeleportEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
@@ -93,6 +101,7 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { config } from "../config";
 import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
+import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
 import { Building, GameState, Player, ResourceNode } from "./schema";
 import { saves } from "../save/SaveStore";
@@ -220,6 +229,16 @@ export class GameRoom extends Room<GameState> {
     },
   });
 
+  /** 15단계: 펫 */
+  private pets: PetSystem = new PetSystem({
+    state: this.state,
+    monsters: this.monsters,
+    now: () => this.gameTime,
+    gain: (amount) => this.gain(amount),
+    floatAt: (x, y, text, color, by) => this.floatAt(x, y, text, color, by),
+    broadcast: (type, message) => this.broadcast(type, message),
+  });
+
   private structures: Structures = new Structures({
     state: this.state,
     monsters: this.monsters,
@@ -234,10 +253,13 @@ export class GameRoom extends Room<GameState> {
     },
     broadcast: (type, message) => this.broadcast(type, message),
     harvestNear: (x, y, radius, by, amount) => this.harvestNear(x, y, radius, by, amount),
+    farmBoost: (x, y) => this.pets.farmBoost(x, y),
   });
 
-  async onCreate(options?: { resume?: unknown }) {
+  async onCreate(options?: { resume?: unknown; difficulty?: unknown }) {
     this.state.mapWidth = MAP_SIZE;
+    // 15단계: 방 만들 때 고른 난이도 (이어하기는 저장된 값)
+    this.state.difficulty = isGameDifficulty(options?.difficulty) ? options.difficulty : "normal";
     this.state.mapHeight = MAP_SIZE;
     if (options?.resume !== undefined) {
       // 이어하기: 저장된 방 코드 그대로 다시 열기
@@ -285,6 +307,13 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("cook", act((client) => this.handleCook(client)));
     this.onMessage("eat", act((client) => this.handleEat(client)));
     this.onMessage("giveMeal", act((client, msg) => this.handleGiveMeal(client, msg)));
+    this.onMessage("tame", act((client, msg) => this.handleTame(client, msg)));
+    this.onMessage("setHat", (client, msg: unknown) => {
+      const p = this.state.players.get(client.sessionId);
+      const hat = (msg as { hat?: unknown } | null)?.hat;
+      if (p && (hat === "" || isHatId(hat))) p.hat = hat as string;
+    });
+    this.onMessage("emote", (client, msg: unknown) => this.handleEmote(client, msg));
     this.onMessage("chat", (client, msg: unknown) => this.handleChat(client, msg));
     this.onMessage("nightReady", act((client, msg) => this.handleNightReady(client, msg)));
     this.onMessage("choosePerk", (client, msg: unknown) => this.handleChoosePerk(client, msg));
@@ -298,7 +327,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
@@ -318,6 +347,8 @@ export class GameRoom extends Room<GameState> {
     }
     // 직업: 지난번 고른 직업으로 시작하고, 직업 선택 화면에서 확정 (picking 동안은 바꿀 수 있음)
     player.cls = isClassId(options?.cls) ? options.cls : DEFAULT_CLASS;
+    // 15단계: 꾸미기 모자 (업적 보상, 브라우저에 저장 → 이름만 검사)
+    player.hat = isHatId(options?.hat) ? options.hat : "";
     player.picking = true;
     const rt: PlayerRuntime = {
       queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0, levels, gatherFrac: 0, skillReadyAt: 0,
@@ -358,11 +389,12 @@ export class GameRoom extends Room<GameState> {
     const leaving = this.state.players.get(client.sessionId);
     const lrt = this.runtime.get(client.sessionId);
     if (leaving && lrt && !this.state.gameOver) {
-      this.absent.set(lrt.pid, this.snapshotPlayer(leaving, lrt));
+      this.absent.set(lrt.pid, this.snapshotPlayer(leaving, lrt, client.sessionId));
       this.state.buildings.forEach((b) => {
         if (b.owner === client.sessionId) b.owner = lrt.pid;
       });
     }
+    this.pets.remove(client.sessionId); // 다시 들어오면 저장해 둔 펫으로 되살림
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
     this.monsters.markDirty();
@@ -440,6 +472,7 @@ export class GameRoom extends Room<GameState> {
 
     // 4) 몬스터 / 건물 (건설, 함정, 포탑, 생산, 치료)
     this.monsters.update(TICK_MS, now);
+    this.pets.update(TICK_MS, this.state.phase === "night");
     this.structures.update(TICK_MS, now);
     if (this.state.finalState === 1 && !this.monsters.finalSummoning) this.state.finalState = 2;
     // 밤 정리: 남은 몬스터 0 + 습격·보스 끝 → 아침 투표 가능
@@ -557,6 +590,7 @@ export class GameRoom extends Room<GameState> {
     for (const id of [...this.state.resources.keys()]) this.state.resources.delete(id);
     this.respawnAt.clear();
     this.generateResources();
+    this.pets.clear(); // 15단계: 펫은 판이 끝나면 사라짐
 
     this.gameNumber++;
     this.absent.clear(); // 새 판: 지난 판 팀원 진행은 버림
@@ -1376,6 +1410,51 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 13-A: 가까운 동료에게 회복식 건네주기 (창고의 회복식 1개로 그 사람 체력을 채워 줌) */
+  /** 15단계: 이모티콘 (머리 위 2초, 도배 방지 간격) */
+  private lastEmoteAt = new Map<string, number>();
+  private handleEmote(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    const emote = (msg as { emote?: unknown } | null)?.emote;
+    if (!p || !isEmoteId(emote)) return;
+    const now = Date.now();
+    if (now - (this.lastEmoteAt.get(client.sessionId) ?? 0) < EMOTE_COOLDOWN_MS) return;
+    this.lastEmoteAt.set(client.sessionId, now);
+    const e: EmoteEvent = { id: client.sessionId, emote };
+    this.broadcast("emote", e);
+  }
+
+  /** 15단계: 약해진 밤 몬스터에게 회복식 → 확률로 길들여 펫 (한 사람당 1마리) */
+  private handleTame(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver) return;
+    if (this.pets.has(client.sessionId)) return client.send("buildError", { reason: "펫은 한 사람당 한 마리만 키울 수 있어요" });
+    if (this.state.meal < PET.mealCost) return client.send("buildError", { reason: "회복식이 없어요 (채집가가 요리해요)" });
+    const want = (msg as { id?: unknown } | null)?.id;
+    // 대상: 정했으면 그 몬스터, 아니면 가까운 약해진 몬스터
+    let best: { id: string; d: number; kind: PetKind } | null = null;
+    this.monsters.forEachNear(player.x, player.y, PET.tameRange + 40, (id, m) => {
+      if (typeof want === "string" && want !== id) return;
+      const d = Math.hypot(m.x - player.x, m.y - player.y) - m.radius;
+      if (d > PET.tameRange) return;
+      const kind = this.monsters.tameable(id);
+      if (kind && (!best || d < best.d)) best = { id, d, kind };
+    });
+    if (!best) return client.send("buildError", { reason: "가까이에 약해진 몬스터가 없어요 (체력이 40% 이하일 때)" });
+    const target = best as { id: string; d: number; kind: PetKind };
+    const m = this.state.monsters.get(target.id)!;
+    this.state.meal -= PET.mealCost;
+    const ok = Math.random() < PET.chance;
+    const e: TameEvent = { by: client.sessionId, x: m.x, y: m.y, ok, kind: target.kind };
+    this.broadcast("tame", e);
+    if (!ok) {
+      this.floatAt(m.x, m.y - 30, "🍲 냠… 아직 경계해요", "#ffd0e8", client.sessionId);
+      return;
+    }
+    this.monsters.removeTamed(target.id);
+    this.pets.add(client.sessionId, target.kind, m.x, m.y);
+    this.floatAt(m.x, m.y - 30, `💕 ${PETS[target.kind].name} 길들이기 성공!`, "#ffb3d9");
+  }
+
   private handleGiveMeal(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
@@ -1484,6 +1563,19 @@ export class GameRoom extends Room<GameState> {
       // { action: "setDay", day: 5 } — 보스 테스트 (다음 밤이 그날 밤)
       const day = Number((msg as { day?: unknown }).day);
       if (Number.isInteger(day) && day > 0 && day < 1000) this.state.day = day;
+    } else if (action === "pet") {
+      // { action: "pet", kind: "pet_jelly" } — 펫 바로 받기 (없애려면 kind 없이)
+      const kind = (msg as { kind?: unknown }).kind;
+      const p = this.state.players.get(client.sessionId);
+      this.pets.remove(client.sessionId);
+      if (p && isPetKind(kind)) this.pets.add(client.sessionId, kind, p.x - PET.followDist, p.y);
+    } else if (action === "meal") {
+      // { action: "meal", n: 5 } — 회복식 (15단계 길들이기 테스트)
+      this.state.meal = Math.max(0, Math.min(999, Number((msg as { n?: unknown }).n) || 5));
+    } else if (action === "tameChance") {
+      // { action: "tameChance", chance: 1 } — 길들이기 확률 (테스트)
+      const c = Number((msg as { chance?: unknown }).chance);
+      if (Number.isFinite(c)) (PET as { chance: number }).chance = Math.max(0, Math.min(1, c));
     } else if (action === "bossInfo") {
       // 끝판왕 피해량 확인 (14단계 테스트)
       client.send("bossInfo", this.monsters.bossDamageInfo());
@@ -1503,7 +1595,9 @@ export class GameRoom extends Room<GameState> {
         const home = this.state.monsters.get(id)?.nest ?? -1;
         if (nest === true ? home >= 0 : typeof nest === "number" ? home === nest : home < 0) ids.push(id);
       });
-      for (const id of ids) this.monsters.damage(id, amount, client.sessionId, 0, 0);
+      // id 를 주면 그 몬스터만 (15단계 길들이기 테스트)
+      const only = (msg as { id?: unknown }).id;
+      for (const id of ids) if (typeof only !== "string" || id === only) this.monsters.damage(id, amount, client.sessionId, 0, 0);
     } else if (action === "cores") {
       // { action: "cores", n: 4 } — 수호자의 핵 (끝판왕 소환 테스트)
       const n = Number((msg as { n?: unknown }).n);
@@ -1970,7 +2064,7 @@ export class GameRoom extends Room<GameState> {
   /** 불러오는 중 (startDay 의 자동 저장·능력 선택 건너뜀) */
   private restoring = false;
 
-  private snapshotPlayer(p: Player, rt: PlayerRuntime): SavedPlayer {
+  private snapshotPlayer(p: Player, rt: PlayerRuntime, sessionId: string): SavedPlayer {
     return {
       pid: rt.pid,
       name: p.name,
@@ -1984,6 +2078,7 @@ export class GameRoom extends Room<GameState> {
       secondLife: p.secondLife,
       lv: p.lv,
       xp: p.xp,
+      pet: this.pets.kindOf(sessionId),
     };
   }
 
@@ -1994,7 +2089,7 @@ export class GameRoom extends Room<GameState> {
     const players: SavedPlayer[] = [...this.absent.values()];
     this.state.players.forEach((p, sid) => {
       const rt = this.runtime.get(sid);
-      if (rt) players.push(this.snapshotPlayer(p, rt));
+      if (rt) players.push(this.snapshotPlayer(p, rt, sid));
     });
     const stock: Record<string, number> = {};
     for (const id of RESOURCE_TYPE_IDS) stock[id] = this.state[id];
@@ -2005,6 +2100,7 @@ export class GameRoom extends Room<GameState> {
       day: this.state.day,
       stock,
       weaponLevel: this.state.weaponLevel,
+      difficulty: this.state.difficulty,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
       nextBuildingId: this.nextBuildingId,
@@ -2025,7 +2121,7 @@ export class GameRoom extends Room<GameState> {
     if (this.state.gameOver) return Promise.resolve(null);
     const data = this.buildSave();
     if (data.players.length === 0) return Promise.resolve(null);
-    const meta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores };
+    const meta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty };
     const job = this.saving.then(async () => {
       const t0 = performance.now();
       await saves.save(data, meta);
@@ -2099,6 +2195,7 @@ export class GameRoom extends Room<GameState> {
 
     for (const id of RESOURCE_TYPE_IDS) this.state[id] = Math.max(0, Math.round(data.stock[id] ?? 0));
     this.state.weaponLevel = Math.max(0, Math.min(WEAPON_UPGRADES.length, data.weaponLevel | 0));
+    this.state.difficulty = isGameDifficulty(data.difficulty) ? data.difficulty : "normal";
     this.state.guardiansDown = data.guardiansDown & 0x0f;
     this.state.cores = Math.max(0, Math.min(FINAL.coresNeeded, data.cores | 0));
     // 끝판왕은 저장하지 않음: 핵이 남아 있으니 제단에서 다시 소환
@@ -2135,6 +2232,8 @@ export class GameRoom extends Room<GameState> {
     p.y = saved.y;
     this.unstick(p);
     this.offerPerks(p, Math.max(0, saved.perkPending | 0));
+    // 15단계: 펫 되살리기
+    if (isPetKind(saved.pet) && !this.state.gameOver) this.pets.add(sessionId, saved.pet, p.x - PET.followDist, p.y);
     // 그 사람이 지은 건물의 주인 되찾기
     this.state.buildings.forEach((b) => {
       if (b.owner === rt.pid) b.owner = sessionId;

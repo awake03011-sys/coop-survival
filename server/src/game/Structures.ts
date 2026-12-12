@@ -33,6 +33,8 @@ export interface StructureContext {
    * 자동 채집기: (x,y) 반경 안 가장 가까운 자원을 한 번 캠 (채집량 ×mul, 소수점은 frac 에 모아 둠). 캤으면 true
    */
   harvestNear(x: number, y: number, radius: number, by: string, amount: number): boolean;
+  /** 15단계 아기 구름: 이 농장 근처 생산 배율 (1 = 없음) */
+  farmBoost?(x: number, y: number): number;
 }
 
 interface Structure {
@@ -527,6 +529,7 @@ export class Structures {
     const boost = this.wellBoost(s.cx, s.cy);
     if (prod.dayOnly && !day && !boost?.night) return;
     dtMs *= boost?.mul ?? 1;
+    if (prod.gives.food) dtMs *= this.ctx.farmBoost?.(s.cx, s.cy) ?? 1;
     if (prod.consumes && !this.ctx.canPay(prod.consumes)) {
       s.timer = 0; // 재료가 없으면 대기
       return;

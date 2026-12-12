@@ -3,7 +3,7 @@ import { PLAYER_MAX_HP, PLAYER_RADIUS } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
-import { animKey, playerSprite } from "../assets/sprites";
+import { animKey, HAT_SCALE, hatOffset, playerSprite } from "../assets/sprites";
 
 /**
  * 플레이어 한 명의 화면 표시.
@@ -79,7 +79,10 @@ export class PlayerView {
     this.buffAura = scene.add.image(0, 0, "glow").setTint(0xff5040).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(PLAYER_RADIUS * 4.4, PLAYER_RADIUS * 4.4).setVisible(false);
     this.bubble = scene.add.circle(0, 0, PLAYER_RADIUS + 6).setFillStyle(0x7fd0ff, 0.12).setStrokeStyle(2, 0x9ad8ff, 0.85).setVisible(false);
     scene.tweens.add({ targets: this.buffAura, alpha: { from: 0.55, to: 0.9 }, duration: 500, yoyo: true, repeat: -1 });
-    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.ring, this.body, this.bubble, ...this.bar.objects, this.label, this.levelText]);
+    // 15단계: 꾸미기 모자 (직업마다 머리 위치) + 이모티콘 말풍선 (2초)
+    this.hat = scene.add.image(0, 0, "hat_party").setScale(HAT_SCALE).setVisible(false);
+    this.emote = scene.add.image(0, this.spec.top - 26, "emote_heart").setOrigin(0.5, 1).setScale(1.25).setVisible(false);
+    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.ring, this.body, this.hat, this.bubble, ...this.bar.objects, this.label, this.levelText, this.emote]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -119,12 +122,58 @@ export class PlayerView {
     if (Math.abs(dx) > 0.01) this.facingRight = dx > 0;
   }
 
+  // ── 15단계: 꾸미기 모자 · 이모티콘 ──
+  private hat: Phaser.GameObjects.Image;
+  private hatKey = "";
+  private emote: Phaser.GameObjects.Image;
+  private emoteTimer?: Phaser.Time.TimerEvent;
+
+  /** 모자 쓰기 ("" 이면 벗기). 모자 그림은 hats/ 8종 + 색만 바꾼 것 (tint) */
+  setHat(key: string, tint?: number) {
+    this.hatKey = key;
+    const ok = !!key && this.scene.textures.exists(key);
+    this.hat.setVisible(ok && !this.ghost);
+    if (!ok) return;
+    this.hat.setTexture(key);
+    if (tint !== undefined) this.hat.setTint(tint);
+    else this.hat.clearTint();
+    this.placeHat();
+  }
+
+  get hatName() {
+    return this.hatKey;
+  }
+
+  private placeHat() {
+    if (!this.hatKey) return;
+    const o = hatOffset(this.spec.base, this.hatKey, this.facingRight);
+    this.hat.setPosition(o.x, o.y).setOrigin(0.5, o.originY).setFlipX(this.facingRight);
+  }
+
+  /** 머리 위에 이모티콘 2초 */
+  showEmote(key: string, ms = 2000) {
+    if (!this.scene.textures.exists(key)) return;
+    this.emote.setTexture(key).setVisible(true).setScale(0.4).setAlpha(1);
+    this.scene.tweens.add({ targets: this.emote, scale: 1.25, duration: 220, ease: "Back.Out" });
+    this.emoteTimer?.remove();
+    this.emoteTimer = this.scene.time.delayedCall(ms, () => {
+      this.scene.tweens.add({ targets: this.emote, alpha: 0, duration: 200, onComplete: () => this.emote.setVisible(false) });
+    });
+  }
+
+  get emoteShown() {
+    return this.emote.visible ? this.emote.texture.key : "";
+  }
+
   /** 걷기 / 멈춤 / 공격 / 맞음 (공격·맞는 그림이 끝날 때까지는 걷기로 덮어쓰지 않음) */
   private facingRight = false;
   private hitUntil = 0;
   private animate() {
     const now = this.scene.time.now;
-    this.body.setFlipX(this.facingRight);
+    if (this.body.flipX !== this.facingRight) {
+      this.body.setFlipX(this.facingRight);
+      this.placeHat();
+    }
     if (now < this.attackUntil || now < this.hitUntil) return;
     if (now < this.movingUntil && !this.ghost) {
       this.body.anims.play(animKey(this.spec.base, "walk"), true);
@@ -141,6 +190,7 @@ export class PlayerView {
     this.spec = spec;
     this.body.anims.stop();
     this.body.setTexture(animKey(spec.base, "walk"), 0);
+    this.placeHat();
   }
 
   /** 지금 그림 (테스트·확인용) */
@@ -214,6 +264,7 @@ export class PlayerView {
   /** 유령 상태: 반투명, 장애물 통과 */
   setGhost(ghost: boolean) {
     this.ghost = ghost;
+    this.hat.setVisible(!ghost && !!this.hatKey);
     if (ghost) {
       this.container.setAlpha(0.45);
       this.label.setText(`👻 ${this.name}${this.isLocal ? " (나)" : ""}`);

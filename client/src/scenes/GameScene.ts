@@ -40,6 +40,15 @@ import {
   CLASS_LEVEL_BONUS,
   personalCostMul,
   type ClassId,
+  HATS,
+  isHatId,
+  isPetKind,
+  PET,
+  PETS,
+  TAME_INTO,
+  isEmoteId,
+  ACHIEVEMENTS,
+  type AchievementId,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -61,6 +70,8 @@ import type {
   BossPhaseEvent,
   FinalSummonEvent,
   LevelUpEvent,
+  TameEvent,
+  EmoteEvent,
   GameClearEvent,
   GuardianDefeatedEvent,
   HarvestEvent,
@@ -95,10 +106,14 @@ import { PlayerView } from "./PlayerView";
 import { Minimap } from "../ui/minimap";
 import { stockHtml, stockText } from "../ui/resIcons";
 import { ResourceView } from "./ResourceView";
+import { PetView } from "./PetView";
+import { collection } from "../progress/collection";
+import { setHatChangeHandler } from "../ui/collectionPanel";
+import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h"
+  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -151,6 +166,11 @@ export class GameScene extends Phaser.Scene {
   private resources = new Map<string, ResourceView>();
   private buildings = new Map<string, BuildingView>();
   private monsters = new Map<string, MonsterView>();
+  /** 15단계: 펫 (주인 sessionId → 그림) */
+  private pets = new Map<string, PetView>();
+  private batArrow?: Phaser.GameObjects.Container;
+  private dexCheckAt = 0;
+  private lastGatherCount = 0;
   /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
   private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
   /** 자원 위치 색인 (넓은 맵에서 충돌 검사/건설 미리보기를 빠르게) */
@@ -268,6 +288,9 @@ export class GameScene extends Phaser.Scene {
     const s = this.room.state;
     const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
     this.monsters.forEach((m) => m.update(now, darkness));
+    this.pets.forEach((p) => p.update());
+    this.updateBatArrow();
+    this.updateDex(now);
     this.updateDoors();
     this.updateAuras(this.time.now);
 
@@ -312,6 +335,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.setMeals(this.room.state.meal ?? 0, !!cls.canCook);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
+    this.controls.setTame(!!this.tameTarget());
     this.updateForgeButton();
     this.updateAltarButton();
   }
@@ -484,7 +508,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H,
+          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -517,6 +541,9 @@ export class GameScene extends Phaser.Scene {
       k.u.on("down", () => this.tryUpgrade());
       k.g.on("down", () => this.trySummonFinal());
       k.h.on("down", () => this.tryGiveMeal());
+      // 15단계: T 이모티콘 고르기 / Y 펫 길들이기
+      k.t.on("down", () => toggleEmotePicker());
+      k.y.on("down", () => this.tryTame());
     }
     // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
     window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
@@ -529,6 +556,20 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.joystick = new VirtualJoystick(this);
+    // ── 15단계: 이모티콘 (T / 😊) · 모자 · 업적 알림 ──
+    setupEmotePicker((emote) => {
+      this.room.send("emote", { emote });
+      collection.add("emotes");
+    });
+    setHatChangeHandler((hat) => this.room.send("setHat", { hat }));
+    collection.onUnlock((id) => {
+      const a = ACHIEVEMENTS[id as AchievementId];
+      if (!a) return;
+      sfx.powerUp();
+      showToast(`🏆 업적 달성: ${a.icon} ${a.name} — ${HATS[a.hat].name}을(를) 받았어요! (👒에서 쓰기)`, 3500);
+    });
+    collection.check();
+
     this.controls = new Controls({
       onToggleBuild: () => this.setBuildMode(!this.buildMode),
       onSelectKind: (kind) => this.selectKind(kind),
@@ -540,6 +581,7 @@ export class GameScene extends Phaser.Scene {
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
       onGive: () => this.tryGiveMeal(),
+      onTame: () => this.tryTame(),
       onForge: () => this.tryForge(),
       onAltar: () => this.trySummonFinal(),
     });
@@ -662,6 +704,12 @@ export class GameScene extends Phaser.Scene {
         }
       });
       $(player).listen("level", (level: number) => view.setLevel(level));
+      // 15단계: 꾸미기 모자 (모두에게 보임)
+      $(player).listen("hat", (hat: string) => {
+        const def = isHatId(hat) ? (HATS[hat] as { image: string; tint?: number }) : undefined;
+        view.setHat(def?.image ?? "", def?.tint);
+      });
+      if (isLocal) $(player).listen("lv", (lv: number) => collection.max("bestLevel", lv));
       $(player).listen("shield", (shield: number) => view.setShield(shield));
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
       $(player).listen("poisoned", (poisoned: boolean, prev: boolean | undefined) => {
@@ -717,6 +765,11 @@ export class GameScene extends Phaser.Scene {
 
     $(state).buildings.onAdd((b: any, id: string) => {
       const view = new BuildingView(this, b.kind, b.tx, b.ty);
+      // 새로 지은 것만 셈 (들어올 때 이미 있던 건물은 제외)
+      if (b.progress < 100 && b.owner === this.room.sessionId) {
+        collection.add("builds");
+        if (BUILDINGS[b.kind as BuildingKind]?.category === "decor") collection.add("decors");
+      }
       this.buildings.set(id, view);
       this.tileBuildings.set(`${b.tx},${b.ty}`, { id, kind: b.kind, owner: b.owner });
       $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
@@ -764,6 +817,19 @@ export class GameScene extends Phaser.Scene {
       });
     });
 
+    // 15단계: 펫
+    $(state).pets.onAdd((pet: any, owner: string) => {
+      const view = new PetView(this, pet.kind, pet.x, pet.y);
+      this.pets.set(owner, view);
+      $(pet).onChange(() => view.pushSnapshot(pet.x, pet.y));
+      if (owner === this.room.sessionId) this.updatePetBadge(pet.kind);
+    });
+    $(state).pets.onRemove((_pet: any, owner: string) => {
+      this.pets.get(owner)?.destroy();
+      this.pets.delete(owner);
+      if (owner === this.room.sessionId) this.updatePetBadge("");
+    });
+
     $(state).monsters.onRemove((_m: any, id: string) => {
       this.monsters.get(id)?.destroy();
       this.monsters.delete(id);
@@ -786,6 +852,7 @@ export class GameScene extends Phaser.Scene {
       this.updateMusic();
     });
     $(state).listen("cores", () => this.refreshAltar());
+    $(state).listen("weaponLevel", (lv: number) => collection.max("bestWeapon", lv ?? 0));
     $(state).listen("guardiansDown", () => this.refreshNests());
 
     // ── 낮/밤 소리: 밤 10초 전 경고, 밤 시작, 아침 ──
@@ -799,7 +866,14 @@ export class GameScene extends Phaser.Scene {
       if (phase === "night") {
         sfx.nightStart();
         this.shake(400, 0.004);
-      } else if (state.day > 1 || prev === "night") sfx.dawn();
+      } else if (state.day > 1 || prev === "night") {
+        sfx.dawn();
+        // 15단계 업적: 밤을 버티고 아침을 맞음
+        if (prev === "night" && !this.localPlayer?.dead) {
+          collection.add("nights");
+          collection.max("bestDay", state.day);
+        }
+      }
     });
     $(state).listen("phaseLeft", (left: number) => {
       if (state.phase !== "day" || state.gameOver || this.nightWarned) return;
@@ -812,6 +886,26 @@ export class GameScene extends Phaser.Scene {
   }
 
   private listenToMessages() {
+    // ── 15단계: 펫 · 길들이기 · 이모티콘 ──
+    this.room.onMessage("petAct", (e: { owner: string; x?: number; y?: number }) => this.pets.get(e.owner)?.act(e.x, e.y));
+    this.room.onMessage("tame", (e: TameEvent) => {
+      const mine = e.by === this.room.sessionId;
+      if (e.ok) {
+        this.effects.ring(e.x, e.y, 40, 0xff8fc8, 3);
+        for (let i = 0; i < 6; i++) this.floatText(e.x + (i - 2.5) * 10, e.y - 20 - (i % 2) * 10, "💕", false, "#ff8fc8");
+        if (mine) {
+          sfx.powerUp();
+          collection.add("pets");
+          const def = isPetKind(e.kind) ? PETS[e.kind] : undefined;
+          showToast(`🐾 ${def?.name ?? "펫"}이(가) 가족이 됐어요! ${def?.ability ?? ""}`, 3500);
+        }
+      } else if (mine) showToast("🍲 회복식을 먹었지만 아직 경계해요… 다시 해 봐요");
+    });
+    this.room.onMessage("emote", (e: EmoteEvent) => {
+      if (!isEmoteId(e.emote)) return;
+      this.players.get(e.id)?.showEmote(e.emote);
+    });
+
     this.room.onMessage("swing", (e: SwingEvent) => {
       const p = this.players.get(e.id);
       if (!p) return;
@@ -824,6 +918,11 @@ export class GameScene extends Phaser.Scene {
       if (!view) return;
       view.hit();
       const mine = e.by === this.room.sessionId;
+      // 범위 채집은 한 번 휘두를 때 여러 개가 오므로 한 번만 셈
+      if (mine && this.time.now - this.lastGatherCount > 150) {
+        this.lastGatherCount = this.time.now;
+        collection.add("gathers");
+      }
       const label = RESOURCE_TYPES[e.resource].label;
       // 소리 + 조각 파티클
       const vol = this.hearVolume(view.x, view.y);
@@ -888,6 +987,7 @@ export class GameScene extends Phaser.Scene {
       if (me && Math.hypot(me.x - e.x, me.y - e.y) < e.radius + 200) this.shake(e.kind === "cannon" ? 90 : 220, e.kind === "cannon" ? 0.003 : 0.008);
     });
     this.room.onMessage("bossDefeated", (e: BossDefeatedEvent) => {
+      collection.add("bosses");
       const def = MONSTERS[e.kind as MonsterKind];
       sfx.victory();
       this.shake(500, 0.006);
@@ -941,6 +1041,7 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("float", (e: FloatEvent) => this.floatText(e.x, e.y, e.text, e.by === this.room.sessionId, e.color));
 
     this.room.onMessage("monsterHit", (e: MonsterHitEvent) => {
+      if (e.killed && e.by === this.room.sessionId) collection.add("kills");
       const view = this.monsters.get(e.id);
       if (!view) return;
       view.hit();
@@ -1014,6 +1115,7 @@ export class GameScene extends Phaser.Scene {
 
     // ── 9단계: 수호자 / 끝판왕 / 업그레이드 / 일시정지 ──
     this.room.onMessage("guardianDefeated", (e: GuardianDefeatedEvent) => {
+      collection.add("guardians");
       const nest = NESTS[e.index];
       const name = MONSTERS[e.kind as MonsterKind]?.name ?? "수호자";
       sfx.victory();
@@ -1067,6 +1169,7 @@ export class GameScene extends Phaser.Scene {
       }
     });
     this.room.onMessage("gameClear", (e: GameClearEvent) => {
+      collection.add("clears");
       sfx.victory();
       this.time.delayedCall(700, () => sfx.victory());
       this.shake(1000, 0.012);
@@ -1611,6 +1714,13 @@ export class GameScene extends Phaser.Scene {
     if (e.key !== "Escape" || e.repeat) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+    // 15단계: 이모티콘 창 / 도감 창 먼저 닫기
+    if (isEmotePickerOpen()) return closeEmotePicker();
+    const col = document.getElementById("collection-modal")!;
+    if (!col.hidden) {
+      col.hidden = true;
+      return;
+    }
     if (!document.getElementById("settings-modal")!.hidden) return; // 설정 창이 스스로 닫음
     const rebirth = document.getElementById("rebirth-modal")!;
     if (!rebirth.hidden) {
@@ -1623,6 +1733,94 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.togglePause();
+  }
+
+  // ───────────────────────── 15단계: 펫 · 이모티콘 · 도감 · 업적 ─────────────────────────
+
+  /** 길들일 수 있는 가까운 약해진 몬스터 (서버와 같은 조건, 버튼 표시용) */
+  private tameTarget(): string | undefined {
+    if (!this.prediction || !this.canAct) return;
+    const s = this.room.state;
+    if ((s.meal ?? 0) < PET.mealCost || s.pets.has(this.room.sessionId)) return;
+    const me = this.prediction.position;
+    let best: string | undefined;
+    let bd = Infinity;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    s.monsters.forEach((m: any, id: string) => {
+      if (m.elite || m.burrowed || (m.nest ?? -1) >= 0 || !TAME_INTO[m.kind as MonsterKind]) return;
+      if (m.hp > m.maxHp * PET.tameHpFrac) return;
+      const r = MONSTERS[m.kind as MonsterKind]?.radius ?? 12;
+      const d = Math.hypot(m.x - me.x, m.y - me.y) - r;
+      if (d <= PET.tameRange && d < bd) {
+        bd = d;
+        best = id;
+      }
+    });
+    return best;
+  }
+
+  private tryTame() {
+    if (!this.canAct) return;
+    const id = this.tameTarget();
+    if (!id) {
+      if (this.room.state.pets.has(this.room.sessionId)) return showToast("펫은 한 사람당 한 마리만 키울 수 있어요");
+      if ((this.room.state.meal ?? 0) < PET.mealCost) return showToast("회복식이 있어야 길들일 수 있어요");
+      return showToast("가까이에 약해진 밤 손님이 없어요 (체력 40% 이하)");
+    }
+    this.room.send("tame", { id });
+  }
+
+  /** 내 펫 표시 (왼쪽 아래 작은 배지) */
+  private updatePetBadge(kind: string) {
+    const el = document.getElementById("pet-badge")!;
+    el.hidden = !isPetKind(kind);
+    if (isPetKind(kind)) el.textContent = `${PETS[kind].icon} ${PETS[kind].name} · ${PETS[kind].ability}`;
+  }
+
+  /** 아기 박쥐: 밤에 가장 가까운 몬스터 방향 화살표 (내 펫일 때만) */
+  private updateBatArrow() {
+    const s = this.room.state;
+    const mine = s.pets.get(this.room.sessionId);
+    const me = this.localView?.container;
+    let target: { x: number; y: number } | undefined;
+    if (mine?.kind === "pet_bat" && s.phase === "night" && me && !this.localPlayer?.dead) {
+      let bd = PET.bat.range;
+      this.monsters.forEach((m) => {
+        const c = { x: m.x, y: m.y };
+        const d = Math.hypot(c.x - me.x, c.y - me.y);
+        if (d < bd && d > 60) {
+          bd = d;
+          target = { x: c.x, y: c.y };
+        }
+      });
+    }
+    if (!target || !me) {
+      this.batArrow?.setVisible(false);
+      return;
+    }
+    if (!this.batArrow) {
+      const g = this.add.graphics();
+      g.fillStyle(0xc7a6ff, 0.95).fillTriangle(14, 0, -6, -8, -6, 8);
+      g.lineStyle(2, 0x3a2050, 0.9).strokeTriangle(14, 0, -6, -8, -6, 8);
+      const icon = this.add.text(-18, 0, "🦇", { fontSize: "12px" }).setOrigin(0.5);
+      this.batArrow = this.add.container(0, 0, [g, icon]).setDepth(9000);
+    }
+    const a = Math.atan2(target.y - me.y, target.x - me.x);
+    this.batArrow.setVisible(true).setPosition(me.x + Math.cos(a) * 44, me.y - 8 + Math.sin(a) * 44).setRotation(a);
+    (this.batArrow.list[1] as Phaser.GameObjects.Text).setRotation(-a);
+  }
+
+  /** 도감: 가까이(화면 안) 온 몬스터를 처음 보면 등록 */
+  private updateDex(now: number) {
+    if (now < this.dexCheckAt || !this.localView) return;
+    this.dexCheckAt = now + 400;
+    const me = this.localView.container;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.monsters.forEach((m: any) => {
+      if (collection.dex.includes(m.kind)) return;
+      if (Math.hypot(m.x - me.x, m.y - me.y) > 560) return;
+      if (collection.see(m.kind)) showToast(`📖 도감 등록: ${MONSTERS[m.kind as MonsterKind]?.name ?? m.kind}`);
+    });
   }
 
   private togglePause() {

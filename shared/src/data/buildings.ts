@@ -34,13 +34,14 @@
 
 import type { ResourceType, Stock } from "./resources";
 
-export type BuildingCategory = "defense" | "trap" | "production" | "survival";
+export type BuildingCategory = "defense" | "trap" | "production" | "survival" | "decor";
 
 export const BUILDING_CATEGORIES: { id: BuildingCategory; name: string; icon: string }[] = [
   { id: "defense", name: "벽", icon: "🛡️" },
   { id: "trap", name: "함정·포탑", icon: "🏹" },
   { id: "production", name: "생산·편의", icon: "⚒️" },
   { id: "survival", name: "생존·지원", icon: "🔥" },
+  { id: "decor", name: "꾸미기", icon: "🌷" },
 ];
 
 export type BuildingKind =
@@ -50,7 +51,9 @@ export type BuildingKind =
   | "campfire" | "bed" | "healer" | "watchtower" | "lamp_tower"
   // 8-B
   | "barricade" | "spike_wall" | "flame_turret" | "frost_turret"
-  | "heal_totem" | "war_banner" | "repair_workshop" | "well" | "teleport_pad";
+  | "heal_totem" | "war_banner" | "repair_workshop" | "well" | "teleport_pad"
+  // 15단계: 꾸미기 (기능 없이 예쁘기만)
+  | "deco_flowerbed" | "deco_fountain" | "deco_flag" | "deco_lanterns";
 
 export interface BuildingDef {
   name: string;
@@ -225,6 +228,22 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   },
 
   // ── 생존 · 지원 ──
+  deco_flowerbed: {
+    name: "꽃밭", icon: "🌷", category: "decor", description: "기능 없음 · 예쁜 꽃밭 (지나갈 수 있음)",
+    cost: { wood: 3 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+  },
+  deco_fountain: {
+    name: "분수", icon: "⛲", category: "decor", description: "기능 없음 · 졸졸 흐르는 분수",
+    cost: { stone: 5 }, maxHp: 80, buildTime: 1,
+  },
+  deco_flag: {
+    name: "깃발", icon: "🚩", category: "decor", description: "기능 없음 · 펄럭이는 깃발 (지나갈 수 있음)",
+    cost: { wood: 2 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+  },
+  deco_lanterns: {
+    name: "등불 줄", icon: "🏮", category: "decor", description: "기능 없음 · 반짝이는 등불 장식 (지나갈 수 있음)",
+    cost: { wood: 3 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+  },
   campfire: {
     name: "모닥불", icon: "🔥", category: "survival", description: "넓게 밝힘",
     cost: { wood: 10 }, maxHp: 60, buildTime: 1, light: 420,

@@ -50,6 +50,7 @@ export class Controls {
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
   private giveBtn = $id<HTMLButtonElement>("btn-give");
+  private tameBtn = $id<HTMLButtonElement>("btn-tame");
   private forgeBtn = $id<HTMLButtonElement>("btn-forge");
   private altarBtn = $id<HTMLButtonElement>("btn-altar");
   private lastAltarKey = "";
@@ -71,6 +72,7 @@ export class Controls {
       onEat: () => void;
       onCook: () => void;
       onGive: () => void;
+      onTame: () => void;
       onForge: () => void;
       onAltar: () => void;
     },
@@ -83,6 +85,7 @@ export class Controls {
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
     press(this.giveBtn, handlers.onGive);
+    press(this.tameBtn, handlers.onTame);
     press(this.forgeBtn, handlers.onForge);
     press(this.altarBtn, handlers.onAltar);
 
@@ -194,6 +197,11 @@ export class Controls {
   }
 
   /** 13-A: 가까이에 동료가 있고 회복식이 있으면 "건네주기" 버튼 */
+  /** 15단계: 약해진 밤 손님이 가까이 있으면 🐾 길들이기 버튼 */
+  setTame(show: boolean) {
+    this.tameBtn.hidden = !show;
+  }
+
   setGive(show: boolean, name = "") {
     this.giveBtn.hidden = !show;
     this.giveBtn.title = name ? `${name}님에게 회복식 건네주기 (H)` : "회복식 건네주기 (H)";

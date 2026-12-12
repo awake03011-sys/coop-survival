@@ -1,4 +1,5 @@
 import { NAME_MAX_LENGTH, sanitizeName } from "../../../shared/src/names";
+import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, GameDifficulty, isGameDifficulty } from "../../../shared/src/constants";
 import { audio } from "../audio/engine";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -7,7 +8,14 @@ import { fetchSaves, savedAgo } from "../progress/savedGames";
 
 const $id = (id: string) => document.getElementById(id)!;
 
-export type TitleChoice = { mode: "create" } | { mode: "join"; code: string };
+export type TitleChoice = { mode: "create"; difficulty?: GameDifficulty } | { mode: "join"; code: string };
+
+const DIFF_KEY = "coop-survival.difficulty";
+/** 15단계: 지난번 고른 난이도 (브라우저에 저장) */
+export function lastDifficulty(): GameDifficulty {
+  const v = localStorage.getItem(DIFF_KEY);
+  return isGameDifficulty(v) ? v : "normal";
+}
 
 /** 방 코드: 영문/숫자만, 대문자 */
 export function normalizeRoomCode(raw: string) {
@@ -62,7 +70,7 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
       screen.hidden = true;
       resolve(choice);
     };
-    const onCreate = () => done({ mode: "create" });
+    const onCreate = () => done({ mode: "create", difficulty: diff });
     const onJoin = () => {
       const code = normalizeRoomCode(codeInput.value);
       if (!code) {
@@ -79,6 +87,33 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
     const onNameKey = (e: KeyboardEvent) => {
       if (e.key === "Enter" && !e.isComposing) (opts.inviteCode ? onJoin : onCreate)();
     };
+    // 15단계: 난이도 (쉬움 / 보통 / 어려움) — 방 만들 때만
+    let diff = lastDifficulty();
+    const diffBox = $id("title-diff");
+    const diffNote = $id("title-diff-note");
+    const renderDiff = () => {
+      diffBox.innerHTML = "";
+      for (const id of GAME_DIFFICULTY_IDS) {
+        const d = GAME_DIFFICULTIES[id];
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "diff-btn";
+        b.dataset.diff = id;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(id === diff));
+        b.classList.toggle("on", id === diff);
+        b.textContent = `${d.icon} ${d.name}`;
+        b.addEventListener("click", () => {
+          diff = id;
+          localStorage.setItem(DIFF_KEY, id);
+          sfx.click();
+          renderDiff();
+        });
+        diffBox.append(b);
+      }
+      diffNote.textContent = GAME_DIFFICULTIES[diff].description;
+    };
+    renderDiff();
     // 이어하기 목록 (브라우저가 기억하는 방 중 서버에 저장이 남아 있는 것)
     const savesBox = $id("title-saves");
     const list = $id("title-save-list");
@@ -94,7 +129,8 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
         btn.dataset.code = m.code;
         const head = document.createElement("span");
         head.className = "save-head";
-        head.textContent = `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}`;
+        const dm = m.difficulty && isGameDifficulty(m.difficulty) && m.difficulty !== "normal" ? ` · ${GAME_DIFFICULTIES[m.difficulty].icon}${GAME_DIFFICULTIES[m.difficulty].name}` : "";
+        head.textContent = `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}${dm}`;
         const sub = document.createElement("small");
         sub.textContent = `${savedAgo(m.savedAt)} 저장 · ${m.players.join(", ")}`;
         btn.append(head, sub);

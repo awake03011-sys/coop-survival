@@ -2200,3 +2200,295 @@ body.touch .xp-bar {
   80% { opacity: 1; transform: translateX(-50%) scale(1) translateY(0); }
   100% { opacity: 0; transform: translateX(-50%) scale(1) translateY(-24px); }
 }
+
+/* ───────── 15단계: 난이도 선택 ───────── */
+.title-diff {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+}
+
+.diff-btn {
+  flex: 1;
+  padding: 7px 4px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.diff-btn.on {
+  border-color: #ffd84a;
+  background: rgba(255, 216, 74, 0.18);
+}
+
+.title-diff-note {
+  margin: 2px 0 4px;
+  font-size: 12px;
+  opacity: 0.8;
+  text-align: center;
+}
+
+#diff-badge {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ───────── 15단계: 도감 · 업적 · 꾸미기 · 이모티콘 · 펫 ───────── */
+.title-row2 {
+  display: flex;
+  gap: 6px;
+}
+
+.title-row2 .title-btn {
+  flex: 1;
+}
+
+#collection-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 8, 30, 0.6);
+  z-index: 60;
+}
+
+#collection-modal[hidden],
+#emote-picker[hidden],
+#btn-emote[hidden],
+#btn-tame[hidden],
+#pet-badge[hidden] {
+  display: none;
+}
+
+.collection-card {
+  width: min(640px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#collection-tabs {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+#collection-tabs button {
+  flex: 1;
+  white-space: nowrap;
+  padding: 8px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+#collection-tabs button.on {
+  border-color: #ffb3d9;
+  background: rgba(255, 179, 217, 0.2);
+}
+
+#collection-body {
+  width: 100%;
+  align-self: stretch;
+  text-align: left;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.dex-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 6px;
+}
+
+.dex-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  text-align: center;
+}
+
+.dex-card.boss {
+  background: rgba(255, 216, 74, 0.12);
+}
+
+.dex-thumb {
+  width: 56px;
+  height: 56px;
+  background-size: 400% 100%;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.dex-thumb.small {
+  transform: scale(0.65);
+}
+
+.dex-thumb.unseen {
+  filter: brightness(0) opacity(0.45);
+}
+
+.hat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.hat-btn {
+  min-width: 52px;
+  height: 44px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.hat-btn.on {
+  border-color: #ffd84a;
+  background: rgba(255, 216, 74, 0.2);
+}
+
+.hat-btn.locked {
+  opacity: 0.35;
+  filter: grayscale(1) brightness(0.6);
+  cursor: default;
+}
+
+.hat-img {
+  width: 40px;
+  height: 30px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.achv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.achv {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  opacity: 0.7;
+}
+
+.achv.done {
+  background: rgba(255, 179, 217, 0.16);
+  opacity: 1;
+}
+
+.achv-icon {
+  font-size: 20px;
+  width: 28px;
+  text-align: center;
+}
+
+.achv-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.achv-text small {
+  opacity: 0.8;
+}
+
+.achv-reward .hat-img {
+  width: 36px;
+  height: 27px;
+}
+
+#btn-emote {
+  position: fixed;
+  right: 12px;
+  bottom: 150px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 22px;
+  z-index: 12;
+  cursor: pointer;
+}
+
+#emote-picker {
+  position: fixed;
+  right: 66px;
+  bottom: 140px;
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(255, 245, 250, 0.95);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  z-index: 30;
+}
+
+#emote-picker button {
+  height: 52px;
+  border: none;
+  border-radius: 10px;
+  background: rgba(255, 179, 217, 0.25);
+  color: #3a2440;
+  font: inherit;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+#emote-picker img {
+  width: 30px;
+  height: 30px;
+  image-rendering: pixelated;
+}
+
+#pet-badge {
+  position: fixed;
+  left: 12px;
+  bottom: 64px;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  z-index: 10;
+}
+
+#btn-tame {
+  background: rgba(200, 90, 150, 0.75);
+  font-size: 22px;
+}
+#btn-tame small {
+  display: block;
+  font-size: 9px;
+  line-height: 1;
+}

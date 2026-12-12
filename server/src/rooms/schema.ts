@@ -20,6 +20,8 @@ export class Player extends Schema {
   @type("uint16") kills = 0;
   /** 14단계: 판 안 레벨 (환생 level 과 별개, 판이 끝나면 1) / 지금 레벨에서 모은 경험치 */
   @type("uint8") lv = 1;
+  /** 15단계: 꾸미기 모자 (HATS 이름, "" = 없음) — 모두에게 보임 */
+  @type("string") hat = "";
   @type("uint16") xp = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;
@@ -94,8 +96,18 @@ export class Monster extends Schema {
   @type("int8") nest = -1;
 }
 
+/** 15단계: 펫 (주인 sessionId 로 저장) */
+export class Pet extends Schema {
+  @type("string") kind = "pet_jelly";
+  @type("string") owner = "";
+  @type("int16") x = 0;
+  @type("int16") y = 0;
+}
+
 export class GameState extends Schema {
   @type("uint16") mapWidth = 0;
+  /** 15단계: 난이도 (easy / normal / hard) — 방 만들 때 정함 */
+  @type("string") difficulty = "normal";
   @type("uint16") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;
@@ -153,4 +165,5 @@ export class GameState extends Schema {
   @type({ map: ResourceNode }) resources = new MapSchema<ResourceNode>();
   @type({ map: Building }) buildings = new MapSchema<Building>();
   @type({ map: Monster }) monsters = new MapSchema<Monster>();
+  @type({ map: Pet }) pets = new MapSchema<Pet>();
 }
