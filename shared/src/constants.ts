@@ -33,8 +33,11 @@ export const ATTACK_COOLDOWN_MS = 350;
 /** 캐릭터 가장자리 ~ 대상 가장자리 사이 허용 거리 (벽 한 칸 너머의 몬스터까지 닿음) */
 export const ATTACK_REACH = 34;
 
+/** 13-A: 회복식을 건네줄 수 있는 동료와의 거리 */
+export const GIVE_RANGE = 96;
+
 /** 캐릭터 중심 ~ 설치할 타일 중심 최대 거리 */
-export const BUILD_RANGE = TILE_SIZE * 5;
+export const BUILD_RANGE = TILE_SIZE * 8;
 
 // 자원·건물·직업 정의는 표 형태 데이터 파일로 분리했다 (숫자만 바꿔 밸런스 조정)
 export * from "./data/resources";

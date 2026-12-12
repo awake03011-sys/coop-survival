@@ -256,7 +256,37 @@ export class PlayerView {
     });
   }
 
+  /** 13-A: 채팅 말풍선 (머리 위에 잠깐) */
+  private speech?: Phaser.GameObjects.Text;
+  private speechTimer?: Phaser.Time.TimerEvent;
+  say(text: string) {
+    const shown = [...text].length > 28 ? [...text].slice(0, 28).join("") + "…" : text;
+    if (!this.speech) {
+      this.speech = this.scene.add
+        .text(0, -PLAYER_RADIUS - 28, "", {
+          fontSize: "13px",
+          fontFamily: "sans-serif",
+          color: "#222222",
+          backgroundColor: "#ffffffee",
+          padding: { x: 6, y: 3 },
+          wordWrap: { width: 170 },
+          align: "center",
+        })
+        .setOrigin(0.5, 1);
+      this.container.add(this.speech);
+    }
+    this.speech.setText(shown).setVisible(true);
+    this.speechTimer?.remove();
+    this.speechTimer = this.scene.time.delayedCall(4000, () => this.speech?.setVisible(false));
+  }
+
+  /** 지금 말풍선 글 (테스트·확인용) */
+  get speechText() {
+    return this.speech?.visible ? this.speech.text : "";
+  }
+
   destroy() {
+    this.speechTimer?.remove();
     this.container.destroy();
   }
 

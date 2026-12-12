@@ -13,14 +13,14 @@
 //   spawnPoint : 아침에 쓰러졌던 사람이 여기서 부활
 //   heal       : 주변 플레이어 체력 회복
 //   smelter    : 화로. 창고의 광석을 SMELT_RECIPES (resources.ts) 순서대로 번갈아 제련
-//   harvester  : 주변 나무/돌/광석을 주기마다 한 번씩 캐서 창고로
+//   harvester  : 주변 나무/돌/광석을 주기마다 1씩 캐서 창고로 (공격 없음)
 //   forge      : 대장간. 근처에서 팀 무기 강화 (WEAPON_UPGRADES)
 //   vision     : 감시탑. 근처에 서 있으면 화면이 넓어짐 (시야 확장)
 //   thorns     : 가시 벽. 닿아 있는 몬스터에게 주기마다 피해
 //   aura       : 화염 포탑. 사거리 안 몬스터 모두에게 주기마다 피해
 //   cleanse    : 회복 토템. 범위 안 플레이어는 독에 걸리지 않음 (heal 과 함께)
 //   buff       : 버프 깃발. 범위 안 플레이어 공격력 ×damageMul
-//   repairer   : 수리 로봇 작업장. 주기마다 범위 안 가장 많이 부서진 건물 수리 (목재 소모)
+//   repairer   : 수리 로봇 작업장. 주기마다 범위 안 가장 많이 부서진 건물 수리 (13-A: 재료 소모 없음)
 //   boost      : 우물. 범위 안 농장 생산 속도 ×mul, 밤에도 생산
 //   teleport   : 텔레포트 패드. 지은 순서대로 2개씩 연결 (1↔2, 3↔4 …), 올라서면 짝 패드로 이동
 //
@@ -88,8 +88,8 @@ export interface BuildingDef {
   cleanse?: boolean;
   /** 버프 깃발: 범위 안 플레이어 공격 피해 × damageMul */
   buff?: { radius: number; damageMul: number };
-  /** 수리 로봇: intervalMs 마다 범위 안 가장 많이 부서진 건물 amount 수리 (cost 소모) */
-  repairer?: { radius: number; amount: number; intervalMs: number; cost: Partial<Stock> };
+  /** 수리 로봇: intervalMs 마다 범위 안 가장 많이 부서진 건물 amount 수리 (13-A: 재료 소모 없음) */
+  repairer?: { radius: number; amount: number; intervalMs: number };
   /** 우물: 범위 안 농장 생산 속도 × mul, 밤에도 생산 */
   boost?: { radius: number; mul: number; night: boolean };
   /** 텔레포트 패드 (같은 사람이 다시 쓰려면 cooldownMs) */
@@ -97,7 +97,7 @@ export interface BuildingDef {
   production?: { intervalMs: number; gives: Partial<Record<ResourceType, number>>; consumes?: Partial<Record<ResourceType, number>>; dayOnly?: boolean };
   smelter?: boolean;
   /** mul: 한 번 캘 때 채집량 배율 (사람이 캐는 것보다 적게) */
-  harvester?: { radius: number; intervalMs: number; mul: number };
+  harvester?: { radius: number; intervalMs: number; amount: number };
   forge?: boolean;
   vision?: { radius: number; zoom: number };
   storage?: number;
@@ -207,9 +207,9 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     forge: true,
   },
   auto_harvester: {
-    name: "자동 채집기", icon: "⚙️", category: "production", description: "주변 자원을 6초마다 조금씩 캠",
+    name: "자동 채집기", icon: "⚙️", category: "production", description: "공격은 안 해요 · 주변 자원을 3초마다 1씩 캠",
     cost: { wood: 10, iron: 6, copper: 4 }, maxHp: 200, buildTime: 5, requires: ["furnace"],
-    harvester: { radius: 110, intervalMs: 6000, mul: 0.6 },
+    harvester: { radius: 110, intervalMs: 3000, amount: 1 },
   },
 
   well: {
@@ -249,9 +249,9 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     heal: { radius: 140, perSec: 2 }, cleanse: true,
   },
   repair_workshop: {
-    name: "수리 로봇 작업장", icon: "🤖", category: "survival", description: "주변 건물 자동 수리 (2초마다 30, 목재 1)",
+    name: "수리 로봇 작업장", icon: "🤖", category: "survival", description: "주변 건물 자동 수리 (2초마다 30, 재료 소모 없음)",
     cost: { iron: 6, copper: 5, stone: 10 }, maxHp: 260, buildTime: 5, requires: ["furnace"],
-    repairer: { radius: 200, amount: 30, intervalMs: 2000, cost: { wood: 1 } },
+    repairer: { radius: 200, amount: 30, intervalMs: 2000 },
   },
   war_banner: {
     name: "버프 깃발", icon: "🚩", category: "survival", description: "주변 플레이어 공격력 +25%",
@@ -274,6 +274,10 @@ export const WEAPON_UPGRADES: { cost: Partial<Stock>; damage: number }[] = [
   { cost: { gold: 8, crystal: 2 }, damage: 10 },
   { cost: { gold: 12, crystal: 6 }, damage: 15 },
   { cost: { gold: 15, crystal: 12 }, damage: 21 },
+  // 13-A: 6~8강은 비용이 확 비싸다 (금·수정 수십 개 → 창고를 더 지어야 모을 수 있음)
+  { cost: { gold: 30, crystal: 25 }, damage: 28 },
+  { cost: { gold: 50, crystal: 40 }, damage: 36 },
+  { cost: { gold: 80, crystal: 60 }, damage: 46 },
 ];
 
 export function weaponBonus(level: number): number {

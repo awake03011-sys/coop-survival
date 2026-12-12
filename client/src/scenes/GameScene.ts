@@ -13,6 +13,7 @@ import {
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
   BUILD_RANGE,
+  GIVE_RANGE,
   BuildingKind,
   BUILDINGS,
   blocksMover,
@@ -83,6 +84,7 @@ import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
 import { Effects, ELEMENT_COLORS } from "./Effects";
 import { DamageNumbers } from "./DamageNumbers";
+import { setupChat } from "../ui/chat";
 import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
@@ -92,7 +94,7 @@ import { ResourceView } from "./ResourceView";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g"
+  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -151,6 +153,7 @@ export class GameScene extends Phaser.Scene {
   private minimap!: Minimap;
   private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
   private effects!: Effects;
+  private chat?: ReturnType<typeof setupChat>;
   private dmgNumbers!: DamageNumbers;
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
   private skillReadyAt = 0;
@@ -292,8 +295,35 @@ export class GameScene extends Phaser.Scene {
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
     this.controls.setMeals(this.room.state.meal ?? 0, !!cls.canCook);
+    const mate = this.nearestMate();
+    this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
     this.updateForgeButton();
     this.updateAltarButton();
+  }
+
+  /** 13-A: 건네줄 수 있는 가장 가까운 동료 */
+  private nearestMate(): { id: string; name: string } | undefined {
+    if (!this.prediction || !this.canAct) return;
+    const me = this.prediction.position;
+    let best: { id: string; name: string } | undefined;
+    let bd = GIVE_RANGE;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.players.forEach((p: any, id: string) => {
+      if (id === this.room.sessionId || p.dead) return;
+      const d = Math.hypot(p.x - me.x, p.y - me.y);
+      if (d <= bd) {
+        bd = d;
+        best = { id, name: p.name };
+      }
+    });
+    return best;
+  }
+
+  private tryGiveMeal() {
+    if (!this.canAct) return;
+    const mate = this.nearestMate();
+    if (!mate) return showToast("가까이에 동료가 없어요");
+    this.room.send("giveMeal", { to: mate.id });
   }
 
   /** 근처에 완성된 건물 중 조건에 맞는 것 */
@@ -439,7 +469,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G,
+          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -471,6 +501,7 @@ export class GameScene extends Phaser.Scene {
       k.f.on("down", () => this.tryForge());
       k.u.on("down", () => this.tryUpgrade());
       k.g.on("down", () => this.trySummonFinal());
+      k.h.on("down", () => this.tryGiveMeal());
     }
     // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
     window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
@@ -493,6 +524,7 @@ export class GameScene extends Phaser.Scene {
       onSkill: () => this.trySkill(),
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
+      onGive: () => this.tryGiveMeal(),
       onForge: () => this.tryForge(),
       onAltar: () => this.trySummonFinal(),
     });
@@ -951,6 +983,16 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
+    this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
+    this.chat = setupChat(
+      this.room,
+      (m) => this.players.get(m.id)?.say(m.text),
+      (typing) => {
+        // 글을 쓰는 동안은 게임 키(WASD 등)가 먹히지 않게 Phaser 키보드를 끔
+        if (this.input.keyboard) this.input.keyboard.enabled = !typing;
+        if (typing) this.input.keyboard?.resetKeys();
+      },
+    );
 
     // ── 9단계: 수호자 / 끝판왕 / 업그레이드 / 일시정지 ──
     this.room.onMessage("guardianDefeated", (e: GuardianDefeatedEvent) => {
@@ -1150,7 +1192,6 @@ export class GameScene extends Phaser.Scene {
   private demolishError(tile: Tile): string | null {
     const b = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
     if (!b) return "철거할 건물이 없어요";
-    if (b.owner !== this.room.sessionId && this.room.state.players.has(b.owner)) return "다른 사람이 지은 건물이에요";
     const me = this.prediction!.position;
     const d = Math.hypot(me.x - (tile.tx + 0.5) * TILE_SIZE, me.y - (tile.ty + 0.5) * TILE_SIZE);
     if (d > BUILD_RANGE) return "너무 멀어요";

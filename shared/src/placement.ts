@@ -6,7 +6,6 @@ import {
   missingRequirements,
   BuildingKind,
   MAP_TILES,
-  PLAYER_RADIUS,
   RESOURCES,
   ResourceKind,
   Stock,
@@ -65,8 +64,9 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
 
   // 자원(나무/돌/광석)이 있는 칸은 막지 않는다: 지으면 서버가 그 자원을 캐서 치운다 (resourcesOnTile)
 
+  // 13-A: 플레이어의 "중심"이 정확히 그 칸 위에 있을 때만 막는다 (몸이 걸친 정도는 지을 수 있음)
   for (const p of ctx.players) {
-    if (circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty)) return "플레이어가 서 있어요";
+    if (Math.floor(p.x / TILE_SIZE) === tx && Math.floor(p.y / TILE_SIZE) === ty) return "플레이어가 서 있어요";
   }
 
   if (!canAfford(kind, ctx.stock, ctx.discountLevel, ctx.classCostMul)) return "자원이 부족해요";

@@ -217,9 +217,7 @@ export function setupHud(room: Room) {
     document.body.classList.toggle("paused", on);
     if (!on) return;
     $id("pause-by").textContent = `${state.pausedBy || "누군가"} 님이 일시정지함`;
-    const solo = state.players.size <= 1;
-    const sec = Math.ceil((state.pauseLeft ?? 0) / 1000);
-    $id("pause-left").textContent = solo ? "혼자일 땐 시간 제한 없이 멈춰요" : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} 뒤 자동으로 계속해요`;
+    $id("pause-left").textContent = "누군가 '계속하기'를 누를 때까지 멈춰 있어요";
   };
   $(state).listen("paused", updatePause);
   $(state).listen("pausedBy", updatePause);
