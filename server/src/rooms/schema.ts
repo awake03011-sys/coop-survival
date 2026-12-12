@@ -73,6 +73,18 @@ export class Building extends Schema {
   @type("uint8") level = 1;
 }
 
+/** 17단계 모험 모드: 몬스터 진지 · 순간이동 돌 (자리는 세계 씨앗으로 정해짐) */
+export class AdvSite extends Schema {
+  /** "camp" | "stone" */
+  @type("string") type = "camp";
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  /** REGIONS 번호 */
+  @type("uint8") region = 0;
+  /** 진지: 정복함 / 돌: 켜짐 */
+  @type("boolean") on = false;
+}
+
 export class Monster extends Schema {
   @type("string") kind = "zombie";
   /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수). 16단계: 모험 맵(최대 65535px)을 위해 부호 없는 16비트 */
@@ -172,4 +184,8 @@ export class GameState extends Schema {
   @type({ map: Building }) buildings = new MapSchema<Building>();
   @type({ map: Monster }) monsters = new MapSchema<Monster>();
   @type({ map: Pet }) pets = new MapSchema<Pet>();
+  /** 17단계 모험 모드: 진지 · 순간이동 돌 */
+  @type({ map: AdvSite }) sites = new MapSchema<AdvSite>();
+  /** 17단계: 팀이 가 본 지역 id (쉼표로 구분) */
+  @type("string") regionsFound = "";
 }

@@ -5,8 +5,11 @@ import {
   advGeometry,
   AdvGeometry,
   dangerAt,
-  hash3,
+  groundVariant,
+  hasProp,
   inBuildZone,
+  lookRegionIndex,
+  regionTitle,
   RegionDef,
   REGIONS,
   regionFor,
@@ -14,7 +17,7 @@ import {
   signTile,
   TILE_SIZE,
 } from "../../../shared/src/constants";
-import { GRASS_VARIANTS } from "../assets";
+import type { RegionFoundEvent } from "../../../shared/src/messages";
 import { showAnnounce, showToast } from "../ui/hud";
 import { fogStore } from "./fogStore";
 
@@ -50,7 +53,8 @@ export function groundColor(danger: number): number {
  */
 export class AdventureView {
   readonly geo: AdvGeometry;
-  private chunks = new Map<number, Phaser.Tilemaps.Tilemap>();
+  /** 청크 땅 (바닥 타일맵 + 작은 장식) */
+  private chunks = new Map<number, { map: Phaser.Tilemaps.Tilemap; props: Phaser.GameObjects.Image[] }>();
   private chunkPx = ADV.chunkTiles * TILE_SIZE;
   private fogTex?: Phaser.Textures.CanvasTexture;
   private fogImg?: Phaser.GameObjects.Image;
@@ -99,6 +103,18 @@ export class AdventureView {
     room.onMessage("advDown", (e: { inMs: number }) => showToast(`💫 쓰러졌어요… ${Math.round(e.inMs / 1000)}초 뒤 마을에서 부활해요`, 3000));
     room.onMessage("advRevived", (e: { bed: boolean }) => showToast(e.bed ? "🛏️ 침대에서 부활했어요" : "🏡 마을에서 부활했어요", 2400));
     this.setupRenameModal();
+    // 17단계: 팀이 새 지역을 처음 발견하면 화면 가운데 크게 ("🌳 속삭이는 숲 ★")
+    room.onMessage("regionFound", (e: RegionFoundEvent) => {
+      const reg = REGIONS[e.region];
+      if (!reg) return;
+      showAnnounce(regionTitle(reg), `새 지역 발견!${e.by ? ` (${e.by})` : ""} · ${reg.stars >= 3 ? "강한 몬스터가 많아요, 조심!" : "멀어질수록 강한 몬스터"}`);
+    });
+  }
+
+  /** 17단계: 나무 자원 그림 (그 자리 지역의 나무) */
+  treeSkin(x: number, y: number): string {
+    const ri = lookRegionIndex(this.geo, Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE));
+    return `adv_tree_${REGIONS[ri].id}`;
   }
 
   setVillageName(name: string) {
@@ -179,7 +195,9 @@ export class AdventureView {
       st.textContent = "★".repeat(reg.stars);
       badge.append(st);
     }
-    if (!first) showAnnounce(`${reg.icon} ${reg.name}`, reg.stars === 0 ? "마을 근처예요 · 몬스터가 아주 약해요" : `위험도 ${"★".repeat(reg.stars)} · 멀어질수록 강한 몬스터`);
+    // 처음 발견할 때는 서버 "regionFound" 로 크게, 이미 가 본 지역은 작게
+    const found = String(this.room.state.regionsFound ?? "").split(",");
+    if (!first && found.includes(reg.id)) showToast(`${regionTitle(reg)} 에 들어왔어요`, 1800);
   }
 
   // ───────────────────────── 청크 땅 ─────────────────────────
@@ -196,11 +214,12 @@ export class AdventureView {
       if (!this.chunks.has(key)) this.chunks.set(key, this.makeChunk(cx, cy));
     }
     // 화면에서 한 청크 넘게 벗어난 것은 지움
-    for (const [key, map] of this.chunks) {
+    for (const [key, chunk] of this.chunks) {
       const cx = key % n;
       const cy = Math.floor(key / n);
       if (cx < cx0 - 1 || cx > cx1 + 1 || cy < cy0 - 1 || cy > cy1 + 1) {
-        map.destroy();
+        chunk.map.destroy();
+        for (const p of chunk.props) p.destroy();
         this.chunks.delete(key);
       }
     }
@@ -210,26 +229,30 @@ export class AdventureView {
     return this.chunks.size;
   }
 
+  /**
+   * 17단계: 지역 바닥 타일 (지역 6줄 × 변형 4칸, 경계는 칸마다 섞임) + 드문드문 작은 장식 (지나갈 수 있음)
+   */
   private makeChunk(cx: number, cy: number) {
     const T = ADV.chunkTiles;
     const data: number[][] = [];
+    const props: Phaser.GameObjects.Image[] = [];
     for (let r = 0; r < T; r++) {
       const row: number[] = [];
       for (let col = 0; col < T; col++) {
-        const roll = hash3(7, cx * T + col, cy * T + r) / 4294967296;
-        row.push(roll < 0.6 ? 0 : roll < 0.8 ? 1 : roll < 0.95 ? 2 : Math.min(3, GRASS_VARIANTS - 1));
+        const tx = cx * T + col;
+        const ty = cy * T + r;
+        const ri = lookRegionIndex(this.geo, tx, ty);
+        row.push(ri * 4 + groundVariant(tx, ty));
+        if (hasProp(this.geo, tx, ty)) {
+          props.push(this.scene.add.image((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE, "adv_props", ri).setDepth(2));
+        }
       }
       data.push(row);
     }
     const map = this.scene.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-    const tileset = map.addTilesetImage("grass", "grass", TILE_SIZE, TILE_SIZE, 0, 0)!;
-    const layer = map.createLayer(0, tileset, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(0);
-    layer.forEachTile((t: Phaser.Tilemaps.Tile) => {
-      const x = (cx * T + t.x + 0.5) * TILE_SIZE;
-      const y = (cy * T + t.y + 0.5) * TILE_SIZE;
-      t.tint = mix(0xffffff, groundColor(dangerAt(this.geo, x, y)), 0.55);
-    });
-    return map;
+    const tileset = map.addTilesetImage("adv_ground", "adv_ground", TILE_SIZE, TILE_SIZE, 0, 0)!;
+    map.createLayer(0, tileset, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(0);
+    return { map, props };
   }
 
   // ───────────────────────── 탐험 안개 ─────────────────────────

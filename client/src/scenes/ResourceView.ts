@@ -16,6 +16,7 @@ export class ResourceView {
   private main: Phaser.GameObjects.Image;
   private remains: Phaser.GameObjects.Image;
   private shakeTween?: Phaser.Tweens.Tween;
+  private baseScale = 1;
 
   constructor(
     private scene: Phaser.Scene,
@@ -23,6 +24,8 @@ export class ResourceView {
     readonly x: number,
     readonly y: number,
     alive: boolean,
+    /** 17단계 모험 모드: 지역 나무 그림 키 (32x48, 밑동이 아래쪽 가운데) */
+    skin?: string,
   ) {
     const isTree = kind === "tree";
     const look = LOOKS[kind] ?? LOOKS.rock;
@@ -35,9 +38,13 @@ export class ResourceView {
     }
     // 원점을 밑동에 맞춰 y 정렬(깊이)이 자연스럽게. 팩 그림은 아래쪽 끝이 밑동
     const packed = !!ASSET_FILES[main];
-    this.main = scene.add
-      .image(x, y + (isTree ? 6 : 10), main)
-      .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40);
+    const advTree = isTree && skin && scene.textures.exists(skin);
+    this.main = advTree
+      ? scene.add.image(x, y + 8, skin).setOrigin(0.5, 0.97).setScale(1.5)
+      : scene.add
+          .image(x, y + (isTree ? 6 : 10), main)
+          .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40);
+    this.baseScale = this.main.scaleX;
     this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] ? 0.9 : 20 / 24);
 
     const depth = 10 + y / 10000;
@@ -51,8 +58,9 @@ export class ResourceView {
     this.remains.setVisible(!alive);
     if (alive && animate) {
       // 다시 자라나는 연출
-      this.main.setScale(0.2);
-      this.scene.tweens.add({ targets: this.main, scale: 1, duration: 500, ease: "Back.Out" });
+      const full = this.baseScale;
+      this.main.setScale(0.2 * full);
+      this.scene.tweens.add({ targets: this.main, scale: full, duration: 500, ease: "Back.Out" });
     }
   }
 

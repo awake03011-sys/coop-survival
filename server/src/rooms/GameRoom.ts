@@ -1,6 +1,8 @@
 import { Client, Room, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
+  AdvSiteDef,
+  REGIONS,
   canUpgrade,
   CHILL_MUL,
   FINAL,
@@ -84,6 +86,7 @@ import {
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
   BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, EmoteEvent, TeleportEvent,
+  CampConqueredEvent, StoneLitEvent, RegionFoundEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
@@ -344,6 +347,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("upgradeWeapon", act((client) => this.handleUpgradeWeapon(client)));
     this.onMessage("saveAndExit", (client) => this.handleSaveAndExit(client));
     this.onMessage("renameVillage", (client, msg: unknown) => this.handleRenameVillage(client, msg));
+    this.onMessage("warp", act((client, msg) => this.handleWarp(client, msg)));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -751,6 +755,11 @@ export class GameRoom extends Room<GameState> {
 
   /** 사냥: 몬스터를 잡으면 식량. 잡은 사람은 처치 수 +1. 보스는 큰 보상 */
   private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean) {
+    // 17단계: 몬스터 진지를 부숨 → 정복 (처치 수·경험치는 정복 보상으로)
+    if (kind === "camp") {
+      this.adv?.conquerAt(x, y, by);
+      return;
+    }
     const p = this.state.players.get(by);
     if (p) p.kills++;
     // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게)
@@ -768,6 +777,39 @@ export class GameRoom extends Room<GameState> {
     if (isGuardianKind(kind)) this.onGuardianKilled(kind, x, y);
     else if (kind === "overlord") this.onFinalKilled(x, y);
     else if (isBossKind(kind)) this.onBossKilled(kind, x, y);
+  }
+
+  /** 17단계: 진지 정복 — 팀 창고 보상(보관 한도 무시) + 모두에게 경험치, 둘레는 안전 구역 */
+  private onCampConquered(site: AdvSiteDef, by: string) {
+    const reg = REGIONS[site.region];
+    for (const [id, amount] of Object.entries(reg.camp.reward) as [keyof Stock, number][]) this.state[id] += amount;
+    this.state.players.forEach((_p, id) => this.addXp(id, reg.camp.xp));
+    const e: CampConqueredEvent = { id: site.id, region: site.region, x: Math.round(site.x), y: Math.round(site.y), by: this.state.players.get(by)?.name ?? "", reward: reg.camp.reward as Record<string, number>, xp: reg.camp.xp };
+    this.broadcast("campConquered", e);
+    this.floatAt(site.x, site.y - 70, "🌸 진지 정복!", "#ffb0d8");
+    console.log(`[room ${this.roomId}] camp ${site.id} conquered`);
+    void this.saveGame("auto").catch(() => undefined);
+  }
+
+  /** 17단계: 켜진 순간이동 돌 근처에서 → 다른 켜진 돌로 */
+  private handleWarp(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    const adv = this.adv;
+    if (!p || !adv || p.dead || p.picking) return;
+    const from = adv.stoneNear(p.x, p.y);
+    if (!from) return client.send("buildError", { reason: "순간이동 돌 가까이에서만 쓸 수 있어요" });
+    const toId = (msg as { to?: unknown } | null)?.to;
+    const to = typeof toId === "string" ? adv.site(toId) : undefined;
+    if (!to || to.type !== "stone" || !adv.lit.has(to.id)) return client.send("buildError", { reason: "아직 켜지 않은 돌이에요 (먼저 가서 만져야 해요)" });
+    if (to.id === from.id) return;
+    const spot = findFreeSpot(to.x, to.y + 44, PLAYER_RADIUS, this.world, "player") ?? { x: to.x, y: to.y + 44 };
+    const e: TeleportEvent = { id: client.sessionId, x1: Math.round(p.x), y1: Math.round(p.y), x2: Math.round(spot.x), y2: Math.round(spot.y) };
+    p.x = spot.x;
+    p.y = spot.y;
+    this.broadcast("teleport", e);
+    adv.syncChunksNow();
+    adv.revealAround([p]);
+    client.send("warped", { id: to.id, region: to.region });
   }
 
   /** 수호자 처치: 수호자의 핵 + 큰 보상 (팀 창고, 보관 한도 무시) + 모두 처치 수 + 능력 선택 */
@@ -2105,6 +2147,16 @@ export class GameRoom extends Room<GameState> {
       },
       loadedDead: () => [...this.respawnAt.entries()],
       broadcast: (type: string, message: unknown) => this.broadcast(type, message),
+      onCampConquered: (site: AdvSiteDef, by: string) => this.onCampConquered(site, by),
+      onStoneLit: (site: AdvSiteDef, by: string) => {
+        const e: StoneLitEvent = { id: site.id, region: site.region, by: this.state.players.get(by)?.name ?? "" };
+        this.broadcast("stoneLit", e);
+        void this.saveGame("auto").catch(() => undefined);
+      },
+      onRegionFound: (region: number, by: string) => {
+        const e: RegionFoundEvent = { region, by: this.state.players.get(by)?.name ?? "" };
+        this.broadcast("regionFound", e);
+      },
     };
   }
 

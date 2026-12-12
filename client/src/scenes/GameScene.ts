@@ -772,7 +772,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).resources.onAdd((node: any, id: string) => {
-      const view = new ResourceView(this, node.kind, node.x, node.y, node.alive);
+      const view = new ResourceView(this, node.kind, node.x, node.y, node.alive, this.adv?.treeSkin(node.x, node.y));
       this.resources.set(id, view);
       const entry = { x: node.x, y: node.y, r: RESOURCES[node.kind as ResourceKind]?.radius ?? 12, kind: node.kind, node };
       this.resourceEntries.set(id, entry);

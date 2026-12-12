@@ -286,3 +286,28 @@ export interface GameClearEvent {
   team: { name: string; kills: number; cls: string }[];
   totalKills: number;
 }
+
+/** 17단계 모험 모드: 몬스터 진지 정복 (모두에게) */
+export interface CampConqueredEvent {
+  id: string;
+  region: number;
+  x: number;
+  y: number;
+  /** 마지막 한 방을 친 사람 이름 */
+  by: string;
+  reward: Record<string, number>;
+  xp: number;
+}
+
+/** 17단계: 순간이동 돌이 켜짐 */
+export interface StoneLitEvent {
+  id: string;
+  region: number;
+  by: string;
+}
+
+/** 17단계: 팀이 새 지역을 처음 발견 */
+export interface RegionFoundEvent {
+  region: number;
+  by: string;
+}

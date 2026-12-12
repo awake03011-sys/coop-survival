@@ -151,6 +151,8 @@ interface MonsterRuntime {
   persistent?: boolean;
   /** 16단계 모험 모드: 들판에서 생긴 몬스터 (가까운 플레이어만 쫓고, 모두에게서 멀어지면 사라짐) */
   wild?: boolean;
+  /** 17단계 모험 모드: 이 진지(site id)의 진지 자체 또는 지키는 몬스터 */
+  campSite?: string;
   /** 9단계: 이 시각까지 무적 (끝판왕 페이즈 전환) */
   invulnUntil?: number;
 }
@@ -277,6 +279,53 @@ export class MonsterSystem {
     const m = this.monsters.get(id)!;
     m.wild = true;
     return id;
+  }
+
+  /** 17단계 모험 모드: 몬스터 진지 (움직이지 않는 구조물, 부수면 정복) */
+  spawnCamp(site: string, x: number, y: number, hp: number): string {
+    const id = this.spawn({ kind: "camp", hp }, { x, y }, MONSTERS.camp);
+    const m = this.monsters.get(id)!;
+    m.persistent = true;
+    m.campSite = site;
+    return id;
+  }
+
+  /** 17단계: 진지를 지키는 몬스터 (진지 둘레만 지키고, 모두에게서 멀어지면 사라짐) */
+  spawnCampGuard(site: string, home: { x: number; y: number; aggro: number; leash: number }, kind: MonsterKind, mul: { hp: number; dmg: number }, elite: boolean): string {
+    const a = Math.random() * Math.PI * 2;
+    const d = 70 + Math.random() * 110;
+    const id = this.spawnWild(kind, home.x + Math.cos(a) * d, home.y + Math.sin(a) * d, mul, elite);
+    const m = this.monsters.get(id)!;
+    if (m.burrow) {
+      m.burrow = undefined;
+      m.schema.burrowed = false;
+    }
+    m.home = { nest: -1, x: home.x, y: home.y, aggro: home.aggro, leash: home.leash, seenAt: 0, regenFrac: 0 };
+    m.campSite = site;
+    return id;
+  }
+
+  /** 17단계: 진지의 지키는 몬스터 수 (진지 자체 제외) */
+  countCampGuards(site: string): number {
+    let n = 0;
+    this.monsters.forEach((m) => {
+      if (m.campSite === site && !m.def.structure) n++;
+    });
+    return n;
+  }
+
+  /** 17단계: 진지와 지키는 몬스터를 모두 없앰 (멀어져서 내리거나, 정복 후 무리가 흩어짐) */
+  removeCamp(site: string, guardsOnly = false) {
+    for (const [id, m] of [...this.monsters]) {
+      if (m.campSite !== site) continue;
+      if (guardsOnly && m.def.structure) continue;
+      this.remove(id);
+    }
+  }
+
+  /** 17단계: 이 몬스터가 살아 있는지 */
+  has(id: string) {
+    return this.monsters.has(id);
   }
 
   /** 16단계: (x, y) 둘레 r 안의 들판 몬스터 수 */
@@ -749,6 +798,7 @@ export class MonsterSystem {
         m.schema.slowed = false;
       }
       if (!this.monsters.has(m.id)) return; // 이번 틱에 자폭함
+      if (m.def.structure) return; // 17단계: 진지는 가만히 (맞기만 함)
       if (m.invulnUntil && now >= m.invulnUntil) {
         m.invulnUntil = undefined;
         m.schema.invuln = false;
@@ -1615,7 +1665,7 @@ export class MonsterSystem {
     const def = defOverride ?? this.scaledDef(kind, elite);
     const spot = at ?? this.pickSpawnPoint(def.radius);
     const boss = def.boss ? kind as BossKind : undefined;
-    const p = moveCircle(spot.x, spot.y, 0, 0, def.radius, boss ? this.bossWorld : def.flying || def.burrow ? this.freeWorld : this.ctx.world);
+    const p = moveCircle(spot.x, spot.y, 0, 0, def.radius, boss ? this.bossWorld : def.flying || def.burrow || def.structure ? this.freeWorld : this.ctx.world);
 
     const schema = new Monster();
     schema.kind = kind;

@@ -105,6 +105,10 @@ export interface SavedAdventure {
   gone: string[];
   /** 지금까지 흐른 게임 시간 (ms) */
   playMs: number;
+  /** 17단계: 정복한 진지 id · 켜진 순간이동 돌 id · 가 본 지역 id (옛 저장에는 없음) */
+  camps?: string[];
+  stones?: string[];
+  regions?: string[];
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

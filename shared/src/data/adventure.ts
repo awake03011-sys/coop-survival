@@ -10,7 +10,7 @@
 // - 최종 보스: LANDMARKS 의 final_lair (11시 끝) 자리에 둔다 (아직 비어 있음)
 
 import type { MonsterKind } from "./difficulty";
-import type { ResourceKind } from "./resources";
+import type { ResourceKind, Stock } from "./resources";
 
 export type GameMode = "survival" | "adventure";
 
@@ -98,34 +98,54 @@ export interface RegionDef {
   hpMul: number;
   dmgMul: number;
   eliteChance: number;
+  /** 17단계: 이 지역의 몬스터 진지 수 · 순간이동 돌 수 */
+  camps: number;
+  stones: number;
+  /** 17단계: 진지 체력(1명 기준) · 지키는 몬스터 수 · 정복 보상 (모두에게 경험치 + 팀 창고, 보관 한도 무시) */
+  camp: { hp: number; guards: number; xp: number; reward: Partial<Stock> };
 }
 
 // prettier-ignore
 export const REGIONS: RegionDef[] = [
   { id: "meadow", name: "마을 들판", icon: "🏡", from: 0, ground: 0x7cc56a, stars: 0, fill: 0.32,
     resources: { tree: 6, rock: 3, ore_vein: 1.2 },
-    monsters: { zombie: 2, wolf: 1 }, maxNear: 1, spawnEveryMs: 40_000, hpMul: 0.45, dmgMul: 0.4, eliteChance: 0 },
+    monsters: { zombie: 2, wolf: 1 }, maxNear: 1, spawnEveryMs: 40_000, hpMul: 0.45, dmgMul: 0.4, eliteChance: 0,
+    camps: 2, stones: 2, camp: { hp: 300, guards: 2, xp: 60, reward: { wood: 40, stone: 30, food: 20 } } },
   { id: "forest", name: "속삭이는 숲", icon: "🌳", from: 0.12, ground: 0x4f9a4a, stars: 1, fill: 0.55,
     resources: { tree: 9, rock: 2, ore_vein: 1.5, copper_vein: 0.6 },
-    monsters: { zombie: 3, wolf: 3, slime: 1 }, maxNear: 3, spawnEveryMs: 14_000, hpMul: 0.8, dmgMul: 0.7, eliteChance: 0.02 },
+    monsters: { zombie: 3, wolf: 3, slime: 1 }, maxNear: 3, spawnEveryMs: 14_000, hpMul: 0.8, dmgMul: 0.7, eliteChance: 0.02,
+    camps: 5, stones: 3, camp: { hp: 700, guards: 3, xp: 120, reward: { wood: 80, stone: 40, food: 30, ore: 15 } } },
   { id: "hills", name: "바위 언덕", icon: "⛰️", from: 0.32, ground: 0x9a9a6a, stars: 2, fill: 0.5,
     resources: { rock: 5, ore_vein: 3, copper_vein: 2, tree: 2, gold_vein: 0.5 },
-    monsters: { skeleton: 3, wolf: 2, mole: 1, spider: 1 }, maxNear: 4, spawnEveryMs: 10_000, hpMul: 1.2, dmgMul: 1, eliteChance: 0.05 },
+    monsters: { skeleton: 3, wolf: 2, mole: 1, spider: 1 }, maxNear: 4, spawnEveryMs: 10_000, hpMul: 1.2, dmgMul: 1, eliteChance: 0.05,
+    camps: 7, stones: 3, camp: { hp: 1400, guards: 4, xp: 200, reward: { stone: 80, ore: 40, copper_ore: 20, iron: 10 } } },
   { id: "swamp", name: "안개 늪", icon: "🌫️", from: 0.52, ground: 0x5f7f6a, stars: 3, fill: 0.45,
     resources: { tree: 3, rock: 2, copper_vein: 2, gold_vein: 1.2, crystal_node: 0.5 },
-    monsters: { spider: 3, shaman: 2, slime: 2, bomb_bat: 1, shield: 1 }, maxNear: 5, spawnEveryMs: 8_000, hpMul: 1.8, dmgMul: 1.4, eliteChance: 0.08 },
+    monsters: { spider: 3, shaman: 2, slime: 2, bomb_bat: 1, shield: 1 }, maxNear: 5, spawnEveryMs: 8_000, hpMul: 1.8, dmgMul: 1.4, eliteChance: 0.08,
+    camps: 8, stones: 3, camp: { hp: 2400, guards: 5, xp: 300, reward: { copper_ore: 40, gold_ore: 15, crystal_ore: 8, food: 40 } } },
   { id: "ashland", name: "잿빛 화산", icon: "🌋", from: 0.72, ground: 0x8a6a5a, stars: 4, fill: 0.4,
-    resources: { rock: 3, ore_vein: 2, gold_vein: 2, crystal_node: 1 },
-    monsters: { troll: 2, giant_bat: 2, shield: 2, skeleton: 2 }, maxNear: 6, spawnEveryMs: 7_000, hpMul: 2.6, dmgMul: 1.8, eliteChance: 0.12 },
+    resources: { rock: 3, ore_vein: 2, gold_vein: 2, crystal_node: 1, tree: 1.2 },
+    monsters: { troll: 2, giant_bat: 2, shield: 2, skeleton: 2 }, maxNear: 6, spawnEveryMs: 7_000, hpMul: 2.6, dmgMul: 1.8, eliteChance: 0.12,
+    camps: 8, stones: 3, camp: { hp: 3800, guards: 6, xp: 440, reward: { iron: 40, gold_ore: 30, crystal_ore: 15 } } },
   { id: "shadow", name: "그림자 땅", icon: "🌑", from: 0.88, ground: 0x5a4f72, stars: 5, fill: 0.4,
     resources: { rock: 2, gold_vein: 2, crystal_node: 2, tree: 1 },
-    monsters: { troll: 2, giant_bat: 2, shaman: 2, shield: 2, spider: 2 }, maxNear: 7, spawnEveryMs: 6_000, hpMul: 3.6, dmgMul: 2.3, eliteChance: 0.18 },
+    monsters: { troll: 2, giant_bat: 2, shaman: 2, shield: 2, spider: 2 }, maxNear: 7, spawnEveryMs: 6_000, hpMul: 3.6, dmgMul: 2.3, eliteChance: 0.18,
+    camps: 6, stones: 2, camp: { hp: 5500, guards: 7, xp: 620, reward: { iron: 40, gold: 30, crystal: 20 } } },
 ];
 
 export function regionFor(danger: number): RegionDef {
-  let r = REGIONS[0];
-  for (const reg of REGIONS) if (danger >= reg.from) r = reg;
-  return r;
+  return REGIONS[regionIndex(danger)];
+}
+
+export function regionIndex(danger: number): number {
+  let i = 0;
+  for (let k = 0; k < REGIONS.length; k++) if (danger >= REGIONS[k].from) i = k;
+  return i;
+}
+
+/** 지역 이름 + 별 ("🌳 속삭이는 숲 ★") */
+export function regionTitle(r: RegionDef): string {
+  return `${r.icon} ${r.name}${r.stars > 0 ? ` ${"★".repeat(r.stars)}` : ""}`;
 }
 
 /** 지도에 표시할 장소. 앞으로 상점·던전·최종 보스를 여기에 추가 (지금은 마을과 "?" 자리만) */
@@ -316,4 +336,123 @@ export function sanitizeVillageName(v: unknown): string {
   // eslint-disable-next-line no-control-regex
   const s = v.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim();
   return [...s].slice(0, ADV.villageNameMax).join("");
+}
+
+// ───────────────────────── 17단계: 지역 풍경 · 진지 · 순간이동 돌 ─────────────────────────
+
+/** 바닥 무늬·장식·나무 겉모습용 고정 씨앗 (화면 전용 — 세계마다 같아도 됨) */
+const LOOK_SEED = 4242;
+
+/**
+ * 바닥·나무에 쓰는 지역 번호. 경계 근처는 칸마다 조금씩 흔들어서 두 지역 타일이 섞여 깔림
+ * (게임 규칙(몬스터 세기)은 흔들지 않은 regionFor 를 씀)
+ */
+export function lookRegionIndex(g: AdvGeometry, tx: number, ty: number): number {
+  const maxTiles = g.maxDist / T;
+  const danger = dangerAt(g, (tx + 0.5) * T, (ty + 0.5) * T);
+  // 큰 물결(경계선이 구불구불) + 작은 덩어리(풀밭 조각이 섞여 들어감) + 칸마다 아주 조금(가장자리가 들쭉날쭉)
+  const wave = (valueNoise(LOOK_SEED, tx / 13, ty / 13) - 0.5) * (34 / maxTiles);
+  const blob = (valueNoise(LOOK_SEED + 7, tx / 3, ty / 3) - 0.5) * (22 / maxTiles);
+  const grain = (hash3(LOOK_SEED + 1, tx, ty) / 4294967296 - 0.5) * (5 / maxTiles);
+  return regionIndex(danger + wave + blob + grain);
+}
+
+/** 바닥 타일 변형 0~3 (칸마다 고정) */
+export function groundVariant(tx: number, ty: number): number {
+  const r = hash3(LOOK_SEED + 2, tx, ty) / 4294967296;
+  return r < 0.55 ? 0 : r < 0.8 ? 1 : r < 0.93 ? 2 : 3;
+}
+
+/** 작은 장식(꽃·버섯·자갈…)이 있는 칸인지. 자원 자리(3×3 칸 가운데)와 마을 가운데는 피함 */
+export function hasProp(g: AdvGeometry, tx: number, ty: number): boolean {
+  if (tx % CELL_TILES === 1 && ty % CELL_TILES === 1) return false;
+  if (Math.hypot((tx + 0.5) * T - g.villageX, (ty + 0.5) * T - g.villageY) < 4 * T) return false;
+  return hash3(LOOK_SEED + 3, tx, ty) / 4294967296 < 0.028;
+}
+
+export type SiteType = "camp" | "stone";
+
+/** 진지 · 순간이동 돌 (세계 씨앗으로 정해짐) */
+export interface AdvSiteDef {
+  id: string;
+  type: SiteType;
+  x: number;
+  y: number;
+  /** REGIONS 번호 */
+  region: number;
+}
+
+export const SITE = {
+  /** 마을 기본 돌: 표지판에서 (dx, dy) 칸 */
+  villageStone: { dx: -3, dy: -1 },
+  /** 진지끼리 / 다른 장소와 최소 거리 (칸) */
+  campGapTiles: 40,
+  stoneGapTiles: 26,
+  /** 마을에서 최소 거리 (칸) — 안전 구역 밖 */
+  villageGapTiles: ADV.safeRadiusTiles + 16,
+  /** 진지: 플레이어가 이 거리(px) 안에 오면 진지·무리가 나타나고, 모두 이보다 멀어지면 사라짐 (체력 원래대로) */
+  campLoadDist: 1250,
+  campUnloadDist: 1900,
+  /** 지키는 몬스터: 진지 둘레 이 범위에서 플레이어를 노리고 / 이보다 멀리 따라가지 않음 */
+  guardAggro: 380,
+  guardLeash: 470,
+  /** 지키는 몬스터 다시 채우기 간격 (진지가 살아 있는 동안) */
+  guardRefillMs: 25_000,
+  /** 인원 한 명 늘 때마다 진지 체력 + */
+  campHpPerPlayer: 0.4,
+  /** 정복한 진지 둘레 안전 구역 (칸) — 몬스터가 생기지 않음 */
+  safeRadiusTiles: 14,
+  /** 자원이 생기지 않는 둘레 (칸) */
+  campClearTiles: 4,
+  stoneClearTiles: 2,
+  /** 돌을 만지는 거리 / 순간이동 버튼이 뜨는 거리 (px) */
+  touchDist: 56,
+  useDist: 96,
+};
+
+/**
+ * 세계의 진지·돌 자리. 씨앗으로 항상 똑같이 나옴 (저장에는 정복/켜짐 상태만).
+ * 지역마다 region.camps / region.stones 개를 서로 떨어뜨려 놓는다 (마을·최종 보스 자리와도 떨어짐)
+ */
+export function generateSites(seed: number, g: AdvGeometry): AdvSiteDef[] {
+  const out: AdvSiteDef[] = [];
+  const st = signTile(g);
+  const vs = SITE.villageStone;
+  out.push({ id: "stone_village", type: "stone", x: (st.tx + vs.dx + 0.5) * T, y: (st.ty + vs.dy + 0.5) * T, region: 0 });
+  const rnd = mulberry32(hash3(seed, 901, 17));
+  const need = REGIONS.map((r) => ({ camp: r.camps, stone: r.stones }));
+  const count = REGIONS.map(() => ({ camp: 0, stone: 0 }));
+  const lair = LANDMARKS.find((l) => l.id === "final_lair");
+  const margin = 6;
+  const span = g.mapTiles - margin * 2;
+  let left = need.reduce((a, n) => a + n.camp + n.stone, 0);
+  for (let tries = 0; tries < 80_000 && left > 0; tries++) {
+    const tx = margin + Math.floor(rnd() * span);
+    const ty = margin + Math.floor(rnd() * span);
+    const x = (tx + 0.5) * T;
+    const y = (ty + 0.5) * T;
+    const ri = regionIndex(dangerAt(g, x, y));
+    const type: SiteType | null = count[ri].camp < need[ri].camp ? "camp" : count[ri].stone < need[ri].stone ? "stone" : null;
+    if (!type) continue;
+    if (Math.hypot(x - g.villageX, y - g.villageY) < SITE.villageGapTiles * T) continue;
+    if (lair && Math.hypot(x - lair.fx * g.mapPx, y - lair.fy * g.mapPx) < SITE.campGapTiles * T) continue;
+    let ok = true;
+    for (const o of out) {
+      const gap = type === "camp" && o.type === "camp" ? SITE.campGapTiles : SITE.stoneGapTiles;
+      if (Math.hypot(o.x - x, o.y - y) < gap * T) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    count[ri][type]++;
+    left--;
+    out.push({ id: `${type}_${REGIONS[ri].id}_${count[ri][type]}`, type, x, y, region: ri });
+  }
+  return out;
+}
+
+/** 진지 체력 (인원 보정) */
+export function campHp(region: RegionDef, players: number): number {
+  return Math.min(65000, Math.round(region.camp.hp * (1 + SITE.campHpPerPlayer * Math.max(0, players - 1))));
 }
