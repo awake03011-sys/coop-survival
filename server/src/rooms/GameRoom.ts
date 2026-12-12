@@ -1623,6 +1623,11 @@ export class GameRoom extends Room<GameState> {
         saveBytes: this.adv ? this.packedSaveSize() : 0,
       });
     } else if (action === "saveNow") void this.saveGame("auto");
+    else if (action === "spawnProbe" && this.adv) {
+      // { action: "spawnProbe", x, y, n } — 17단계: 정복한 진지 안전 구역에 몬스터 자리가 잡히는지
+      const m = msg as { x?: unknown; y?: unknown; n?: unknown };
+      client.send("spawnProbe", this.adv.probeSpawns(Number(m.x) || 0, Number(m.y) || 0, Math.min(2000, Number(m.n) || 200)));
+    }
     else if (action === "fogWalk" && this.adv) {
       // { action: "fogWalk", steps: 2000 } — 마을에서 아무렇게나 걸어 다닌 것처럼 안개를 걷어냄 (저장 크기 측정)
       const steps = Math.max(1, Math.min(200000, Number((msg as { steps?: unknown }).steps) || 1000));

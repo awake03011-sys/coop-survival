@@ -841,7 +841,7 @@ export class GameScene extends Phaser.Scene {
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
-      if ((m.nest ?? -1) < 0) this.introduceMonster(m.kind as MonsterKind);
+      if ((m.nest ?? -1) < 0 && !MONSTERS[m.kind as MonsterKind]?.structure) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -1884,7 +1884,7 @@ export class GameScene extends Phaser.Scene {
     const me = this.localView.container;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.monsters.forEach((m: any) => {
-      if (collection.dex.includes(m.kind)) return;
+      if (collection.dex.includes(m.kind) || MONSTERS[m.kind as MonsterKind]?.structure) return;
       if (Math.hypot(m.x - me.x, m.y - me.y) > 560) return;
       if (collection.see(m.kind)) showToast(`📖 도감 등록: ${MONSTERS[m.kind as MonsterKind]?.name ?? m.kind}`);
     });

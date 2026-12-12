@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { Room } from "colyseus.js";
+import { getStateCallbacks, Room } from "colyseus.js";
 import {
   ADV,
   advGeometry,
@@ -17,7 +17,8 @@ import {
   signTile,
   TILE_SIZE,
 } from "../../../shared/src/constants";
-import type { RegionFoundEvent } from "../../../shared/src/messages";
+import type { CampConqueredEvent, RegionFoundEvent } from "../../../shared/src/messages";
+import { RESOURCE_TYPES, SITE } from "../../../shared/src/constants";
 import { showAnnounce, showToast } from "../ui/hud";
 import { fogStore } from "./fogStore";
 
@@ -65,6 +66,8 @@ export class AdventureView {
   private signHint: Phaser.GameObjects.Text;
   private zone: Phaser.GameObjects.Graphics;
   private region?: RegionDef;
+  /** 17단계: 진지·돌 그림 (site id → 그림들) */
+  private siteViews = new Map<string, Phaser.GameObjects.GameObject[]>();
   private regionCheckAt = 0;
 
   constructor(private scene: Phaser.Scene, private room: Room) {
@@ -103,12 +106,45 @@ export class AdventureView {
     room.onMessage("advDown", (e: { inMs: number }) => showToast(`💫 쓰러졌어요… ${Math.round(e.inMs / 1000)}초 뒤 마을에서 부활해요`, 3000));
     room.onMessage("advRevived", (e: { bed: boolean }) => showToast(e.bed ? "🛏️ 침대에서 부활했어요" : "🏡 마을에서 부활했어요", 2400));
     this.setupRenameModal();
+    // 17단계: 진지 · 순간이동 돌
+    const $ = getStateCallbacks(room);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    $(s).sites.onAdd((site: any, id: string) => {
+      this.drawSite(id, site);
+      $(site).listen("on", () => this.drawSite(id, site));
+    });
+    room.onMessage("campConquered", (e: CampConqueredEvent) => {
+      const reg = REGIONS[e.region];
+      const parts = Object.entries(e.reward).map(([k, v]) => `${RESOURCE_TYPES[k as keyof typeof RESOURCE_TYPES]?.label ?? k} +${v}`);
+      showAnnounce("🌸 진지 정복!", `${reg ? regionTitle(reg) : ""} · ${parts.join(" · ")} · 경험치 +${e.xp} · 둘레는 이제 안전 구역`);
+    });
     // 17단계: 팀이 새 지역을 처음 발견하면 화면 가운데 크게 ("🌳 속삭이는 숲 ★")
     room.onMessage("regionFound", (e: RegionFoundEvent) => {
       const reg = REGIONS[e.region];
       if (!reg) return;
       showAnnounce(regionTitle(reg), `새 지역 발견!${e.by ? ` (${e.by})` : ""} · ${reg.stars >= 3 ? "강한 몬스터가 많아요, 조심!" : "멀어질수록 강한 몬스터"}`);
     });
+  }
+
+  /**
+   * 17단계: 진지·돌 그림.
+   * 진지는 살아 있는 동안 몬스터(MonsterView)로 그려지고, 정복하면 꽃 피크닉 + 안전 구역 원으로 바뀜
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private drawSite(id: string, site: any) {
+    for (const o of this.siteViews.get(id) ?? []) o.destroy();
+    const out: Phaser.GameObjects.GameObject[] = [];
+    if (site.type === "camp" && site.on) {
+      const ring = this.scene.add.graphics().setDepth(1);
+      const r = SITE.safeRadiusTiles * TILE_SIZE;
+      ring.fillStyle(0x9af0a8, 0.07);
+      ring.fillCircle(site.x, site.y, r);
+      ring.lineStyle(3, 0x9af0a8, 0.45);
+      ring.strokeCircle(site.x, site.y, r);
+      out.push(ring);
+      out.push(this.scene.add.image(site.x, site.y + 26, "adv_camp", 2).setOrigin(0.5, 0.78).setScale(1.5).setDepth(10 + (site.y + 26) / 10000));
+    }
+    this.siteViews.set(id, out);
   }
 
   /** 17단계: 나무 자원 그림 (그 자리 지역의 나무) */

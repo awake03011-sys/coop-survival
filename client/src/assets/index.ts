@@ -49,6 +49,13 @@ export function createTextures(scene: Phaser.Scene) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   createAnimations(scene);
+  // 17단계: 몬스터 진지 (깃발 펄럭 2칸) · 순간이동 돌 (켜짐 3칸 반복)
+  if (scene.textures.exists("adv_camp") && !scene.anims.exists("adv_camp_idle")) {
+    scene.anims.create({ key: "adv_camp_idle", frames: scene.anims.generateFrameNumbers("adv_camp", { frames: [0, 1] }), frameRate: 3, repeat: -1 });
+  }
+  if (scene.textures.exists("adv_waystone") && !scene.anims.exists("adv_waystone_on")) {
+    scene.anims.create({ key: "adv_waystone_on", frames: scene.anims.generateFrameNumbers("adv_waystone", { frames: [1, 2, 3] }), frameRate: 5, repeat: -1 });
+  }
 
   const g = scene.make.graphics({ x: 0, y: 0 }, false);
   for (const [key, tex] of Object.entries(SHAPE_TEXTURES)) {

@@ -1,5 +1,5 @@
 import { Room } from "colyseus.js";
-import { ADV, AdvGeometry, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
+import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
 import type { FogStore } from "../adventure/fogStore";
 import { groundColor } from "../adventure/AdventureView";
 
@@ -277,11 +277,13 @@ export class Minimap {
     // 몬스터 (보이는 곳만 — 안개 속은 숨김)
     g.fillStyle = COLORS.monster;
     state.monsters.forEach((m: any) => {
-      if (!fog.seenAt(m.x, m.y)) return;
+      if (!fog.seenAt(m.x, m.y) || m.kind === "camp") return;
       g.beginPath();
       g.arc(m.x * sx, m.y * sy, 1.8 * dpr, 0, Math.PI * 2);
       g.fill();
     });
+    // 17단계: 몬스터 진지 (가 본 곳만) — 정복하면 꽃 + 안전 구역
+    this.drawSites(g, sx, sy, dpr, big);
     // 앞으로 열릴 장소 (최종 보스 자리 등)
     g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
     g.textAlign = "center";
@@ -343,6 +345,37 @@ export class Minimap {
     g.strokeStyle = COLORS.border;
     g.lineWidth = 2 * dpr;
     g.strokeRect(1 * dpr, 1 * dpr, W - 2 * dpr, H - 2 * dpr);
+  }
+
+  /** 17단계: 진지 (빨간 천막 / 정복: 분홍 천막 + 초록 안전 구역) */
+  private drawSites(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
+    const fog = this.adv!.fog;
+    const s = big ? 1.6 : 1;
+    this.room.state.sites?.forEach((site: any) => {
+      if (site.type !== "camp" || !fog.seenAt(site.x, site.y)) return;
+      const x = site.x * sx;
+      const y = site.y * sy;
+      if (site.on) {
+        g.fillStyle = "rgba(120,230,140,0.22)";
+        g.strokeStyle = "rgba(120,230,140,0.8)";
+        g.lineWidth = 1 * dpr;
+        g.beginPath();
+        g.arc(x, y, Math.max(3 * dpr, SITE.safeRadiusTiles * 32 * sx), 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+      const h = 5 * dpr * s;
+      g.fillStyle = site.on ? "#ffa8d8" : "#e0505a";
+      g.strokeStyle = "#2a1a2a";
+      g.lineWidth = 1 * dpr;
+      g.beginPath();
+      g.moveTo(x, y - h);
+      g.lineTo(x + h, y + h * 0.7);
+      g.lineTo(x - h, y + h * 0.7);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    });
   }
 
   /** 안개 칸 → 1픽셀 (가 본 곳은 투명) */

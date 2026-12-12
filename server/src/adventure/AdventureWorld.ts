@@ -432,6 +432,23 @@ export class AdventureWorld {
     this.ctx.monsters.spawnCampGuard(s.id, { x: s.x, y: s.y, aggro: SITE.guardAggro, leash: SITE.guardLeash }, kind, { hp: reg.hpMul, dmg: reg.dmgMul }, elite);
   }
 
+  /** 테스트용: (x, y) 둘레에 n 번 몬스터 자리를 골라 봄 → 고른 수 / 정복한 진지 안전 구역에 들어간 수 */
+  probeSpawns(x: number, y: number, n: number) {
+    let picked = 0;
+    let inSafe = 0;
+    const r = SITE.safeRadiusTiles * TILE_SIZE;
+    for (let i = 0; i < n; i++) {
+      const s = this.pickSpawnSpot(x, y);
+      if (!s) continue;
+      picked++;
+      for (const id of this.conquered) {
+        const c = this.siteById.get(id)!;
+        if (Math.hypot(c.x - s.x, c.y - s.y) < r) inSafe++;
+      }
+    }
+    return { picked, inSafe };
+  }
+
   /** 진지 몬스터가 쓰러짐 → (x, y) 의 진지를 정복 */
   conquerAt(x: number, y: number, by: string): AdvSiteDef | null {
     let best: AdvSiteDef | null = null;
