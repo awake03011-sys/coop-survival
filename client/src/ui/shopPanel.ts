@@ -1,5 +1,7 @@
 import type { Room } from "colyseus.js";
 import {
+  beautyPrice,
+  beautyTier,
   ITEM_IDS,
   ITEMS,
   ItemId,
@@ -125,7 +127,7 @@ function render() {
   const bag: Record<string, number> = {};
   me?.bag?.forEach((v: number, k: string) => (bag[k] = v));
   const stock = RESOURCE_TYPE_IDS.map((id) => s[id] ?? 0).join(",");
-  const key = [tab, s.coins, deals.join(","), JSON.stringify(bag), stock].join("|");
+  const key = [tab, s.coins, deals.join(","), JSON.stringify(bag), stock, s.beauty].join("|");
   if (key === renderKey) return;
   renderKey = key;
 
@@ -139,13 +141,17 @@ function render() {
   list.dataset.tab = tab;
 
   if (tab === "buy") {
-    sub.textContent = `✨ 오늘의 특가 ${deals.length}개는 ${Math.round((1 - SHOP.dealMul) * 100)}% 할인! (하루마다 바뀌어요) · 산 물건은 내 가방으로`;
+    const tier = beautyTier(s.beauty ?? 0);
+    sub.textContent =
+      `✨ 오늘의 특가 ${deals.length}개는 ${Math.round((1 - SHOP.dealMul) * 100)}% 할인! (하루마다 바뀌어요) · 산 물건은 내 가방으로` +
+      (tier.shopDiscount > 0 ? ` · 🌸 ${tier.name}: 모두 ${Math.round(tier.shopDiscount * 100)}% 더 할인` : "");
     // 특가 먼저
     const order = [...ITEM_IDS].sort((a, b) => Number(deals.includes(b)) - Number(deals.includes(a)));
     for (const id of order) {
       const def = ITEMS[id];
-      const price = itemPrice(id, deals);
-      const deal = deals.includes(id);
+      // 19단계: 마을 예쁨 점수 할인
+      const price = beautyPrice(itemPrice(id, deals), s.beauty ?? 0);
+      const deal = deals.includes(id) || price < def.price;
       const row = document.createElement("div");
       row.className = "shop-row" + (deal ? " deal" : "");
       row.dataset.item = id;
@@ -153,7 +159,7 @@ function render() {
       info.className = "shop-info";
       const name = document.createElement("b");
       name.textContent = def.name;
-      if (deal) {
+      if (deals.includes(id)) {
         const tag = document.createElement("span");
         tag.className = "deal-tag";
         tag.textContent = "오늘의 특가";

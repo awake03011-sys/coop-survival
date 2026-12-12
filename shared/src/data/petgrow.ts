@@ -184,3 +184,19 @@ export const MAILBOX = {
 export const SWING_SIT = 18;
 /** 가로등: 밤에 비추는 반경 */
 export const LAMP_LIGHT = 200;
+
+/** 예쁨 점수 할인을 넣은 상점 가격 (1개, 반올림 · 최소 1) */
+export function beautyPrice(price: number, beauty: number): number {
+  const d = beautyTier(beauty).shopDiscount;
+  return d > 0 ? Math.max(1, Math.round(price * (1 - d))) : price;
+}
+
+/** 꾸미기 건물 점수 합 (다 지은 것만) → 예쁨 점수 */
+export function beautyScore(kinds: Iterable<string>): number {
+  let sum = 0;
+  for (const k of kinds) sum += BEAUTY_POINTS[k] ?? (k.startsWith("deco_") ? 1 : 0);
+  return Math.floor(sum);
+}
+
+/** 19단계: 옮기기 · 돌리기 되는 건물 (꾸미기 탭 전부) */
+export const FENCE_TURN: Record<string, string> = { fence_h: "fence_v", fence_v: "fence_h" };

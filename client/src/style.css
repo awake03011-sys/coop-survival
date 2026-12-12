@@ -3304,3 +3304,17 @@ body.adventure.touch #minimap.big {
   background: #d9c4cf;
   cursor: default;
 }
+
+/* 19단계: 마을 예쁨 점수 */
+#beauty-badge {
+  color: #ffb6d9;
+  font-weight: bold;
+  margin-left: 6px;
+}
+#beauty-badge[hidden] {
+  display: none;
+}
+#beauty-badge.bump b {
+  display: inline-block;
+  animation: coin-bump 0.45s ease-out;
+}

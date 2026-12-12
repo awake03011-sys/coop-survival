@@ -61,6 +61,11 @@ import {
   petDisplayName,
   petStage,
   type PetKind,
+  beautyTier,
+  nextBeautyTier,
+  SWING_SIT,
+  isItemId,
+  ITEMS,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -304,6 +309,7 @@ export class GameScene extends Phaser.Scene {
   update(time: number, delta: number) {
     this.updateUnicornAura(time);
     this.shop?.update(time, delta);
+    this.updateSwings();
     // ── 고정 틱(20Hz)마다 입력 전송 + 예측 이동 ──
     this.accumulator = Math.min(this.accumulator + delta, 250);
     while (this.accumulator >= TICK_MS) {
@@ -698,6 +704,8 @@ export class GameScene extends Phaser.Scene {
     document.getElementById("pet-badge")?.addEventListener("click", () => this.togglePetPanel());
     document.getElementById("pause-resume")?.addEventListener("click", () => this.room.send("pause", { on: false }));
     document.getElementById("btn-upgrade")?.addEventListener("click", () => this.tryUpgrade());
+    document.getElementById("btn-rotate")?.addEventListener("click", () => this.rotateDecor());
+    document.getElementById("btn-move")?.addEventListener("click", () => this.startMove());
     document.getElementById("btn-demolish")?.addEventListener("click", () => {
       const t = this.upgradeTile;
       if (t) this.tryDemolish(t);
@@ -791,6 +799,20 @@ export class GameScene extends Phaser.Scene {
     this.input.on("gameout", () => (this.mouseActive = false));
   }
 
+  /** 19단계 그네: 누가 올라서 있으면 흔들흔들 */
+  private updateSwings() {
+    this.buildings.forEach((v) => {
+      if (v.kind !== "deco_swing") return;
+      let on = false;
+      if (v.complete) {
+        this.players.forEach((p) => {
+          if (!on && p.container.visible && Math.hypot(p.container.x - v.cx, p.container.y - v.cy) <= SWING_SIT) on = true;
+        });
+      }
+      v.setSwinging(on);
+    });
+  }
+
   /** 19단계: 누른 칸이 밥그릇이면 펫 쿠키 넣기 (넣었으면 true) */
   private tryFillBowl(tile: Tile): boolean {
     const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
@@ -860,6 +882,20 @@ export class GameScene extends Phaser.Scene {
     const $ = getStateCallbacks(this.room);
     // 16단계: 마을 이름이 바뀌면 표지판·배지도
     if (this.adv) $(this.room.state).listen("villageName", (v: string) => this.adv?.setVillageName(v));
+    // 19단계: 마을 예쁨 점수 (꾸미기 건물)
+    $(this.room.state).listen("beauty", (v: number, prev: number | undefined) => {
+      const el = document.getElementById("beauty-badge")!;
+      el.hidden = !(v > 0);
+      const tier = beautyTier(v || 0);
+      const next = nextBeautyTier(v || 0);
+      document.getElementById("beauty-count")!.textContent = `🌸 ${v}`;
+      el.title = `마을 예쁨 점수 ${v} · ${tier.name}: ${tier.desc}${next ? ` (다음: ${next.at}점 ${next.name})` : ""}`;
+      if (prev !== undefined && v > prev) {
+        el.classList.remove("bump");
+        void el.offsetWidth;
+        el.classList.add("bump");
+      }
+    });
     const state = this.room.state;
 
     $(state).players.onAdd((player: any, sessionId: string) => {
@@ -1152,6 +1188,19 @@ export class GameScene extends Phaser.Scene {
       sfx.powerUp();
       const st = PET_STAGES.find((d) => d.id === e.stage);
       showCelebrate(`🎉 ${pet.name || PET_SPECIES[pet.kind as PetKind]}이(가) ${st?.name ?? ""}(으)로 자랐어요!`, `Lv${e.lv} · 능력 세기 ×${st?.power ?? 1}`);
+    });
+    // 19단계: 우체통 편지 · 예쁨 단계가 오름
+    this.room.onMessage("mail", (e: { id: string; by: string; coins?: number; item?: string; food?: number }) => {
+      const v = this.buildings.get(e.id);
+      if (v) this.effects.burst(v.cx, v.cy - 20, { texture: "spark", tint: [0xffb6d9, 0xffffff], count: 10, speed: [40, 110], lifespan: 600, scale: [1, 0] });
+      if (e.by !== this.room.sessionId) return;
+      sfx.cash();
+      const what = e.coins ? `별사탕 코인 ${e.coins}개` : e.item && isItemId(e.item) ? ITEMS[e.item].name : e.food ? `식량 ${e.food}` : "선물";
+      showToast(`💌 우체통에 편지가 왔어요! ${what}을(를) 받았어요`);
+    });
+    this.room.onMessage("beautyUp", (e: { score: number; name: string; desc: string }) => {
+      sfx.powerUp();
+      showAnnounce(`🌸 ${e.name}!`, `예쁨 점수 ${e.score} · ${e.desc}`);
     });
     this.room.onMessage("petPat", (e: { owner: string }) => {
       this.pets.get(e.owner)?.patted();
@@ -1676,6 +1725,7 @@ export class GameScene extends Phaser.Scene {
     if (on && !this.canAct) return;
     this.buildMode = on;
     this.touchTarget = undefined;
+    if (!on) this.moving = undefined;
     this.pendingDemolish = undefined;
     this.controls.setBuildMode(on, this.selectedKind);
     gameEvents.emit("buildMode", { on });
@@ -1700,8 +1750,15 @@ export class GameScene extends Phaser.Scene {
 
   private validate(tile: Tile): string | null {
     const state = this.room.state;
-    return validatePlacement(this.selectedKind, tile.tx, tile.ty, {
-      isOccupied: (x, y) => this.tileBuildings.has(`${x},${y}`),
+    // 19단계 옮기기: 옮기는 건물 자리는 빈 것처럼, 비용 없음
+    const mv = this.moving;
+    const moveId = mv ? this.tileBuildings.get(`${mv.fromX},${mv.fromY}`)?.id : undefined;
+    const kind = mv ? mv.kind : this.selectedKind;
+    return validatePlacement(kind, tile.tx, tile.ty, {
+      isOccupied: (x, y) => {
+        const t = this.tileBuildings.get(`${x},${y}`);
+        return !!t && t.id !== moveId;
+      },
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: this.stock(),
@@ -1711,9 +1768,28 @@ export class GameScene extends Phaser.Scene {
       mapTiles: Math.round(state.mapWidth / TILE_SIZE),
       zoneCheck: this.adv ? (x, y) => this.adv!.zoneCheck(x, y) : undefined,
       adventure: !!this.adv,
-      hasKind: (k) => [...state.buildings.values()].some((b: any) => b.kind === k),
-      free: this.hasFreeTicket(this.selectedKind),
+      hasKind: (k) => [...state.buildings.entries()].some(([id, b]: [string, any]) => b.kind === k && id !== moveId),
+      free: mv ? true : this.hasFreeTicket(this.selectedKind),
     });
+  }
+
+  /** 19단계 꾸미기 옮기기: 옮길 건물 (건설 모드에서 새 자리를 누르면 옮김) */
+  private moving?: { fromX: number; fromY: number; kind: BuildingKind };
+
+  private startMove() {
+    const t = this.upgradeTile;
+    const target = this.upgradeTarget(t);
+    if (!t || !target || BUILDINGS[target.kind].category !== "decor") return;
+    if (target.b.progress < 100) return showToast("다 지은 뒤에 옮길 수 있어요");
+    this.moving = { fromX: target.b.tx, fromY: target.b.ty, kind: target.kind };
+    showToast(`✥ ${BUILDINGS[target.kind].name}: 옮길 자리를 누르세요 (Esc 취소)`);
+  }
+
+  private rotateDecor() {
+    const t = this.upgradeTile;
+    const target = this.upgradeTarget(t);
+    if (!t || !target || BUILDINGS[target.kind].category !== "decor") return;
+    this.room.send("rotateBuilding", { tx: target.b.tx, ty: target.b.ty });
   }
 
   /** 18단계: 꾸미기 설치권이 있는 건물 */
@@ -1730,7 +1806,10 @@ export class GameScene extends Phaser.Scene {
       showToast(error);
       return;
     }
-    this.room.send("build", { kind: this.selectedKind, tx: tile.tx, ty: tile.ty });
+    if (this.moving) {
+      this.room.send("moveBuilding", { fromX: this.moving.fromX, fromY: this.moving.fromY, tx: tile.tx, ty: tile.ty });
+      this.moving = undefined;
+    } else this.room.send("build", { kind: this.selectedKind, tx: tile.tx, ty: tile.ty });
     this.touchTarget = undefined;
   }
 
@@ -1764,7 +1843,7 @@ export class GameScene extends Phaser.Scene {
 
     // 건물 위를 가리키면 철거 안내
     const pending = this.pendingDemolish && performance.now() < this.pendingDemolish.until ? this.pendingDemolish.tile : undefined;
-    const demolishTile = pending ?? (this.mouseActive && this.tileBuildings.has(`${tile.tx},${tile.ty}`) ? tile : undefined);
+    const demolishTile = this.moving ? undefined : pending ?? (this.mouseActive && this.tileBuildings.has(`${tile.tx},${tile.ty}`) ? tile : undefined);
     if (demolishTile) {
       const dx = demolishTile.tx * TILE_SIZE;
       const dy = demolishTile.ty * TILE_SIZE;
@@ -1781,14 +1860,20 @@ export class GameScene extends Phaser.Scene {
     }
 
     const error = this.validate(tile);
-    const color = error ? 0xff4d4d : 0x5cff5c;
+    const color = error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
+    // 19단계: 옮기는 중이면 그 건물 모양
+    const kind = this.moving?.kind ?? this.selectedKind;
     // 18단계: 2x2 건물 (상점)
-    const span = (BUILDINGS[this.selectedKind].size ?? 1) * TILE_SIZE;
+    const span = (BUILDINGS[kind].size ?? 1) * TILE_SIZE;
 
     this.preview.setPosition(x, y).setSize(span, span).setFillStyle(color, 0.3).setStrokeStyle(2, color, 0.9);
 
-    const texture = this.textures.exists(this.selectedKind) ? this.selectedKind : "building_default";
-    if (this.selectedKind === "shop" && this.textures.exists("shop_building")) {
+    const texture = this.textures.exists(kind) ? kind : "building_default";
+    if (kind.startsWith("deco_") && this.textures.exists(kind)) {
+      this.previewGhost.setTexture(kind, 0).setOrigin(0.5, 1).setPosition(x + TILE_SIZE / 2, y + TILE_SIZE + 4);
+    } else if (kind === "pet_house") {
+      this.previewGhost.setTexture(kind).setOrigin(0.5, 1).setPosition(x + span / 2, y + span);
+    } else if (this.selectedKind === "shop" && this.textures.exists("shop_building")) {
       this.previewGhost.setTexture("shop_building", 0).setOrigin(0.5, 1).setPosition(x + span / 2, y + span);
     } else if (FLAT_BUILDINGS.has(this.selectedKind)) {
       this.previewGhost.setTexture(texture).setOrigin(0.5).setPosition(x + TILE_SIZE / 2, y + TILE_SIZE / 2);
@@ -1796,7 +1881,7 @@ export class GameScene extends Phaser.Scene {
       this.previewGhost.setTexture(texture).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
     }
     this.previewGhost.setTint(error ? 0xff8080 : 0xffffff);
-    const freeNote = !error && this.hasFreeTicket(this.selectedKind) ? "🎟️ 설치권으로 공짜" : "";
+    const freeNote = this.moving ? "✥ 여기로 옮기기 (Esc 취소)" : !error && this.hasFreeTicket(this.selectedKind) ? "🎟️ 설치권으로 공짜" : "";
     this.previewText.setPosition(x + span / 2, y + span + 2).setText(error ?? (freeNote || this.clearHint(tile)));
   }
 
@@ -1972,7 +2057,7 @@ export class GameScene extends Phaser.Scene {
   /** 건설 모드에서 내 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
   private updateUpgradePanel() {
     const panel = document.getElementById("upgrade-panel")!;
-    const tile = this.buildMode && this.canAct ? this.getTargetTile() : undefined;
+    const tile = this.buildMode && this.canAct && !this.moving ? this.getTargetTile() : undefined;
     const target = this.upgradeTarget(tile);
     this.upgradeTile = target ? tile : undefined;
     if (!target) {
@@ -2007,6 +2092,11 @@ export class GameScene extends Phaser.Scene {
       lines.push(`비용: ${stockHtml(cost)}`);
       if (b.progress < 100) lines.push(`<small>다 지은 뒤에 업그레이드할 수 있어요</small>`);
     }
+    // 19단계: 꾸미기는 돌리기 · 옮기기
+    const decor = def.category === "decor";
+    if (decor) lines.push(`<small>↻ 돌리기 · ✥ 옮기기 (다시 짓지 않아요)</small>`);
+    (document.getElementById("btn-rotate") as HTMLButtonElement).hidden = !decor;
+    (document.getElementById("btn-move") as HTMLButtonElement).hidden = !decor;
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
@@ -2064,6 +2154,10 @@ export class GameScene extends Phaser.Scene {
     if (isShopOpen()) return closeShop();
     if (isBagOpen()) return closeBag();
     if (isPetPanelOpen()) return closePetPanel();
+    if (this.moving) {
+      this.moving = undefined;
+      return showToast("옮기기를 취소했어요");
+    }
     // 15단계: 이모티콘 창 / 도감 창 먼저 닫기
     if (isEmotePickerOpen()) return closeEmotePicker();
     const col = document.getElementById("collection-modal")!;
