@@ -44,10 +44,15 @@ export function preloadAssets(scene: Phaser.Scene) {
   scene.load.spritesheet("merchant_hit", "assets/shop/merchant_hit.png", { frameWidth: 56, frameHeight: 56 });
   scene.load.spritesheet("coin16", "assets/shop/coin16.png", { frameWidth: 16, frameHeight: 16 });
   scene.load.spritesheet("shop_items", "assets/shop/items.png", { frameWidth: 24, frameHeight: 24 });
+  // 19단계: 펫 마당 (펫 집 · 울타리 · 밥그릇 · 물그릇) — 텍스처 키 = 건물 종류
+  for (const k of YARD_KEYS) scene.load.image(k, `assets/yard/${k}.png`);
 }
 
+/** 19단계: 펫 마당 그림 */
+export const YARD_KEYS = ["pet_house", "fence_h", "fence_v", "fence_gate", "bowl_food", "bowl_water"];
+
 /** 17단계: 모험 모드 그림 키 (픽셀 그림이라 번지지 않게) */
-const ADV_KEYS = ["adv_ground", "adv_props", "adv_waystone", "adv_camp", "shop_building", "merchant_walk", "merchant_wave", "merchant_hit", "coin16", "shop_items", ...REGIONS.map((r) => `adv_tree_${r.id}`)];
+const ADV_KEYS = ["adv_ground", "adv_props", "adv_waystone", "adv_camp", "shop_building", "merchant_walk", "merchant_wave", "merchant_hit", "coin16", "shop_items", ...YARD_KEYS, ...REGIONS.map((r) => `adv_tree_${r.id}`)];
 
 /** Scene.create 에서 호출: 파일로 불러오지 않은 텍스처를 코드로 그린다 */
 export function createTextures(scene: Phaser.Scene) {

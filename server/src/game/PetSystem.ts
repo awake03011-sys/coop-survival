@@ -131,7 +131,7 @@ export class PetSystem {
     const a = Math.random() * Math.PI * 2;
     const r = 20 + Math.random() * (PET_YARD.roam - 30);
     pet.x = Math.max(0, Math.round((home?.x ?? this.ctx.state.villageX) + Math.cos(a) * r));
-    pet.y = Math.max(0, Math.round((home?.y ?? this.ctx.state.villageY) + Math.sin(a) * r * 0.6));
+    pet.y = Math.max(0, Math.round((home?.y ?? this.ctx.state.villageY) + Math.sin(a) * r * 0.35));
     this.ctx.state.pets.set(key, pet);
     this.runtime.set(key, this.newRuntime(pet.x, pet.y));
     return key;
@@ -397,7 +397,7 @@ export class PetSystem {
       const a = Math.random() * Math.PI * 2;
       const r = 20 + Math.random() * (PET_YARD.roam - 30);
       pet.x = Math.max(0, Math.round(home.x + Math.cos(a) * r));
-      pet.y = Math.max(0, Math.round(home.y + Math.sin(a) * r * 0.6));
+      pet.y = Math.max(0, Math.round(home.y + Math.sin(a) * r * 0.35));
       const rt = this.runtime.get(key);
       if (rt) {
         rt.x = pet.x;

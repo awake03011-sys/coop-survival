@@ -55,7 +55,7 @@ export function petPicHtml(kind: string, lv: number, size = 48) {
 
 export function heartsHtml(mood: number) {
   const n = moodHearts(mood);
-  return `<span class="pet-hearts" title="기분 ${mood}/100">${"❤️".repeat(n)}${"🤍".repeat(5 - n)}</span>`;
+  return `<span class="pet-hearts" title="기분 ${mood}/100">${"❤️".repeat(n)}${"♡".repeat(5 - n)}</span>`;
 }
 
 function build() {
@@ -81,6 +81,7 @@ function build() {
     if (!t || !room) return;
     if (t.classList.contains("pet-name-save")) saveName();
     else if (t.classList.contains("pet-pat")) room.send("petPat");
+    else if (t.classList.contains("pet-rest")) room.send("petRest");
     else if (t.dataset.swap) {
       if (!nearHouse()) return showToast("🏠 펫 집 가까이에서 바꿀 수 있어요");
       room.send("petSwap", { key: t.dataset.swap });
@@ -139,6 +140,7 @@ function render() {
         <button type="button" class="pet-name-save">이름 짓기</button>
         <button type="button" class="pet-pat">🤚 쓰다듬기</button>
       </div>
+      ${adv ? `<button type="button" class="pet-rest" ${near ? "" : "disabled"}>🏡 펫 마당에서 쉬게 하기</button>` : ""}
       <small class="pet-tip">같이 싸우고 · 🍮 말랑 젤리를 먹이고 · 쓰다듬으면 자라요. 오래 안 놀아주면 기분이 내려가요.</small>`;
   }
   const yard = panel.querySelector<HTMLDivElement>(".pet-yard")!;

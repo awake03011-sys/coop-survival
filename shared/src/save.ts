@@ -47,6 +47,10 @@ export interface SavedBuilding {
   /** 18단계 농장: 심은 농작물 · 자란 시간 (ms) */
   crop?: string;
   grow?: number;
+  /** 19단계: 꾸미기 돌림 · 우체통 편지 · 밥그릇 남은 초 */
+  rot?: number;
+  letter?: boolean;
+  fill?: number;
 }
 
 export interface SavedPlayer {

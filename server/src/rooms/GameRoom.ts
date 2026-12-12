@@ -95,6 +95,8 @@ import {
   PET_TREAT,
   PET_YARD,
   cleanPetName,
+  beautyTier,
+  petDisplayName,
   CROPS,
   CROP_IDS,
   cropOfSeed,
@@ -283,6 +285,10 @@ export class GameRoom extends Room<GameState> {
     gain: (amount) => this.gain(amount),
     floatAt: (x, y, text, color, by) => this.floatAt(x, y, text, color, by),
     broadcast: (type, message) => this.broadcast(type, message),
+    // 19단계: 마을 예쁨 점수 → 기분 천천히 / 펫 집 / 밥그릇·물그릇
+    moodDecayMul: () => beautyTier(this.state.beauty).moodMul,
+    yardHome: () => this.petHouseCenter(),
+    bowlsNear: (x, y) => this.bowlsNear(x, y),
   });
 
   private structures: Structures = new Structures({
@@ -367,6 +373,10 @@ export class GameRoom extends Room<GameState> {
       if (err) client.send("buildError", { reason: err });
     }));
     this.onMessage("petName", act((client, msg) => this.handlePetName(client, msg)));
+    // 19단계 펫 마당 (모험 모드): 데리고 다닐 펫 바꾸기 · 쉬게 하기 · 밥그릇에 쿠키
+    this.onMessage("petSwap", act((client, msg) => this.handlePetSwap(client, msg)));
+    this.onMessage("petRest", act((client) => this.handlePetRest(client)));
+    this.onMessage("fillBowl", act((client, msg) => this.handleFillBowl(client, msg)));
     this.onMessage("setHat", (client, msg: unknown) => {
       const p = this.state.players.get(client.sessionId);
       const hat = (msg as { hat?: unknown } | null)?.hat;
@@ -1557,7 +1567,13 @@ export class GameRoom extends Room<GameState> {
   private handleTame(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
-    if (this.pets.has(client.sessionId)) return client.send("buildError", { reason: "펫은 한 사람당 한 마리만 키울 수 있어요" });
+    // 19단계: 모험 모드에서 펫 집이 있으면 여러 마리 (데리고 다니는 펫 말고는 펫 마당에서 쉼)
+    const yardOk = !!this.adv && !!this.petHouseCenter();
+    if (this.pets.has(client.sessionId)) {
+      if (!this.adv) return client.send("buildError", { reason: "펫은 한 사람당 한 마리만 키울 수 있어요" });
+      if (!yardOk) return client.send("buildError", { reason: "🏠 펫 집을 지으면 펫을 여러 마리 키울 수 있어요" });
+      if (this.pets.count(client.sessionId) >= PET_YARD.maxPets) return client.send("buildError", { reason: `펫은 ${PET_YARD.maxPets}마리까지 키울 수 있어요` });
+    }
     if (this.state.meal < PET.mealCost) return client.send("buildError", { reason: "회복식이 없어요 (채집가가 요리해요)" });
     const want = (msg as { id?: unknown } | null)?.id;
     // 대상: 정했으면 그 몬스터, 아니면 가까운 약해진 몬스터
@@ -1581,8 +1597,99 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     this.monsters.removeTamed(target.id);
+    if (this.pets.has(client.sessionId)) {
+      this.pets.addResting(client.sessionId, { kind: target.kind });
+      this.floatAt(m.x, m.y - 30, `💕 ${PETS[target.kind].name} 길들이기 성공! (펫 마당으로)`, "#ffb3d9");
+      return;
+    }
     this.pets.add(client.sessionId, target.kind, m.x, m.y);
     this.floatAt(m.x, m.y - 30, `💕 ${PETS[target.kind].name} 길들이기 성공!`, "#ffb3d9");
+  }
+
+  /** 19단계 펫 마당: 펫 집 가운데 (다 지은 것, 없으면 null) */
+  private petHouseCenter(): { x: number; y: number } | null {
+    for (const b of this.state.buildings.values()) {
+      if (b.kind === "pet_house" && b.progress >= 100) {
+        const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+        return { x: c.x, y: c.y + 80 };
+      }
+    }
+    return null;
+  }
+
+  private bowlsNear(x: number, y: number) {
+    let food = false;
+    let water = false;
+    if (!this.adv) return { food, water };
+    this.state.buildings.forEach((b) => {
+      if (b.progress < 100 || (b.kind !== "bowl_food" && b.kind !== "bowl_water")) return;
+      const d = Math.hypot((b.tx + 0.5) * TILE_SIZE - x, (b.ty + 0.5) * TILE_SIZE - y);
+      if (b.kind === "bowl_food" && b.fill > 0 && d <= PET_YARD.bowlRange) food = true;
+      if (b.kind === "bowl_water" && d <= PET_YARD.waterRange) water = true;
+    });
+    return { food, water };
+  }
+
+  /** 펫 집 가까이인지 */
+  private nearPetHouse(p: Player) {
+    for (const b of this.state.buildings.values()) {
+      if (b.kind !== "pet_house" || b.progress < 100) continue;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      if (Math.hypot(c.x - p.x, c.y - p.y) <= PET_YARD.useRange + 20) return true;
+    }
+    return false;
+  }
+
+  private handlePetSwap(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    const key = (msg as { key?: unknown } | null)?.key;
+    if (!p || p.dead || !this.adv || typeof key !== "string") return;
+    if (!this.nearPetHouse(p)) return client.send("buildError", { reason: "🏠 펫 집 가까이에서 바꿀 수 있어요" });
+    if (!this.pets.swap(client.sessionId, key)) return client.send("buildError", { reason: "그 펫은 펫 마당에 없어요" });
+    const pet = this.state.pets.get(client.sessionId);
+    if (pet) this.floatAt(pet.x, pet.y - 26, `🐾 ${petDisplayName(pet.kind as PetKind, pet.lv, pet.name)}와(과) 함께!`, "#ffd0e8", client.sessionId);
+  }
+
+  /** 데리고 다니던 펫을 펫 마당에서 쉬게 하기 */
+  private handlePetRest(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || p.dead || !this.adv) return;
+    const data = this.pets.data(client.sessionId);
+    if (!data) return client.send("buildError", { reason: "데리고 다니는 펫이 없어요" });
+    if (!this.nearPetHouse(p)) return client.send("buildError", { reason: "🏠 펫 집 가까이에서 쉬게 할 수 있어요" });
+    this.state.pets.delete(client.sessionId);
+    this.pets.addResting(client.sessionId, data);
+  }
+
+  /** 밥그릇에 펫 쿠키 넣기 (가방에서 1개) */
+  private handleFillBowl(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    const id = (msg as { id?: unknown } | null)?.id;
+    if (!p || p.dead || !this.adv || typeof id !== "string") return;
+    const b = this.state.buildings.get(id);
+    if (!b || b.kind !== "bowl_food" || b.progress < 100) return;
+    if (Math.hypot((b.tx + 0.5) * TILE_SIZE - p.x, (b.ty + 0.5) * TILE_SIZE - p.y) > PET_YARD.useRange) return client.send("buildError", { reason: "밥그릇 가까이에서 넣을 수 있어요" });
+    if (b.fill + PET_YARD.bowlSec > 65535) return client.send("buildError", { reason: "밥그릇이 가득 찼어요" });
+    if (!this.bagTake(p, "pet_cookie", 1)) return client.send("buildError", { reason: "가방에 🍪 펫 쿠키가 없어요 (🏪 상점에서 사요)" });
+    b.fill += PET_YARD.bowlSec;
+    this.floatAt((b.tx + 0.5) * TILE_SIZE, b.ty * TILE_SIZE - 6, `🍪 밥그릇 가득! (${Math.round(b.fill / 60)}분)`, "#ffd9a0");
+  }
+
+  /** 1초마다: 밥그릇이 비어감 · 쉬는 펫이 펫 집 근처로 */
+  private updateYard() {
+    this.yardTick += TICK_MS;
+    if (this.yardTick < 1000) return;
+    this.yardTick -= 1000;
+    this.state.buildings.forEach((b) => {
+      if (b.kind === "bowl_food" && b.fill > 0) b.fill--;
+    });
+    const home = this.petHouseCenter();
+    if (!home) return;
+    let far = false;
+    this.state.pets.forEach((pet) => {
+      if (pet.resting && Math.hypot(pet.x - home.x, pet.y - home.y) > PET_YARD.roam * 1.5) far = true;
+    });
+    if (far) this.pets.gatherResting();
   }
 
   /** 19단계: 펫 이름 짓기 (데리고 다니는 펫, 또는 key 로 쉬는 내 펫) — 빈 이름이면 기본 이름 */
@@ -1797,6 +1904,9 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "meal") {
       // { action: "meal", n: 5 } — 회복식 (15단계 길들이기 테스트)
       this.state.meal = Math.max(0, Math.min(999, Number((msg as { n?: unknown }).n) || 5));
+    } else if (action === "weaken") {
+      // { action: "weaken" } — 모든 몬스터 체력 30% (19단계 길들이기 테스트)
+      this.state.monsters.forEach((m) => (m.hp = Math.max(1, Math.floor(m.maxHp * 0.3))));
     } else if (action === "tameChance") {
       // { action: "tameChance", chance: 1 } — 길들이기 확률 (테스트)
       const c = Number((msg as { chance?: unknown }).chance);
@@ -2233,6 +2343,7 @@ export class GameRoom extends Room<GameState> {
   /** 농장 id → 지금까지 자란 시간 (ms) */
   private cropGrowMs = new Map<string, number>();
   private potionTick = 0;
+  private yardTick = 0;
 
   private maybeDropCoins(x: number, y: number, elite: boolean) {
     const r = regionIndex(dangerAt(this.adv!.geo, x, y));
@@ -2591,6 +2702,7 @@ export class GameRoom extends Room<GameState> {
     this.updateCoins(now);
     this.updateFarms();
     this.updatePotions();
+    this.updateYard();
     // 쓰러진 사람: 몇 초 뒤 침대(내 침대 우선) 또는 마을에서 부활
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
@@ -2799,6 +2911,9 @@ export class GameRoom extends Room<GameState> {
         progress: this.structures.progressOf(id) ?? b.progress / 100,
         owner: pidOf.get(b.owner) ?? b.owner,
         ...(b.crop ? { crop: b.crop, grow: this.cropGrowMs.get(id) ?? 0 } : {}),
+        ...(b.rot ? { rot: b.rot } : {}),
+        ...(b.letter ? { letter: true } : {}),
+        ...(b.fill ? { fill: b.fill } : {}),
       })),
       players,
     };
@@ -2895,6 +3010,10 @@ export class GameRoom extends Room<GameState> {
         this.cropGrowMs.set(sb.id, ms);
         b.grow = Math.floor((ms / CROPS[sb.crop as CropId].growMs) * 100);
       }
+      // 19단계: 꾸미기 돌림 · 우체통 편지 · 밥그릇
+      b.rot = sb.rot === 1 ? 1 : 0;
+      b.letter = sb.kind === "deco_mailbox" && sb.letter === true;
+      b.fill = sb.kind === "bowl_food" ? Math.max(0, Math.min(65535, Math.floor(Number(sb.fill) || 0))) : 0;
       this.state.buildings.set(sb.id, b);
       for (const t of buildingTiles(sb.kind, sb.tx, sb.ty)) this.occupancy.set(`${t.tx},${t.ty}`, { id: sb.id, kind: sb.kind });
     }

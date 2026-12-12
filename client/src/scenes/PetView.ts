@@ -113,18 +113,21 @@ export class PetView {
 
   /** 19단계 펫 마당: 쉬는 펫 (home 근처를 혼자 돌아다님) / undefined = 주인을 따라다님 */
   setResting(home: { x: number; y: number } | undefined) {
+    // 쉬는 펫은 이름을 숨김 (여러 마리라 글자가 겹치지 않게, 이름은 펫 창에서)
+    this.label.setVisible(!home);
     if (!home) {
       this.roam = undefined;
       return;
     }
     if (this.roam && this.roam.x === home.x && this.roam.y === home.y) return;
     const first = !this.roam;
-    this.roam = { x: home.x, y: home.y, tx: home.x, ty: home.y, waitUntil: 0 };
     if (first) {
       const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * PET_YARD.roam * 0.8;
-      this.container.setPosition(home.x + Math.cos(a) * r, home.y + Math.sin(a) * r * 0.6);
+      const r = Math.random() * PET_YARD.roam * 0.9;
+      this.container.setPosition(home.x + Math.cos(a) * r, home.y + Math.sin(a) * r * 0.35);
     }
+    // 처음 목표 = 지금 자리 → 곧 가까운 곳을 골라 걸어감
+    this.roam = { x: home.x, y: home.y, tx: this.container.x, ty: this.container.y, waitUntil: this.scene.time.now + Math.random() * 1500 };
   }
 
   get isResting() {
@@ -142,22 +145,22 @@ export class PetView {
     if (this.roam) {
       // 쉬는 펫: 가까운 곳으로 걸어갔다가 잠깐 쉬고 또 걸음
       const r = this.roam;
-      const dx = r.tx - prevX;
-      const dy = r.ty - prevY;
-      const d = Math.hypot(dx, dy);
-      if (d < 2) {
-        if (now >= r.waitUntil) {
-          if (r.waitUntil === 0 || Math.random() < 0.5) {
-            const a = Math.random() * Math.PI * 2;
-            const rr = 16 + Math.random() * (PET_YARD.roam - 16);
-            r.tx = r.x + Math.cos(a) * rr;
-            r.ty = r.y + Math.sin(a) * rr * 0.6;
-          }
-          r.waitUntil = now + 900 + Math.random() * 2600;
+      if (now >= r.waitUntil) {
+        const dx = r.tx - prevX;
+        const dy = r.ty - prevY;
+        const d = Math.hypot(dx, dy);
+        if (d < 2) {
+          // 도착: 잠깐 쉬었다가 다른 곳으로
+          const a = Math.random() * Math.PI * 2;
+          const rr = 16 + Math.random() * (PET_YARD.roam - 16);
+          r.tx = r.x + Math.cos(a) * rr;
+          r.ty = r.y + Math.sin(a) * rr * 0.35;
+          r.waitUntil = now + 700 + Math.random() * 2300;
+        } else {
+          const fast = d > PET_YARD.roam * 3;
+          const step = Math.min(d, (fast ? 400 : 34) * (this.scene.game.loop.delta / 1000));
+          this.container.setPosition(prevX + (dx / d) * step, prevY + (dy / d) * step);
         }
-      } else if (now >= r.waitUntil - 2000 || d > PET_YARD.roam * 3) {
-        const step = Math.min(d, (d > PET_YARD.roam * 3 ? 400 : 34) * (this.scene.game.loop.delta / 1000));
-        this.container.setPosition(prevX + (dx / d) * step, prevY + (dy / d) * step);
       }
     } else {
       const pos = this.interp.sample();

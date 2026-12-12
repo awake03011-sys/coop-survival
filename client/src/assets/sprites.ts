@@ -69,7 +69,13 @@ export const petSprite = (kind: string, stage = "baby", scale = 1): SpriteSpec =
 /** 15단계: 모자(32x24) · 이모티콘(24x24) · 꾸미기 건물(48x48 2칸) */
 export const HAT_ART = ["hat_flower", "hat_party", "hat_crown", "hat_ribbon", "hat_witch", "hat_chef", "hat_sunglasses", "hat_bear_ears"] as const;
 export const EMOTE_ART = ["emote_heart", "emote_help", "emote_gather", "emote_good", "emote_laugh", "emote_sleepy"] as const;
-export const DECOR_ART = ["deco_flowerbed", "deco_fountain", "deco_flag", "deco_lanterns"] as const;
+export const DECOR_ART = [
+  "deco_flowerbed", "deco_fountain", "deco_flag", "deco_lanterns",
+  // 19단계 꾸미기 8종
+  "deco_bench", "deco_swing", "deco_picnic", "deco_mailbox", "deco_lamp", "deco_flower_arch", "deco_duck_pond", "deco_rainbow",
+] as const;
+/** 19단계: 늘 움직이지 않는 꾸미기 (그네는 사람이 앉을 때만, 우체통은 편지가 올 때 2번째 칸) */
+export const DECOR_STILL = new Set<string>(["deco_bench", "deco_swing", "deco_picnic", "deco_mailbox", "deco_lamp"]);
 
 /**
  * 15단계 모자 얹는 자리: 직업마다 머리 꼭대기 (56x56 칸 안 픽셀, 왼쪽을 보는 그림 기준).

@@ -1,6 +1,10 @@
 import Phaser from "phaser";
 import { BuildingKind, BUILDINGS, TILE_SIZE } from "../../../shared/src/constants";
 import { HealthBar } from "./HealthBar";
+import { DECOR_STILL } from "../assets/sprites";
+
+/** 19단계: 펫 마당 그림 크기 (그림 px → 화면) */
+const YARD_SCALE: Record<string, number> = { pet_house: 1.6, bowl_food: 1.5, bowl_water: 1.5 };
 
 /** 바닥에 납작하게 깔리는 건물 (32x32, 타일 가운데). 나머지는 32x40 으로 위로 솟음 */
 export const FLAT_BUILDINGS = new Set<string>(["campfire", "spike_trap", "slow_trap", "explosive_trap", "farm", "bed", "teleport_pad"]);
@@ -32,6 +36,9 @@ export class BuildingView {
   readonly cy: number;
   complete = true;
   level = 1;
+  /** 19단계: 놓인 칸 (옮기기) */
+  tx = 0;
+  ty = 0;
   private levelFx: Phaser.GameObjects.GameObject[] = [];
   private depth: number;
 
@@ -64,11 +71,14 @@ export class BuildingView {
     if (kind.startsWith("deco_") && scene.anims.exists(kind)) {
       this.main.destroy();
       const sprite = scene.add.sprite(this.cx, y + TILE_SIZE + 4, kind).setOrigin(0.5, 1).setDepth(depth);
-      sprite.play({ key: kind, startFrame: (tx + ty) % 2 });
+      if (DECOR_STILL.has(kind)) sprite.setFrame(0);
+      else sprite.play({ key: kind, startFrame: (tx + ty) % 2 });
       this.main = sprite;
     }
+    // 19단계 밥그릇·물그릇: 작은 그림이라 칸 가운데 바닥에
+    if (kind === "bowl_food" || kind === "bowl_water") this.main.setY(y + TILE_SIZE - 6);
     // 18단계: 상점 그림은 조금 크게 (2x2 칸보다 살짝 넘침)
-    const full = kind === "shop" ? 1.3 : 1;
+    const full = kind === "shop" ? 1.3 : YARD_SCALE[kind] ?? 1;
     this.main.setScale(0.6 * full);
     scene.tweens.add({ targets: this.main, scale: full, duration: 200, ease: "Back.Out" });
     this.objects.push(this.main);
@@ -253,9 +263,70 @@ export class BuildingView {
     if (!ripe) this.cropIcon!.setScale(0.5 + (Math.min(99, grow) / 100) * 0.6);
   }
 
-  destroy() {
-    // 무너지는 먼지
-    for (let i = 0; i < 5; i++) {
+  /** 19단계 꾸미기: 좌우 돌림 */
+  setRot(rot: number) {
+    (this.main as Phaser.GameObjects.Image).setFlipX(rot % 2 === 1);
+  }
+
+  /** 19단계 우체통: 편지가 오면 깃발 칸 + 💌 */
+  private letterIcon?: Phaser.GameObjects.Text;
+  setLetter(on: boolean) {
+    if (this.kind !== "deco_mailbox") return;
+    (this.main as Phaser.GameObjects.Sprite).setFrame(on ? 1 : 0);
+    if (on && !this.letterIcon) {
+      this.letterIcon = this.scene.add.text(this.cx, this.cy - 34, "💌", { fontSize: "16px" }).setOrigin(0.5).setDepth(this.depth + 0.001);
+      this.scene.tweens.add({ targets: this.letterIcon, y: this.cy - 40, duration: 500, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      this.objects.push(this.letterIcon);
+    } else if (!on && this.letterIcon) {
+      this.letterIcon.destroy();
+      this.letterIcon = undefined;
+    }
+  }
+
+  get hasLetter() {
+    return !!this.letterIcon;
+  }
+
+  /** 19단계 밥그릇: 남은 시간 표시 */
+  private fillLabel?: Phaser.GameObjects.Text;
+  setFill(sec: number) {
+    if (this.kind !== "bowl_food") return;
+    if (!this.fillLabel) {
+      this.fillLabel = this.scene.add
+        .text(this.cx, this.cy - 18, "", { fontSize: "10px", fontStyle: "bold", color: "#fff", stroke: "#5a2f48", strokeThickness: 3 })
+        .setOrigin(0.5, 1)
+        .setDepth(this.depth + 0.001)
+        .setResolution(2);
+      this.objects.push(this.fillLabel);
+    }
+    this.fillLabel.setText(sec > 0 ? `🍪 ${Math.ceil(sec / 60)}분` : "🍪 비었어요");
+    this.fillLabel.setColor(sec > 0 ? "#fff3c0" : "#ffd0e0");
+  }
+
+  /** 19단계 그네: 누가 올라서 있으면 흔들흔들 */
+  private swingTween?: Phaser.Tweens.Tween;
+  setSwinging(on: boolean) {
+    if (this.kind !== "deco_swing" || on === !!this.swingTween) return;
+    const sprite = this.main as Phaser.GameObjects.Sprite;
+    if (on) {
+      if (this.scene.anims.exists(this.kind)) sprite.play(this.kind);
+      sprite.anims.msPerFrame = 260;
+      this.swingTween = this.scene.tweens.add({ targets: sprite, angle: { from: -6, to: 6 }, duration: 520, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    } else {
+      this.swingTween?.stop();
+      this.swingTween = undefined;
+      sprite.anims.stop();
+      sprite.setFrame(0).setAngle(0);
+    }
+  }
+
+  get swinging() {
+    return !!this.swingTween;
+  }
+
+  destroy(quiet = false) {
+    // 무너지는 먼지 (19단계: 옮기기 · 돌리기는 조용히)
+    for (let i = 0; i < (quiet ? 0 : 5); i++) {
       const p = this.scene.add
         .image(this.cx + Phaser.Math.Between(-10, 10), this.cy + Phaser.Math.Between(-10, 10), "puff")
         .setDepth(50)

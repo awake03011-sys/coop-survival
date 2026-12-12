@@ -410,6 +410,27 @@ export class GameScene extends Phaser.Scene {
     openShop(this.room);
   }
 
+  /** 건물 그림 만들기 (19단계: 옮기거나 돌릴 때 다시 만듦) */
+  private mountBuilding(b: any, id: string): BuildingView {
+    const view = new BuildingView(this, b.kind, b.tx, b.ty);
+    view.tx = b.tx;
+    view.ty = b.ty;
+    view.setProgress(b.progress);
+    this.buildings.set(id, view);
+    for (const t of buildingTiles(b.kind, b.tx, b.ty)) this.tileBuildings.set(`${t.tx},${t.ty}`, { id, kind: b.kind, owner: b.owner });
+    return view;
+  }
+
+  private unmountBuilding(id: string, quiet = false) {
+    const view = this.buildings.get(id);
+    if (!view) return;
+    view.destroy(quiet);
+    this.buildings.delete(id);
+    for (const t of buildingTiles(view.kind, view.tx, view.ty)) {
+      if (this.tileBuildings.get(`${t.tx},${t.ty}`)?.id === id) this.tileBuildings.delete(`${t.tx},${t.ty}`);
+    }
+  }
+
   /** 19단계: 펫 창 (P · 내 펫 누르기 · 펫 배지) */
   private togglePetPanel() {
     if (isPetPanelOpen()) return closePetPanel();
@@ -422,7 +443,7 @@ export class GameScene extends Phaser.Scene {
     let home: { x: number; y: number } | undefined;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     s.buildings?.forEach((b: any) => {
-      if (!home && b.kind === "pet_house" && b.progress >= 100) home = { x: (b.tx + 1) * TILE_SIZE, y: (b.ty + 1) * TILE_SIZE + 40 };
+      if (!home && b.kind === "pet_house" && b.progress >= 100) home = { x: (b.tx + 1) * TILE_SIZE, y: (b.ty + 1) * TILE_SIZE + 80 };
     });
     if (!home && s.villageX) home = { x: s.villageX + 80, y: s.villageY + 60 };
     return home;
@@ -746,6 +767,7 @@ export class GameScene extends Phaser.Scene {
         this.mouseActive = false;
         if (this.buildMode && p.x > this.scale.width / 2) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
         else if (!this.buildMode && p.x > this.scale.width / 2 && this.myPetAt(p.worldX, p.worldY)) this.togglePetPanel();
+        else if (!this.buildMode) this.tryFillBowl(this.worldToTile(p.worldX, p.worldY));
         return;
       }
       this.mouseActive = true;
@@ -760,11 +782,31 @@ export class GameScene extends Phaser.Scene {
       } else if (this.myPetAt(p.worldX, p.worldY)) {
         // 19단계: 내 펫을 누르면 펫 창 (이름 짓기 · 쓰다듬기)
         this.togglePetPanel();
+      } else if (this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) {
+        // 19단계: 밥그릇을 누르면 펫 쿠키 넣기
       } else {
         this.tryAttack(this.aimAtPointer(p));
       }
     });
     this.input.on("gameout", () => (this.mouseActive = false));
+  }
+
+  /** 19단계: 누른 칸이 밥그릇이면 펫 쿠키 넣기 (넣었으면 true) */
+  private tryFillBowl(tile: Tile): boolean {
+    const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!t || t.kind !== "bowl_food" || !this.prediction) return false;
+    const me = this.prediction.position;
+    if (Math.hypot((tile.tx + 0.5) * TILE_SIZE - me.x, (tile.ty + 0.5) * TILE_SIZE - me.y) > PET_YARD.useRange) {
+      showToast("🥣 밥그릇 가까이에서 눌러 펫 쿠키를 넣어요");
+      return true;
+    }
+    const me2 = this.room.state.players.get(this.room.sessionId);
+    if (!((me2?.bag?.get("pet_cookie") ?? 0) > 0)) {
+      showToast("가방에 🍪 펫 쿠키가 없어요 (🏪 상점에서 사요)");
+      return true;
+    }
+    this.room.send("fillBowl", { id: t.id });
+    return true;
   }
 
   /** 이 자리에 내 펫(데리고 다니는 펫)이 있는지 */
@@ -932,32 +974,50 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).buildings.onAdd((b: any, id: string) => {
-      const view = new BuildingView(this, b.kind, b.tx, b.ty);
+      const view = this.mountBuilding(b, id);
+      const v = () => this.buildings.get(id) ?? view;
       // 새로 지은 것만 셈 (들어올 때 이미 있던 건물은 제외)
       if (b.progress < 100 && b.owner === this.room.sessionId) {
         collection.add("builds");
         if (BUILDINGS[b.kind as BuildingKind]?.category === "decor") collection.add("decors");
       }
-      this.buildings.set(id, view);
-      for (const t of buildingTiles(b.kind, b.tx, b.ty)) this.tileBuildings.set(`${t.tx},${t.ty}`, { id, kind: b.kind, owner: b.owner });
       // 18단계: 농장 농작물 · 상점 (알파카 상인)
       if (b.kind === "farm") {
-        $(b).listen("crop", () => view.setCrop(b.crop, b.grow));
-        $(b).listen("grow", () => view.setCrop(b.crop, b.grow));
+        $(b).listen("crop", () => v().setCrop(b.crop, b.grow));
+        $(b).listen("grow", () => v().setCrop(b.crop, b.grow));
       }
       if (b.kind === "shop") {
         this.shop?.addShop(id, view);
         $(b).listen("progress", (progress: number) => this.shop?.setShopReady(id, progress >= 100));
       }
-      $(b).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, b.maxHp || hp, prev));
-      $(b).listen("link", (link: string) => view.setLinked(!!link));
-      $(b).listen("level", (level: number, prev: number | undefined) => view.setLevel(level || 1, prev !== undefined));
+      // 19단계: 꾸미기 돌리기 · 우체통 편지 · 밥그릇 · 펫 집 (쉬는 펫이 놀 곳)
+      $(b).listen("rot", (rot: number) => v().setRot(rot || 0));
+      if (b.kind === "deco_mailbox") $(b).listen("letter", (on: boolean) => v().setLetter(on));
+      if (b.kind === "bowl_food") $(b).listen("fill", (sec: number) => v().setFill(sec));
+      if (b.kind === "pet_house") $(b).listen("progress", () => this.refreshYard());
+      // 옮기기 · 울타리 돌리기(가로↔세로): 그림을 새로
+      const remount = () => {
+        const old = this.buildings.get(id);
+        if (old && old.kind === b.kind && old.tx === b.tx && old.ty === b.ty) return;
+        this.unmountBuilding(id, true);
+        const nv = this.mountBuilding(b, id);
+        nv.setRot(b.rot || 0);
+        nv.setLetter(!!b.letter);
+        if (b.kind === "bowl_food") nv.setFill(b.fill);
+        if (b.kind === "pet_house") this.refreshYard();
+      };
+      $(b).listen("tx", remount, false);
+      $(b).listen("ty", remount, false);
+      $(b).listen("kind", remount, false);
+      $(b).listen("hp", (hp: number, prev: number | undefined) => v().setHp(hp, b.maxHp || hp, prev));
+      $(b).listen("link", (link: string) => v().setLinked(!!link));
+      $(b).listen("level", (level: number, prev: number | undefined) => v().setLevel(level || 1, prev !== undefined));
       $(b).listen("progress", (progress: number, prev: number | undefined) => {
-        view.setProgress(progress);
+        v().setProgress(progress);
         if (prev !== undefined && prev < 100 && progress >= 100) {
           // 건설 완료: 반짝 + 소리
-          sfx.buildDone(this.hearVolume(view.cx, view.cy));
-          this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [0xffe066, 0xffffff], count: 12, speed: [50, 130], lifespan: 550, scale: [1, 0] });
+          sfx.buildDone(this.hearVolume(v().cx, v().cy));
+          this.effects.burst(v().cx, v().cy, { texture: "spark", tint: [0xffe066, 0xffffff], count: 12, speed: [50, 130], lifespan: 550, scale: [1, 0] });
         }
       });
       if (b.progress < 100 && b.owner === this.room.sessionId) {
@@ -970,10 +1030,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).buildings.onRemove((b: any, id: string) => {
-      this.buildings.get(id)?.destroy();
-      this.buildings.delete(id);
-      for (const t of buildingTiles(b.kind, b.tx, b.ty)) this.tileBuildings.delete(`${t.tx},${t.ty}`);
+      this.unmountBuilding(id);
       this.shop?.removeShop(id);
+      if (b.kind === "pet_house") this.refreshYard();
     });
 
     $(state).monsters.onAdd((m: any, id: string) => {
@@ -2070,7 +2129,7 @@ export class GameScene extends Phaser.Scene {
     if (isPetKind(kind) && pet) {
       const lv = pet.lv || 1;
       const hearts = moodHearts(pet.mood);
-      el.textContent = `${PETS[kind].icon} ${petDisplayName(kind, lv, pet.name)} Lv${lv} ${"❤️".repeat(hearts)}${"🤍".repeat(5 - hearts)} · ${PETS[kind].ability}${extra}`;
+      el.textContent = `${PETS[kind].icon} ${petDisplayName(kind, lv, pet.name)} Lv${lv} ${"❤️".repeat(hearts)}${"♡".repeat(5 - hearts)} · ${PETS[kind].ability}${extra}`;
     }
   }
 

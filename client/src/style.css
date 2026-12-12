@@ -3289,3 +3289,18 @@ body.adventure.touch #minimap.big {
   flex: 1;
   font-size: 12px;
 }
+#pet-panel button.pet-rest {
+  margin-top: 6px;
+  width: 100%;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 8px;
+  background: #8fd3a8;
+  color: #fff;
+  font-weight: bold;
+  cursor: pointer;
+}
+#pet-panel button.pet-rest:disabled {
+  background: #d9c4cf;
+  cursor: default;
+}
