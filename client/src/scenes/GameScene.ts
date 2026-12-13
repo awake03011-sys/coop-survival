@@ -2836,13 +2836,13 @@ export class GameScene extends Phaser.Scene {
     if (e.warn) {
       sfx.warning();
       this.time.delayedCall(450, () => sfx.warning(0.8));
-      showAnnounce(`⚔️ ${def.name} 부대가 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 ${def.resident} ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
+      showAnnounce(`⚔️ ${def.name} AI 팀이 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 🤖 AI 플레이어 ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
       arrow.classList.remove("started");
       this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), e.inMs + 8000);
     } else {
       sfx.bossRoar();
       this.shake(500, 0.006);
-      showToast(`⚔️ ${def.name} 부대 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
+      showToast(`⚔️ ${def.name} 🤖 AI 팀 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
       arrow.classList.add("started");
       this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
     }

@@ -1,4 +1,15 @@
 import {
+  AI_CLASSES,
+  AI_TEAM,
+  aiName,
+  aiPickPerk,
+  aiStats,
+  aiXpToNext,
+  emptyAiPerks,
+  isAiClass,
+  PERK_IDS,
+  perkLabel,
+  type AiMemberData,
   BUILDINGS,
   BuildingKind,
   levelStats,
@@ -31,6 +42,15 @@ const ROLE_KIND: Record<RivalPlanItem["role"], MonsterKind> = {
   turret: "rv_turret",
   trap: "rv_trap",
 };
+
+/** 24단계: AI 플레이어 한 명 (숫자 + 실제로 나타났으면 몬스터 id) */
+export interface AiMember extends AiMemberData {
+  id?: string;
+  /** 쓰러짐: 이 시각에 본부에서 다시 나옴 */
+  deadUntil: number;
+  /** 습격하러 나가 있음 (모험: 우리 마을 쪽) */
+  away: boolean;
+}
 
 export interface RivalContext {
   monsters: MonsterSystem;
@@ -70,7 +90,8 @@ export interface RivalVillage {
   /** 계획 칸 번호 → 몬스터 id */
   ids: Map<number, string>;
   byId: Map<string, number>;
-  residentAt: number;
+  /** 24단계: AI 플레이어 4명 (전사·사냥꾼·건축가·채집가) */
+  members: AiMember[];
   /** 2부: 다음 습격/몬스터 보내기 시각 · 예고 */
   raidAt: number;
   raidWarned: boolean;
@@ -86,7 +107,8 @@ export interface RivalVillage {
 /**
  * 22단계: AI 라이벌 마을들.
  * - 숫자 성장: simEveryMs 마다 자원 포인트를 벌고 → 부서진 건물 다시 짓기 → 계획 다음 칸 짓기 → 업그레이드 (우리보다 싸게)
- * - 가까이 오면(loadDist) 그 숫자만큼 실제 기지(구조물 몬스터) + 주민이 나타나고, 모두 멀어지면(unloadDist) 사라져 다시 숫자로
+ * - 가까이 오면(loadDist) 그 숫자만큼 실제 기지(구조물 몬스터) + AI 플레이어 4명이 나타나고, 모두 멀어지면(unloadDist) 사라져 다시 숫자로
+ * - 24단계: AI 플레이어는 멀리 있으면 분당 경험치로 레벨업 (레벨업마다 능력), 가까이 있으면 채집·사냥·건설 경험치도
  * - 벽·집·포탑은 칸을 막음 (플레이어는 문도 못 지나감, 주민·몬스터는 문을 지나감)
  */
 export class RivalSystem {
@@ -96,10 +118,14 @@ export class RivalSystem {
   private loadTimer = 0;
   /** 생존 모드: 늘 실제로 (맵이 작음) */
   alwaysLoaded = false;
-  /** 쓰러진 주민이 하나씩 다시 나오는 간격 */
-  refillMs = RIVAL.residentRespawnMs / 4;
+  /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 */
+  respawnMs = RIVAL.residentRespawnMs;
+  /** 몬스터 id → AI 플레이어 */
+  private memberById = new Map<string, { v: RivalVillage; mb: AiMember }>();
 
-  constructor(private ctx: RivalContext) {}
+  constructor(private ctx: RivalContext) {
+    ctx.monsters.aiHooks = { xp: (id, amount) => this.aiXp(id, amount) };
+  }
 
   /** 마을 추가 (위치는 촌장 집 가운데 칸 모서리) */
   add(key: RivalKey, hx: number, hy: number, mult: number, saved?: SavedRival): RivalVillage {
@@ -107,7 +133,7 @@ export class RivalSystem {
     const v: RivalVillage = {
       key, team: RIVAL_KEYS.indexOf(key) + 1, hx, hy, cx: hx * T, cy: hy * T, mult,
       points: RIVAL.startPoints, built: 1, level: 1, destroyed: new Map(), hallFrac: 1, surrendered: false,
-      loaded: false, ids: new Map(), byId: new Map(), residentAt: 0,
+      loaded: false, ids: new Map(), byId: new Map(), members: AI_CLASSES.map((cls) => ({ cls, level: 1, xp: 0, perks: emptyAiPerks(), deadUntil: 0, away: false })),
       raidAt: now + RIVAL_RAID.firstMs + RIVAL_KEYS.indexOf(key) * RIVAL_RAID.staggerMs, raidWarned: false, quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult,
     };
     if (saved) {
@@ -121,6 +147,15 @@ export class RivalSystem {
       v.surrendered = saved.surrendered === true;
       if (typeof saved.raidIn === "number") v.raidAt = now + Math.max(0, saved.raidIn);
       v.quietUntilDay = saved.quietUntilDay ?? 0;
+      for (const t of saved.team ?? []) {
+        if (!Array.isArray(t) || !isAiClass(t[0])) continue;
+        const mb = v.members.find((q) => q.cls === t[0]);
+        if (!mb) continue;
+        mb.level = Math.max(1, Math.min(AI_TEAM.maxLevel, t[1] | 0));
+        mb.xp = Math.max(0, Number(t[2]) || 0);
+        const perks = Array.isArray(t[3]) ? t[3] : [];
+        mb.perks = PERK_IDS.map((_id, i) => Math.max(0, Math.min(9, perks[i] | 0)));
+      }
     }
     v.appliedLevel = v.level;
     this.villages.push(v);
@@ -136,6 +171,7 @@ export class RivalSystem {
         destroyed: [...v.destroyed].map(([i, at]) => [i, Math.max(0, Math.round(at - now))] as [number, number]),
         hall: Math.round(v.hallFrac * 1000) / 1000, surrendered: v.surrendered,
         raidIn: Math.max(0, Math.round(v.raidAt - now)), quietUntilDay: v.quietUntilDay || undefined,
+        team: v.members.map((mb) => [mb.cls, mb.level, Math.round(mb.xp), [...mb.perks]] as [string, number, number, number[]]),
       };
     });
   }
@@ -218,16 +254,55 @@ export class RivalSystem {
     return { maxHp: Math.min(RIVAL.hpCap, Math.round(maxHp)), look: it.role === "hall" ? (v.surrendered ? "ruined" : "hall") : look, lv: lvl, info };
   }
 
-  residentStats(v: RivalVillage) {
-    return {
-      hp: Math.min(RIVAL.hpCap, Math.round(RIVAL.residentHp * v.mult)),
-      damage: Math.round(RIVAL.residentDamage * v.mult),
-    };
+  /** AI 플레이어 능력치 (레벨 · 능력 · 세기) */
+  memberStats(v: RivalVillage, mb: AiMember) {
+    return aiStats(mb.cls, mb.level, mb.perks, v.mult);
   }
 
-  /** 지금 주민 수 목표 */
-  residentTarget(v: RivalVillage) {
-    return Math.min(RIVAL.maxActive, RIVAL.minResidents + Math.floor(v.built / RIVAL.buildingsPerResident));
+  // ───────────────────────── 24단계: AI 플레이어 경험치 · 레벨업 ─────────────────────────
+
+  /** 실제로 나타난 AI 가 채집·사냥·건설로 번 경험치 */
+  giveXpTo(id: string, amount: number) {
+    this.aiXp(id, amount);
+  }
+
+  private aiXp(id: string, amount: number) {
+    const e = this.memberById.get(id);
+    if (e) this.giveXp(e.v, e.mb, amount);
+  }
+
+  /** 경험치 → 레벨업 (레벨업마다 능력 하나: 직업에 맞는 것 먼저) */
+  giveXp(v: RivalVillage, mb: AiMember, amount: number) {
+    if (mb.level >= AI_TEAM.maxLevel) return;
+    mb.xp += amount;
+    let up = 0;
+    let last = "";
+    while (mb.level < AI_TEAM.maxLevel && mb.xp >= aiXpToNext(mb.level)) {
+      mb.xp -= aiXpToNext(mb.level);
+      mb.level++;
+      up++;
+      const perk = aiPickPerk(mb.cls, mb.perks);
+      if (perk) {
+        mb.perks[PERK_IDS.indexOf(perk)]++;
+        last = perkLabel(perk);
+      }
+    }
+    if (mb.level >= AI_TEAM.maxLevel) mb.xp = 0;
+    if (up === 0 || !mb.id) return;
+    // 실제로 나타나 있으면 능력치 다시 + 머리 위 알림
+    this.ctx.monsters.updateAi(mb.id, this.memberStats(v, mb), mb.level);
+    const pos = this.ctx.monsters.posOf(mb.id);
+    if (pos) this.ctx.broadcast("float", { x: Math.round(pos.x), y: Math.round(pos.y - 46), text: `⬆️ ${aiName(mb.cls, mb.level)}${last ? ` · ${last}` : ""}`, color: "#ffe066" });
+  }
+
+  /** 쓰러진 AI 플레이어 정보 (처치 경험치) */
+  memberOf(id: string): { v: RivalVillage; mb: AiMember } | undefined {
+    return this.memberById.get(id);
+  }
+
+  /** 디버그 · 테스트: 팀 상태 */
+  teamInfo(v: RivalVillage) {
+    return v.members.map((mb) => ({ cls: mb.cls, level: mb.level, xp: Math.round(mb.xp), perks: mb.perks.reduce((a, b) => a + b, 0), id: mb.id ?? null, dead: !mb.id && mb.deadUntil > this.ctx.now(), away: mb.away }));
   }
 
   // ───────────────────────── 매 틱 ─────────────────────────
@@ -259,6 +334,9 @@ export class RivalSystem {
   /** 숫자 성장: 포인트 벌기 → 다시 짓기 → 새로 짓기 → 업그레이드 */
   simulate(v: RivalVillage, dtMs: number, incomeMul = 1) {
     const now = this.ctx.now();
+    // 24단계: AI 플레이어 숫자 경험치 (분당)
+    const xp = ((AI_TEAM.xpPerMin + v.mult * AI_TEAM.xpPerMult) * incomeMul * dtMs) / 60_000;
+    for (const mb of v.members) this.giveXp(v, mb, xp);
     v.points += (RIVAL.incomePerMin * (1 + v.built * RIVAL.incomePerBuilding) * incomeMul * dtMs) / 60_000;
     for (let step = 0; step < 6; step++) {
       // 1) 부서진 것 다시 짓기 (가장 오래된 것부터)
@@ -280,7 +358,8 @@ export class RivalSystem {
         if (v.points >= cost) {
           v.points -= cost;
           v.built++;
-          if (v.loaded) this.spawnItem(v, v.built - 1);
+          // 24단계: 새로 지은 건물은 조금만 지어진 채로 → 건축가가 두드려 완성
+          if (v.loaded) this.spawnItem(v, v.built - 1, AI_TEAM.newBuildingFrac);
           continue;
         }
         // 벽을 어느 정도 두르기 전에는 업그레이드보다 짓기 먼저
@@ -308,10 +387,7 @@ export class RivalSystem {
       const st = this.statsOf(v, RIVAL_PLAN[i]);
       this.ctx.monsters.updateRival(id, { maxHp: st.maxHp, lv: st.lv, look: st.look, info: { armor: st.info.armor, turret: st.info.turret, trap: st.info.trap } });
     }
-    const rs = this.residentStats(v);
-    for (const role of ["res", "raid"] as const) {
-      for (const id of this.ctx.monsters.rivalIds(v.team, role)) this.ctx.monsters.updateRival(id, { maxHp: rs.hp, damage: rs.damage, info: { armor: this.armor(v) } });
-    }
+    for (const mb of v.members) if (mb.id) this.ctx.monsters.updateAi(mb.id, this.memberStats(v, mb), mb.level);
   }
 
   // ───────────────────────── 실제로 나타남 ─────────────────────────
@@ -328,10 +404,9 @@ export class RivalSystem {
       if (st) this.ctx.monsters.updateRival(hall, { hp: Math.max(1, st.maxHp * v.hallFrac) });
     }
     if (!v.surrendered) {
-      const n = this.residentTarget(v);
-      for (let i = 0; i < n; i++) this.spawnResident(v);
+      const now = this.ctx.now();
+      for (const mb of v.members) if (!mb.id && !mb.away && now >= mb.deadUntil) this.spawnMember(v, mb);
     }
-    v.residentAt = this.ctx.now() + RIVAL.residentRespawnMs;
   }
 
   unload(v: RivalVillage) {
@@ -340,7 +415,17 @@ export class RivalSystem {
     for (const i of v.ids.keys()) this.setSolid(v, RIVAL_PLAN[i], false);
     v.ids.clear();
     v.byId.clear();
-    this.ctx.monsters.removeRival(v.team);
+    // 습격하러 나간 AI 는 그대로 (우리 마을 쪽에 있음)
+    this.ctx.monsters.removeRival(v.team, "bld");
+    this.ctx.monsters.removeRival(v.team, "res");
+    for (const mb of v.members) {
+      if (mb.id && !this.ctx.monsters.has(mb.id)) this.dropMember(mb);
+    }
+  }
+
+  private dropMember(mb: AiMember) {
+    if (mb.id) this.memberById.delete(mb.id);
+    mb.id = undefined;
   }
 
   /** 촌장 집 남은 체력 비율 기억 */
@@ -350,7 +435,7 @@ export class RivalSystem {
     if (st) v.hallFrac = Math.max(0.05, st.hp / Math.max(1, st.maxHp));
   }
 
-  private spawnItem(v: RivalVillage, i: number) {
+  private spawnItem(v: RivalVillage, i: number, hpFrac = 1) {
     if (v.ids.has(i)) return;
     const it = RIVAL_PLAN[i];
     // 항복한 마을은 아무것도 없음 (무너진 촌장 집은 state.rivals 로 화면에 그림)
@@ -358,27 +443,69 @@ export class RivalSystem {
     const st = this.statsOf(v, it);
     const x = it.role === "hall" ? v.cx : (v.hx + it.dx + 0.5) * T;
     const y = it.role === "hall" ? v.cy : (v.hy + it.dy + 0.5) * T;
-    const id = this.ctx.monsters.spawnRival({ kind: ROLE_KIND[it.role], x, y, hp: st.maxHp, maxHp: st.maxHp, info: st.info, look: st.look, lv: st.lv });
+    const hp = Math.max(1, Math.round(st.maxHp * hpFrac));
+    const id = this.ctx.monsters.spawnRival({ kind: ROLE_KIND[it.role], x, y, hp, maxHp: st.maxHp, info: st.info, look: st.look, lv: st.lv });
     v.ids.set(i, id);
     v.byId.set(id, i);
     this.setSolid(v, it, true);
   }
 
-  /** 주민 하나 (촌장 집 둘레에서) */
-  spawnResident(v: RivalVillage, role: "res" | "raid" = "res", at?: { x: number; y: number }) {
-    const rs = this.residentStats(v);
-    const a = Math.random() * Math.PI * 2;
-    const d = 40 + Math.random() * 60;
-    const x = at?.x ?? v.cx + Math.cos(a) * d;
-    const y = at?.y ?? v.cy + Math.sin(a) * d;
+  /** AI 플레이어 하나 나타남 (본부 = 촌장 집 앞에서, 또는 at) */
+  spawnMember(v: RivalVillage, mb: AiMember, role: "res" | "raid" = "res", at?: { x: number; y: number }, hpFrac = 1) {
+    const st = this.memberStats(v, mb);
+    const i = v.members.indexOf(mb);
+    const x = at?.x ?? v.cx + (i - 1.5) * 26;
+    const y = at?.y ?? v.cy + 44;
     const id = this.ctx.monsters.spawnRival({
-      kind: `rv_${v.key}` as MonsterKind, x, y, hp: rs.hp, damage: rs.damage,
-      info: { team: v.team, role, armor: this.armor(v) },
+      kind: "rv_ai", x, y, hp: Math.max(1, Math.round(st.hp * hpFrac)), maxHp: st.hp, damage: st.damage,
+      info: { team: v.team, role, armor: st.armor }, look: mb.cls, lv: mb.level,
       home: role === "res" ? { x: v.cx, y: v.cy, aggro: RIVAL.aggro, leash: RIVAL.leash } : undefined,
       siege: role === "raid",
+      ai: { cls: mb.cls, stats: st },
     });
+    mb.id = id;
+    mb.away = role === "raid";
+    this.memberById.set(id, { v, mb });
     if (role === "res") this.giveWork(v, id);
     return id;
+  }
+
+  /** 살아 있는 AI 플레이어 수 */
+  aliveCount(v: RivalVillage) {
+    const now = this.ctx.now();
+    return v.members.filter((mb) => mb.id || now >= mb.deadUntil).length;
+  }
+
+  /**
+   * 습격: 살아 있는 AI 를 at 둘레로 보냄 (집에 나타나 있던 AI 는 거기서 사라지고 at 에서 나타남).
+   * onlyHome: 이미 습격 중인 AI 는 건드리지 않음. 보낸 수
+   */
+  sendRaid(v: RivalVillage, at: () => { x: number; y: number }): number {
+    const now = this.ctx.now();
+    let n = 0;
+    for (const mb of v.members) {
+      if (mb.away && mb.id) continue;
+      if (!mb.id && now < mb.deadUntil) continue;
+      let frac = 1;
+      if (mb.id) {
+        const st = this.ctx.monsters.rivalState(mb.id);
+        if (st) frac = st.hp / Math.max(1, st.maxHp);
+        this.ctx.monsters.removeOne(mb.id);
+        this.dropMember(mb);
+      }
+      this.spawnMember(v, mb, "raid", at(), frac);
+      n++;
+    }
+    return n;
+  }
+
+  /** 습격 끝 (생존 모드 아침): 걸어서 집으로 */
+  recallRaid(v: RivalVillage) {
+    for (const mb of v.members) {
+      if (!mb.away) continue;
+      mb.away = false;
+      if (mb.id) this.ctx.monsters.setAiMode(mb.id, "home", { x: v.cx, y: v.cy, aggro: RIVAL.aggro, leash: RIVAL.leash });
+    }
   }
 
   /** 일할 자리: 지어진 농장·창고·작업대 옆, 없으면 촌장 집 둘레 */
@@ -395,11 +522,8 @@ export class RivalSystem {
 
   private updateLoaded(v: RivalVillage, now: number, dtMs: number) {
     if (v.surrendered) return;
-    // 주민 다시 채우기 (하나씩)
-    if (now >= v.residentAt) {
-      v.residentAt = now + this.refillMs;
-      if (this.ctx.monsters.countRival(v.team, "res") < this.residentTarget(v)) this.spawnResident(v);
-    }
+    // 쓰러진 AI 는 본부에서 부활
+    for (const mb of v.members) if (!mb.id && !mb.away && now >= mb.deadUntil) this.spawnMember(v, mb);
     // 가끔 일할 자리 바꾸기
     if (Math.random() < dtMs / 8000) {
       const ids = this.ctx.monsters.rivalIds(v.team, "res");
@@ -417,6 +541,13 @@ export class RivalSystem {
 
   /** 몬스터가 쓰러짐 → AI 마을 것이면 처리하고 true */
   onKilled(id: string, by: string): boolean {
+    const e = this.memberById.get(id);
+    if (e) {
+      this.dropMember(e.mb);
+      e.mb.away = false;
+      e.mb.deadUntil = this.ctx.now() + this.respawnMs;
+      return true;
+    }
     for (const v of this.villages) {
       const i = v.byId.get(id);
       if (i === undefined) continue;
@@ -443,7 +574,11 @@ export class RivalSystem {
       for (const i of v.ids.keys()) this.setSolid(v, RIVAL_PLAN[i], false);
       v.ids.clear();
       v.byId.clear();
-      this.ctx.monsters.removeRival(v.team);
+    }
+    this.ctx.monsters.removeRival(v.team);
+    for (const mb of v.members) {
+      this.dropMember(mb);
+      mb.away = false;
     }
   }
 
@@ -456,6 +591,11 @@ export class RivalSystem {
     v.level = 1;
     v.destroyed.clear();
     v.hallFrac = 1;
+    // 24단계: AI 팀도 레벨 1부터
+    for (const mb of v.members) {
+      this.dropMember(mb);
+      Object.assign(mb, { level: 1, xp: 0, perks: emptyAiPerks(), deadUntil: 0, away: false });
+    }
   }
 
   /** 다른 곳에서 쓰는 이름 */

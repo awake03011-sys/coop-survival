@@ -34,6 +34,10 @@ import {
   rosterFor,
   waveFor,
   type Wave,
+  AI_TEAM,
+  CLASSES,
+  type AiClass,
+  type AiStats,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -47,6 +51,9 @@ import type {
   ProjectileEndEvent,
   ProjectileEvent,
   RaidEvent,
+  DashEvent,
+  ShotEvent,
+  SkillEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, distanceToTile, findFreeSpot, moveCircle } from "../../../shared/src/movement";
 import { SpatialGrid } from "../../../shared/src/spatial";
@@ -76,6 +83,32 @@ export interface MonsterContext {
   now(): number;
   /** 서리: 플레이어를 ms 동안 느리게 */
   chillPlayer(sessionId: string, ms: number): void;
+  /** 24단계 AI 채집가: (cx, cy) 에서 range 안, (x, y) 에서 가장 가까운 살아 있는 자원 */
+  aiFindNode?(x: number, y: number, cx: number, cy: number, range: number): { id: string; x: number; y: number; r: number } | null;
+  /** AI 채집가가 자원을 한 번 캠 (우리 창고에는 안 들어감). false: 이미 없어짐 */
+  aiHitNode?(id: string, by: string): boolean;
+}
+
+/** 24단계: AI 플레이어 (RivalSystem 이 정한 직업·능력치) */
+interface AiRuntime {
+  cls: AiClass;
+  stats: AiStats;
+  skillAt: number;
+  dashAt: number;
+  regenFrac: number;
+  /** 일: 자원 / 고칠 건물 / 걸어갈 자리 · 다시 고르는 시각 */
+  job?: { kind: "node" | "bld" | "walk"; id?: string; x: number; y: number; r: number };
+  jobAt: number;
+  /** 사냥감 (들판 몬스터) · 다시 찾는 시각 */
+  prey?: string;
+  preyAt: number;
+  /** 막힌 채로 걷는 시간 (일 바꾸기) */
+  stuckMs: number;
+}
+
+/** AI 플레이어가 RivalSystem 에 알려 주는 일 (경험치) */
+export interface AiHooks {
+  xp(id: string, amount: number): void;
 }
 
 type Pattern = BossPattern & PatternFx;
@@ -160,6 +193,8 @@ interface MonsterRuntime {
   invulnUntil?: number;
   /** 22단계: AI 라이벌 마을 (주민 · 기지 건물 · 습격 부대) */
   rival?: RivalInfo;
+  /** 24단계: AI 플레이어 */
+  ai?: AiRuntime;
 }
 
 /** 22단계: AI 마을 몬스터 정보 (RivalSystem 이 정함) */
@@ -173,7 +208,7 @@ export interface RivalInfo {
   turret?: { range: number; cooldownMs: number; damage: number };
   /** 함정: 밟은 플레이어에게 간격마다 피해 */
   trap?: { radius: number; cooldownMs: number; damage: number };
-  /** 주민: 할 일 하는 자리 (농사·채집 — 아무도 없을 때 가서 일하는 시늉) */
+  /** AI 플레이어: 할 일 하는 자리 (아무도 없고 할 일이 없을 때 가서 도구질) */
   work?: { x: number; y: number };
   /** 마지막으로 맞은 시각 (수리 기다리기) */
   hitAt: number;
@@ -280,6 +315,8 @@ export class MonsterSystem {
   private nestRefillAt: number[] = [];
   /** 9단계: 끝판왕 소환 대기 (ms 남음) */
   private finalPending?: { inMs: number; damageMul: number };
+  /** 24단계: AI 플레이어 경험치 → RivalSystem */
+  aiHooks?: AiHooks;
 
   constructor(private ctx: MonsterContext) {
     this.bossWorld = { isSolidTile: ctx.world.isSolidTile, forEachObstacleNear: () => {} };
@@ -446,6 +483,7 @@ export class MonsterSystem {
   spawnRival(o: {
     kind: MonsterKind; x: number; y: number; hp: number; maxHp?: number; damage?: number; info: Omit<RivalInfo, "hitAt">;
     look?: string; lv?: number; home?: { x: number; y: number; aggro: number; leash: number }; siege?: boolean;
+    ai?: { cls: AiClass; stats: AiStats };
   }): string {
     const base = MONSTERS[o.kind];
     const def: MonsterDef = { ...base };
@@ -470,7 +508,446 @@ export class MonsterSystem {
     m.schema.lv = o.lv ?? 0;
     m.schema.look = o.look ?? "";
     if (o.home) m.home = { nest: -1, x: o.home.x, y: o.home.y, aggro: o.home.aggro, leash: o.home.leash, seenAt: 0, regenFrac: 0 };
+    if (o.ai) {
+      const now = this.ctx.now();
+      m.ai = { cls: o.ai.cls, stats: o.ai.stats, skillAt: now + 2500, dashAt: now + 1000, regenFrac: 0, jobAt: 0, preyAt: 0, stuckMs: 0 };
+      this.applyAiStats(m, o.ai.stats);
+    }
     return id;
+  }
+
+  // ───────────────────────── 24단계: AI 플레이어 ─────────────────────────
+
+  private applyAiStats(m: MonsterRuntime, st: AiStats) {
+    m.def = { ...m.def, speed: st.speed, damage: st.damage, buildingDamage: Math.round(st.damage * 1.6), attackCooldownMs: st.attackCooldownMs };
+    if (m.ai) m.ai.stats = st;
+    if (m.rival) m.rival.armor = st.armor;
+  }
+
+  /** 레벨업 · 세기 변화: 능력치 다시 (최대 체력이 늘면 그만큼 체력도) */
+  updateAi(id: string, st: AiStats, lv: number) {
+    const m = this.monsters.get(id);
+    if (!m?.ai) return;
+    this.applyAiStats(m, st);
+    this.updateRival(id, { maxHp: st.hp, lv });
+  }
+
+  isAi(id: string) {
+    return !!this.monsters.get(id)?.ai;
+  }
+
+  /** AI 플레이어: 집 지키기 (home) ↔ 습격 (raid: 우리 건물 공격) */
+  setAiMode(id: string, mode: "home" | "raid", home?: { x: number; y: number; aggro: number; leash: number }) {
+    const m = this.monsters.get(id);
+    if (!m?.ai || !m.rival) return;
+    m.rival.role = mode === "home" ? "res" : "raid";
+    m.def = { ...m.def, siege: mode === "raid" };
+    m.ai.job = undefined;
+    if (mode === "home" && home) m.home = { nest: -1, ...home, seenAt: 0, regenFrac: 0 };
+    else m.home = undefined;
+  }
+
+  /** AI 위치 (레벨업 알림) */
+  posOf(id: string): { x: number; y: number } | null {
+    const m = this.monsters.get(id);
+    return m ? { x: m.x, y: m.y } : null;
+  }
+
+  private thinkAi(m: MonsterRuntime, all: { id: string; p: Player }[], dt: number, now: number) {
+    const ai = m.ai!;
+    const st = ai.stats;
+    // 능력 "끈기": 초당 회복
+    if (st.regen > 0 && m.schema.hp < m.schema.maxHp) {
+      ai.regenFrac += st.regen * dt;
+      const add = Math.floor(ai.regenFrac);
+      if (add > 0) {
+        ai.regenFrac -= add;
+        m.schema.hp = Math.min(m.schema.maxHp, m.schema.hp + add);
+      }
+    }
+    const h = m.home;
+    if (!h) {
+      // 습격: 가까운 플레이어와 싸우고, 없으면 우리 건물 부수기
+      const { target, dist } = this.nearestTarget(m, all);
+      if (target && dist < 240) return this.aiFight(m, ai, target, dist, all, dt, now, true);
+      return this.thinkSiege(m, all, dt, now);
+    }
+    const fromHome = Math.hypot(m.x - h.x, m.y - h.y);
+    let foe: { id: string; p: Player } | null = null;
+    let fd = Infinity;
+    for (const t of all) {
+      if (Math.abs(t.p.x - h.x) > h.aggro || Math.abs(t.p.y - h.y) > h.aggro) continue;
+      if (Math.hypot(t.p.x - h.x, t.p.y - h.y) > h.aggro) continue;
+      const d = Math.hypot(t.p.x - m.x, t.p.y - m.y);
+      if (d < fd) {
+        fd = d;
+        foe = t;
+      }
+    }
+    if (foe && fromHome <= h.leash + 40) {
+      h.seenAt = now;
+      this.aiFight(m, ai, foe, fd, all, dt, now, false);
+      const d = Math.hypot(m.x - h.x, m.y - h.y);
+      if (d > h.leash) {
+        m.x = h.x + ((m.x - h.x) / d) * h.leash;
+        m.y = h.y + ((m.y - h.y) / d) * h.leash;
+        this.syncPosition(m);
+      }
+      return;
+    }
+    if (fromHome > AI_TEAM.workRange + 60) {
+      // 멀리 나왔음 (습격 끝) → 집으로
+      ai.job = undefined;
+      this.aiWalk(m, h, h.x, h.y, dt, now, all, 1.2);
+      return;
+    }
+    this.aiWork(m, ai, all, dt, now);
+  }
+
+  /** 치명타 */
+  private aiHit(ai: AiRuntime, base: number) {
+    return ai.stats.crit > 0 && Math.random() < ai.stats.crit ? base * 2 : base;
+  }
+
+  private aiLifesteal(m: MonsterRuntime, ai: AiRuntime, dealt: number) {
+    if (ai.stats.lifesteal <= 0 || dealt <= 0) return;
+    m.schema.hp = Math.min(m.schema.maxHp, m.schema.hp + Math.max(1, Math.round(dealt * ai.stats.lifesteal)));
+  }
+
+  /** 플레이어와 싸움: 스킬 → 대시 → 활(사냥꾼) / 근접 */
+  private aiFight(m: MonsterRuntime, ai: AiRuntime, t: { id: string; p: Player }, dist: number, all: { id: string; p: Player }[], dt: number, now: number, raid: boolean) {
+    const st = ai.stats;
+    this.face(m, t.p.x - m.x, t.p.y - m.y);
+    if (now >= ai.skillAt && this.aiSkill(m, ai, t, dist, all, now)) ai.skillAt = now + st.skillCooldownMs;
+    if (now >= ai.dashAt) {
+      const low = m.schema.hp < m.schema.maxHp * AI_TEAM.dash.fleeHp;
+      if (low && dist < 100) this.aiDash(m, ai, m.x - t.p.x, m.y - t.p.y, now);
+      else if (!low && ai.cls !== "hunter" && dist > AI_TEAM.dash.far && dist < AI_TEAM.dash.far + 220) this.aiDash(m, ai, t.p.x - m.x, t.p.y - m.y, now);
+    }
+    const d = dist || 1;
+    if (ai.cls === "hunter") {
+      const range = st.bowRange;
+      let dx = 0;
+      let dy = 0;
+      if (dist < 110) {
+        dx = (m.x - t.p.x) / d;
+        dy = (m.y - t.p.y) / d;
+      } else if (dist > range * 0.85) {
+        const g = m.home ? this.aiSteer(m, m.home, t.p.x, t.p.y) : { x: t.p.x, y: t.p.y };
+        const gd = Math.hypot(g.x - m.x, g.y - m.y) || 1;
+        dx = (g.x - m.x) / gd;
+        dy = (g.y - m.y) / gd;
+      }
+      if (dist <= range && now - m.lastAttackAt >= st.attackCooldownMs && this.lineOfSight(m.x, m.y, t.p.x, t.p.y)) {
+        m.lastAttackAt = now;
+        this.fireProjectile(m.x, m.y - 6, t.p.x - m.x, t.p.y - (m.y - 6), AI_TEAM.arrowSpeed, range + 30, this.aiHit(ai, st.bowDamage), "arrow");
+        this.emitAttack(m, t.p.x, t.p.y);
+      }
+      this.move(m, dx, dy, dt, now, all, raid);
+      return;
+    }
+    const reach = m.def.radius + PLAYER_RADIUS + MONSTER_REACH;
+    if (dist <= reach) {
+      if (now - m.lastAttackAt >= st.attackCooldownMs) {
+        m.lastAttackAt = now;
+        const dmg = this.aiHit(ai, st.damage);
+        this.ctx.damagePlayer(t.id, dmg);
+        this.aiLifesteal(m, ai, dmg);
+        this.emitAttack(m, t.p.x, t.p.y);
+      }
+      this.move(m, 0, 0, dt, now, all, false);
+      return;
+    }
+    if (m.home) return void this.aiWalk(m, m.home, t.p.x, t.p.y, dt, now, all, 1);
+    this.move(m, (t.p.x - m.x) / d, (t.p.y - m.y) / d, dt, now, all, raid);
+  }
+
+  /** 직업 스킬 (쓰면 true) */
+  private aiSkill(m: MonsterRuntime, ai: AiRuntime, t: { id: string; p: Player } | null, dist: number, all: { id: string; p: Player }[], now: number): boolean {
+    const st = ai.stats;
+    const skill = CLASSES[ai.cls].skill;
+    const r = skill.radius ?? 0;
+    let ax = t ? t.p.x - m.x : m.faceX;
+    let ay = t ? t.p.y - m.y : m.faceY;
+    const al = Math.hypot(ax, ay) || 1;
+    ax /= al;
+    ay /= al;
+    switch (ai.cls) {
+      case "warrior": {
+        // 회오리 베기: 둘레 플레이어 + 들판 몬스터
+        let hit = 0;
+        for (const c of all) {
+          if (Math.hypot(c.p.x - m.x, c.p.y - m.y) <= r + PLAYER_RADIUS) {
+            this.ctx.damagePlayer(c.id, this.aiHit(ai, st.skillDamage));
+            hit++;
+          }
+        }
+        const prey: MonsterRuntime[] = [];
+        this.grid.query(m.x, m.y, r + 30, (o) => {
+          if (o !== m && this.isPrey(o) && Math.hypot(o.x - m.x, o.y - m.y) <= r + o.def.radius) prey.push(o);
+        });
+        for (const o of prey) {
+          const od = Math.hypot(o.x - m.x, o.y - m.y) || 1;
+          this.damage(o.id, this.aiHit(ai, st.skillDamage), m.id, (o.x - m.x) / od, (o.y - m.y) / od);
+          hit++;
+        }
+        if (hit === 0) return false;
+        break;
+      }
+      case "hunter": {
+        // 화살 세례: 목표 쪽으로 부채꼴
+        if (!t || dist > st.bowRange + 40) return false;
+        const n = skill.arrows ?? 7;
+        const spread = ((skill.spreadDeg ?? 50) * Math.PI) / 180;
+        const base = Math.atan2(ay, ax);
+        for (let i = 0; i < n; i++) {
+          const a = base - spread / 2 + (spread * i) / Math.max(1, n - 1);
+          this.fireProjectile(m.x, m.y - 6, Math.cos(a), Math.sin(a), AI_TEAM.arrowSpeed, (skill.range ?? 320), st.skillDamage, "arrow");
+        }
+        break;
+      }
+      case "builder": {
+        // 긴급 보수: 둘레 우리 팀 건물
+        const ratio = (skill.repairRatio ?? 0.35) * st.repairMul;
+        let fixed = 0;
+        this.monsters.forEach((o) => {
+          if (o.rival?.team !== m.rival?.team || !o.def.structure || o.schema.hp >= o.schema.maxHp * 0.85) return;
+          if (Math.hypot(o.x - m.x, o.y - m.y) > r + 20) return;
+          o.schema.hp = Math.min(o.schema.maxHp, o.schema.hp + Math.round(o.schema.maxHp * ratio));
+          fixed++;
+        });
+        if (fixed === 0) return false;
+        this.aiHooks?.xp(m.id, AI_TEAM.buildXp * fixed);
+        break;
+      }
+      case "gatherer": {
+        // 약초 치료: 나와 둘레 같은 팀 AI (누가 다쳤을 때만)
+        const team: MonsterRuntime[] = [];
+        let hurt = false;
+        this.grid.query(m.x, m.y, r + 20, (o) => {
+          if (!o.ai || o.rival?.team !== m.rival?.team || Math.hypot(o.x - m.x, o.y - m.y) > r) return;
+          team.push(o);
+          if (o.schema.hp < o.schema.maxHp * 0.7) hurt = true;
+        });
+        if (!hurt) return false;
+        const ids: string[] = [];
+        for (const o of team) {
+          const add = Math.min(o.schema.maxHp - o.schema.hp, st.skillHeal);
+          if (add <= 0) continue;
+          o.schema.hp += add;
+          ids.push(o.id);
+        }
+        this.ctx.broadcast("monsterHeal", { id: m.id, x: Math.round(m.x), y: Math.round(m.y), radius: r, ids } satisfies MonsterHealEvent);
+        break;
+      }
+    }
+    const e: SkillEvent = { id: m.id, skill: skill.id, x: Math.round(m.x), y: Math.round(m.y), ax: Math.round(ax * 100) / 100, ay: Math.round(ay * 100) / 100, cooldownMs: st.skillCooldownMs, cls: ai.cls };
+    this.ctx.broadcast("skill", e);
+    this.emitAttack(m, m.x + ax * 20, m.y + ay * 20);
+    return true;
+  }
+
+  /** 대시: 잘게 나눠 벽을 뚫지 않게 */
+  private aiDash(m: MonsterRuntime, ai: AiRuntime, dx: number, dy: number, now: number) {
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d;
+    const uy = dy / d;
+    const sx = m.x;
+    const sy = m.y;
+    const steps = 9;
+    const step = AI_TEAM.dash.distance / steps;
+    const world = this.worldFor(m);
+    for (let i = 0; i < steps; i++) {
+      const p = moveCircle(m.x, m.y, ux * step, uy * step, m.def.radius, world);
+      m.x = p.x;
+      m.y = p.y;
+    }
+    this.syncPosition(m);
+    ai.dashAt = now + ai.stats.dashCooldownMs;
+    const e: DashEvent = { id: m.id, x: Math.round(sx), y: Math.round(sy), dx: Math.round(ux * 100) / 100, dy: Math.round(uy * 100) / 100, cls: ai.cls };
+    this.ctx.broadcast("dash", e);
+  }
+
+  /** 사냥감: 들판·밤 몬스터 (AI 마을 것·진지·보스·둥지·땅속 빼고) */
+  private isPrey(o: MonsterRuntime) {
+    return !o.rival && !o.def.structure && !o.boss && !o.burrow && !o.home && !o.campSite && !o.taming;
+  }
+
+  /**
+   * 집 둘레에서 걷기: 벽 안 ↔ 밖은 가까운 문으로 (마을 문은 AI 가 지나갈 수 있음).
+   * 벽 사각형 = 촌장 집에서 ±7칸
+   */
+  private aiSteer(m: MonsterRuntime, h: HomeInfo, gx: number, gy: number): { x: number; y: number } {
+    const W = 7 * TILE_SIZE;
+    const inside = (x: number, y: number) => Math.abs(x - h.x) < W - 4 && Math.abs(y - h.y) < W - 4;
+    const mi = inside(m.x, m.y);
+    const gi = inside(gx, gy);
+    if (mi === gi) return { x: gx, y: gy };
+    // 나갈 때는 목표 쪽 문, 들어올 때는 내가 있는 쪽 문
+    const rx = (mi ? gx : m.x) - h.x;
+    const ry = (mi ? gy : m.y) - h.y;
+    const horiz = Math.abs(rx) > Math.abs(ry);
+    const sx = horiz ? Math.sign(rx) || 1 : 0;
+    const sy = horiz ? 0 : Math.sign(ry) || 1;
+    // 문 가운데 (위·아래 문은 x = h.x, 왼쪽·오른쪽 문은 y = h.y), 안쪽 점 / 바깥 점
+    const inner = { x: h.x + sx * (W - TILE_SIZE * 1.6), y: h.y + sy * (W - TILE_SIZE * 1.6) };
+    const outer = { x: h.x + sx * (W + TILE_SIZE * 1.2), y: h.y + sy * (W + TILE_SIZE * 1.2) };
+    const off = horiz ? Math.abs(m.y - h.y) : Math.abs(m.x - h.x);
+    if (mi) return off > 14 || Math.hypot(m.x - inner.x, m.y - inner.y) > 60 ? inner : outer;
+    return off > 14 || Math.hypot(m.x - outer.x, m.y - outer.y) > 60 ? outer : inner;
+  }
+
+  /** 목표로 걷기 (문 거쳐서). 오래 막히면 일 다시 고르기 */
+  private aiWalk(m: MonsterRuntime, h: HomeInfo, gx: number, gy: number, dt: number, now: number, all: { id: string; p: Player }[], speedMul = 0.8) {
+    const g = this.aiSteer(m, h, gx, gy);
+    const d = Math.hypot(g.x - m.x, g.y - m.y);
+    if (d < 4) return void this.move(m, 0, 0, dt, now, all, false);
+    this.face(m, g.x - m.x, g.y - m.y);
+    const progress = this.move(m, (g.x - m.x) / d, (g.y - m.y) / d, dt, now, all, false, null, m.def.speed * speedMul);
+    const ai = m.ai;
+    if (!ai) return;
+    if (progress < 0.25) {
+      ai.stuckMs += dt * 1000;
+      if (ai.stuckMs > 1500) {
+        ai.stuckMs = 0;
+        ai.job = undefined;
+        ai.jobAt = now + 400;
+      }
+    } else ai.stuckMs = 0;
+  }
+
+  /** 가까운 플레이어가 없을 때: 사냥 → 직업 일 (채집 · 수리/건설 · 순찰) */
+  private aiWork(m: MonsterRuntime, ai: AiRuntime, all: { id: string; p: Player }[], dt: number, now: number) {
+    const h = m.home!;
+    const st = ai.stats;
+    // 사냥감 (0.4초마다 다시 찾음)
+    let prey = ai.prey ? this.monsters.get(ai.prey) : undefined;
+    if (prey && (!this.isPrey(prey) || Math.hypot(prey.x - h.x, prey.y - h.y) > AI_TEAM.workRange)) prey = undefined;
+    if (now >= ai.preyAt) {
+      ai.preyAt = now + 400;
+      const look = ai.cls === "hunter" ? 340 : 260;
+      let pd = Infinity;
+      prey = undefined;
+      this.grid.query(m.x, m.y, look, (o) => {
+        if (!this.isPrey(o) || Math.hypot(o.x - h.x, o.y - h.y) > AI_TEAM.workRange) return;
+        const d = Math.hypot(o.x - m.x, o.y - m.y);
+        if (d < pd && d <= look) {
+          pd = d;
+          prey = o;
+        }
+      });
+    }
+    ai.prey = prey?.id;
+    if (prey) {
+      const p = prey;
+      const pd = Math.hypot(p.x - m.x, p.y - m.y) || 1;
+      this.face(m, p.x - m.x, p.y - m.y);
+      if (ai.cls === "warrior" && now >= ai.skillAt && pd < (CLASSES.warrior.skill.radius ?? 80)) {
+        if (this.aiSkill(m, ai, null, pd, all, now)) ai.skillAt = now + st.skillCooldownMs;
+        return;
+      }
+      if (ai.cls === "hunter" && pd <= st.bowRange) {
+        if (now - m.lastAttackAt >= st.attackCooldownMs) {
+          m.lastAttackAt = now;
+          const dmg = this.aiHit(ai, st.bowDamage);
+          const e: ShotEvent = { x1: Math.round(m.x), y1: Math.round(m.y - 6), x2: Math.round(p.x), y2: Math.round(p.y), by: m.id, kind: "arrow" };
+          this.ctx.broadcast("shot", e);
+          this.emitAttack(m, p.x, p.y);
+          this.damage(p.id, dmg, m.id, (p.x - m.x) / pd, (p.y - m.y) / pd, dmg > st.bowDamage);
+        }
+        return void this.move(m, 0, 0, dt, now, all, false);
+      }
+      const reach = m.def.radius + p.def.radius + MONSTER_REACH;
+      if (pd > reach) return void this.aiWalk(m, h, p.x, p.y, dt, now, all, 1);
+      if (now - m.lastAttackAt >= st.attackCooldownMs) {
+        m.lastAttackAt = now;
+        const dmg = this.aiHit(ai, st.damage);
+        this.emitAttack(m, p.x, p.y);
+        const r = this.damage(p.id, dmg, m.id, (p.x - m.x) / pd, (p.y - m.y) / pd, dmg > st.damage);
+        this.aiLifesteal(m, ai, r.dealt);
+      }
+      return void this.move(m, 0, 0, dt, now, all, false);
+    }
+    // 건축가: 긴급 보수 (다친 건물이 많을 때)
+    if (ai.cls === "builder" && now >= ai.skillAt && ai.job?.kind === "bld") {
+      if (this.aiSkill(m, ai, null, 0, all, now)) ai.skillAt = now + st.skillCooldownMs;
+    }
+    // 직업 일 고르기
+    const job = ai.job;
+    if (job?.kind === "bld" && (!this.monsters.has(job.id!) || this.monsters.get(job.id!)!.schema.hp >= this.monsters.get(job.id!)!.schema.maxHp)) ai.job = undefined;
+    if (!ai.job || now >= ai.jobAt) this.aiPickJob(m, ai, h, now);
+    const j = ai.job;
+    if (!j) return void this.move(m, 0, 0, dt, now, all, false);
+    const d = Math.hypot(j.x - m.x, j.y - m.y);
+    const near = j.kind === "walk" ? 10 : j.r + m.def.radius + 8;
+    if (d > near) return void this.aiWalk(m, h, j.x, j.y, dt, now, all, j.kind === "walk" ? 0.6 : 0.85);
+    this.move(m, 0, 0, dt, now, all, false);
+    this.face(m, j.x - m.x, j.y - m.y);
+    if (j.kind === "node") {
+      // 채집 (1초마다 한 번)
+      if (now - m.lastAttackAt < 1000) return;
+      m.lastAttackAt = now;
+      this.emitAttack(m, j.x, j.y);
+      if (!this.ctx.aiHitNode?.(j.id!, m.id)) {
+        ai.job = undefined;
+        ai.jobAt = now + 300;
+        return;
+      }
+      this.aiHooks?.xp(m.id, AI_TEAM.gatherXp);
+    } else if (j.kind === "bld") {
+      // 망치질 수리 · 새 건물 짓기 (0.9초마다)
+      if (now - m.lastAttackAt < 900) return;
+      m.lastAttackAt = now;
+      const b = this.monsters.get(j.id!);
+      if (!b) return void (ai.job = undefined);
+      this.emitAttack(m, b.x, b.y);
+      b.schema.hp = Math.min(b.schema.maxHp, b.schema.hp + Math.max(1, Math.round(b.schema.maxHp * AI_TEAM.hammerFrac * st.repairMul)));
+      if (b.schema.hp >= b.schema.maxHp) {
+        this.aiHooks?.xp(m.id, AI_TEAM.buildXp);
+        ai.job = undefined;
+      }
+    } else if (j.kind === "walk") {
+      // 일하는 자리: 가끔 도구질
+      if (j.id === "work" && now - m.lastAttackAt >= 2400) {
+        m.lastAttackAt = now;
+        this.emitAttack(m, m.x + (m.faceX >= 0 ? 10 : -10), m.y);
+      }
+    }
+  }
+
+  /** 직업별 일: 채집가 = 자원, 건축가 = 다친/짓는 건물, 사냥꾼 = 벽 밖 순찰, 전사 = 벽 안 순찰 */
+  private aiPickJob(m: MonsterRuntime, ai: AiRuntime, h: HomeInfo, now: number) {
+    ai.jobAt = now + 5000 + Math.random() * 3000;
+    if (ai.cls === "gatherer") {
+      if (ai.job?.kind === "node") return; // 다 캘 때까지
+      const n = this.ctx.aiFindNode?.(m.x, m.y, h.x, h.y, AI_TEAM.workRange);
+      if (n) return void (ai.job = { kind: "node", id: n.id, x: n.x, y: n.y, r: n.r });
+    }
+    if (ai.cls === "builder") {
+      if (ai.job?.kind === "bld") return;
+      let best: MonsterRuntime | null = null;
+      let bf = 0.97;
+      this.monsters.forEach((o) => {
+        if (o.rival?.team !== m.rival?.team || !o.def.structure) return;
+        const f = o.schema.hp / Math.max(1, o.schema.maxHp);
+        if (f < bf) {
+          bf = f;
+          best = o;
+        }
+      });
+      if (best) {
+        const b = best as MonsterRuntime;
+        ai.jobAt = now + 20_000;
+        return void (ai.job = { kind: "bld", id: b.id, x: b.x, y: b.y, r: b.def.radius });
+      }
+      const w = m.rival?.work;
+      if (w) return void (ai.job = { kind: "walk", id: "work", x: w.x, y: w.y, r: 0 });
+    }
+    // 순찰: 전사·채집가(자원 없음)는 벽 안, 사냥꾼은 벽 밖
+    const a = Math.random() * Math.PI * 2;
+    const out = ai.cls === "hunter";
+    const r = out ? 280 + Math.random() * 140 : 70 + Math.random() * 110;
+    ai.job = { kind: "walk", x: h.x + Math.cos(a) * r, y: h.y + Math.sin(a) * r, r: 0 };
   }
 
   /** AI 마을 몬스터 능력치 바꾸기 (업그레이드 · 세기 변화) */
@@ -921,6 +1398,11 @@ export class MonsterSystem {
       return { dealt: 0, killed: false };
     }
     if (m.home) m.home.seenAt = this.ctx.now(); // 맞는 중엔 회복 안 함
+    // 24단계: AI 플레이어 능력 "살랑 피하기"
+    if (m.ai && m.ai.stats.dodge > 0 && Math.random() < m.ai.stats.dodge) {
+      this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);
+      return { dealt: 0, killed: false };
+    }
     // 22단계: AI 마을 방어력 (마을 세기)
     if (m.rival) {
       amount /= m.rival.armor;
@@ -1071,7 +1553,8 @@ export class MonsterSystem {
       }
       if (m.stunUntil && now < m.stunUntil) return; // 기절: 가만히 서 있음
       if (m.wild && !this.wildAwake(m, targets)) return void this.move(m, 0, 0, dt, now, targets, false);
-      if (m.home) this.thinkHome(m, targets, dt, now);
+      if (m.ai) this.thinkAi(m, targets, dt, now);
+      else if (m.home) this.thinkHome(m, targets, dt, now);
       else if (m.boss) this.thinkBoss(m, targets, dt, now);
       else if (m.burrow) this.thinkBurrow(m, targets, dt, now);
       else if (m.def.bomb) this.thinkBomb(m, targets, dt, now);

@@ -108,7 +108,7 @@ export interface ProjectileEvent {
   y2: number;
   /** px/s */
   speed: number;
-  kind: "bone" | "orb" | "fire" | "ice" | "venom" | "shadow" | "chaos";
+  kind: "bone" | "orb" | "fire" | "ice" | "venom" | "shadow" | "chaos" | "arrow";
 }
 /** 투사체가 중간에 멈춤 (맞았거나 벽에 막힘) */
 export interface ProjectileEndEvent {
@@ -233,6 +233,8 @@ export interface SkillEvent {
   ax: number;
   ay: number;
   cooldownMs: number;
+  /** 24단계: AI 플레이어 스킬 (id 가 몬스터 id) */
+  cls?: string;
 }
 /** 수리/치료 같은 숫자 띄우기 */
 export interface FloatEvent {
