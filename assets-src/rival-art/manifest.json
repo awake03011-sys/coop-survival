@@ -1,0 +1,38 @@
+{
+ "penguin": {
+  "pos": "6시",
+  "mult": 2,
+  "name": "펭귄 마을",
+  "tint": "#78beff"
+ },
+ "redpanda": {
+  "pos": "3시",
+  "mult": 4,
+  "name": "레서판다 마을",
+  "tint": "#dc5a46"
+ },
+ "otter": {
+  "pos": "7시",
+  "mult": 6,
+  "name": "수달 마을",
+  "tint": "#5ab4aa"
+ },
+ "sheep": {
+  "pos": "1시",
+  "mult": 8,
+  "name": "양 마을",
+  "tint": "#f5e196"
+ },
+ "hippo": {
+  "pos": "9시",
+  "mult": 10,
+  "name": "하마 마을",
+  "tint": "#aa78dc"
+ },
+ "dragon": {
+  "pos": "12시",
+  "mult": 12,
+  "name": "꼬마용 마을",
+  "tint": "#ffc83c"
+ }
+}
