@@ -73,6 +73,9 @@ import {
   isPetDecoId,
   NAME_COLORS,
   PET_DECOS,
+  MERGE,
+  mergeMul,
+  canMerge,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -122,6 +125,7 @@ import { ShopView } from "../adventure/ShopView";
 import { closeShop, isShopOpen, openShop } from "../ui/shopPanel";
 import { closeBag, isBagOpen, listenBag, openBag, useItemNow } from "../ui/bagPanel";
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
+import { closeFurnace, openFurnace, openFurnaceId } from "../ui/furnacePanel";
 import { closeMenu, isMenuOpen, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
 import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
 import { startLayout } from "../ui/layout";
@@ -530,12 +534,17 @@ export class GameScene extends Phaser.Scene {
       const sp = this.adv.signPos();
       if (Math.hypot(sp.x - me.x, sp.y - me.y) < 110) add("sign", "📝", "마을 이름 바꾸기", sp.x, sp.y - 20, () => this.adv?.openRename());
     }
+    // 21단계: 화로마다 녹일 광석 고르기
+    this.buildings.forEach((b, id) => {
+      if (b.kind !== "furnace" || !b.complete || Math.hypot(b.cx - me.x, b.cy - me.y) > TILE_SIZE * 1.4) return;
+      add("ore:" + id, "♨️", "화로 광석 고르기", b.cx, b.cy, () => openFurnace(this.room, id, () => this.inspectBuilding(b.tx, b.ty)), 100);
+    });
     // 건물 정보·업그레이드 (다른 게 없을 때) · 21단계: 누가 지었든 팀 공용
     this.buildings.forEach((b, id) => {
       if (!b.complete || Math.hypot(b.cx - me.x, b.cy - me.y) > TILE_SIZE * 1.4) return;
       const sb = s.buildings.get(id);
       if (!sb) return;
-      if (b.kind === "bowl_food" || b.kind === "deco_mailbox" || b.kind === "shop") return;
+      if (b.kind === "bowl_food" || b.kind === "deco_mailbox" || b.kind === "shop" || b.kind === "furnace") return;
       add("info:" + id, "🔍", `${BUILDINGS[b.kind].name} 정보·업그레이드`, b.cx, b.cy, () => this.inspectBuilding(b.tx, b.ty), 120);
     });
     // 내 펫 돌보기 (제일 나중)
@@ -548,6 +557,9 @@ export class GameScene extends Phaser.Scene {
   private updateInteract(time: number) {
     if (time >= this.interactAt) {
       this.interactAt = time + 120;
+      const fid = openFurnaceId();
+      const fv = fid ? this.buildings.get(fid) : undefined;
+      if (fid && (!fv || !this.prediction || Math.hypot(fv.cx - this.prediction.position.x, fv.cy - this.prediction.position.y) > TILE_SIZE * 3)) closeFurnace();
       this.interact = this.findInteract();
     }
     const it = this.interact;
@@ -905,6 +917,7 @@ export class GameScene extends Phaser.Scene {
     document.getElementById("btn-upgrade")?.addEventListener("click", () => this.tryUpgrade());
     document.getElementById("btn-rotate")?.addEventListener("click", () => this.rotateDecor());
     document.getElementById("btn-move")?.addEventListener("click", () => this.startMove());
+    document.getElementById("btn-merge")?.addEventListener("click", () => this.tryMerge());
     document.getElementById("btn-demolish")?.addEventListener("click", () => {
       const t = this.upgradeTile;
       if (t) this.tryDemolish(t);
@@ -1255,6 +1268,12 @@ export class GameScene extends Phaser.Scene {
       if (b.kind === "deco_mailbox") $(b).listen("letter", (on: boolean) => v().setLetter(on));
       if (b.kind === "bowl_food") $(b).listen("fill", (sec: number) => v().setFill(sec));
       if (b.kind === "pet_house") $(b).listen("progress", () => this.refreshYard());
+      // 21단계: 합친 단계 · 화로 광석
+      $(b).listen("merged", (t: number, prev: number | undefined) => {
+        v().setMerged(t || 0, prev !== undefined && t > prev);
+        this.upgradeKey = "";
+      });
+      if (b.kind === "furnace") $(b).listen("ore", (ore: string) => v().setOre(ore || ""));
       // 옮기기 · 울타리 돌리기(가로↔세로): 그림을 새로
       const remount = () => {
         const old = this.buildings.get(id);
@@ -1264,6 +1283,8 @@ export class GameScene extends Phaser.Scene {
         nv.setRot(b.rot || 0);
         nv.setLetter(!!b.letter);
         if (b.kind === "bowl_food") nv.setFill(b.fill);
+        if (b.merged) nv.setMerged(b.merged);
+        if (b.kind === "furnace") nv.setOre(b.ore || "");
         if (b.kind === "pet_house") this.refreshYard();
       };
       $(b).listen("tx", remount, false);
@@ -1743,6 +1764,17 @@ export class GameScene extends Phaser.Scene {
           );
         }
       }
+    });
+    this.room.onMessage("merged", (e: { id: string; tier: number; kind: string; by: string }) => {
+      const view = this.buildings.get(e.id);
+      if (view) {
+        const c = MERGE.colors[Math.min(e.tier, MERGE.colors.length) - 1];
+        if (e.by === this.room.sessionId || this.hearVolume(view.cx, view.cy) > 0.3) sfx.anvil();
+        this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [c, 0xffffff], count: 28, speed: [60, 200], lifespan: 800, scale: [1.5, 0] });
+      }
+      const name = BUILDINGS[e.kind as BuildingKind]?.name ?? "건물";
+      showToast(`✨ ${name} ${MERGE.count}개를 합쳤어요 → ${MERGE.names[e.tier - 1] ?? ""} ${name} (×${mergeMul(e.tier)})`, 3000);
+      this.upgradeKey = "";
     });
     this.room.onMessage("upgraded", (e: { id: string; level: number; by: string }) => {
       const view = this.buildings.get(e.id);
@@ -2376,7 +2408,15 @@ export class GameScene extends Phaser.Scene {
     const upgradable = canUpgrade(kind);
     const cost = upgradable ? upgradeCost(kind, level) : null;
     const affordable = !!cost && canPay(this.stock(), cost);
-    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}`;
+    // 21단계: 합치기 (창고·화로) — 같은 종류·같은 단계 완성 건물 수
+    const mergeable = canMerge(kind);
+    let sameCount = 0;
+    if (mergeable) {
+      this.room.state.buildings.forEach((o: any) => {
+        if (o.kind === b.kind && (o.merged || 0) === (b.merged || 0) && o.progress >= 100) sameCount++;
+      });
+    }
+    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}:${b.merged}:${sameCount}`;
     panel.hidden = false;
     if (key === this.upgradeKey) return;
     this.upgradeKey = key;
@@ -2402,6 +2442,16 @@ export class GameScene extends Phaser.Scene {
     if (decor) lines.push(`<small>↻ 돌리기 · ✥ 옮기기 (다시 짓지 않아요)</small>`);
     (document.getElementById("btn-rotate") as HTMLButtonElement).hidden = !decor;
     (document.getElementById("btn-move") as HTMLButtonElement).hidden = !decor;
+    const mergeBtn = document.getElementById("btn-merge") as HTMLButtonElement;
+    const tier = b.merged || 0;
+    if (mergeable) {
+      if (tier) lines[0] += ` <span class="merge-tag t${tier}">${MERGE.names[tier - 1]} ×${mergeMul(tier)}</span>`;
+      if (tier >= MERGE.maxTier) lines.push(`<small>✨ 최고 단계까지 합쳤어요</small>`);
+      else lines.push(`<small>✨ 합치기: 같은 단계 ${def.name} ${sameCount}/${MERGE.count}개 — ${MERGE.count}개를 1칸으로 (효과 ×${mergeMul(tier + 1)})</small>`);
+    }
+    mergeBtn.hidden = !mergeable || tier >= MERGE.maxTier;
+    mergeBtn.disabled = sameCount < MERGE.count || b.progress < 100;
+    mergeBtn.textContent = `✨ 합치기 (${Math.min(sameCount, MERGE.count)}/${MERGE.count})`;
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
@@ -2430,6 +2480,15 @@ export class GameScene extends Phaser.Scene {
       if (time - this.lastAuraGlitter > 160) this.effects.auraGlitter(x, y, r);
     });
     if (time - this.lastAuraGlitter > 160) this.lastAuraGlitter = time;
+  }
+
+  /** 21단계: 가리킨 창고·화로 합치기 */
+  private tryMerge() {
+    if (!this.canAct) return;
+    const target = this.upgradeTarget(this.upgradeTile ?? this.getTargetTile());
+    if (!target) return showToast("합칠 창고·화로를 가리키세요");
+    sfx.click();
+    this.room.send("merge", { id: target.id });
   }
 
   private tryUpgrade() {

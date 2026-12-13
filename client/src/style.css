@@ -4143,3 +4143,69 @@ body.touch #btn-dash {
   background: #8fd8ff;
   color: #062a3a;
 }
+
+/* 21단계: 화로 창 · 합치기 */
+#furnace-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 190px;
+  transform: translateX(-50%);
+  z-index: 12; /* 능력 고르기 창(30) 아래 */
+  background: rgba(40, 24, 60, 0.94);
+  color: #fff;
+  border: 2px solid #ffb06a;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 260px;
+  max-width: 92vw;
+}
+#furnace-panel[hidden],
+#btn-merge[hidden] {
+  display: none;
+}
+#furnace-panel .furnace-ores {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#furnace-panel button {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #8a6aa8;
+  background: #5a3c78;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+#furnace-panel button.on {
+  background: #ff9a4a;
+  border-color: #ffd84a;
+  font-weight: bold;
+}
+#furnace-panel .furnace-close {
+  text-align: center;
+  background: #3a2a4a;
+}
+.merge-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: #222;
+  font-size: 11px;
+  font-weight: bold;
+}
+.merge-tag.t1 { background: #ffd84a; }
+.merge-tag.t2 { background: #8fd8ff; }
+.merge-tag.t3 { background: #c8a0ff; }
+#btn-merge {
+  background: linear-gradient(90deg, #ffd84a, #8fd8ff, #c8a0ff);
+  color: #2a1840;
+  font-weight: bold;
+}
+#btn-merge:disabled {
+  opacity: 0.5;
+}
