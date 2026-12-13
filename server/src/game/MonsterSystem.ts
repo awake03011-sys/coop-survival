@@ -627,6 +627,16 @@ export class MonsterSystem {
     });
   }
 
+  /** 21단계 전사 대시: 살짝 밀쳐냄 (보스·건물형은 안 밀림) */
+  shove(id: string, dx: number, dy: number, dist: number) {
+    const m = this.monsters.get(id);
+    if (!m || m.def.boss || m.def.structure || m.taming) return;
+    const p = moveCircle(m.x, m.y, dx * dist, dy * dist, m.def.radius, this.worldFor(m));
+    m.x = p.x;
+    m.y = p.y;
+    this.syncPosition(m);
+  }
+
   /** 피해 계산용 정보 (보스 여부, 남은 체력 비율) */
   info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind } | null {
     const m = this.monsters.get(id);

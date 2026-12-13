@@ -49,6 +49,9 @@ export class Controls {
 
   private buildBtn = $id<HTMLButtonElement>("btn-build");
   private actionBtn = $id<HTMLButtonElement>("btn-action");
+  /** 21단계: 대시 버튼 (폰·아이패드) */
+  private dashBtn = $id<HTMLButtonElement>("btn-dash");
+  private lastDashKey = "";
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
@@ -95,6 +98,7 @@ export class Controls {
       onBag: () => void;
       onInteract: () => void;
       onMenu: () => void;
+      onDash: () => void;
     },
   ) {
     $id("controls").hidden = false;
@@ -113,6 +117,7 @@ export class Controls {
     press(this.bagBtn, handlers.onBag);
     press(this.interactBtn, handlers.onInteract);
     press(this.menuBtn, handlers.onMenu);
+    press(this.dashBtn, handlers.onDash);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -366,6 +371,16 @@ export class Controls {
   private hideTip() {
     window.clearTimeout(this.tipHide);
     if (this.tipEl) this.tipEl.hidden = true;
+  }
+
+  /** 21단계: 대시 충전 점 */
+  setDash(charges: number, max: number) {
+    const key = `${charges}/${max}`;
+    if (key === this.lastDashKey) return;
+    this.lastDashKey = key;
+    const dots = this.dashBtn.querySelector(".dash-dots")!;
+    dots.innerHTML = Array.from({ length: max }, (_, i) => `<i class="${i < charges ? "on" : ""}"></i>`).join("");
+    this.dashBtn.classList.toggle("empty", charges <= 0);
   }
 
   private renderItems() {

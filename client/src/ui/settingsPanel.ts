@@ -13,6 +13,8 @@ export function setupSettingsPanel() {
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
   const advBox = $id("set-advkeys") as HTMLInputElement;
+  const spaceBox = $id("set-spaceattack") as HTMLInputElement;
+  const spaceRow = $id("set-spaceattack-row");
   const guide = $id("controls-guide");
 
   onSettingsChange((s) => {
@@ -22,6 +24,8 @@ export function setupSettingsPanel() {
     musicVal.textContent = `${Math.round(s.musicVolume * 100)}%`;
     shakeBox.checked = s.shake;
     advBox.checked = s.advancedKeys;
+    spaceBox.checked = s.spaceAttack;
+    spaceRow.hidden = !s.advancedKeys;
   });
 
   sfxRange.addEventListener("input", () => updateSettings({ sfxVolume: Number(sfxRange.value) / 100 }));
@@ -30,6 +34,7 @@ export function setupSettingsPanel() {
   musicRange.addEventListener("input", () => updateSettings({ musicVolume: Number(musicRange.value) / 100 }));
   shakeBox.addEventListener("change", () => updateSettings({ shake: shakeBox.checked }));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
+  spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림
   $id("set-guide").addEventListener("click", () => {
     sfx.click();

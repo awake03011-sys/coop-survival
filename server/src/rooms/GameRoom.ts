@@ -119,12 +119,17 @@ import {
   HAT_IDS,
   regionIndex,
   dangerAt,
+  DASH,
+  dashClass,
+  dashStepDistance,
+  dashCharges,
+  dashCooldown,
 } from "../../../shared/src/constants";
 import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
   BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
-  CampConqueredEvent, StoneLitEvent, RegionFoundEvent,
+  CampConqueredEvent, StoneLitEvent, RegionFoundEvent, DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
@@ -167,7 +172,8 @@ const CHAT_MAX = 80;
 const MAX_INPUTS_PER_TICK = 3;
 const MAX_QUEUED_INPUTS = 10;
 
-type QueuedInput = { seq: number; x: number; y: number };
+/** 21단계: d = 이번 입력에서 대시 시작 (dx,dy 방향) / b = 대시 중인 입력 */
+type QueuedInput = { seq: number; x: number; y: number; d?: { x: number; y: number }; b?: boolean };
 type PlayerRuntime = {
   queue: QueuedInput[];
   lastQueuedSeq: number;
@@ -206,6 +212,12 @@ type PlayerRuntime = {
   pid: string;
   /** 16단계 모험 모드: 쓰러진 뒤 이 게임 시각에 마을(침대)에서 부활 */
   reviveAt?: number;
+  /** 21단계 대시: 남은 대시 틱 / 방향 / 다음 충전 시각 / 무적 끝 (게임 시각) / 전사 밀치기 한 몬스터 */
+  dashLeft?: number;
+  dashDir?: { x: number; y: number };
+  dashRefillAt?: number;
+  dashInvulnUntil?: number;
+  dashShoved?: Set<string>;
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
@@ -526,12 +538,22 @@ export class GameRoom extends Room<GameState> {
         const input = rt.queue.shift()!;
         const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
         const haste = player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1;
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1));
+        // 21단계: 대시 (입력에 실려 와서 클라이언트 예측과 같은 틱에 같은 만큼 움직임)
+        if (input.d) this.startDash(sessionId, player, rt, input.d);
+        let boost: { x: number; y: number } | undefined;
+        if ((rt.dashLeft ?? 0) > 0 && (input.b || input.d) && rt.dashDir) {
+          const step = dashStepDistance(player.cls);
+          boost = { x: rt.dashDir.x * step, y: rt.dashDir.y * step };
+          rt.dashLeft!--;
+        }
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1), boost);
+        if (boost) this.dashShove(sessionId, player, rt, next);
         player.x = next.x;
         player.y = next.y;
         player.lastSeq = input.seq;
       }
       this.unstick(player);
+      this.refillDash(player, rt, now);
       if (player.chilled && (now >= rt.chillUntil || player.dead)) player.chilled = false;
       this.checkTeleport(sessionId, player, rt, now);
       // 버프 깃발 범위
@@ -988,6 +1010,9 @@ export class GameRoom extends Room<GameState> {
   }
 
   private damagePlayer(sessionId: string, amount: number) {
+    // 21단계: 대시 직후 아주 짧은 무적
+    const drt = this.runtime.get(sessionId);
+    if (drt?.dashInvulnUntil && this.gameTime < drt.dashInvulnUntil && amount < 255) return;
     const p = this.state.players.get(sessionId);
     if (!p || p.dead || this.state.gameOver) return;
     const rt = this.runtime.get(sessionId);
@@ -1064,13 +1089,86 @@ export class GameRoom extends Room<GameState> {
   private handleInput(client: Client, msg: unknown) {
     const rt = this.runtime.get(client.sessionId);
     if (!rt || typeof msg !== "object" || msg === null) return;
-    const { seq, x, y } = msg as Record<string, unknown>;
+    const { seq, x, y, d, b } = msg as Record<string, unknown>;
     if (typeof seq !== "number" || !Number.isInteger(seq) || seq <= rt.lastQueuedSeq) return;
 
     const v = clampInput(Number(x), Number(y));
     rt.lastQueuedSeq = seq;
-    rt.queue.push({ seq, x: v.x, y: v.y });
+    const q: QueuedInput = { seq, x: v.x, y: v.y };
+    if (d && typeof d === "object") {
+      const dv = d as Record<string, unknown>;
+      const dir = clampInput(Number(dv.x), Number(dv.y));
+      const len = Math.hypot(dir.x, dir.y);
+      if (len > 0.01) q.d = { x: dir.x / len, y: dir.y / len };
+    }
+    if (b === true || b === 1) q.b = true;
+    rt.queue.push(q);
     if (rt.queue.length > MAX_QUEUED_INPUTS) rt.queue.shift(); // 과도한 입력(스피드핵) 방지
+  }
+
+  // ───────────────────────── 21단계: 대시 ─────────────────────────
+
+  /** 최대 충전·쿨타임 (직업 + 능력 + 환생) */
+  private dashLimits(player: Player, rt: PlayerRuntime) {
+    const rb = this.rebirthDash(rt);
+    const max = dashCharges(player.cls, rt.perk.dashCharge + rb.charge);
+    const cd = dashCooldown(rt.perk.dashCd + rb.cd);
+    return { max, cd };
+  }
+
+  /** 환생 스킬의 대시 보너스 (4부에서 채움) */
+  private rebirthDash(_rt: PlayerRuntime): { charge: number; cd: number } {
+    return { charge: 0, cd: 0 };
+  }
+
+  private startDash(sessionId: string, player: Player, rt: PlayerRuntime, dir: { x: number; y: number }) {
+    if (player.dead || this.state.gameOver || player.picking) return;
+    if ((rt.dashLeft ?? 0) > 0) return;
+    if (player.dashCharges <= 0) return;
+    const { max, cd } = this.dashLimits(player, rt);
+    if (player.dashCharges >= max) rt.dashRefillAt = this.gameTime + cd;
+    player.dashCharges--;
+    rt.dashLeft = DASH.ticks;
+    rt.dashDir = dir;
+    rt.dashInvulnUntil = this.gameTime + DASH.invulnMs;
+    rt.dashShoved = new Set();
+    const e: DashEvent = { id: sessionId, x: player.x, y: player.y, dx: dir.x, dy: dir.y, cls: player.cls };
+    this.broadcast("dash", e);
+  }
+
+  /** 충전이 하나씩 다시 참 */
+  private refillDash(player: Player, rt: PlayerRuntime, now: number) {
+    const { max, cd } = this.dashLimits(player, rt);
+    if (player.dashMax !== max) {
+      player.dashMax = max;
+      if (player.dashCharges > max) player.dashCharges = max;
+    }
+    if (player.dashCharges >= max) {
+      if (player.dashFill !== 100) player.dashFill = 100;
+      return;
+    }
+    if (rt.dashRefillAt === undefined) rt.dashRefillAt = now + cd;
+    if (now >= rt.dashRefillAt) {
+      player.dashCharges++;
+      rt.dashRefillAt = player.dashCharges < max ? now + cd : undefined;
+    }
+    const fill = rt.dashRefillAt === undefined ? 100 : Math.max(0, Math.min(99, Math.floor(100 - ((rt.dashRefillAt - now) / cd) * 100)));
+    if (player.dashFill !== fill) player.dashFill = fill;
+  }
+
+  /** 전사 대시: 부딪친 적을 살짝 밀쳐냄 (보스는 안 밀림) */
+  private dashShove(sessionId: string, player: Player, rt: PlayerRuntime, pos: { x: number; y: number }) {
+    const shove = dashClass(player.cls).shove;
+    if (!shove || !rt.dashDir) return;
+    this.monsters.forEachNear(pos.x, pos.y, PLAYER_RADIUS + 40, (id, m) => {
+      if (Math.hypot(m.x - pos.x, m.y - pos.y) > PLAYER_RADIUS + m.radius + 6) return;
+      // 처음 부딪치면 밀쳐내고, 대시가 이어지는 동안은 앞에 두고 같이 밀고 감 (뒤로 빠지지 않게)
+      const first = !rt.dashShoved?.has(id);
+      rt.dashShoved?.add(id);
+      this.monsters.shove(id, rt.dashDir!.x, rt.dashDir!.y, first ? shove : dashStepDistance(player.cls));
+      this.monsters.stun(id, 250, this.gameTime);
+    });
+    void sessionId;
   }
 
   /**
@@ -1441,6 +1539,10 @@ export class GameRoom extends Room<GameState> {
     player.cls = cls;
     player.picking = false;
     rt.lvBonus = levelBonus(cls, player.lv);
+    // 21단계: 직업을 고르면 대시 충전 가득
+    player.dashMax = this.dashLimits(player, rt).max;
+    player.dashCharges = player.dashMax;
+    rt.dashRefillAt = undefined;
     this.updateNightReady();
     this.refreshMaxHp(player, rt);
     if (fresh) player.hp = player.maxHp;
@@ -2135,6 +2237,17 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "xp") {
       // { action: "xp", n: 100 } — 경험치 (14단계 레벨업 테스트)
       this.addXp(client.sessionId, Math.max(1, Math.min(100000, Number((msg as { n?: unknown }).n) || 10)));
+    } else if (action === "setPerk") {
+      // { action: "setPerk", id: "dash_more", n: 2 } — 능력 단계를 바로 정하기 (테스트용)
+      const p = this.state.players.get(client.sessionId);
+      const rt = this.runtime.get(client.sessionId);
+      const id = (msg as { id?: unknown }).id;
+      if (p && rt && isPerkId(id)) {
+        const i = PERK_IDS.indexOf(id);
+        while (p.perks.length <= i) p.perks.push(0);
+        p.perks[i] = Math.max(0, Math.min(PERKS[id].maxStacks, Number((msg as { n?: unknown }).n) || 0));
+        rt.perk = perkStats(Array.from(p.perks));
+      }
     } else if (action === "perk") {
       // 능력 선택 하나 더 받기
       const p = this.state.players.get(client.sessionId);

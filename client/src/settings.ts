@@ -10,13 +10,15 @@ export interface Settings {
   shake: boolean;
   /** 20단계: 고급 단축키 (예전 C·R·F·G·H·T·Y·V·I·Z·P·U 키). 기본은 꺼짐 */
   advancedKeys: boolean;
+  /** 21단계: 고급 단축키를 켰을 때 Space 를 예전처럼 공격으로 (대시는 Shift) */
+  spaceAttack: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -30,6 +32,7 @@ function load(): Settings {
       musicVolume: clamp01(raw.musicVolume, DEFAULTS.musicVolume),
       shake: typeof raw.shake === "boolean" ? raw.shake : DEFAULTS.shake,
       advancedKeys: typeof raw.advancedKeys === "boolean" ? raw.advancedKeys : DEFAULTS.advancedKeys,
+      spaceAttack: typeof raw.spaceAttack === "boolean" ? raw.spaceAttack : DEFAULTS.spaceAttack,
     };
   } catch {
     return { ...DEFAULTS };
@@ -145,4 +148,9 @@ export function setQuickSlots(slots: string[]) {
   } catch {
     // 무시
   }
+}
+
+/** 21단계: Space 가 공격인지 (고급 단축키 + 설정) — 아니면 Space = 대시 */
+export function spaceIsAttack(): boolean {
+  return current.advancedKeys && current.spaceAttack;
 }

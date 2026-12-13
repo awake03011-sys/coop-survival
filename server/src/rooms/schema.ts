@@ -52,6 +52,10 @@ export class Player extends Schema {
   /** 18단계: 번개 물약(빨라짐) / 별 물약(강해짐) 남은 초 */
   @type("uint16") speedSec = 0;
   @type("uint16") powerSec = 0;
+  /** 21단계 대시: 남은 충전 / 최대 충전 / 다음 충전이 찬 정도 0~100 */
+  @type("uint8") dashCharges = 1;
+  @type("uint8") dashMax = 1;
+  @type("uint8") dashFill = 100;
 }
 
 export class ResourceNode extends Schema {

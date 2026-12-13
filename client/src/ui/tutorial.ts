@@ -37,7 +37,12 @@ export function setupTutorial(room: Room) {
       done: () => moved >= MOVE_GOAL,
     },
     {
-      pc: "🌲 나무 가까이 가서 클릭하거나 Space 로 목재를 모으세요",
+      pc: "💨 Space 로 대시해 보세요 (움직이는 방향으로 휙! 멈춰 있으면 바라보는 방향)",
+      touch: "💨 오른쪽 💨 대시 버튼을 눌러 보세요 (조이스틱 방향으로 휙!)",
+      done: () => dashed,
+    },
+    {
+      pc: "🌲 나무 가까이 가서 마우스 왼쪽 클릭으로 목재를 모으세요",
       touch: "🌲 나무 가까이 가서 ⚔️ 버튼으로 목재를 모으세요",
       progress: () => `${Math.min(wood, WOOD_GOAL)}/${WOOD_GOAL}`,
       done: () => wood >= WOOD_GOAL,
@@ -78,6 +83,7 @@ export function setupTutorial(room: Room) {
   let builtAny = false;
   let builtCampfire = false;
   let usedSkill = false;
+  let dashed = false;
   let openedMenu = false;
   let interacted = false;
 
@@ -158,6 +164,10 @@ export function setupTutorial(room: Room) {
   gameEvents.on("built", (e) => {
     builtAny = true;
     if (e.kind === "campfire") builtCampfire = true;
+    check();
+  });
+  gameEvents.on("dash", () => {
+    dashed = true;
     check();
   });
   gameEvents.on("skill", () => {

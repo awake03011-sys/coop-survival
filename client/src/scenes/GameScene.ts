@@ -67,6 +67,8 @@ import {
   SWING_SIT,
   isItemId,
   ITEMS,
+  dashClass,
+  dashStepDistance,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -99,6 +101,7 @@ import type {
   ShotEvent,
   SkillEvent,
   SwingEvent,
+  DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
@@ -108,7 +111,7 @@ import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
-import { getSettings } from "../settings";
+import { getSettings, spaceIsAttack } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { AdventureView } from "../adventure/AdventureView";
 import { ShopView } from "../adventure/ShopView";
@@ -141,7 +144,7 @@ import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicke
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p"
+  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -354,12 +357,13 @@ export class GameScene extends Phaser.Scene {
       const pointer = this.input.activePointer;
       if (!pointer.wasTouch && pointer.leftButtonDown() && this.mouseActive) {
         this.tryAttack(this.aimAtPointer(pointer));
-      } else if ((this.keys?.space.isDown ?? false) || this.controls.actionHeld) {
+      } else if ((spaceIsAttack() && (this.keys?.space.isDown ?? false)) || this.controls.actionHeld) {
         this.tryAttack();
       }
     }
 
     this.updateHighlight();
+    this.updateDashDots();
     this.updatePinch();
     this.updateVision(delta);
     this.updateBuildPreview();
@@ -824,7 +828,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
+          space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
           v: K.V, i: K.I, z: K.Z, p: K.P,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
@@ -835,6 +839,11 @@ export class GameScene extends Phaser.Scene {
       this.keys.b.on("down", () => this.setBuildMode(!this.buildMode));
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
+        // 21단계: Space = 대시 (고급 단축키에서 "Space 로 공격"을 켜면 예전처럼 공격)
+        else if (!spaceIsAttack()) this.tryDash();
+      });
+      this.keys.shift.on("down", () => {
+        if (!this.buildMode) this.tryDash();
       });
       // 20단계: 기본 키는 WASD · Space · Q · B · E · Tab · 1~4 · Esc · Enter 만.
       //         설정의 "고급 단축키"를 켜면 예전 키(C R F U G H T Y V I Z P, 5~9)도 씀
@@ -941,6 +950,7 @@ export class GameScene extends Phaser.Scene {
       onBag: () => this.toggleBag(),
       onInteract: () => this.doInteract(),
       onMenu: () => toggleMenu(),
+      onDash: () => this.tryDash(),
     });
     // 20단계: 큰 메뉴 · 빠른 사용 칸
     setupMainMenu(this.room, !!this.adv, {
@@ -1115,6 +1125,7 @@ export class GameScene extends Phaser.Scene {
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
+        $(player).listen("dashCharges", () => (this.dashSpent = 0));
       } else {
         $(player).onChange(() => view.pushSnapshot(player.x, player.y));
       }
@@ -1427,6 +1438,7 @@ export class GameScene extends Phaser.Scene {
         }
       } else if (mine) showToast("냠냠 먹었지만 아직 경계해요… 다시 해 봐요");
     });
+    this.room.onMessage("dash", (e: DashEvent) => this.onDash(e));
     this.room.onMessage("emote", (e: EmoteEvent) => {
       if (!isEmoteId(e.emote)) return;
       this.players.get(e.id)?.showEmote(e.emote);
@@ -1727,6 +1739,75 @@ export class GameScene extends Phaser.Scene {
       if (e.on) showToast(`⏸️ ${e.by} 님이 일시정지함`, 2500);
       else showToast(e.auto ? "▶️ 일시정지 시간이 다 되어 자동으로 계속해요" : `▶️ ${e.by || "누군가"} 님이 게임을 재개함`, 2500);
     });
+  }
+
+  // ───────────────────────── 21단계: 대시 ─────────────────────────
+
+  /** 서버가 아직 못 본 내 대시 사용 수 (서버 충전 수가 바뀌면 0) */
+  private dashSpent = 0;
+  private dashDots?: Phaser.GameObjects.Graphics;
+
+  /** Space · Shift · 폰 대시 버튼: 움직이는 방향 (멈춰 있으면 바라보는 방향) */
+  private tryDash() {
+    if (!this.canAct || !this.localView || !this.prediction || !this.localPlayer) return;
+    if (this.localPlayer.picking) return;
+    if ((this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
+      this.floatText(this.localView.container.x, this.localView.container.y - 40, "💨 숨 고르는 중", false, "#b6f0ff");
+      return;
+    }
+    const mv = this.readMoveInput();
+    const len = Math.hypot(mv.x, mv.y);
+    const dir = len > 0.1 ? { x: mv.x / len, y: mv.y / len } : { x: this.localView.facing.x, y: this.localView.facing.y };
+    const dl = Math.hypot(dir.x, dir.y) || 1;
+    if (!this.prediction.startDash({ x: round2(dir.x / dl), y: round2(dir.y / dl) }, dashStepDistance(this.localPlayer.cls))) return;
+    this.dashSpent++;
+    sfx.click();
+    gameEvents.emit("dash", {});
+  }
+
+  /** 대시 효과 (모두에게): 바람 + 유니콘은 무지개 반짝이 */
+  private onDash(e: DashEvent) {
+    const def = dashClass(e.cls);
+    const dist = dashStepDistance(e.cls) * 3;
+    const x1 = e.x + e.dx * dist;
+    const y1 = e.y + e.dy * dist;
+    this.effects.burst(e.x, e.y, { texture: "spark", tint: [0xffffff, 0xd8f6ff], count: 6, speed: [20, 70], lifespan: 300, scale: [1, 0] });
+    if (def.rainbow) {
+      const colors = [0xff6b8b, 0xffa94d, 0xffe066, 0x7be07b, 0x6bc8ff, 0x9b8bff];
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 6;
+        this.time.delayedCall(i * 22, () =>
+          this.effects.burst(e.x + (x1 - e.x) * t, e.y + (y1 - e.y) * t, { texture: "spark", tint: colors, count: 4, speed: [10, 45], lifespan: 650, scale: [1.3, 0] }),
+        );
+      }
+    }
+    if (def.shove) this.effects.ring(x1, y1, 26, 0xffd27a, 2);
+  }
+
+  /** 내 캐릭터 아래 대시 충전 점 + 폰 버튼 점 */
+  private updateDashDots() {
+    const p = this.localPlayer;
+    if (!p || !this.localView) return;
+    const max = p.dashMax ?? 1;
+    const charges = Math.max(0, (p.dashCharges ?? 0) - this.dashSpent);
+    this.controls.setDash(charges, max);
+    if (!this.dashDots) this.dashDots = this.add.graphics().setDepth(940);
+    const g = this.dashDots.clear();
+    if (p.dead || p.picking) return;
+    const c = this.localView.container;
+    const gap = 8;
+    const x0 = c.x - ((max - 1) * gap) / 2;
+    const y = c.y + 22;
+    for (let i = 0; i < max; i++) {
+      const on = i < charges;
+      g.fillStyle(0x000000, 0.35).fillCircle(x0 + i * gap, y, 3.2);
+      if (on) g.fillStyle(0x8ff0ff, 0.95).fillCircle(x0 + i * gap, y, 2.4);
+      else if (i === charges) {
+        // 다음 충전이 차오르는 중
+        const f = (p.dashFill ?? 0) / 100;
+        g.fillStyle(0x8ff0ff, 0.35).fillCircle(x0 + i * gap, y, 2.4 * f);
+      }
+    }
   }
 
   // ───────────────────────── 공격 / 채집 ─────────────────────────

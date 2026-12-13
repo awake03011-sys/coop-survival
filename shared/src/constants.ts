@@ -69,3 +69,4 @@ export const RESTART_DELAY_MS = 30_000;
 export * from "./data/guardians";
 export * from "./data/upgrades";
 export * from "./data/petgrow";
+export * from "./data/dash";

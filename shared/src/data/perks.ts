@@ -19,6 +19,8 @@
 //   ── 17단계 정리 (겹치는 능력을 합침: 같은 효과는 한 능력만 남김) ──
 //   skillPower   스킬 피해 +비율        repairPower 수리량 +비율 (망치 수리·긴급 보수)
 //   auraRadius   반짝이 오라 범위 +비율
+//   ── 21단계 대시 ──
+//   dashCharge   대시 충전 +횟수        dashCd      대시 쿨타임 -비율
 
 import type { ClassId } from "./classes";
 
@@ -27,6 +29,8 @@ export type PerkId =
   | "swift_strikes" | "sharp_blade" | "vampire" | "master_builder" | "herbal_gather"
   | "tough_body" | "light_feet" | "lucky_hands" | "second_wind" | "focus" | "critical_eye" | "iron_skin"
   | "quick_learner" | "lucky_dodge" | "thrifty"
+  // 21단계: 대시 (뒤에 붙여야 저장된 능력 순서가 안 바뀜)
+  | "dash_more" | "dash_quick"
   // 직업 전용 (그 직업만의 효과)
   | "piercing_arrow" | "eagle_eye"
   | "whirl_master"
@@ -72,6 +76,8 @@ export interface PerkStats {
   skillPower: number;
   repairPower: number;
   auraRadius: number;
+  dashCharge: number;
+  dashCd: number;
 }
 
 export interface PerkDef {
@@ -111,6 +117,9 @@ export const PERKS: Record<PerkId, PerkDef> = {
   fix_master:     { name: "튼튼한 수리", icon: "🧰", description: "수리량 +40% (망치 수리·긴급 보수)", maxStacks: 3, effect: { repairPower: 0.4 }, classes: ["builder"] },
   glitter_more:   { name: "반짝반짝",   icon: "✨", description: "오라 회복량 +2",            maxStacks: 3, effect: { auraHeal: 2 }, classes: ["unicorn"] },
   wide_glitter:   { name: "넓은 반짝이", icon: "🌈", description: "반짝이 오라 범위 +20%",     maxStacks: 3, effect: { auraRadius: 0.2 }, classes: ["unicorn"] },
+  // ── 21단계: 대시 (모두) ──
+  dash_more:      { name: "한 번 더 휙", icon: "💨", description: "대시 충전 +1",              maxStacks: 2, effect: { dashCharge: 1 } },
+  dash_quick:     { name: "재빠른 숨",   icon: "🌬️", description: "대시 쿨타임 -15%",          maxStacks: 3, effect: { dashCd: 0.15 } },
 };
 
 /** 순서가 곧 네트워크 동기화 순서(Player.perks 배열 인덱스). 저장 파일은 perkVer 로 구분하니 17단계처럼 정리해도 된다 */
@@ -128,7 +137,7 @@ export function isPerkId(v: unknown): v is PerkId {
 }
 
 export function emptyPerkStats(): PerkStats {
-  return { attackSpeed: 0, damage: 0, lifesteal: 0, pierce: 0, buildSpeed: 0, gatherHeal: 0, maxHp: 0, moveSpeed: 0, gather: 0, regen: 0, skillCooldown: 0, crit: 0, armor: 0, xpGain: 0, dodge: 0, buildCost: 0, bowRange: 0, skillHeal: 0, auraHeal: 0, skillPower: 0, repairPower: 0, auraRadius: 0 };
+  return { attackSpeed: 0, damage: 0, lifesteal: 0, pierce: 0, buildSpeed: 0, gatherHeal: 0, maxHp: 0, moveSpeed: 0, gather: 0, regen: 0, skillCooldown: 0, crit: 0, armor: 0, xpGain: 0, dodge: 0, buildCost: 0, bowRange: 0, skillHeal: 0, auraHeal: 0, skillPower: 0, repairPower: 0, auraRadius: 0, dashCharge: 0, dashCd: 0 };
 }
 
 /** 고른 횟수 (PERK_IDS 순서 배열) → 합산 효과 */

@@ -23,6 +23,15 @@ export interface SwingEvent {
   ax: number;
   ay: number;
 }
+/** 21단계: 대시 시작 (효과용) */
+export interface DashEvent {
+  id: string;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  cls: string;
+}
 export interface HarvestEvent {
   nodeId: string;
   by: string;

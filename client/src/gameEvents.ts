@@ -12,6 +12,7 @@ export interface GameEventMap {
   built: { kind: string };
   /** 내가 스킬을 씀 */
   skill: { skill: string };
+  dash: Record<string, never>;
   /** 20단계: 큰 메뉴 열림 (Tab · ☰) */
   menu: { open: boolean };
   /** 20단계: 상호작용 함 (E · ✋) */
