@@ -2191,6 +2191,9 @@ export class GameRoom extends Room<GameState> {
         if (g.key && v.key !== g.key) continue;
         for (let t = 0; t < ms; t += 10_000) this.rivals!.simulate(v, Math.min(10_000, ms - t));
       }
+    } else if (action === "rivalLoadAll") {
+      // { action: "rivalLoadAll", on } — 성능 측정: 6곳 모두 실제로 나타나게 (최악의 경우)
+      if (this.rivals) this.rivals.alwaysLoaded = (msg as { on?: unknown }).on !== false || !this.adv;
     } else if (action === "rivalRaid") {
       // { action: "rivalRaid", key } — 그 마을 습격/몬스터 보내기 바로 (테스트)
       const v = this.rivals?.villages.find((q) => q.key === (msg as { key?: unknown }).key);
