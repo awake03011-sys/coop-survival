@@ -4013,3 +4013,7 @@ body.touch #build-info {
   padding: 2px 8px;
   line-height: 1.3;
 }
+/* 20단계: 큰 지도는 오른쪽 아래 버튼 묶음 위로 (목적지 고르기가 버튼에 막히지 않게) */
+#minimap.big {
+  z-index: 14;
+}
