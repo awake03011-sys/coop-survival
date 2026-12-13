@@ -86,6 +86,21 @@ export class VirtualJoystick {
     });
   }
 
+  /** 20단계: 건설 모드에서는 왼쪽 아래 구석에서만 조이스틱 (나머지는 탭해서 짓기) */
+  private buildMode = false;
+
+  setBuildMode(on: boolean) {
+    this.buildMode = on;
+  }
+
+  /** 이 자리를 누르면 조이스틱이 되는지 */
+  inStickZone(x: number, y: number) {
+    const w = this.scene.scale.width;
+    const h = this.scene.scale.height;
+    if (!this.buildMode) return x <= w / 2;
+    return x <= Math.min(w * 0.45, 260) && y >= h - 250;
+  }
+
   get active() {
     return this.pointerId !== null;
   }
@@ -132,7 +147,9 @@ export class VirtualJoystick {
     if (this.pointerId !== null && this.heldPointerLost()) this.release();
     if (this.pointerId !== null) return;
     if (!pointer.wasTouch) return; // 마우스 클릭은 건설 등에 사용
-    if (pointer.x > this.scene.scale.width / 2) return; // 왼쪽 절반만
+    if (!this.inStickZone(pointer.x, pointer.y)) return; // 왼쪽 절반만 (건설 모드는 왼쪽 아래 구석만)
+    // 두 번째 손가락이면 (두 손가락 줌) 조이스틱으로 쓰지 않음
+    if (this.scene.input.manager.pointers.filter((p) => p.isDown && p.wasTouch).length >= 2) return;
 
     this.pointerId = pointer.id;
     this.origin.set(pointer.x, pointer.y);

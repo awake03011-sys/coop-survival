@@ -1,0 +1,157 @@
+/**
+ * 20단계: 화면 겹침 정리 (PC·폰·아이패드 가로·세로)
+ * - 미니맵: 위 HUD(자원·창고 숫자)·체력 줄과 겹치면 그 아래로
+ * - 체력 줄: HUD 와 겹치면 그 아래로
+ * - 왼쪽 아래: 능력(업그레이드 수치) → 펫 표시 → 이모티콘·채팅 순서로 아래에서 위로 쌓기
+ * 화면 크기·HUD 높이가 바뀔 수 있어서 자주(0.3초) 다시 잰다. 바뀐 게 없으면 DOM 을 건드리지 않음.
+ */
+
+const $ = (id: string) => document.getElementById(id);
+
+function shown(el: HTMLElement | null): el is HTMLElement {
+  return !!el && !el.hidden && getComputedStyle(el).display !== "none";
+}
+
+function overlaps(a: DOMRect, b: DOMRect, pad = 4) {
+  return a.left < b.right + pad && a.right + pad > b.left && a.top < b.bottom + pad && a.bottom + pad > b.top;
+}
+
+function setPx(el: HTMLElement, prop: "top" | "bottom" | "left", v: number | null) {
+  const want = v === null ? "" : `${Math.round(v)}px`;
+  if (el.style[prop] !== want) el.style[prop] = want;
+}
+
+let started = false;
+
+export function startLayout() {
+  if (started) return;
+  started = true;
+  const run = () => layout();
+  window.addEventListener("resize", run);
+  window.setInterval(run, 300);
+  run();
+}
+
+export function layout() {
+  const touch = document.body.classList.contains("touch");
+  const hud = $("hud");
+  const hp = $("hp");
+  const mm = $("minimap");
+  if (!shown(hud)) return;
+  const hudR = hud.getBoundingClientRect();
+
+  // 체력 줄: HUD 와 겹치면 그 아래 (폰은 CSS 가 이미 HUD 아래)
+  if (hp && !touch) {
+    setPx(hp, "top", null);
+    if (shown(hp) && overlaps(hp.getBoundingClientRect(), hudR)) setPx(hp, "top", hudR.bottom + 6);
+  }
+
+  // 미니맵: 오른쪽 위 → 겹치면 HUD·체력 줄 아래
+  if (shown(mm) && !mm.classList.contains("big")) {
+    // 오른쪽 위 맨 위에 먼저 두어 보고, HUD·체력 줄과 겹치면 그 아래로 (폰 세로는 대개 아래로, 가로는 맨 위)
+    setPx(mm, "top", 10);
+    let r = mm.getBoundingClientRect();
+    // HUD 아래로 내리면 체력 줄과 새로 겹칠 수 있어서 겹침이 없어질 때까지 (최대 3번)
+    for (let i = 0; i < 3; i++) {
+      let bottom = 0;
+      if (overlaps(r, hudR)) bottom = Math.max(bottom, hudR.bottom);
+      if (shown(hp) && overlaps(r, hp.getBoundingClientRect())) bottom = Math.max(bottom, hp.getBoundingClientRect().bottom);
+      if (bottom <= 0) break;
+      setPx(mm, "top", bottom + 6);
+      r = mm.getBoundingClientRect();
+    }
+    document.documentElement.style.setProperty("--minimap-bottom", `${Math.round(r.bottom)}px`);
+  } else if (shown(mm)) {
+    setPx(mm, "top", Math.max(10, hudR.bottom + 6));
+  }
+
+  // 왼쪽 아래 쌓기 (아래 → 위)
+  const perk = $("perk-row");
+  const pet = $("pet-badge");
+  const emote = $("btn-emote");
+  const chat = $("chat");
+  const quick = $("quickbar");
+  const help = $("help");
+  const tut = $("tutorial");
+  const h = window.innerHeight;
+  const w = window.innerWidth;
+  if (touch) {
+    // 빠른 칸: 조이스틱(왼쪽 168px)과 버튼 묶음 사이에 들어가면 맨 아래, 아니면 💬·😊 줄 위
+    const ctl = $("controls");
+    const ctlLeft = shown(ctl) ? ctl.getBoundingClientRect().left : w;
+    let chatBottom = 176;
+    if (shown(quick)) {
+      const qw = quick.getBoundingClientRect().width;
+      const gapL = 168;
+      const gapR = ctlLeft - 6;
+      quick.style.transform = "none";
+      if (gapR - gapL >= qw) {
+        setPx(quick, "left", gapL + (gapR - gapL - qw) / 2);
+        setPx(quick, "bottom", 8);
+      } else {
+        setPx(quick, "left", 12);
+        setPx(quick, "bottom", 176 + 46);
+        chatBottom = 176 + 46 + quick.getBoundingClientRect().height + 6;
+      }
+    }
+    // 건설 바가 떠 있으면 💬·😊 줄은 그 위로
+    const bb = $("build-bar");
+    if (shown(bb)) {
+      const br = bb.getBoundingClientRect();
+      if (br.left < 100) chatBottom = Math.max(chatBottom, h - br.top + 6);
+    }
+    // 폰: 위 왼쪽에 체력 → 튜토리얼 → 능력 → 펫 표시 순으로 쌓기
+    //  - 오른쪽 미니맵과 같은 높이면 미니맵 왼쪽까지만 (넘치면 줄바꿈)
+    //  - 아래 💬·😊 줄까지 내려오면 그 칸은 접어 둔다 (가로 화면처럼 좁을 때 · 펫은 메뉴의 펫 탭에서 볼 수 있음)
+    const mmR = shown(mm) && !mm.classList.contains("big") ? mm.getBoundingClientRect() : null;
+    const limit = h - chatBottom - 38 - 6;
+    let top = shown(hp) ? hp.getBoundingClientRect().bottom + 6 : hudR.bottom + 6;
+    for (const el of [tut, perk, pet]) {
+      if (!el) continue;
+      el.classList.remove("squeezed");
+      if (!shown(el)) continue;
+      setPx(el, "bottom", null);
+      el.style.bottom = "auto";
+      setPx(el, "top", top);
+      const left = el.getBoundingClientRect().left;
+      const maxW = mmR && top < mmR.bottom + 4 ? mmR.left - 8 - left : w - 12 - left;
+      const want = `${Math.max(120, Math.round(maxW))}px`;
+      if (el.style.boxSizing !== "border-box") el.style.boxSizing = "border-box";
+      if (el.style.maxWidth !== want) el.style.maxWidth = want;
+      const r = el.getBoundingClientRect();
+      if (r.bottom > limit) {
+        el.classList.add("squeezed");
+        continue;
+      }
+      top = r.bottom + 6;
+    }
+    if (chat && !chat.classList.contains("typing")) setPx(chat, "bottom", chatBottom);
+    if (emote) setPx(emote, "bottom", chatBottom);
+    const chatBtn = $("btn-chat");
+    if (chatBtn) setPx(chatBtn, "bottom", chatBottom);
+    return;
+  }
+  // PC: 빠른 칸은 아래 설명 줄 위
+  if (quick) {
+    quick.style.transform = "";
+    setPx(quick, "left", null);
+    setPx(quick, "bottom", shown(help) ? h - help.getBoundingClientRect().top + 6 : 14);
+  }
+  for (const el of [tut, perk, pet]) {
+    if (!el) continue;
+    el.classList.remove("squeezed");
+    if (el.style.maxWidth) el.style.maxWidth = "";
+    if (el.style.boxSizing) el.style.boxSizing = "";
+  }
+  let y = 14;
+  if (shown(perk)) {
+    setPx(perk, "bottom", y);
+    y = h - perk.getBoundingClientRect().top + 6;
+  }
+  if (shown(pet)) {
+    setPx(pet, "bottom", y);
+    y = h - pet.getBoundingClientRect().top + 6;
+  }
+  if (emote) setPx(emote, "bottom", y);
+  if (chat) setPx(chat, "bottom", y);
+}

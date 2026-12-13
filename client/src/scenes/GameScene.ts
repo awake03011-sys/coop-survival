@@ -117,6 +117,7 @@ import { closeBag, isBagOpen, listenBag, openBag, useItemNow } from "../ui/bagPa
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
 import { closeMenu, isMenuOpen, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
 import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
+import { startLayout } from "../ui/layout";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
@@ -144,6 +145,9 @@ type KeyName =
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
+/** 20단계: 확대·축소 범위 */
+const ZOOM_MIN = 0.7;
+const ZOOM_MAX = 1.5;
 /** 20단계: 상호작용 대상 */
 type Interact = { key: string; icon: string; label: string; x: number; y: number; run: () => void; d: number };
 
@@ -356,6 +360,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.updateHighlight();
+    this.updatePinch();
     this.updateVision(delta);
     this.updateBuildPreview();
     this.updateNight(time, darkness);
@@ -418,6 +423,37 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ───────────────────────── 20단계: 상호작용 하나로 (E · ✋ 버튼) ─────────────────────────
+
+  // 20단계: 확대·축소
+  private userZoom = 1;
+  private pinch?: { d0: number; z0: number; ids: [number, number] };
+
+  private setUserZoom(z: number) {
+    this.userZoom = Phaser.Math.Clamp(z, ZOOM_MIN, ZOOM_MAX);
+  }
+
+  /** 화면에 닿아 있는 손가락(캔버스 위) */
+  private touchesDown(): Phaser.Input.Pointer[] {
+    return this.input.manager.pointers.filter((p) => p.isDown && p.wasTouch);
+  }
+
+  private updatePinch() {
+    const t = this.touchesDown();
+    if (t.length < 2) {
+      this.pinch = undefined;
+      return;
+    }
+    const [a, b] = t;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    // 손가락 구분은 터치 고유 번호(identifier)로: 포인터 칸 번호는 다음 손짓에서 다시 쓰일 수 있음
+    if (!this.pinch || this.pinch.ids[0] !== a.identifier || this.pinch.ids[1] !== b.identifier) {
+      this.pinch = { d0: Math.max(20, d), z0: this.userZoom, ids: [a.identifier, b.identifier] };
+      this.joystick.release();
+      this.touchTarget = undefined;
+      return;
+    }
+    this.setUserZoom(this.pinch.z0 * (d / this.pinch.d0));
+  }
 
   private interact?: Interact;
   private interactAt = 0;
@@ -689,9 +725,12 @@ export class GameScene extends Phaser.Scene {
         if (v && b.complete && Math.hypot(b.cx - me.x, b.cy - me.y) <= v.radius) zoom = Math.min(zoom, v.zoom);
       });
     }
+    // 20단계: 내가 정한 확대·축소 (두 손가락 · 마우스 휠)
+    zoom *= this.userZoom;
     const cam = this.cameras.main;
     if (Math.abs(cam.zoom - zoom) < 0.002) return;
-    const t = 1 - Math.exp((-4 * delta) / 1000);
+    // 손가락으로 줌하는 동안은 바로 따라오게
+    const t = this.pinch ? 1 : 1 - Math.exp((-6 * delta) / 1000);
     cam.setZoom(cam.zoom + (zoom - cam.zoom) * t);
   }
 
@@ -909,6 +948,7 @@ export class GameScene extends Phaser.Scene {
       isMapBig: () => this.minimap.isBig,
     });
     setupQuickbar(this.room, !!this.adv);
+    startLayout();
     if (this.adv) this.controls.setAdventure(true);
     document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
@@ -926,7 +966,9 @@ export class GameScene extends Phaser.Scene {
         // 터치: 건설 모드에서 화면 오른쪽을 탭하면 그 칸을 설치 위치로 지정 (왼쪽은 조이스틱)
         //       내 건물을 탭하면 철거 준비, 한 번 더 탭하면 철거
         this.mouseActive = false;
-        if (this.buildMode && p.x > this.scale.width / 2) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
+        // 20단계: 두 손가락(줌) 중이면 짓지 않음 · 건설 모드에서는 왼쪽 아래 조이스틱 자리만 빼고 어디든 지을 수 있음
+        if (this.touchesDown().length >= 2) return;
+        if (this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
         else if (!this.buildMode && p.x > this.scale.width / 2 && this.myPetAt(p.worldX, p.worldY)) this.togglePetPanel();
         else if (!this.buildMode) this.tryFillBowl(this.worldToTile(p.worldX, p.worldY));
         return;
@@ -950,6 +992,10 @@ export class GameScene extends Phaser.Scene {
       }
     });
     this.input.on("gameout", () => (this.mouseActive = false));
+    // 20단계: 마우스 휠로 확대·축소
+    this.input.on("wheel", (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      this.setUserZoom(this.userZoom * (dy > 0 ? 0.9 : 1 / 0.9));
+    });
   }
 
   /** 19단계 그네: 누가 올라서 있으면 흔들흔들 */
@@ -1885,6 +1931,7 @@ export class GameScene extends Phaser.Scene {
   private setBuildMode(on: boolean) {
     if (on && !this.canAct) return;
     this.buildMode = on;
+    this.joystick?.setBuildMode(on);
     this.touchTarget = undefined;
     if (!on) this.moving = undefined;
     this.pendingDemolish = undefined;
