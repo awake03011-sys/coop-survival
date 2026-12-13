@@ -2153,6 +2153,19 @@ body.touch .xp-bar {
   animation: boss-warn 1.4s ease-in-out infinite;
 }
 
+/* 23단계: 꼬마용 마을 부활까지 N일 */
+#rival-revive {
+  font-weight: 800;
+  color: #ffc83c;
+  white-space: nowrap;
+}
+
+#rival-revive.soon {
+  color: #ff9e7a;
+  animation: boss-warn 1.4s ease-in-out infinite;
+}
+
+#rival-revive[hidden],
 #final-days[hidden],
 #levelup-pop[hidden] {
   display: none;

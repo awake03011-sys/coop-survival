@@ -1716,6 +1716,14 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
+    this.room.onMessage("rivalRevive", (e: { key: string }) => {
+      const def = RIVALS[e.key as keyof typeof RIVALS];
+      if (!def) return;
+      sfx.warning();
+      this.time.delayedCall(450, () => sfx.warning(0.8));
+      this.shake(500, 0.006);
+      showAnnounce(`⚠️ ${def.icon} ${def.name} 부활!`, "촌장 집이 다시 섰어요 — 처음부터 다시 기지를 짓고, 오늘 밤부터 또 쳐들어와요!");
+    });
     this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
     this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; quietDays?: number; reward?: Partial<Record<string, number>> }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
