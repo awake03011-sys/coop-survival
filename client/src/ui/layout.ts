@@ -100,6 +100,14 @@ export function layout() {
       const br = bb.getBoundingClientRect();
       if (br.left < 100) chatBottom = Math.max(chatBottom, h - br.top + 6);
     }
+    // 21단계: 가로 화면처럼 낮을 때 HUD 가 길어져 체력 줄이 💬·😊 줄과 겹치면 HUD 를 줄임 (인원·난이도 숨김)
+    hud.classList.remove("compact");
+    const syncHud = () => document.documentElement.style.setProperty("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
+    syncHud();
+    if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
+      hud.classList.add("compact");
+      syncHud();
+    }
     // 폰: 위 왼쪽에 체력 → 튜토리얼 → 능력 → 펫 표시 순으로 쌓기
     //  - 오른쪽 미니맵과 같은 높이면 미니맵 왼쪽까지만 (넘치면 줄바꿈)
     //  - 아래 💬·😊 줄까지 내려오면 그 칸은 접어 둔다 (가로 화면처럼 좁을 때 · 펫은 메뉴의 펫 탭에서 볼 수 있음)
@@ -143,7 +151,12 @@ export function layout() {
     if (el.style.maxWidth) el.style.maxWidth = "";
     if (el.style.boxSizing) el.style.boxSizing = "";
   }
+  // 21단계: 아래 설명 줄이 두 줄로 길어져 왼쪽까지 오면 그 위부터 쌓기
   let y = 14;
+  if (shown(help)) {
+    const hr = help.getBoundingClientRect();
+    if (hr.left < 360) y = h - hr.top + 6;
+  }
   if (shown(perk)) {
     setPx(perk, "bottom", y);
     y = h - perk.getBoundingClientRect().top + 6;
