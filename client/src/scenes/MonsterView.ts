@@ -1,14 +1,16 @@
 import Phaser from "phaser";
-import { ELITE, MONSTERS, MonsterKind, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
+import { aiName, ELITE, MONSTERS, MonsterKind, PLAYER_RADIUS, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
-import { animKey, MONSTER_SPRITES, rivalHallKey, SpriteSpec } from "../assets/sprites";
+import { animKey, MONSTER_SPRITES, playerSprite, rivalHallKey, SpriteSpec } from "../assets/sprites";
 
 /** 22단계: AI 마을 정보 (schema team 1~6 · 건물 그림 · 업그레이드 단계) */
 export interface RivalLook {
   team: number;
   look: string;
   lv: number;
+  /** 24단계: 팀 색 (AI 플레이어 테두리 · 이름표) */
+  color?: number;
 }
 
 /** 밤에 몬스터 몸에 입히는 포근한 남색 (어둠이 짙을수록 이 색에 가까워짐, 무섭지 않게 살짝만) */
@@ -93,6 +95,12 @@ export class MonsterView {
   private lvText?: Phaser.GameObjects.Text;
   private hpShown = true;
 
+  /** 24단계: AI 플레이어 (직업 그림 + 팀 색 테두리 + 이름표) */
+  readonly aiCls?: string;
+  private outline?: Phaser.GameObjects.Sprite;
+  private aiLabel?: Phaser.GameObjects.Text;
+  private outlineFrame?: Phaser.Textures.Frame;
+
   constructor(private scene: Phaser.Scene, readonly kind: MonsterKind, x: number, y: number, rival?: RivalLook) {
     const def = MONSTERS[kind];
     this.rivalBuilding = !!def.rival && !!def.structure;
@@ -102,7 +110,8 @@ export class MonsterView {
     this.flying = !!def.flying;
     this.look = LOOKS[kind] ?? LOOKS.zombie;
     this.interp = new Interpolator(x, y);
-    const sprite = MONSTER_SPRITES[kind];
+    this.aiCls = kind === "rv_ai" ? rival?.look || "warrior" : undefined;
+    const sprite = this.aiCls ? playerSprite(this.aiCls) : MONSTER_SPRITES[kind];
     this.structure = !!def.structure;
     if (this.rivalBuilding) {
       // 22단계: AI 마을 건물 — 기존 건물 그림에 마을 색. 촌장 집은 마을 그림 (2x2 칸)
@@ -144,6 +153,7 @@ export class MonsterView {
       this.container.addAt(this.shadow, 0);
     }
     if (this.flying) this.body.setY(-FLY_HEIGHT);
+    if (this.aiCls && sprite) this.makeAiLook(rival?.color ?? 0xffffff, rival?.lv ?? 1, sprite);
     // 보스: 부드러운 별빛 후광. 밤의 어둠 위에 그려서 어두울수록 진하게 번짐
     if (this.boss) {
       this.halo = scene.add.image(x, y, "glow").setTint(BOSS_HALO).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 6.5, r * 6.5).setAlpha(0.25).setDepth(938);
@@ -159,6 +169,30 @@ export class MonsterView {
       this.body.setScale(this.baseScale * 0.3);
       scene.tweens.add({ targets: this.body, scale: this.baseScale, duration: 900, ease: "Back.Out" });
     }
+  }
+
+  /**
+   * 24단계: AI 플레이어 — 몸 뒤에 팀 색 실루엣(테두리), 발밑 팀 색 고리, 머리 위 이름표 "AI 사냥꾼 Lv12"
+   */
+  private makeAiLook(color: number, lv: number, sp: SpriteSpec) {
+    const ry = PLAYER_RADIUS - 3;
+    const ring = this.scene.add.graphics();
+    ring.fillStyle(color, 0.35).fillEllipse(0, ry, PLAYER_RADIUS * 2.2, PLAYER_RADIUS * 0.95);
+    ring.lineStyle(2, color, 0.95).strokeEllipse(0, ry, PLAYER_RADIUS * 2.2, PLAYER_RADIUS * 0.95);
+    this.outline = this.scene.add.sprite(0, 1, this.body.texture.key, 0).setOrigin(0.5, sp.originY).setScale(sp.scale * 1.12).setTintFill(color);
+    const at = this.container.getIndex(this.body);
+    this.container.addAt(this.outline, at);
+    this.container.addAt(ring, at);
+    const hex = `#${color.toString(16).padStart(6, "0")}`;
+    this.aiLabel = this.scene.add
+      .text(0, this.topY - 5, aiName(this.aiCls!, lv), { fontSize: "11px", fontFamily: "sans-serif", fontStyle: "bold", color: hex, stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5, 1);
+    this.container.add(this.aiLabel);
+  }
+
+  /** AI 플레이어 레벨업 → 이름표 */
+  setAiLevel(lv: number) {
+    if (this.aiCls) this.aiLabel?.setText(aiName(this.aiCls, lv));
   }
 
   get x() {
@@ -284,6 +318,14 @@ export class MonsterView {
       this.animate(t);
       // 그림은 모두 왼쪽을 봄 → 오른쪽으로 갈 때 뒤집기
       this.body.setFlipX(this.facingRight);
+      if (this.outline) {
+        // 테두리 실루엣: 몸과 같은 칸 · 방향 · 움찔
+        if (this.outlineFrame !== this.body.frame) {
+          this.outlineFrame = this.body.frame;
+          this.outline.setTexture(this.body.texture.key, this.body.frame.name);
+        }
+        this.outline.setFlipX(this.facingRight).setScale(this.body.scaleX * 1.12, this.body.scaleY * 1.12);
+      }
       // 감속되면 애니메이션도 느리게
       this.body.anims.timeScale = this.slowed ? 0.45 : 1;
     } else {

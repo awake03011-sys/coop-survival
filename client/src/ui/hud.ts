@@ -161,7 +161,7 @@ export function setupHud(room: Room) {
   $(state).listen("gameOver", updateFinal);
   $(state).listen("victory", updateFinal);
 
-  // ── 23단계: 생존 악몽 — 꼬마용 마을 부활까지 N일 ──
+  // ── 23단계: 생존 악몽 — 본부가 부서진 동안 AI 팀 부활까지 N일 (24단계: AI 플레이어 팀) ──
   const reviveEl = $id("rival-revive");
   const updateRevive = () => {
     let reviveDay = 0;
@@ -173,7 +173,7 @@ export function setupHud(room: Room) {
     reviveEl.hidden = state.mode === "adventure" || state.gameOver || reviveDay <= 0 || left < 1;
     if (reviveEl.hidden) return;
     reviveEl.classList.toggle("soon", left <= 1);
-    reviveEl.textContent = `🐉 꼬마용 마을 부활까지 ${left}일`;
+    reviveEl.textContent = `🤖 AI 팀 부활까지 ${left}일`;
   };
   $(state).listen("day", updateRevive);
   $(state).listen("gameOver", updateRevive);
