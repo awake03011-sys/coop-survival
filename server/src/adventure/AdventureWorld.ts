@@ -27,6 +27,7 @@ import {
   TILE_SIZE,
   RIVAL,
   RIVAL_KEYS,
+  RIVAL_SURRENDER,
   rivalHallTile,
 } from "../../../shared/src/constants";
 import type { SavedAdventure } from "../../../shared/src/save";
@@ -84,6 +85,37 @@ export class AdventureWorld {
   nearRival(x: number, y: number, tiles = RIVAL.clearTiles) {
     const r = tiles * TILE_SIZE;
     for (const v of this.rivalSpots) if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
+    return false;
+  }
+
+  /** 22단계: 항복한 AI 마을 자리 (넓은 안전 구역) */
+  private rivalSafe: { x: number; y: number }[] = [];
+
+  /**
+   * 22단계: 항복한 AI 마을 → 넓은 안전 구역 + 촌장 집 아래 순간이동 돌 (켜진 채로).
+   * 이어하기에서도 다시 부름 (같은 id 면 아무것도 안 함)
+   */
+  rivalSurrendered(key: string, x: number, y: number) {
+    if (!this.rivalSafe.some((q) => q.x === x && q.y === y)) this.rivalSafe.push({ x, y });
+    const id = `stone_rv_${key}`;
+    if (this.siteById.has(id)) return;
+    const site: AdvSiteDef = { id, type: "stone", x, y: y + RIVAL_SURRENDER.stoneDy * TILE_SIZE, region: regionIndex(dangerAt(this.geo, x, y)) };
+    this.sites.push(site);
+    this.siteById.set(id, site);
+    const sc = new AdvSite();
+    sc.type = "stone";
+    sc.x = Math.round(site.x);
+    sc.y = Math.round(site.y);
+    sc.region = site.region;
+    sc.on = true;
+    this.ctx.state.sites.set(id, sc);
+    this.lit.add(id);
+  }
+
+  /** 항복한 AI 마을 둘레인가 */
+  inRivalSafeZone(x: number, y: number) {
+    const r = RIVAL_SURRENDER.safeTiles * TILE_SIZE;
+    for (const q of this.rivalSafe) if (Math.abs(q.x - x) < r && Math.abs(q.y - y) < r && Math.hypot(q.x - x, q.y - y) < r) return true;
     return false;
   }
 
@@ -369,7 +401,7 @@ export class AdventureWorld {
       if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
       if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
       if (this.inCampSafeZone(x, y)) continue; // 17단계: 정복한 진지 둘레
-      if (this.nearRival(x, y, RIVAL.territoryTiles + 4)) continue; // 22단계: AI 마을 둘레
+      if (this.nearRival(x, y, RIVAL.territoryTiles + 4) || this.inRivalSafeZone(x, y)) continue; // 22단계: AI 마을 둘레 · 항복한 마을 안전 구역
       // 다른 플레이어 바로 옆에도 안 생기게
       let tooClose = false;
       this.ctx.state.players.forEach((q) => {
@@ -456,17 +488,19 @@ export class AdventureWorld {
   probeSpawns(x: number, y: number, n: number) {
     let picked = 0;
     let inSafe = 0;
+    let inRival = 0;
     const r = SITE.safeRadiusTiles * TILE_SIZE;
     for (let i = 0; i < n; i++) {
       const s = this.pickSpawnSpot(x, y);
       if (!s) continue;
       picked++;
+      if (this.inRivalSafeZone(s.x, s.y)) inRival++;
       for (const id of this.conquered) {
         const c = this.siteById.get(id)!;
         if (Math.hypot(c.x - s.x, c.y - s.y) < r) inSafe++;
       }
     }
-    return { picked, inSafe };
+    return { picked, inSafe, inRival };
   }
 
   /** 진지 몬스터가 쓰러짐 → (x, y) 의 진지를 정복 */

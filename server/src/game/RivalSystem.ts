@@ -6,6 +6,7 @@ import {
   RIVAL,
   RIVAL_KEYS,
   RIVAL_PLAN,
+  RIVAL_RAID,
   RIVALS,
   RivalKey,
   RivalPlanItem,
@@ -105,7 +106,7 @@ export class RivalSystem {
       key, team: RIVAL_KEYS.indexOf(key) + 1, hx, hy, cx: hx * T, cy: hy * T, mult,
       points: RIVAL.startPoints, built: 1, level: 1, destroyed: new Map(), hallFrac: 1, surrendered: false,
       loaded: false, ids: new Map(), byId: new Map(), residentAt: 0,
-      raidAt: now + 6 * 60_000, raidWarned: false, quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult,
+      raidAt: now + RIVAL_RAID.firstMs + RIVAL_KEYS.indexOf(key) * RIVAL_RAID.staggerMs, raidWarned: false, quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult,
     };
     if (saved) {
       v.points = Math.max(0, Number(saved.points) || 0);

@@ -322,6 +322,8 @@ export interface RebirthReward {
   teamAverage: number;
   /** 9단계: 게임 클리어 보너스 (클리어 못 했으면 0) */
   clearBonus?: number;
+  /** 22단계: 게임 중 보너스 (AI 마을 항복 등) — 게임 오버 창 대신 알림만 */
+  bonus?: string;
 }
 
 /**

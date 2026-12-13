@@ -240,3 +240,46 @@ export function rivalProgress(built: number, level: number, mult: number): numbe
 
 /** AI 마을 주민·건물을 쓰러뜨린 경험치 (주민은 × 마을 세기) */
 export const RIVAL_XP = { resident: 3, building: 2 };
+
+/** 항복 보상 (× 마을 세기). 자원은 팀 창고 (보관 한도 무시), 경험치·환생 포인트는 모두에게 */
+export const RIVAL_SURRENDER = {
+  coinsPerMult: 60,
+  reward: { wood: 50, stone: 50, iron: 8, gold: 3, food: 30 } as Record<string, number>,
+  xpPerMult: 80,
+  rebirthPerMult: 3,
+  /** 항복한 마을 둘레 안전 구역 (칸): 야생 몬스터가 생기지 않음 */
+  safeTiles: 28,
+  /** 촌장 집 아래 순간이동 돌 (칸) */
+  stoneDy: 3,
+};
+
+/**
+ * 관계 (모험 모드)
+ * - 쉬움·보통 = 라이벌: 우리 마을로 직접 오지 않고 가끔 몬스터 무리만 보냄
+ * - 어려움·악몽 = 적: 강해지면 (minBuilt) 주민 부대가 경고 뒤 우리 마을 건물을 공격
+ * 둘 다 누군가 우리 마을 가까이 있을 때만 (없으면 1분 뒤 다시 봄)
+ */
+export const RIVAL_RAID = {
+  firstMs: 8 * 60_000,
+  /** 마을마다 첫 습격을 조금씩 늦춤 */
+  staggerMs: 100_000,
+  everyMinMs: 7 * 60_000,
+  everyMaxMs: 12 * 60_000,
+  retryMs: 60_000,
+  /** 우리 마을에서 이 거리 안에 플레이어가 있어야 */
+  homeDist: 1400,
+  /** 우리 마을에서 이만큼 떨어진 곳 (AI 마을 쪽)에서 나타남 */
+  spawnDist: 640,
+  /** 라이벌: 몬스터 무리 크기 = base + 세기 × perMult */
+  monsters: { base: 2, perMult: 0.5, minBuilt: 12 },
+  /** 적: 경고 뒤 부대 (마을 레벨 · 세기만큼, 상한) */
+  squad: { base: 3, perLevel: 2, max: 12, minBuilt: 30, warnMs: 20_000 },
+};
+
+/** 끝판왕 경쟁: 우리 마을 진행도 (가 본 지역 · 정복한 진지 · 끝판왕) 0~100 */
+export function ourRaceProgress(regionsFound: number, regionsTotal: number, campsConquered: number, campsTotal: number, finalDown: boolean): number {
+  if (finalDown) return 100;
+  const r = regionsTotal > 0 ? Math.max(0, regionsFound - 1) / Math.max(1, regionsTotal - 1) : 0;
+  const c = campsTotal > 0 ? campsConquered / campsTotal : 0;
+  return Math.max(0, Math.min(99, Math.round((r * 0.5 + c * 0.5) * 100)));
+}

@@ -1716,7 +1716,8 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
-    this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; reward?: Partial<Record<string, number>> }) => {
+    this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
+    this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; reward?: Partial<Record<string, number>> }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
       if (!def) return;
       sfx.victory();
@@ -1729,7 +1730,9 @@ export class GameScene extends Phaser.Scene {
       const parts: string[] = [];
       if (e.coins) parts.push(`💲 ${e.coins}`);
       if (e.reward) parts.push(formatStock(e.reward as never, "+"));
+      if (e.xp) parts.push(`경험치 +${e.xp}`);
       if (e.points) parts.push(`환생 포인트 +${e.points}`);
+      parts.push("⭐ 순간이동 돌이 켜졌어요");
       showAnnounce(`${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
     });
     this.chat = setupChat(
@@ -2758,6 +2761,37 @@ export class GameScene extends Phaser.Scene {
     });
   }
   private introQueue = 0;
+
+  /** 22단계: AI 마을 — 라이벌은 몬스터 무리를 보냄, 적은 경고 뒤 주민 부대가 쳐들어옴 */
+  private onRivalRaid(e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) {
+    const def = RIVALS[e.key as keyof typeof RIVALS];
+    if (!def) return;
+    const dir = compassName(e.dirX, e.dirY);
+    if (!e.squad) {
+      sfx.warning();
+      showToast(`${def.icon} ${def.name}이(가) ${dir}쪽에서 몬스터 무리 ${e.count}마리를 보냈어요!`, 3600);
+      return;
+    }
+    const arrow = document.getElementById("raid-arrow")!;
+    arrow.style.setProperty("--raid-angle", `${Math.atan2(e.dirY, e.dirX)}rad`);
+    arrow.style.setProperty("--raid-x", `${e.dirX}`);
+    arrow.style.setProperty("--raid-y", `${e.dirY}`);
+    arrow.hidden = false;
+    window.clearTimeout(this.raidArrowTimer);
+    if (e.warn) {
+      sfx.warning();
+      this.time.delayedCall(450, () => sfx.warning(0.8));
+      showAnnounce(`⚔️ ${def.name} 부대가 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 ${def.resident} ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
+      arrow.classList.remove("started");
+      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), e.inMs + 8000);
+    } else {
+      sfx.bossRoar();
+      this.shake(500, 0.006);
+      showToast(`⚔️ ${def.name} 부대 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
+      arrow.classList.add("started");
+      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
+    }
+  }
 
   private onRaid(e: RaidEvent) {
     const arrow = document.getElementById("raid-arrow")!;
