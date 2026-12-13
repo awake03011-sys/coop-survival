@@ -3246,6 +3246,8 @@ export class GameRoom extends Room<GameState> {
       if (site.progress !== prog) site.progress = prog;
       const rel = enemy ? "enemy" : "rival";
       if (site.relation !== rel) site.relation = rel;
+      const revive = !this.adv && v.surrendered ? v.quietUntilDay : 0;
+      if (site.reviveDay !== revive) site.reviveDay = revive;
     }
   }
 
@@ -3309,7 +3311,9 @@ export class GameRoom extends Room<GameState> {
       if (day >= v.quietUntilDay) {
         this.rivals!.resetVillage(v);
         v.quietUntilDay = 0;
-        this.broadcast("notice", { text: `${RIVALS[v.key].icon} ${RIVALS[v.key].name}이(가) 다시 기지를 짓기 시작했어요` });
+        // 23단계: 다시 살아남 → 경고 알림 (오늘 밤부터 다시 쳐들어옴)
+        this.broadcast("rivalRevive", { key: v.key, day });
+        console.log(`[room ${this.roomId}] dragon village revived on day ${day}`);
       }
       return;
     }

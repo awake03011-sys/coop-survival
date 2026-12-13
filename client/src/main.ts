@@ -8,7 +8,7 @@ import { audio } from "./audio/engine";
 import { music } from "./audio/music";
 import { sfx } from "./audio/sfx";
 import { getNickname, getPlayerId } from "./settings";
-import { setupSaveUi } from "./ui/saveGame";
+import { registerGame, setupSaveUi, takePendingChoice } from "./ui/saveGame";
 import { rememberSave } from "./progress/savedGames";
 import { fogStore, setupFog } from "./adventure/fogStore";
 import { lastClass, setupClassPicker } from "./ui/classPicker";
@@ -101,11 +101,12 @@ async function start() {
   // (?quick=1 이면 타이틀 없이 바로: 개발/자동 테스트용)
   const params = new URLSearchParams(window.location.search);
   const inviteCode = normalizeRoomCode(params.get("room") ?? "") || undefined;
-  let choice: TitleChoice | undefined = params.has("quick")
+  // 23단계: 게임 중 "타이틀로 나가기" 뒤 타이틀에서 고른 것 → 바로 시작
+  let choice: TitleChoice | undefined = takePendingChoice() ?? (params.has("quick")
     ? inviteCode
       ? { mode: "join", code: inviteCode }
       : { mode: "create" }
-    : undefined;
+    : undefined);
   let error: string | undefined;
   let room: Room | undefined;
   while (!room) {
@@ -164,6 +165,7 @@ async function start() {
     input: { activePointers: 5, windowEvents: false },
     scene: [new GameScene(room)],
   });
+  registerGame(game);
 
   // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
   if (new URLSearchParams(window.location.search).has("debug")) {

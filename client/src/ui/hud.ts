@@ -161,6 +161,29 @@ export function setupHud(room: Room) {
   $(state).listen("gameOver", updateFinal);
   $(state).listen("victory", updateFinal);
 
+  // ── 23단계: 생존 악몽 — 꼬마용 마을 부활까지 N일 ──
+  const reviveEl = $id("rival-revive");
+  const updateRevive = () => {
+    let reviveDay = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    state.rivals?.forEach((r: any) => {
+      if (r.reviveDay > 0) reviveDay = r.reviveDay;
+    });
+    const left = reviveDay - state.day;
+    reviveEl.hidden = state.mode === "adventure" || state.gameOver || reviveDay <= 0 || left < 1;
+    if (reviveEl.hidden) return;
+    reviveEl.classList.toggle("soon", left <= 1);
+    reviveEl.textContent = `🐉 꼬마용 마을 부활까지 ${left}일`;
+  };
+  $(state).listen("day", updateRevive);
+  $(state).listen("gameOver", updateRevive);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  $(state).rivals?.onAdd((r: any) => {
+    $(r).listen("reviveDay", updateRevive);
+    updateRevive();
+  });
+  $(state).rivals?.onRemove(() => updateRevive());
+
   // ── 무기 강화 단계 (대장간) ──
   const weaponEl = $id("weapon-level");
   $(state).listen("weaponLevel", (lv: number) => {

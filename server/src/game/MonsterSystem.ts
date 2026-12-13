@@ -250,6 +250,9 @@ export class MonsterSystem {
   private mapPx = MAP_SIZE;
   private flowTimer = 0;
   private flowDirty = true;
+  /** 23단계: 지난 길찾기 때 플레이어 칸 · 그대로였던 횟수 */
+  private flowKey = "";
+  private flowStill = 0;
   private spawnQueue: SpawnSpec[] = [];
   private spawnTimer = 0;
   private spawnInterval = 1000;
@@ -1024,6 +1027,14 @@ export class MonsterSystem {
 
     // ── 길찾기 (플로우 필드): 주기적으로 / 건물 변화 시 한 번만 계산 ──
     this.flowTimer -= dtMs;
+    // 23단계: 넓어진 생존 맵(130칸)에서 길찾기가 1.7배 무거워짐 → 플레이어가 같은 칸에 있으면 0.4초마다 다시 계산하지 않고
+    // 2초마다만 (나무가 베이는 등 칸 변화 반영). 건물 변화(flowDirty)는 그대로 바로 계산.
+    if (!this.flowDirty && this.flowTimer <= 0) {
+      const key = targets.map((t) => `${Math.floor(t.p.x / TILE_SIZE)},${Math.floor(t.p.y / TILE_SIZE)}`).join(";");
+      this.flowStill = key === this.flowKey ? this.flowStill + 1 : 0;
+      this.flowKey = key;
+      if (this.flowStill > 0 && this.flowStill % 5 !== 0) this.flowTimer = FLOW_INTERVAL_MS;
+    }
     if (this.flowDirty || this.flowTimer <= 0) {
       const buildings: { tx: number; ty: number; hp: number }[] = [];
       // 함정처럼 몬스터가 밟고 지나가는 건물은 길을 막지 않는다

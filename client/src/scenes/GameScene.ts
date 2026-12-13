@@ -383,6 +383,7 @@ export class GameScene extends Phaser.Scene {
 
     this.updateHighlight();
     this.updateDashDots();
+    this.updateCulling(time);
     this.updatePinch();
     this.updateVision(delta);
     this.updateBuildPreview();
@@ -1716,6 +1717,18 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
+    this.room.onMessage("rivalRevive", (e: { key: string }) => {
+      const def = RIVALS[e.key as keyof typeof RIVALS];
+      if (!def) return;
+      // 아침 알림("N일차 아침")이 같은 때 와서 덮어쓰므로 조금 뒤에 띄움
+      this.time.delayedCall(2200, () => {
+        sfx.warning();
+        this.time.delayedCall(450, () => sfx.warning(0.8));
+        this.shake(500, 0.006);
+        showAnnounce(`⚠️ ${def.icon} ${def.name} 부활!`, "촌장 집이 다시 섰어요 — 처음부터 다시 기지를 짓고, 오늘 밤부터 또 쳐들어와요!");
+        showToast(`⚠️ ${def.icon} ${def.name}이 다시 살아났어요!`, 5000);
+      });
+    });
     this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
     this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; quietDays?: number; reward?: Partial<Record<string, number>> }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
@@ -1839,11 +1852,44 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  // ───────────────────────── 23단계: 화면 밖 자원 빼기 ─────────────────────────
+
+  private cullAt = 0;
+  private cullKey = "";
+  private cullX = 0;
+  private cullY = 0;
+  /** 화면(+여유 한 칸 반 화면) 밖 나무·돌은 그리기 목록에서 뺀다. 0.2초마다 · 카메라가 그대로면 건너뜀 */
+  private updateCulling(time: number) {
+    const v = this.cameras.main.worldView;
+    // 카메라는 내 캐릭터를 천천히 따라가므로 (순간이동 직후 등) "지금 화면"과 "캐릭터 둘레 화면"을 함께 덮는다
+    const me = this.localView?.container;
+    const px = me ? me.x : v.centerX;
+    const py = me ? me.y : v.centerY;
+    const moved = Math.abs(px - this.cullX) > v.width * 0.25 || Math.abs(py - this.cullY) > v.height * 0.25;
+    if (time - this.cullAt < 200 && !moved) return;
+    this.cullAt = time;
+    this.cullX = px;
+    this.cullY = py;
+    const mx = Math.max(160, v.width * 0.5);
+    const my = Math.max(160, v.height * 0.5);
+    const x0 = Math.min(v.x, px - v.width / 2) - mx;
+    const x1 = Math.max(v.right, px + v.width / 2) + mx;
+    const y0 = Math.min(v.y, py - v.height / 2) - my;
+    const y1 = Math.max(v.bottom, py + v.height / 2) + my;
+    const key = `${Math.round(x0 / 32)},${Math.round(y0 / 32)},${Math.round(x1 / 32)},${Math.round(y1 / 32)},${this.resources.size}`;
+    if (key === this.cullKey) return;
+    this.cullKey = key;
+    this.resources.forEach((r) => r.setOnScreen(r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1));
+    // AI 마을 깃발·무너진 촌장 집 (모험 모드는 6곳 × 깃발 8개가 늘 그려지던 것)
+    this.rivalDecor.forEach((list) => list.forEach((o) => o.setVisible(o.x >= x0 && o.x <= x1 && o.y >= y0 && o.y <= y1 + 64)));
+  }
+
   // ───────────────────────── 21단계: 대시 ─────────────────────────
 
   /** 서버가 아직 못 본 내 대시 사용 수 (서버 충전 수가 바뀌면 0) */
   private dashSpent = 0;
   private dashDots?: Phaser.GameObjects.Graphics;
+  private dashDotsKey = "";
 
   /** Space · Shift · 폰 대시 버튼: 움직이는 방향 (멈춰 있으면 바라보는 방향) */
   private tryDash() {
@@ -1890,20 +1936,26 @@ export class GameScene extends Phaser.Scene {
     const charges = Math.max(0, (p.dashCharges ?? 0) - this.dashSpent);
     this.controls.setDash(charges, max);
     if (!this.dashDots) this.dashDots = this.add.graphics().setDepth(940);
-    const g = this.dashDots.clear();
-    if (p.dead || p.picking) return;
     const c = this.localView.container;
+    const g = this.dashDots;
+    // 23단계: 모양이 바뀔 때만 다시 그리고, 평소엔 자리만 옮김 (매 프레임 다시 그리던 것이 렉 원인 중 하나)
+    const hide = p.dead || p.picking;
+    const fill = charges < max ? Math.round((p.dashFill ?? 0) / 10) : 0;
+    const key = hide ? "x" : `${charges}/${max}/${fill}`;
+    g.setPosition(c.x, c.y + 22);
+    if (key === this.dashDotsKey) return;
+    this.dashDotsKey = key;
+    g.clear();
+    if (hide) return;
     const gap = 8;
-    const x0 = c.x - ((max - 1) * gap) / 2;
-    const y = c.y + 22;
+    const x0 = -((max - 1) * gap) / 2;
     for (let i = 0; i < max; i++) {
       const on = i < charges;
-      g.fillStyle(0x000000, 0.35).fillCircle(x0 + i * gap, y, 3.2);
-      if (on) g.fillStyle(0x8ff0ff, 0.95).fillCircle(x0 + i * gap, y, 2.4);
+      g.fillStyle(0x000000, 0.35).fillCircle(x0 + i * gap, 0, 3.2);
+      if (on) g.fillStyle(0x8ff0ff, 0.95).fillCircle(x0 + i * gap, 0, 2.4);
       else if (i === charges) {
         // 다음 충전이 차오르는 중
-        const f = (p.dashFill ?? 0) / 100;
-        g.fillStyle(0x8ff0ff, 0.35).fillCircle(x0 + i * gap, y, 2.4 * f);
+        g.fillStyle(0x8ff0ff, 0.35).fillCircle(x0 + i * gap, 0, 2.4 * (fill / 10));
       }
     }
   }
@@ -2560,6 +2612,7 @@ export class GameScene extends Phaser.Scene {
   /** Esc: 열린 창 닫기 → 건설 모드 끄기 → 일시정지 켜기/끄기 */
   private onEscape(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.repeat) return;
+    if (document.body.classList.contains("at-title")) return; // 23단계: 타이틀로 나간 뒤
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
     // 17단계: 순간이동 목적지 고르기 취소
@@ -2743,6 +2796,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (r.surrendered) out.push(this.add.image(r.x, r.y + TILE_SIZE, rivalHallKey(key, true)).setOrigin(0.5, 1).setDepth(10 + (r.y + TILE_SIZE) / 10000));
     this.rivalDecor.set(key, out);
+    this.cullKey = "";
   }
 
   private introduceMonster(kind: MonsterKind) {

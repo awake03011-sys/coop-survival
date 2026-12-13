@@ -128,6 +128,8 @@ export class RivalSite extends Schema {
   @type("uint8") progress = 0;
   /** "rival" (쉬움·보통: 라이벌) | "enemy" (어려움·악몽: 적) */
   @type("string") relation = "rival";
+  /** 23단계: 생존 악몽 — 촌장 집이 부서진 동안 다시 살아나는 날 (0 = 없음) */
+  @type("uint16") reviveDay = 0;
 }
 
 export class Monster extends Schema {

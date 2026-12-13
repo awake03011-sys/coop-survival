@@ -21,7 +21,16 @@ function setPx(el: HTMLElement, prop: "top" | "bottom" | "left", v: number | nul
   if (el.style[prop] !== want) el.style[prop] = want;
 }
 
+/** 23단계: CSS 변수는 값이 바뀔 때만 (같은 값이라도 넣으면 문서 전체 스타일을 다시 계산함) */
+const cssVars = new Map<string, string>();
+function setVar(name: string, value: string) {
+  if (cssVars.get(name) === value) return;
+  cssVars.set(name, value);
+  document.documentElement.style.setProperty(name, value);
+}
+
 let started = false;
+let hudSizeKey = "";
 
 export function startLayout() {
   if (started) return;
@@ -60,7 +69,7 @@ export function layout() {
       setPx(mm, "top", bottom + 6);
       r = mm.getBoundingClientRect();
     }
-    document.documentElement.style.setProperty("--minimap-bottom", `${Math.round(r.bottom)}px`);
+    setVar("--minimap-bottom", `${Math.round(r.bottom)}px`);
   } else if (shown(mm)) {
     setPx(mm, "top", Math.max(10, hudR.bottom + 6));
   }
@@ -101,13 +110,18 @@ export function layout() {
       if (br.left < 100) chatBottom = Math.max(chatBottom, h - br.top + 6);
     }
     // 21단계: 가로 화면처럼 낮을 때 HUD 가 길어져 체력 줄이 💬·😊 줄과 겹치면 HUD 를 줄임 (인원·난이도 숨김)
-    hud.classList.remove("compact");
-    const syncHud = () => document.documentElement.style.setProperty("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
-    syncHud();
-    if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
-      hud.classList.add("compact");
+    // 23단계: 줄인 HUD 를 잠깐 풀었다 다시 줄이는 깜빡임(스타일 재계산)은 크기가 바뀔 때만
+    const sizeKey = `${w}x${h}:${chatBottom}`;
+    const syncHud = () => setVar("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
+    if (sizeKey !== hudSizeKey || !hud.classList.contains("compact")) {
+      hudSizeKey = sizeKey;
+      hud.classList.remove("compact");
       syncHud();
-    }
+      if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
+        hud.classList.add("compact");
+        syncHud();
+      }
+    } else syncHud();
     // 폰: 위 왼쪽에 체력 → 튜토리얼 → 능력 → 펫 표시 순으로 쌓기
     //  - 오른쪽 미니맵과 같은 높이면 미니맵 왼쪽까지만 (넘치면 줄바꿈)
     //  - 아래 💬·😊 줄까지 내려오면 그 칸은 접어 둔다 (가로 화면처럼 좁을 때 · 펫은 메뉴의 펫 탭에서 볼 수 있음)
