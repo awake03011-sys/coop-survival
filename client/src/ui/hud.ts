@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { difficultyOf, daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
+import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, isGameDifficulty, difficultyOf, daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
@@ -106,10 +106,44 @@ export function setupHud(room: Room) {
   });
 
   // ── 15단계: 난이도 표시 ──
-  $(state).listen("difficulty", (v: string) => {
-    const d = difficultyOf(v);
-    $id("diff-badge").textContent = `${d.icon} ${d.name}`;
-  });
+  const renderDiffBadge = () => {
+    const d = difficultyOf(state.difficulty);
+    $id("diff-badge").textContent = `${d.icon} ${d.name}${state.noRebirth ? " · 환생 끔" : ""}`;
+    renderNextDiff();
+  };
+  // ── 21단계: 게임이 끝난 화면에서 다음 판 난이도 고르기 (생존 모드) ──
+  const renderNextDiff = () => {
+    const box = $id("gameover-diff");
+    box.hidden = !state.gameOver || document.body.classList.contains("adventure");
+    if (box.hidden) return;
+    const cur = isGameDifficulty(state.nextDifficulty) ? state.nextDifficulty : state.difficulty;
+    const btns = $id("gameover-diff-btns");
+    btns.innerHTML = "";
+    for (const id of GAME_DIFFICULTY_IDS) {
+      const d = GAME_DIFFICULTIES[id];
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `diff-btn d-${id}`;
+      b.dataset.diff = id;
+      b.classList.toggle("on", id === cur);
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(id === cur));
+      b.textContent = `${d.icon} ${d.name}`;
+      b.title = d.description;
+      b.addEventListener("click", () => {
+        room.send("nextDifficulty", { d: id });
+        try {
+          localStorage.setItem("coop-survival.difficulty", id);
+        } catch {
+          /* 무시 */
+        }
+      });
+      btns.append(b);
+    }
+  };
+  $(state).listen("difficulty", renderDiffBadge);
+  $(state).listen("noRebirth", renderDiffBadge);
+  $(state).listen("nextDifficulty", renderNextDiff);
 
   // ── 14단계: 끝판왕까지 N일 (15일차 밤에 저절로) ──
   const finalEl = $id("final-days");
@@ -220,6 +254,7 @@ export function setupHud(room: Room) {
   };
   $(state).listen("gameOver", (over: boolean, prev: boolean | undefined) => {
     updateGameOver();
+    renderNextDiff();
     if (!over && prev) {
       restartedAt = performance.now();
       announce("새 판 시작!", `${state.day}일차 낮`);

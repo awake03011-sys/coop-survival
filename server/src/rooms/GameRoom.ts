@@ -332,10 +332,12 @@ export class GameRoom extends Room<GameState> {
     farmBoost: (x, y) => this.pets.farmBoost(x, y),
   });
 
-  async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown }) {
+  async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown; rebirth?: unknown }) {
     this.state.mapWidth = MAP_SIZE;
     // 15단계: 방 만들 때 고른 난이도 (이어하기는 저장된 값)
     this.state.difficulty = isGameDifficulty(options?.difficulty) ? options.difficulty : "normal";
+    // 21단계: "환생 능력 끄고 시작"
+    this.state.noRebirth = options?.rebirth === false;
     this.state.mapHeight = MAP_SIZE;
     if (options?.resume !== undefined) {
       // 이어하기: 저장된 방 코드 그대로 다시 열기
@@ -385,6 +387,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
+    this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("cook", act((client, msg) => this.handleCook(client, msg)));
@@ -443,7 +446,7 @@ export class GameRoom extends Room<GameState> {
     let levels = emptyLevels();
     if (options?.levels !== undefined) {
       const checked = validateLevels(options.levels);
-      if (checked.ok) levels = checked.levels;
+      if (checked.ok) levels = this.state.noRebirth ? emptyLevels() : checked.levels;
       else {
         client.send("statsRejected", { reason: checked.reason });
         console.log(`[room ${this.roomId}] ${client.sessionId} stats rejected: ${checked.reason}`);
@@ -730,6 +733,9 @@ export class GameRoom extends Room<GameState> {
     this.recentDemolish.clear();
 
     this.gameNumber++;
+    // 21단계: 게임이 끝난 화면에서 고른 다음 판 난이도
+    if (isGameDifficulty(this.state.nextDifficulty)) this.state.difficulty = this.state.nextDifficulty;
+    this.state.nextDifficulty = "";
     this.absent.clear(); // 새 판: 지난 판 팀원 진행은 버림
     this.state.weaponLevel = 0;
     // 수호자 진행 상황은 한 판 안에서만
@@ -797,6 +803,8 @@ export class GameRoom extends Room<GameState> {
   }
 
   private applyLevels(p: Player, rt: PlayerRuntime, levels: StatLevels) {
+    // 21단계: 환생 능력 끄고 시작한 방은 모두 0 레벨 (환생 레벨·포인트는 플레이어에게 그대로 저장)
+    if (this.state.noRebirth) levels = emptyLevels();
     rt.levels = levels;
     p.levels.clear();
     for (const id of STAT_IDS) p.levels.push(levels[id]);
@@ -2187,6 +2195,7 @@ export class GameRoom extends Room<GameState> {
       // n 마리를 주면 웨이브처럼 화면 밖 링에 (성능 테스트)
       const n = Math.min(300, Math.max(1, Number((msg as { n?: unknown }).n) || 1));
       if (n > 1) for (let i = 0; i < n; i++) this.monsters.spawnRandom(kind, elite);
+      else if (p && (m as { wild?: unknown }).wild === true) this.monsters.spawnWild(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), { hp: 1, dmg: 1 }, elite);
       else if (p) this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), elite);
     } else if (action === "raid") {
       // 대규모 습격을 지금 경고 → 몇 초 뒤 습격 (밤에만)
@@ -2293,6 +2302,13 @@ export class GameRoom extends Room<GameState> {
     } else {
       rt.pending = checked.levels;
     }
+  }
+
+  /** 21단계: 게임이 끝난 화면에서 다음 판 난이도 고르기 (생존 모드, 누구나) */
+  private handleNextDifficulty(client: Client, msg: unknown) {
+    const d = (msg as { d?: unknown } | null)?.d;
+    if (this.adv || !this.state.gameOver || !isGameDifficulty(d) || !this.state.players.has(client.sessionId)) return;
+    this.state.nextDifficulty = d;
   }
 
   /** 게임 오버 화면 "바로 시작": 모두 누르면 기다리지 않고 새 판 */
@@ -3237,6 +3253,7 @@ export class GameRoom extends Room<GameState> {
       stock,
       weaponLevel: this.state.weaponLevel,
       difficulty: this.state.difficulty,
+      noRebirth: this.state.noRebirth || undefined,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
       nextBuildingId: this.nextBuildingId,
@@ -3263,7 +3280,7 @@ export class GameRoom extends Room<GameState> {
     if (this.state.gameOver) return Promise.resolve(null);
     const data = this.buildSave();
     if (data.players.length === 0) return Promise.resolve(null);
-    const meta: SaveMeta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty };
+    const meta: SaveMeta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty, noRebirth: data.noRebirth };
     if (this.adv) {
       meta.mode = "adventure";
       meta.villageName = this.state.villageName;
@@ -3361,6 +3378,7 @@ export class GameRoom extends Room<GameState> {
     for (const id of RESOURCE_TYPE_IDS) this.state[id] = Math.max(0, Math.round(data.stock[id] ?? 0));
     this.state.weaponLevel = Math.max(0, Math.min(WEAPON_UPGRADES.length, data.weaponLevel | 0));
     this.state.difficulty = isGameDifficulty(data.difficulty) ? data.difficulty : "normal";
+    this.state.noRebirth = data.noRebirth === true;
     this.state.guardiansDown = data.guardiansDown & 0x0f;
     this.state.cores = Math.max(0, Math.min(FINAL.coresNeeded, data.cores | 0));
     // 끝판왕은 저장하지 않음: 핵이 남아 있으니 제단에서 다시 소환

@@ -11,6 +11,8 @@ export interface SaveMeta {
   villageName?: string;
   /** 15단계: 난이도 */
   difficulty?: string;
+  /** 21단계: 환생 능력 끄고 시작한 방 */
+  noRebirth?: boolean;
   code: string;
   day: number;
   /** 저장 시각 (ms, Date.now) */
@@ -99,6 +101,7 @@ export interface SaveData {
   players: SavedPlayer[];
   /** 15단계: 난이도 (옛 저장에는 없음 → 보통) */
   difficulty?: string;
+  noRebirth?: boolean;
   /** 16단계: 모험 모드 세계 (생존 모드 판이면 없음) */
   adventure?: SavedAdventure;
 }

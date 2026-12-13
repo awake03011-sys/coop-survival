@@ -158,6 +158,10 @@ export class GameState extends Schema {
   @type("uint32") mapWidth = 0;
   /** 15단계: 난이도 (easy / normal / hard) — 방 만들 때 정함 */
   @type("string") difficulty = "normal";
+  /** 21단계: 게임이 끝난 뒤 다음 판 난이도 (비어 있으면 그대로) */
+  @type("string") nextDifficulty = "";
+  /** 21단계: 이 방은 환생 능력 없이 (방 만들 때 고름, 이어하기는 그대로) */
+  @type("boolean") noRebirth = false;
   @type("uint32") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;

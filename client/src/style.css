@@ -2233,6 +2233,32 @@ body.touch .xp-bar {
   text-align: center;
 }
 
+/* 21단계: 환생 능력 적용 / 끄고 시작 */
+.title-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.title-check small {
+  opacity: 0.7;
+  font-size: 11px;
+}
+#gameover-diff {
+  margin: 8px auto;
+  max-width: 420px;
+}
+#gameover-diff .title-label {
+  margin: 0 0 4px;
+}
+.diff-btn.d-nightmare.on {
+  border-color: #c58bff;
+  background: rgba(150, 80, 255, 0.25);
+}
+
 #diff-badge {
   font-weight: 700;
   white-space: nowrap;
@@ -2676,8 +2702,7 @@ body.touch .xp-bar {
 }
 body.adventure #final-days,
 body.adventure #cores,
-body.adventure #btn-ready-night,
-body.adventure #diff-badge {
+body.adventure #btn-ready-night {
   display: none !important;
 }
 

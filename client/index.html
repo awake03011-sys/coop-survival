@@ -77,6 +77,10 @@
       <p class="big" id="gameover-big">생존한 날 <b id="gameover-survived">0</b>일</p>
       <div id="clear-stats" hidden></div>
       <div id="reward" hidden></div>
+      <div id="gameover-diff" hidden>
+        <p class="title-label">다음 판 난이도 <small>(누구나 바꿀 수 있어요)</small></p>
+        <div id="gameover-diff-btns" class="title-diff" role="radiogroup" aria-label="다음 판 난이도"></div>
+      </div>
       <div id="gameover-class" class="class-row"></div>
       <div id="gameover-rebirth" class="rebirth-panel"></div>
       <div class="gameover-actions">
@@ -194,6 +198,10 @@
         <p id="title-mode-note" class="title-diff-note"></p>
         <div id="title-diff" class="title-diff" role="radiogroup" aria-label="난이도"></div>
         <p id="title-diff-note" class="title-diff-note"></p>
+        <label id="title-rebirth-row" class="title-check">
+          <input id="title-rebirth" type="checkbox" checked />
+          <span>✨ 환생 능력 적용 <small id="title-rebirth-note">(끄면 이번 방은 0 레벨로 시작 · 환생 레벨은 그대로 저장돼요)</small></span>
+        </label>
         <div id="title-village-row" hidden>
           <label class="title-label" for="title-village">마을 이름</label>
           <input id="title-village" type="text" maxlength="24" placeholder="우리 마을" autocomplete="off" spellcheck="false" enterkeyhint="go" />

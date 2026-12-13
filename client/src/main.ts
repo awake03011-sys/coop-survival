@@ -77,7 +77,9 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   // 16단계: 게임 모드 (?adv=1 로도 — 자동 테스트용) · 마을 이름
   const gameMode = params.has("adv") ? "adventure" : choice.mode === "create" ? choice.gameMode ?? "survival" : "survival";
   const villageName = params.get("village") ?? (choice.mode === "create" ? choice.villageName : undefined);
-  const room = await client.create("game", { ...options, difficulty, mode: gameMode, villageName });
+  // 21단계: 환생 능력 끄고 시작 (?norebirth=1 로도 — 자동 테스트용)
+  const rebirth = params.has("norebirth") ? false : choice.mode === "create" ? choice.rebirth !== false : true;
+  const room = await client.create("game", { ...options, difficulty, mode: gameMode, villageName, rebirth });
   // 주소창을 ?room=CODE 로 바꿔서 그대로 공유할 수 있게
   params.set("room", room.roomId);
   params.delete("quick");
