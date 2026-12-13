@@ -329,11 +329,11 @@ export class GameRoom extends Room<GameState> {
       p.chilled = true;
     },
     // 24단계: AI 채집가
-    aiFindNode: (x, y, cx, cy, range) => {
+    aiFindNode: (x, y, cx, cy, range, skip) => {
       let best: ResourceEntry | null = null;
       let bd = Infinity;
       this.resourceGrid.query(cx, cy, range, (e) => {
-        if (!e.node.alive || Math.hypot(e.x - cx, e.y - cy) > range) return;
+        if (!e.node.alive || e.id === skip || Math.hypot(e.x - cx, e.y - cy) > range) return;
         const d = Math.hypot(e.x - x, e.y - y);
         if (d < bd) {
           bd = d;

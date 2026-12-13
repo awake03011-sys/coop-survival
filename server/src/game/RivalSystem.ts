@@ -302,7 +302,7 @@ export class RivalSystem {
 
   /** 디버그 · 테스트: 팀 상태 */
   teamInfo(v: RivalVillage) {
-    return v.members.map((mb) => ({ cls: mb.cls, level: mb.level, xp: Math.round(mb.xp), perks: mb.perks.reduce((a, b) => a + b, 0), id: mb.id ?? null, dead: !mb.id && mb.deadUntil > this.ctx.now(), away: mb.away }));
+    return v.members.map((mb) => ({ cls: mb.cls, level: mb.level, xp: Math.round(mb.xp), perks: mb.perks.reduce((a, b) => a + b, 0), id: mb.id ?? null, dead: !mb.id && mb.deadUntil > this.ctx.now(), away: mb.away, ai: mb.id ? this.ctx.monsters.aiDebug(mb.id) : null }));
   }
 
   // ───────────────────────── 매 틱 ─────────────────────────
