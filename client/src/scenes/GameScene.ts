@@ -87,7 +87,7 @@ import type {
   BossPhaseEvent,
   FinalSummonEvent,
   LevelUpEvent,
-  TameEvent,
+  TameEvent, TameStartEvent,
   EmoteEvent,
   GameClearEvent,
   GuardianDefeatedEvent,
@@ -1206,6 +1206,14 @@ export class GameScene extends Phaser.Scene {
       this.pets.get(e.owner)?.patted();
       if (e.owner === this.room.sessionId) sfx.ding();
     });
+    // 20단계: 길들이기 시작 → 몬스터가 1초 동안 멈춰 냠냠
+    this.room.onMessage("tameStart", (e: TameStartEvent) => {
+      const icon = e.cookie ? "🍪" : "🍲";
+      const t = this.add.text(e.x, e.y - 34, icon, { fontSize: "20px" }).setOrigin(0.5).setDepth(9000);
+      this.tweens.add({ targets: t, y: e.y - 18, scale: 0.5, alpha: 0.2, duration: e.ms, ease: "Sine.easeIn", onComplete: () => t.destroy() });
+      for (let i = 0; i < 3; i++) this.time.delayedCall(150 + i * 280, () => this.floatText(e.x + (i - 1) * 12, e.y - 24, "냠", false, "#ffe8a0"));
+      if (e.by === this.room.sessionId) showToast(`${icon} 받아먹는 중… (성공 확률 ${Math.round(e.chance * 100)}%)`);
+    });
     this.room.onMessage("tame", (e: TameEvent) => {
       const mine = e.by === this.room.sessionId;
       if (e.ok) {
@@ -1217,7 +1225,7 @@ export class GameScene extends Phaser.Scene {
           const def = isPetKind(e.kind) ? PETS[e.kind] : undefined;
           showCelebrate(`🐾 ${def?.name ?? "펫"}이(가) 가족이 됐어요!`, def?.ability ?? "");
         }
-      } else if (mine) showToast("🍲 회복식을 먹었지만 아직 경계해요… 다시 해 봐요");
+      } else if (mine) showToast("냠냠 먹었지만 아직 경계해요… 다시 해 봐요");
     });
     this.room.onMessage("emote", (e: EmoteEvent) => {
       if (!isEmoteId(e.emote)) return;
@@ -2181,7 +2189,7 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────────────────── 15단계: 펫 · 이모티콘 · 도감 · 업적 ─────────────────────────
 
-  /** 길들일 수 있는 가까운 약해진 몬스터 (서버와 같은 조건, 버튼 표시용) */
+  /** 길들일 수 있는 가까운 밤 손님 (서버와 같은 조건, 버튼 표시용) */
   private tameTarget(): string | undefined {
     if (!this.prediction || !this.canAct) return;
     const s = this.room.state;
@@ -2194,7 +2202,6 @@ export class GameScene extends Phaser.Scene {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     s.monsters.forEach((m: any, id: string) => {
       if (m.elite || m.burrowed || (m.nest ?? -1) >= 0 || !TAME_INTO[m.kind as MonsterKind]) return;
-      if (m.hp > m.maxHp * PET.tameHpFrac) return;
       const r = MONSTERS[m.kind as MonsterKind]?.radius ?? 12;
       const d = Math.hypot(m.x - me.x, m.y - me.y) - r;
       if (d <= PET.tameRange && d < bd) {
@@ -2212,7 +2219,7 @@ export class GameScene extends Phaser.Scene {
       if (this.room.state.pets.has(this.room.sessionId) && !this.adv) return showToast("펫은 한 사람당 한 마리만 키울 수 있어요");
       const ck = this.room.state.players.get(this.room.sessionId)?.bag?.get("pet_cookie") ?? 0;
       if ((this.room.state.meal ?? 0) < PET.mealCost && ck < 1) return showToast("회복식(C키로 요리) 또는 🍪 펫 쿠키가 있어야 길들일 수 있어요");
-      return showToast("가까이에 약해진 밤 손님이 없어요 (체력 40% 이하)");
+      return showToast("가까이에 길들일 수 있는 밤 손님이 없어요 (보스·정예는 안 돼요)");
     }
     this.room.send("tame", { id });
   }

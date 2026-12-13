@@ -261,6 +261,17 @@ export interface FinalSummonEvent {
   auto?: boolean;
 }
 /** 15단계: 펫 길들이기 시도 결과 */
+/** 20단계: 길들이기 시작 (몬스터가 1초 동안 멈춰 받아먹음) */
+export interface TameStartEvent {
+  by: string;
+  id: string;
+  x: number;
+  y: number;
+  cookie: boolean;
+  ms: number;
+  /** 이번 성공 확률 (0~1) */
+  chance: number;
+}
 export interface TameEvent {
   by: string;
   x: number;

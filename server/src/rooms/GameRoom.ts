@@ -46,6 +46,7 @@ import {
   EMOTE_COOLDOWN_MS,
   isPetKind,
   PET,
+  tameChance,
   PETS,
   type PetKind,
   isGameDifficulty,
@@ -121,7 +122,7 @@ import {
 import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
-  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, EmoteEvent, TeleportEvent,
+  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
   CampConqueredEvent, StoneLitEvent, RegionFoundEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
@@ -242,6 +243,8 @@ export class GameRoom extends Room<GameState> {
   private saving: Promise<unknown> = Promise.resolve();
   /** 이어하기로 여는 중인 방 코드 (같은 코드를 동시에 두 번 열지 않게) */
   private static opening = new Set<string>();
+  /** 20단계: 지금 몬스터에게 먹이는 중인 사람 */
+  private tamingBy = new Set<string>();
 
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
@@ -1585,10 +1588,12 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("emote", e);
   }
 
-  /** 15단계: 약해진 밤 몬스터에게 회복식 → 확률로 길들여 펫 (한 사람당 1마리) */
+  /** 밤 손님에게 회복식(없으면 🍪 펫 쿠키) → 1초 동안 멈춰 받아먹고 → 확률로 길들여 펫.
+   *  20단계: 체력 조건 없음. 체력이 낮을수록 확률이 조금 더 높음 (shared/src/data/pets.ts) */
   private handleTame(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
+    if (this.tamingBy.has(client.sessionId)) return;
     // 19단계: 모험 모드에서 펫 집이 있으면 여러 마리 (데리고 다니는 펫 말고는 펫 마당에서 쉼)
     const yardOk = !!this.adv && !!this.petHouseCenter();
     if (this.pets.has(client.sessionId)) {
@@ -1598,9 +1603,9 @@ export class GameRoom extends Room<GameState> {
     }
     // 회복식이 있으면 회복식, 없으면 🍪 펫 쿠키 (가방, 성공 확률 더 높음)
     const useCookie = this.state.meal < PET.mealCost;
-    if (useCookie && (player.bag.get("pet_cookie") ?? 0) < 1) return client.send("buildError", { reason: "회복식이나 🍪 펫 쿠키가 있어야 해요 (C키로 요리 · 상점에서 사요)" });
+    if (useCookie && (player.bag.get("pet_cookie") ?? 0) < 1) return client.send("buildError", { reason: "회복식이나 🍪 펫 쿠키가 있어야 해요 (메뉴의 요리 탭 · 상점)" });
     const want = (msg as { id?: unknown } | null)?.id;
-    // 대상: 정했으면 그 몬스터, 아니면 가까운 약해진 몬스터
+    // 대상: 정했으면 그 몬스터, 아니면 가장 가까운 밤 손님
     let best: { id: string; d: number; kind: PetKind } | null = null;
     this.monsters.forEachNear(player.x, player.y, PET.tameRange + 40, (id, m) => {
       if (typeof want === "string" && want !== id) return;
@@ -1609,26 +1614,45 @@ export class GameRoom extends Room<GameState> {
       const kind = this.monsters.tameable(id);
       if (kind && (!best || d < best.d)) best = { id, d, kind };
     });
-    if (!best) return client.send("buildError", { reason: "가까이에 약해진 몬스터가 없어요 (체력이 40% 이하일 때)" });
+    if (!best) return client.send("buildError", { reason: "가까이에 길들일 수 있는 밤 손님이 없어요 (보스·정예는 안 돼요)" });
     const target = best as { id: string; d: number; kind: PetKind };
     const m = this.state.monsters.get(target.id)!;
     if (useCookie) this.bagTake(player, "pet_cookie", 1);
     else this.state.meal -= PET.mealCost;
-    const ok = Math.random() < (useCookie ? PET.cookieChance : PET.chance);
-    const e: TameEvent = { by: client.sessionId, x: m.x, y: m.y, ok, kind: target.kind };
+    const chance = tameChance(useCookie, this.monsters.hpFrac(target.id) ?? 1);
+    this.monsters.startTaming(target.id, PET.tameMs, this.gameTime);
+    this.tamingBy.add(client.sessionId);
+    const start: TameStartEvent = { by: client.sessionId, id: target.id, x: m.x, y: m.y, cookie: useCookie, ms: PET.tameMs, chance };
+    this.broadcast("tameStart", start);
+    this.clock.setTimeout(() => this.finishTame(client.sessionId, target.id, target.kind, useCookie, chance), PET.tameMs);
+  }
+
+  /** 받아먹고 난 뒤 결과 */
+  private finishTame(sid: string, id: string, kind: PetKind, cookie: boolean, chance: number) {
+    this.tamingBy.delete(sid);
+    this.monsters.endTaming(id);
+    const m = this.state.monsters.get(id);
+    const owner = this.state.players.get(sid);
+    if (!m || !owner) {
+      const c = this.clients.find((x) => x.sessionId === sid);
+      c?.send("buildError", { reason: "앗, 몬스터가 사라졌어요" });
+      return;
+    }
+    const ok = Math.random() < chance;
+    const e: TameEvent = { by: sid, x: m.x, y: m.y, ok, kind };
     this.broadcast("tame", e);
     if (!ok) {
-      this.floatAt(m.x, m.y - 30, useCookie ? "🍪 냠… 아직 경계해요" : "🍲 냠… 아직 경계해요", "#ffd0e8", client.sessionId);
+      this.floatAt(m.x, m.y - 30, cookie ? "🍪 냠… 아직 경계해요" : "🍲 냠… 아직 경계해요", "#ffd0e8", sid);
       return;
     }
-    this.monsters.removeTamed(target.id);
-    if (this.pets.has(client.sessionId)) {
-      this.pets.addResting(client.sessionId, { kind: target.kind });
-      this.floatAt(m.x, m.y - 30, `💕 ${PETS[target.kind].name} 길들이기 성공! (펫 마당으로)`, "#ffb3d9");
+    this.monsters.removeTamed(id);
+    if (this.pets.has(sid)) {
+      this.pets.addResting(sid, { kind });
+      this.floatAt(m.x, m.y - 30, `💕 ${PETS[kind].name} 길들이기 성공! (펫 마당으로)`, "#ffb3d9");
       return;
     }
-    this.pets.add(client.sessionId, target.kind, m.x, m.y);
-    this.floatAt(m.x, m.y - 30, `💕 ${PETS[target.kind].name} 길들이기 성공!`, "#ffb3d9");
+    this.pets.add(sid, kind, m.x, m.y);
+    this.floatAt(m.x, m.y - 30, `💕 ${PETS[kind].name} 길들이기 성공!`, "#ffb3d9");
   }
 
   /** 19단계 펫 마당: 펫 집 가운데 (다 지은 것, 없으면 null) */
@@ -2065,13 +2089,19 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "meal") {
       // { action: "meal", n: 5 } — 회복식 (15단계 길들이기 테스트)
       this.state.meal = Math.max(0, Math.min(999, Number((msg as { n?: unknown }).n) || 5));
+    } else if (action === "petClear") {
+      // { action: "petClear" } — 내 펫 모두 없애기 (20단계 길들이기 테스트)
+      this.pets.remove(client.sessionId);
     } else if (action === "weaken") {
       // { action: "weaken" } — 모든 몬스터 체력 30% (19단계 길들이기 테스트)
       this.state.monsters.forEach((m) => (m.hp = Math.max(1, Math.floor(m.maxHp * 0.3))));
     } else if (action === "tameChance") {
       // { action: "tameChance", chance: 1 } — 길들이기 확률 (테스트)
       const c = Number((msg as { chance?: unknown }).chance);
-      if (Number.isFinite(c)) (PET as { chance: number }).chance = Math.max(0, Math.min(1, c));
+      if (Number.isFinite(c)) {
+        const v = Math.max(0, Math.min(1, c));
+        Object.assign(PET, { chance: v, chanceMax: v, cookieChance: v, cookieChanceMax: v });
+      }
     } else if (action === "bossInfo") {
       // 끝판왕 피해량 확인 (14단계 테스트)
       client.send("bossInfo", this.monsters.bossDamageInfo());
