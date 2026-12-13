@@ -90,6 +90,9 @@ export class Building extends Schema {
   @type("uint8") rot = 0;
   @type("boolean") letter = false;
   @type("uint16") fill = 0;
+  /** 21단계: 화로가 녹일 광석 ("" = 있는 것 번갈아) · 합친 단계 (0 = 안 합침, 1 = ×10 …) */
+  @type("string") ore = "";
+  @type("uint8") merged = 0;
 }
 
 /** 18단계: 땅에 떨어진 별사탕 코인 */

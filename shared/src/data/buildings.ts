@@ -485,3 +485,30 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
 export function missingRequirements(kind: BuildingKind, completed: ReadonlySet<string>): BuildingKind[] {
   return (BUILDINGS[kind].requires ?? []).filter((r) => !completed.has(r));
 }
+
+/**
+ * 21단계: 같은 종류 건물 합치기 — 같은 단계(merged) 건물 count 개 → 1개 (단계 +1, 효과 ×count).
+ * kinds: 합칠 수 있는 건물 · colors: 단계별 색 (1단계부터) · hpMul: 단계마다 최대 체력 배율
+ */
+export const MERGE = {
+  count: 10,
+  maxTier: 3,
+  kinds: ["storage", "furnace"] as BuildingKind[],
+  colors: [0xffd84a, 0x8fd8ff, 0xc8a0ff],
+  names: ["금빛", "하늘빛", "보랏빛"],
+  hpMul: 2,
+  /** 같은 단계 건물을 찾는 거리 (타일) — 0 이면 맵 전체 */
+  rangeTiles: 0,
+};
+
+/** 합친 단계의 효과 배율 (0단계 ×1, 1단계 ×10 …) */
+export function mergeMul(tier: number): number {
+  return Math.pow(MERGE.count, Math.max(0, Math.min(MERGE.maxTier, tier | 0)));
+}
+
+export function canMerge(kind: string): boolean {
+  return (MERGE.kinds as string[]).includes(kind);
+}
+
+/** 화로에서 고를 수 있는 광석 ("" = 있는 것 번갈아) */
+export const FURNACE_ORES = ["", "ore", "copper_ore", "gold_ore", "crystal_ore"] as const;

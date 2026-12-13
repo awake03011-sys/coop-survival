@@ -53,6 +53,9 @@ export interface SavedBuilding {
   rot?: number;
   letter?: boolean;
   fill?: number;
+  /** 21단계: 화로 광석 · 합친 단계 */
+  ore?: string;
+  merged?: number;
 }
 
 export interface SavedPlayer {

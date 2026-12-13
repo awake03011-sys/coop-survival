@@ -130,6 +130,10 @@ import {
   dashStepDistance,
   dashCharges,
   dashCooldown,
+  MERGE,
+  mergeMul,
+  canMerge,
+  FURNACE_ORES,
 } from "../../../shared/src/constants";
 import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
@@ -395,6 +399,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("build", act((client, msg) => this.handleBuild(client, msg)));
     this.onMessage("demolish", act((client, msg) => this.handleDemolish(client, msg)));
     this.onMessage("upgrade", act((client, msg) => this.handleUpgrade(client, msg)));
+    this.onMessage("furnaceOre", act((client, msg) => this.handleFurnaceOre(client, msg)));
+    this.onMessage("merge", act((client, msg) => this.handleMerge(client, msg)));
     this.onMessage("summonFinal", act((client) => this.handleSummonFinal(client)));
     this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
@@ -2675,6 +2681,55 @@ export class GameRoom extends Room<GameState> {
     this.floatAt(cx, cy - 24, `⬆ Lv${b.level}`, "#ffd84a", client.sessionId);
   }
 
+  /** 21단계: 화로마다 녹일 광석 정하기 (팀 공용, "" = 있는 것 번갈아) */
+  private handleFurnaceOre(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const { id, ore } = msg as Record<string, unknown>;
+    if (typeof id !== "string" || typeof ore !== "string" || !(FURNACE_ORES as readonly string[]).includes(ore)) return;
+    const b = this.state.buildings.get(id);
+    if (!b || b.kind !== "furnace") return;
+    const cx = (b.tx + 0.5) * TILE_SIZE;
+    const cy = (b.ty + 0.5) * TILE_SIZE;
+    if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
+    b.ore = ore;
+  }
+
+  /** 21단계: 같은 종류·같은 단계 건물 MERGE.count 개를 하나로 (가까운 것부터, 나머지는 사라짐) */
+  private handleMerge(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const { id } = msg as Record<string, unknown>;
+    if (typeof id !== "string") return;
+    const b = this.state.buildings.get(id);
+    if (!b || !canMerge(b.kind)) return client.send("buildError", { reason: "창고·화로만 합칠 수 있어요" });
+    if (b.progress < 100) return client.send("buildError", { reason: "다 지은 뒤에 합칠 수 있어요" });
+    if (b.merged >= MERGE.maxTier) return client.send("buildError", { reason: "이미 최고 단계예요" });
+    const cx = (b.tx + 0.5) * TILE_SIZE;
+    const cy = (b.ty + 0.5) * TILE_SIZE;
+    if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
+    const same: { id: string; d: number }[] = [];
+    this.state.buildings.forEach((o, oid) => {
+      if (oid === id || o.kind !== b.kind || o.merged !== b.merged || o.progress < 100) return;
+      const d = Math.hypot(o.tx - b.tx, o.ty - b.ty);
+      if (MERGE.rangeTiles > 0 && d > MERGE.rangeTiles) return;
+      same.push({ id: oid, d });
+    });
+    const need = MERGE.count - 1;
+    if (same.length < need) {
+      return client.send("buildError", { reason: `같은 단계 ${BUILDINGS[b.kind as BuildingKind].name} ${MERGE.count}개가 있어야 합쳐요 (지금 ${same.length + 1}개)` });
+    }
+    same.sort((a, c) => a.d - c.d);
+    for (const o of same.slice(0, need)) {
+      this.buildXpAwards.delete(o.id);
+      this.removeBuilding(o.id);
+    }
+    this.structures.merge(id);
+    this.updateStorageCap();
+    this.broadcast("merged", { id, tier: b.merged, kind: b.kind, by: client.sessionId });
+    this.floatAt(cx, cy - 24, `✨ ×${mergeMul(b.merged)}`, "#ffd84a");
+  }
+
   /** 제단: 수호자의 핵 4개로 끝판왕 소환 */
   private handleSummonFinal(client: Client) {
     const p = this.state.players.get(client.sessionId);
@@ -3329,6 +3384,8 @@ export class GameRoom extends Room<GameState> {
         ...(b.rot ? { rot: b.rot } : {}),
         ...(b.letter ? { letter: true } : {}),
         ...(b.fill ? { fill: b.fill } : {}),
+        ...(b.ore ? { ore: b.ore } : {}),
+        ...(b.merged ? { merged: b.merged } : {}),
       })),
       players,
     };
@@ -3441,6 +3498,9 @@ export class GameRoom extends Room<GameState> {
       b.rot = sb.rot === 1 ? 1 : 0;
       b.letter = sb.kind === "deco_mailbox" && sb.letter === true;
       b.fill = sb.kind === "bowl_food" ? Math.max(0, Math.min(65535, Math.floor(Number(sb.fill) || 0))) : 0;
+      // 21단계: 화로 광석 · 합친 단계
+      b.ore = sb.kind === "furnace" && typeof sb.ore === "string" && (FURNACE_ORES as readonly string[]).includes(sb.ore) ? sb.ore : "";
+      b.merged = canMerge(sb.kind) ? Math.max(0, Math.min(MERGE.maxTier, Number(sb.merged) | 0)) : 0;
       this.state.buildings.set(sb.id, b);
       for (const t of buildingTiles(sb.kind, sb.tx, sb.ty)) this.occupancy.set(`${t.tx},${t.ty}`, { id: sb.id, kind: sb.kind });
     }
