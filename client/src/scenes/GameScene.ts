@@ -520,7 +520,7 @@ export class GameScene extends Phaser.Scene {
     });
     if (this.adv) {
       const sp = this.adv.signPos();
-      if (Math.hypot(sp.x - me.x, sp.y - me.y) < 110) add("sign", "🪧", "마을 이름 바꾸기", sp.x, sp.y - 20, () => this.adv?.openRename());
+      if (Math.hypot(sp.x - me.x, sp.y - me.y) < 110) add("sign", "📝", "마을 이름 바꾸기", sp.x, sp.y - 20, () => this.adv?.openRename());
     }
     // 내 건물 정보·업그레이드 (다른 게 없을 때)
     this.buildings.forEach((b, id) => {
