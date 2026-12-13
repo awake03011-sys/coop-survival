@@ -61,7 +61,8 @@ export function watchCarriedPets(room: Room) {
   $(state).pets.onAdd((pet: any) => {
     if (pet.owner !== room.sessionId) return;
     schedule();
-    $(pet).onChange(schedule);
+    // 23단계: 위치가 바뀔 때마다(매 틱) 저장하던 것을 → 저장할 값이 바뀔 때만
+    for (const f of ["kind", "xp", "name", "mood"]) $(pet).listen(f, schedule);
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   $(state).pets.onRemove((pet: any) => {

@@ -4228,3 +4228,8 @@ body.touch #hud.compact #player-count,
 body.touch #hud.compact #diff-badge {
   display: none;
 }
+
+/* 23단계: 게임 중 "타이틀로 나가기" — 같은 페이지에서 곧장 타이틀 (게임 화면·창은 모두 숨김) */
+body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#collection-modal):not(script) {
+  display: none !important;
+}

@@ -64,6 +64,23 @@ export class ResourceView {
     }
   }
 
+  /**
+   * 23단계: 화면 밖이면 그리기 목록에서 뺌.
+   * Phaser 는 화면 밖 그림도 매 프레임 깊이 정렬·그리기 준비를 해서, 넓어진 생존 맵(자원 1000개+)에서 렉의 큰 원인이었다.
+   */
+  private onScreen = true;
+  setOnScreen(on: boolean) {
+    if (on === this.onScreen) return;
+    this.onScreen = on;
+    if (on) {
+      this.main.addToDisplayList();
+      this.remains.addToDisplayList();
+    } else {
+      this.main.removeFromDisplayList();
+      this.remains.removeFromDisplayList();
+    }
+  }
+
   setHighlight(on: boolean) {
     if (on) this.main.setTint(0xfff2b0);
     else this.main.clearTint();

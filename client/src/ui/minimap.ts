@@ -251,7 +251,7 @@ export class Minimap {
       g.stroke();
     }
     // 22단계: 악몽 꼬마용 마을
-    this.drawRivals(g, sx, sy, dpr, this.canvas.classList.contains("big"));
+    this.drawRivalsCached(g, W, H, sx, sy, dpr, this.canvas.classList.contains("big"));
 
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;
@@ -339,7 +339,7 @@ export class Minimap {
     });
     // 17단계: 몬스터 진지 (가 본 곳만) — 정복하면 꽃 + 안전 구역
     this.drawSites(g, sx, sy, dpr, big);
-    this.drawRivals(g, sx, sy, dpr, big);
+    this.drawRivalsCached(g, W, H, sx, sy, dpr, big);
     // 앞으로 열릴 장소 (최종 보스 자리 등)
     g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
     g.textAlign = "center";
@@ -379,7 +379,7 @@ export class Minimap {
       }
       g.textAlign = "center";
     }
-    this.drawRace(g, W, H, dpr, big);
+    this.drawRaceCached(g, W, H, dpr, big);
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;
     g.lineWidth = 1 * dpr;
@@ -472,6 +472,52 @@ export class Minimap {
       g.fill();
       g.stroke();
     });
+  }
+
+  /**
+   * 23단계: AI 마을 표시·경쟁 막대는 글자(그림 문자)가 많아 0.1초마다 다시 쓰면 무겁다 →
+   * 값이 바뀔 때만 따로 그려 두고 붙이기만 한다.
+   */
+  private rivalLayer = document.createElement("canvas");
+  private rivalLayerKey = "";
+  private raceLayer = document.createElement("canvas");
+  private raceLayerKey = "";
+  private rivalsKey() {
+    let k = "";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.rivals?.forEach((r: any, key: string) => {
+      k += `${key}:${r.x},${r.y},${r.mult10},${r.surrendered ? 1 : 0},${r.relation},${r.progress};`;
+    });
+    return k;
+  }
+  private drawCached(layer: HTMLCanvasElement, key: string, oldKey: string, g: CanvasRenderingContext2D, W: number, H: number, draw: (c: CanvasRenderingContext2D) => void) {
+    if (key !== oldKey) {
+      if (layer.width !== W || layer.height !== H) {
+        layer.width = W;
+        layer.height = H;
+      }
+      const c = layer.getContext("2d")!;
+      c.clearRect(0, 0, W, H);
+      draw(c);
+    }
+    g.drawImage(layer, 0, 0);
+  }
+  private drawRivalsCached(g: CanvasRenderingContext2D, W: number, H: number, sx: number, sy: number, dpr: number, big: boolean) {
+    if (!this.room.state.rivals || this.room.state.rivals.size === 0) return;
+    const key = `${W}x${H}:${big}:${this.rivalsKey()}`;
+    this.drawCached(this.rivalLayer, key, this.rivalLayerKey, g, W, H, (c) => this.drawRivals(c, sx, sy, dpr, big));
+    this.rivalLayerKey = key;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+  }
+  private drawRaceCached(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, big: boolean) {
+    if (!this.room.state.rivals || this.room.state.rivals.size === 0) return;
+    const rows = this.raceRows();
+    const key = `${W}x${H}:${big}:${rows.map((r) => `${r.name}${r.pct}${r.out}`).join(",")}`;
+    this.drawCached(this.raceLayer, key, this.raceLayerKey, g, W, H, (c) => this.drawRace(c, W, H, dpr, big));
+    this.raceLayerKey = key;
+    g.textBaseline = "middle";
+    g.textAlign = big ? "center" : "left";
   }
 
   /** 22단계: 끝판왕 경쟁 — 우리 마을 vs AI 마을 진행도 (작은 지도: 한 줄, 큰 지도: 목록) */
