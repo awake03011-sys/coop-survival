@@ -17,6 +17,8 @@ let bar: HTMLDivElement | undefined;
 let slots = getQuickSlots();
 let renderKey = "";
 let adventure = false;
+/** 21단계: 회복식 먹기 쿨타임 (서버가 "ate" 로 알려 줌) */
+let eatReadyAt = 0;
 
 export function setupQuickbar(r: Room, adv: boolean) {
   room = r;
@@ -27,6 +29,10 @@ export function setupQuickbar(r: Room, adv: boolean) {
     document.body.append(bar);
   }
   renderKey = "";
+  r.onMessage("ate", (e: { cooldownMs: number }) => {
+    eatReadyAt = performance.now() + (e?.cooldownMs ?? 0);
+    renderKey = "";
+  });
   render();
 }
 
@@ -61,6 +67,8 @@ export function useQuick(index: number) {
   if (!id) return showToast(`${index + 1}번 칸이 비어 있어요 (메뉴 → 🎒 가방에서 넣어요)`);
   if (id === "meal") {
     if ((room.state.meal ?? 0) <= 0) return showToast("회복식이 없어요 (메뉴 → 🍳 요리)");
+    const wait = eatReadyAt - performance.now();
+    if (wait > 0) return showToast(`천천히 먹어요 (${Math.ceil(wait / 1000)}초 뒤)`);
     room.send("eat");
     return;
   }
@@ -84,7 +92,8 @@ function count(id: string): number {
 function render() {
   if (!bar || !room) return;
   const counts = slots.map(count);
-  const key = slots.join(",") + "|" + counts.join(",");
+  const eatWait = Math.max(0, Math.ceil((eatReadyAt - performance.now()) / 1000));
+  const key = slots.join(",") + "|" + counts.join(",") + "|" + eatWait;
   if (key === renderKey) return;
   renderKey = key;
   bar.textContent = "";
@@ -102,6 +111,13 @@ function render() {
       b.append(ic);
     } else if (id && isItemId(id)) {
       b.append(itemIcon(id, 30));
+    }
+    if (id === "meal" && eatWait > 0) {
+      b.classList.add("cooling");
+      const cd = document.createElement("i");
+      cd.className = "quick-cd";
+      cd.textContent = String(eatWait);
+      b.append(cd);
     }
     if (id) {
       const n = document.createElement("b");

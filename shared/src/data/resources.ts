@@ -56,6 +56,8 @@ export const MEAL_RECIPE_GATHERER = { food: 3 } as const;
 export const MEAL_YIELD_GATHERER = 2;
 /** 회복식 하나로 회복하는 체력 */
 export const MEAL_HEAL = 40;
+/** 21단계: 회복식 먹기 쿨타임 (너무 빨리 연달아 먹지 못하게) */
+export const EAT_COOLDOWN_MS = 3000;
 
 // ───────────────────────── 맵의 자원 노드 ─────────────────────────
 

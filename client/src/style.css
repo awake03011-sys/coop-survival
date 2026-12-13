@@ -4017,3 +4017,21 @@ body.touch #build-info {
 #minimap.big {
   z-index: 14;
 }
+
+/* 21단계: 회복식 먹기 쿨타임 (빠른 칸) */
+.quick-slot.cooling {
+  filter: grayscale(0.7) brightness(0.8);
+}
+.quick-slot .quick-cd {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 18px;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  pointer-events: none;
+}

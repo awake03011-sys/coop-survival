@@ -522,11 +522,11 @@ export class GameScene extends Phaser.Scene {
       const sp = this.adv.signPos();
       if (Math.hypot(sp.x - me.x, sp.y - me.y) < 110) add("sign", "📝", "마을 이름 바꾸기", sp.x, sp.y - 20, () => this.adv?.openRename());
     }
-    // 내 건물 정보·업그레이드 (다른 게 없을 때)
+    // 건물 정보·업그레이드 (다른 게 없을 때) · 21단계: 누가 지었든 팀 공용
     this.buildings.forEach((b, id) => {
       if (!b.complete || Math.hypot(b.cx - me.x, b.cy - me.y) > TILE_SIZE * 1.4) return;
       const sb = s.buildings.get(id);
-      if (!sb || (sb.owner !== this.room.sessionId && s.players.has(sb.owner))) return;
+      if (!sb) return;
       if (b.kind === "bowl_food" || b.kind === "deco_mailbox" || b.kind === "shop") return;
       add("info:" + id, "🔍", `${BUILDINGS[b.kind].name} 정보·업그레이드`, b.cx, b.cy, () => this.inspectBuilding(b.tx, b.ty), 120);
     });
@@ -2252,18 +2252,17 @@ export class GameScene extends Phaser.Scene {
     this.room.send("summonFinal");
   }
 
-  /** 업그레이드할 수 있는 내 건물이면 그 건물 정보 */
+  /** 가리킨 건물 정보 (21단계: 팀 공용) */
   private upgradeTarget(tile: Tile | undefined) {
     if (!tile) return;
     const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
     if (!t) return;
     const b = this.room.state.buildings.get(t.id);
     if (!b) return;
-    if (b.owner !== this.room.sessionId && this.room.state.players.has(b.owner)) return;
     return { b, id: t.id, kind: t.kind as BuildingKind };
   }
 
-  /** 건설 모드에서 내 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
+  /** 건설 모드에서 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
   private updateUpgradePanel() {
     const panel = document.getElementById("upgrade-panel")!;
     const tile = this.buildMode && this.canAct && !this.moving ? this.getTargetTile() : undefined;
@@ -2338,10 +2337,10 @@ export class GameScene extends Phaser.Scene {
 
   private tryUpgrade() {
     if (!this.canAct || !this.prediction) return;
-    if (!this.buildMode) return showToast("내 건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
+    if (!this.buildMode) return showToast("건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
     const tile = this.upgradeTile ?? this.getTargetTile();
     const target = this.upgradeTarget(tile);
-    if (!tile || !target) return showToast("업그레이드할 내 건물을 가리키세요");
+    if (!tile || !target) return showToast("업그레이드할 건물을 가리키세요");
     if (!canUpgrade(target.kind)) return showToast("방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요");
     if ((target.b.level || 1) >= UPGRADE_MAX_LEVEL) return showToast("이미 최고 레벨이에요");
     if (target.b.progress < 100) return showToast("다 지은 뒤에 업그레이드할 수 있어요");

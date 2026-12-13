@@ -69,6 +69,7 @@ import {
   MAP_SIZE,
   MAX_PLAYERS,
   MEAL_HEAL,
+  EAT_COOLDOWN_MS,
   MEAL_RECIPE,
   MEAL_RECIPE_GATHERER,
   MEAL_YIELD_GATHERER,
@@ -1130,7 +1131,11 @@ export class GameRoom extends Room<GameState> {
           dir = { x: (near.x - player.x) / d, y: (near.y - player.y) / d };
         }
       }
-      const hits = dir ? this.rayHits(player.x, player.y, dir.x, dir.y, cls.bow.range * (1 + rt.perk.bowRange), 10) : [];
+      // 21단계: 보스는 사거리 증가 능력을 무시 (기본 사거리 안에서만 맞음) → 보스 공격 범위 밖에서 일방적으로 때리기 막기
+      const baseRange = cls.bow.range;
+      const hits = (dir ? this.rayHits(player.x, player.y, dir.x, dir.y, baseRange * (1 + rt.perk.bowRange), 10) : []).filter(
+        (h) => h.dist <= baseRange || !this.monsters.info(h.id)?.boss,
+      );
       if (hits.length > 0) {
         const n = 1 + Math.round(rt.perk.pierce);
         const damage = cls.bow.damage + rt.levels.damage + this.bonusDamage(rt);
@@ -1561,11 +1566,18 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 누구나: 회복식 먹기 */
+  private lastEatAt = new Map<string, number>();
   private handleEat(client: Client) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
     if (this.state.meal <= 0) return client.send("buildError", { reason: "회복식이 없어요" });
     if (player.hp >= player.maxHp) return client.send("buildError", { reason: "체력이 가득 찼어요" });
+    // 21단계: 먹기 쿨타임 3초
+    const now = Date.now();
+    const wait = (this.lastEatAt.get(client.sessionId) ?? 0) + EAT_COOLDOWN_MS - now;
+    if (wait > 0) return client.send("buildError", { reason: `천천히 먹어요 (${Math.ceil(wait / 1000)}초 뒤)` });
+    this.lastEatAt.set(client.sessionId, now);
+    client.send("ate", { cooldownMs: EAT_COOLDOWN_MS });
     this.state.meal--;
     const healed = Math.min(MEAL_HEAL, player.maxHp - player.hp);
     player.hp += healed;
@@ -1828,7 +1840,6 @@ export class GameRoom extends Room<GameState> {
     const b = occ && this.state.buildings.get(occ.id);
     if (!occ || !b) return "꾸미기 건물을 가리키세요";
     if (BUILDINGS[b.kind as BuildingKind]?.category !== "decor") return "꾸미기 건물만 옮기거나 돌릴 수 있어요";
-    if (b.owner !== client.sessionId && this.state.players.has(b.owner)) return "내가 지은 꾸미기만 옮기거나 돌릴 수 있어요";
     if (b.progress < 100) return "다 지은 뒤에 옮길 수 있어요";
     return { id: occ.id, b };
   }
@@ -2469,7 +2480,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] ${on ? "paused" : "resumed"} by ${auto ? "timer" : by}`);
   }
 
-  /** 건설 모드에서 내 방어 건물 업그레이드 (최대 5레벨) */
+  /** 건설 모드에서 방어 건물 업그레이드 (최대 5레벨) · 21단계: 누가 지었든 팀 공용 */
   private handleUpgrade(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
@@ -2478,7 +2489,6 @@ export class GameRoom extends Room<GameState> {
     const entry = this.occupancy.get(`${tx},${ty}`);
     const b = entry && this.state.buildings.get(entry.id);
     if (!entry || !b) return client.send("buildError", { reason: "업그레이드할 건물이 없어요" });
-    if (b.owner !== client.sessionId && this.state.players.has(b.owner)) return client.send("buildError", { reason: "다른 사람이 지은 건물이에요" });
     if (!canUpgrade(b.kind)) return client.send("buildError", { reason: "방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요" });
     if (b.progress < 100) return client.send("buildError", { reason: "다 지은 뒤에 업그레이드할 수 있어요" });
     if (b.level >= UPGRADE_MAX_LEVEL) return client.send("buildError", { reason: "이미 최고 레벨이에요" });
@@ -2513,7 +2523,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] final boss summoned by ${p.name}`);
   }
 
-  /** 철거: 내 건물(또는 지은 사람이 나간 건물)만, 재료 50% 환불 */
+  /** 철거: 누구 건물이든 (팀 공용), 재료 50% 환불 */
   private handleDemolish(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
@@ -2527,20 +2537,13 @@ export class GameRoom extends Room<GameState> {
     const cy = (ty + 0.5) * TILE_SIZE;
     if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
 
-    // 13-A: 다른 사람이 지은 건물도 철거 가능 → 철거한 사람·주인 모두에게 알림
-    const owner = b.owner !== client.sessionId ? this.state.players.get(b.owner) : undefined;
-    const bname = BUILDINGS[b.kind as BuildingKind].name;
+    // 21단계: 건물은 팀 공용 (누가 지었는지 구별·알림 없음)
     this.gain(refundFor(b.kind as BuildingKind));
     // 철거하면 그 건물로 받은 경험치를 회수 (이미 레벨업에 썼으면 다음 경험치에서 갚음) + 같은 자리 재건설은 한동안 경험치 없음
     const award = this.buildXpAwards.get(entry.id);
     if (award) this.takeBackXp(award.owner, award.xp);
     this.recentDemolish.set(`${b.tx},${b.ty}`, this.gameTime);
     this.removeBuilding(entry.id);
-    if (owner) {
-      client.send("notice", { text: `${owner.name}님의 건물을 철거했어요 (${bname})` });
-      const ownerClient = this.clients.find((c) => c.sessionId === b.owner);
-      ownerClient?.send("notice", { text: `${player.name}님이 내 ${bname}을(를) 철거했어요` });
-    }
   }
 
   // ───────────────────────── 18단계: 코인 · 상점 · 가방 ─────────────────────────
