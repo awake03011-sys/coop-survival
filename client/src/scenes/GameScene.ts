@@ -46,6 +46,7 @@ import {
   isHatId,
   isPetKind,
   PET,
+  MAILBOX,
   PETS,
   TAME_INTO,
   isEmoteId,
@@ -112,8 +113,10 @@ import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { AdventureView } from "../adventure/AdventureView";
 import { ShopView } from "../adventure/ShopView";
 import { closeShop, isShopOpen, openShop } from "../ui/shopPanel";
-import { closeBag, isBagOpen, listenBag, openBag, useBagSlot, useItemNow } from "../ui/bagPanel";
+import { closeBag, isBagOpen, listenBag, openBag, useItemNow } from "../ui/bagPanel";
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
+import { closeMenu, isMenuOpen, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
+import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
@@ -141,6 +144,8 @@ type KeyName =
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
+/** 20단계: 상호작용 대상 */
+type Interact = { key: string; icon: string; label: string; x: number; y: number; run: () => void; d: number };
 
 /** 밤이 오기 몇 ms 전에 경고할지 */
 const NIGHT_WARNING_MS = 10_000;
@@ -358,6 +363,10 @@ export class GameScene extends Phaser.Scene {
     this.updateControls();
     this.updateNestWarning();
     this.updateUpgradePanel();
+    this.updateInteract(time);
+    updateQuickbar();
+    updateMainMenu();
+    setQuickbarVisible(!this.buildMode && !!this.localPlayer);
     const me = this.localView?.container;
     this.adv?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined, this.buildMode);
     this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
@@ -406,6 +415,130 @@ export class GameScene extends Phaser.Scene {
       if (k.startsWith(FREE_PREFIX)) out[k.slice(FREE_PREFIX.length)] = v;
     });
     return out;
+  }
+
+  // ───────────────────────── 20단계: 상호작용 하나로 (E · ✋ 버튼) ─────────────────────────
+
+  private interact?: Interact;
+  private interactAt = 0;
+  private interactLabel?: Phaser.GameObjects.Text;
+  private interactKey = "";
+
+  /** 근처에서 할 수 있는 것 중 가장 가까운 것 (건물 정보·펫은 다른 게 없을 때만) */
+  private findInteract(): Interact | undefined {
+    if (!this.prediction || !this.canAct || this.buildMode || !this.localPlayer) return;
+    const me = this.prediction.position;
+    const s = this.room.state;
+    let best: Interact | undefined;
+    const add = (key: string, icon: string, label: string, x: number, y: number, run: () => void, penalty = 0) => {
+      const d = Math.hypot(x - me.x, y - me.y) + penalty;
+      if (!best || d < best.d) best = { key, icon, label, x, y, run, d };
+    };
+    // 상점
+    if (this.shop?.shopNear(me)) {
+      this.buildings.forEach((b) => {
+        if (b.kind === "shop" && b.complete && Math.hypot(b.cx - me.x, b.cy - me.y) < 260) add("shop", "🏪", "상점 열기", b.cx, b.cy, () => this.tryOpenShop());
+      });
+    }
+    // 순간이동 돌 (모험) · 제단 (생존)
+    const ws = this.warpStone();
+    if (ws) add("warp", "⭐", "순간이동", ws.x, ws.y, () => this.openWarp());
+    if (!this.adv && s.finalState === 0 && Math.hypot(me.x - ALTAR.x, me.y - ALTAR.y) <= ALTAR.useRange) {
+      const c = s.cores ?? 0;
+      add("altar", "💠", c >= FINAL.coresNeeded ? "끝판왕 소환" : `수호자의 핵 ${c}/${FINAL.coresNeeded}`, ALTAR.x, ALTAR.y, () => this.trySummonFinal());
+    }
+    // 대장간
+    const forge = this.nearBuilding(FORGE_RANGE, (k) => !!BUILDINGS[k].forge);
+    if (forge) {
+      const lv = s.weaponLevel ?? 0;
+      const next = WEAPON_UPGRADES[lv];
+      add("forge", "⚒️", next ? `무기 강화 ${lv + 1}강 (${formatStock(next.cost)})` : "무기 최고 단계", forge.cx, forge.cy, () => this.tryForge());
+    }
+    // 펫 집
+    if (this.adv && this.nearPetHouse()) {
+      this.buildings.forEach((b) => {
+        if (b.kind === "pet_house" && b.complete) add("house", "🏠", "펫 집 (데리고 다닐 펫 바꾸기)", b.cx, b.cy, () => this.togglePetPanel());
+      });
+    }
+    // 길들이기
+    const tame = this.tameTarget();
+    const tm = tame ? s.monsters.get(tame) : undefined;
+    if (tame && tm) {
+      const cookie = (s.meal ?? 0) < PET.mealCost;
+      add("tame", "🐾", cookie ? "🍪 쿠키 주고 길들이기" : "🍲 회복식 주고 길들이기", tm.x, tm.y, () => this.room.send("tame", { id: tame }), -20);
+    }
+    // 다친 동료에게 회복식 건네주기
+    if ((s.meal ?? 0) > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      s.players.forEach((p: any, id: string) => {
+        if (id === this.room.sessionId || p.dead || p.hp >= p.maxHp) return;
+        if (Math.hypot(p.x - me.x, p.y - me.y) <= GIVE_RANGE) add("give", "🤝", `${p.name}에게 회복식 건네주기`, p.x, p.y, () => this.room.send("giveMeal", { to: id }));
+      });
+    }
+    // 우체통 · 밥그릇 · 표지판
+    this.buildings.forEach((b) => {
+      if (!b.complete) return;
+      const d = Math.hypot(b.cx - me.x, b.cy - me.y);
+      if (b.kind === "deco_mailbox" && b.hasLetter && d < MAILBOX.range * 2.5) add("mail", "💌", "편지 받기", b.cx, b.cy, () => this.room.send("takeMail"));
+      if (b.kind === "bowl_food" && d < PET_YARD.useRange) add("bowl", "🥣", "밥그릇에 쿠키 넣기", b.cx, b.cy, () => this.tryFillBowl({ tx: b.tx, ty: b.ty }));
+    });
+    if (this.adv) {
+      const sp = this.adv.signPos();
+      if (Math.hypot(sp.x - me.x, sp.y - me.y) < 110) add("sign", "🪧", "마을 이름 바꾸기", sp.x, sp.y - 20, () => this.adv?.openRename());
+    }
+    // 내 건물 정보·업그레이드 (다른 게 없을 때)
+    this.buildings.forEach((b, id) => {
+      if (!b.complete || Math.hypot(b.cx - me.x, b.cy - me.y) > TILE_SIZE * 1.4) return;
+      const sb = s.buildings.get(id);
+      if (!sb || (sb.owner !== this.room.sessionId && s.players.has(sb.owner))) return;
+      if (b.kind === "bowl_food" || b.kind === "deco_mailbox" || b.kind === "shop") return;
+      add("info:" + id, "🔍", `${BUILDINGS[b.kind].name} 정보·업그레이드`, b.cx, b.cy, () => this.inspectBuilding(b.tx, b.ty), 120);
+    });
+    // 내 펫 돌보기 (제일 나중)
+    const pet = s.pets?.get(this.room.sessionId);
+    if (pet && !pet.resting && Math.hypot(pet.x - me.x, pet.y - me.y) < 120) add("pet", "🐾", "펫 돌보기 (이름·쓰다듬기)", pet.x, pet.y, () => this.togglePetPanel(), 300);
+    return best;
+  }
+
+  /** 상호작용 안내 (대상 위 "E 상점 열기") + 폰 ✋ 버튼 아이콘 */
+  private updateInteract(time: number) {
+    if (time >= this.interactAt) {
+      this.interactAt = time + 120;
+      this.interact = this.findInteract();
+    }
+    const it = this.interact;
+    if (!this.interactLabel) {
+      this.interactLabel = this.add
+        .text(0, 0, "", { fontSize: "13px", fontStyle: "bold", color: "#ffffff", backgroundColor: "rgba(40,24,60,0.82)", padding: { x: 7, y: 4 } })
+        .setOrigin(0.5, 1)
+        .setDepth(20000);
+    }
+    const touch = document.body.classList.contains("touch");
+    const key = it ? `${it.key}|${it.label}` : "";
+    if (key !== this.interactKey) {
+      this.interactKey = key;
+      if (it) this.interactLabel.setText(touch ? `${it.icon} ${it.label}` : `E  ${it.icon} ${it.label}`);
+      this.controls.setInteract(it ? it.icon : null, it?.label ?? "");
+    }
+    this.interactLabel.setVisible(!!it);
+    if (it) this.interactLabel.setPosition(it.x, it.y - 40);
+  }
+
+  /** E · ✋: 지금 안내된 것 하기 */
+  private doInteract() {
+    if (!this.canAct) return;
+    if (isMenuOpen()) closeMenu();
+    const it = this.findInteract();
+    if (!it) return showToast("가까이에 할 수 있는 게 없어요");
+    sfx.click();
+    it.run();
+  }
+
+  /** 내 건물 정보: 건설 모드로 들어가 그 건물을 가리킴 (업그레이드·돌리기·옮기기·철거 창) */
+  private inspectBuilding(tx: number, ty: number) {
+    this.setBuildMode(true);
+    this.mouseActive = false;
+    this.touchTarget = { tx, ty };
   }
 
   /** 18단계: 상점 창 (상점 근처에서 V / 🏪) */
@@ -529,7 +662,7 @@ export class GameScene extends Phaser.Scene {
     const cost = formatStock(next.cost);
     this.controls.setForge(
       `${level + 1}강 ${cost}`,
-      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (F)`,
+      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (E)`,
       canPay(this.stock(), next.cost),
     );
   }
@@ -663,39 +796,50 @@ export class GameScene extends Phaser.Scene {
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
       });
-      // 숫자키: 지금 카테고리 안에서 선택, Tab: 다음 카테고리
+      // 20단계: 기본 키는 WASD · Space · Q · B · E · Tab · 1~4 · Esc · Enter 만.
+      //         설정의 "고급 단축키"를 켜면 예전 키(C R F U G H T Y V I Z P, 5~9)도 씀
       const k = this.keys;
+      const advKeys = () => getSettings().advancedKeys;
       [k.one, k.two, k.three, k.four, k.five, k.six, k.seven, k.eight, k.nine].forEach((key, i) =>
         key.on("down", () => {
           // 능력 선택 창이 떠 있으면 1~3 은 능력 고르기
           if (isPerkPickerOpen()) return pickPerkByIndex(i);
-          // 18단계: 가방이 열려 있으면 숫자키 = 그 칸 물건 쓰기
-          if (isBagOpen()) return useBagSlot(this.room, i);
-          const kind = this.controls.kindsInCategory[i];
-          if (kind) this.selectKind(kind);
+          // 건설 중: 지금 분류 안에서 건물 고르기
+          if (this.buildMode) {
+            const kind = this.controls.kindsInCategory[i];
+            if (kind) this.selectKind(kind);
+            return;
+          }
+          // 빠른 사용 칸 1~4
+          if (i < 4) return useQuick(i);
+          if (advKeys()) {
+            const kind = this.controls.kindsInCategory[i];
+            if (kind) this.selectKind(kind);
+          }
         }),
       );
+      // Tab: 큰 메뉴 (건설 중에는 건물 분류 바꾸기)
       k.tab.on("down", () => {
-        if (!this.buildMode) this.setBuildMode(true);
-        this.controls.nextCategory();
+        if (this.buildMode) return this.controls.nextCategory();
+        toggleMenu();
       });
       k.q.on("down", () => this.trySkill());
-      k.e.on("down", () => this.room.send("eat"));
-      k.c.on("down", (ev: KeyboardEvent) => this.room.send("cook", { crop: !!ev?.shiftKey }));
-      k.r.on("down", () => this.toggleNightReady());
-      k.f.on("down", () => this.tryForge());
-      k.u.on("down", () => this.tryUpgrade());
-      k.g.on("down", () => (this.adv ? this.openWarp() : this.trySummonFinal()));
-      k.h.on("down", () => this.tryGiveMeal());
-      // 15단계: T 이모티콘 고르기 / Y 펫 길들이기
-      k.t.on("down", () => toggleEmotePicker());
-      k.y.on("down", () => this.tryTame());
-      // 18단계 모험 모드: V 상점 / I 가방 / Z 하트 물약 바로 마시기
-      k.v.on("down", () => this.tryOpenShop());
-      k.i.on("down", () => this.toggleBag());
-      k.z.on("down", () => this.adv && useItemNow(this.room, "potion_heal"));
-      // 19단계: P 펫 창
-      k.p.on("down", () => this.togglePetPanel());
+      // E: 상호작용 하나로 (상점·순간이동·대장간·펫·길들이기·건네주기·우체통·표지판·밥그릇·건물 정보)
+      k.e.on("down", () => this.doInteract());
+      // ── 고급 단축키 (설정에서 켜면) ──
+      const adv = (fn: () => void) => () => advKeys() && fn();
+      k.c.on("down", (ev: KeyboardEvent) => advKeys() && this.room.send("cook", { crop: !!ev?.shiftKey }));
+      k.r.on("down", adv(() => this.toggleNightReady()));
+      k.f.on("down", adv(() => this.tryForge()));
+      k.u.on("down", adv(() => this.tryUpgrade()));
+      k.g.on("down", adv(() => (this.adv ? this.openWarp() : this.trySummonFinal())));
+      k.h.on("down", adv(() => this.tryGiveMeal()));
+      k.t.on("down", adv(() => toggleEmotePicker()));
+      k.y.on("down", adv(() => this.tryTame()));
+      k.v.on("down", adv(() => this.tryOpenShop()));
+      k.i.on("down", adv(() => this.toggleBag()));
+      k.z.on("down", adv(() => this.adv && useItemNow(this.room, "potion_heal")));
+      k.p.on("down", adv(() => this.togglePetPanel()));
     }
     // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
     window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
@@ -755,7 +899,16 @@ export class GameScene extends Phaser.Scene {
       onWarp: () => this.openWarp(),
       onShop: () => this.tryOpenShop(),
       onBag: () => this.toggleBag(),
+      onInteract: () => this.doInteract(),
+      onMenu: () => toggleMenu(),
     });
+    // 20단계: 큰 메뉴 · 빠른 사용 칸
+    setupMainMenu(this.room, !!this.adv, {
+      nearPetHouse: () => this.nearPetHouse(),
+      setMapBig: (on) => this.minimap.setBig(on),
+      isMapBig: () => this.minimap.isBig,
+    });
+    setupQuickbar(this.room, !!this.adv);
     if (this.adv) this.controls.setAdventure(true);
     document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
@@ -1463,7 +1616,7 @@ export class GameScene extends Phaser.Scene {
         `${nest?.icon ?? "💠"} ${name} 처치!`,
         `💠 수호자의 핵 ${e.cores}/${FINAL.coresNeeded} · 보상 ${formatStock(e.reward, "+")} · 모두 처치 +${e.bonusKills}${e.perks ? ` · 능력 선택 +${e.perks}` : ""}`,
       );
-      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast("💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 끝판왕을 소환하세요 (G)", 4000));
+      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast("💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 E 로 끝판왕을 소환하세요", 4000));
     });
     this.room.onMessage("bossPhase", (e: BossPhaseEvent) => {
       sfx.bossRoar();
@@ -2137,7 +2290,7 @@ export class GameScene extends Phaser.Scene {
 
   private tryUpgrade() {
     if (!this.canAct || !this.prediction) return;
-    if (!this.buildMode) return showToast("건설 모드(B)에서 내 건물을 가리키고 U 를 누르세요");
+    if (!this.buildMode) return showToast("내 건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
     const tile = this.upgradeTile ?? this.getTargetTile();
     const target = this.upgradeTarget(tile);
     if (!tile || !target) return showToast("업그레이드할 내 건물을 가리키세요");
@@ -2158,6 +2311,9 @@ export class GameScene extends Phaser.Scene {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
     // 17단계: 순간이동 목적지 고르기 취소
     if (this.minimap?.isPicking) return this.minimap.cancelPick();
+    // 20단계: 큰 메뉴가 열려 있으면 통째로 닫기
+    if (isMenuOpen()) return closeMenu();
+    if (this.minimap?.isBig) return this.minimap.setBig(false);
     // 18단계: 상점 · 가방 창
     if (isShopOpen()) return closeShop();
     if (isBagOpen()) return closeBag();
@@ -2218,7 +2374,7 @@ export class GameScene extends Phaser.Scene {
     if (!id) {
       if (this.room.state.pets.has(this.room.sessionId) && !this.adv) return showToast("펫은 한 사람당 한 마리만 키울 수 있어요");
       const ck = this.room.state.players.get(this.room.sessionId)?.bag?.get("pet_cookie") ?? 0;
-      if ((this.room.state.meal ?? 0) < PET.mealCost && ck < 1) return showToast("회복식(C키로 요리) 또는 🍪 펫 쿠키가 있어야 길들일 수 있어요");
+      if ((this.room.state.meal ?? 0) < PET.mealCost && ck < 1) return showToast("회복식(메뉴 → 🍳 요리) 또는 🍪 펫 쿠키가 있어야 길들일 수 있어요");
       return showToast("가까이에 길들일 수 있는 밤 손님이 없어요 (보스·정예는 안 돼요)");
     }
     this.room.send("tame", { id });

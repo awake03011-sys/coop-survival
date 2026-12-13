@@ -103,7 +103,7 @@ function build() {
   }
   room?.onMessage("shopDone", (e: ShopDoneEvent) => {
     sfx.cash();
-    const what = e.kind === "buyMeal" ? `🍲 회복식 ×${e.n} 샀어요 (−${e.coins} 코인) · 팀 창고에 들어갔어요` : e.kind === "buy" ? `${ITEMS[e.item as ItemId]?.name ?? e.item} ×${e.n} 샀어요 (−${e.coins} 코인) · 🎒 가방(I)에 들어갔어요` : `${RESOURCE_TYPES[e.res as ResourceType]?.label ?? e.res} ${e.n}개 팔았어요 (+${e.coins} 코인)`;
+    const what = e.kind === "buyMeal" ? `🍲 회복식 ×${e.n} 샀어요 (−${e.coins} 코인) · 팀 창고에 들어갔어요` : e.kind === "buy" ? `${ITEMS[e.item as ItemId]?.name ?? e.item} ×${e.n} 샀어요 (−${e.coins} 코인) · 🎒 가방(메뉴 Tab)에 들어갔어요` : `${RESOURCE_TYPES[e.res as ResourceType]?.label ?? e.res} ${e.n}개 팔았어요 (+${e.coins} 코인)`;
     note(what);
   });
 }

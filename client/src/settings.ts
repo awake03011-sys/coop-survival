@@ -8,13 +8,15 @@ export interface Settings {
   musicVolume: number;
   /** 화면 흔들림 */
   shake: boolean;
+  /** 20단계: 고급 단축키 (예전 C·R·F·G·H·T·Y·V·I·Z·P·U 키). 기본은 꺼짐 */
+  advancedKeys: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -27,6 +29,7 @@ function load(): Settings {
       sfxVolume: clamp01(raw.sfxVolume, DEFAULTS.sfxVolume),
       musicVolume: clamp01(raw.musicVolume, DEFAULTS.musicVolume),
       shake: typeof raw.shake === "boolean" ? raw.shake : DEFAULTS.shake,
+      advancedKeys: typeof raw.advancedKeys === "boolean" ? raw.advancedKeys : DEFAULTS.advancedKeys,
     };
   } catch {
     return { ...DEFAULTS };
@@ -118,4 +121,28 @@ function randomId() {
   const bytes = new Uint8Array(20);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+// ── 20단계: 빠른 사용 칸 (1~4) ──
+
+const QUICK_KEY = "coop-survival.quick";
+/** 칸에 넣을 수 있는 것: "meal"(회복식 먹기) 또는 가방 물건 id, 빈 칸은 "" */
+export const QUICK_DEFAULT = ["meal", "potion_heal", "", ""];
+
+export function getQuickSlots(): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(QUICK_KEY) ?? "null");
+    if (Array.isArray(raw) && raw.length === 4 && raw.every((v) => typeof v === "string" && v.length <= 40)) return raw;
+  } catch {
+    // 기본값
+  }
+  return [...QUICK_DEFAULT];
+}
+
+export function setQuickSlots(slots: string[]) {
+  try {
+    window.localStorage.setItem(QUICK_KEY, JSON.stringify(slots.slice(0, 4)));
+  } catch {
+    // 무시
+  }
 }

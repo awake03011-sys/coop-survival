@@ -85,7 +85,11 @@ export class Minimap {
     this.setBig(false);
   }
 
-  private setBig(on: boolean) {
+  get isBig() {
+    return this.canvas.classList.contains("big");
+  }
+
+  setBig(on: boolean) {
     if (this.canvas.classList.contains("big") === on) return;
     this.canvas.classList.toggle("big", on);
     this.size = 0;

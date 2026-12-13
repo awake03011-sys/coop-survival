@@ -218,7 +218,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     cost: { wood: 25, stone: 10 }, maxHp: 250, buildTime: 4, storage: 100,
   },
   blacksmith: {
-    name: "대장간", icon: "⚒️", category: "production", description: "근처에서 팀 무기 강화 (F), 4단계 열림",
+    name: "대장간", icon: "⚒️", category: "production", description: "근처에서 팀 무기 강화 (E), 4단계 열림",
     cost: { stone: 20, iron: 8, copper: 4 }, maxHp: 350, buildTime: 5, requires: ["furnace"], light: 90,
     forge: true,
   },
@@ -241,7 +241,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   },
 
   shop: {
-    name: "상점", icon: "🏪", category: "production", description: "알파카 상인이 와요 · 코인으로 사고팔기 (V)",
+    name: "상점", icon: "🏪", category: "production", description: "알파카 상인이 와요 · 코인으로 사고팔기 (가까이서 E)",
     cost: { wood: 30, stone: 20 }, maxHp: 600, buildTime: 4, size: 2, adventureOnly: true, unique: true, light: 140,
   },
 
@@ -448,7 +448,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   furnace: "광석을 넣으면 자동으로 철·구리·금·수정으로 녹여요. 창고에 광석이 있으면 알아서 제련해요. 3단계 건물이 열려요.",
   farm: "낮 동안 5초마다 식량을 1씩 만들어요. 우물 옆에 지으면 더 빨라져요.",
   storage: "가지고 다닐 수 있는 자원 보관량이 +100 늘어요. 많이 지을수록 더 많이 모아요.",
-  blacksmith: "대장간 근처에서 F 키(모바일은 강화 버튼)를 누르면 팀 모두의 무기를 강화해요. 근접·활·스킬 피해가 함께 올라요. 4단계 건물이 열려요.",
+  blacksmith: "대장간 근처에서 E (폰은 ✋ 상호작용 버튼)를 누르면 팀 모두의 무기를 강화해요. 근접·활·스킬 피해가 함께 올라요. 4단계 건물이 열려요.",
   auto_harvester: "주변의 나무·돌·광석을 3초마다 1씩 자동으로 캐서 창고로 보내요. 공격은 하지 않아요.",
   well: "주변 농장의 생산 속도가 1.6배가 되고 밤에도 식량을 만들어요.",
   teleport_pad: "지은 순서대로 2개씩 짝이 돼요(1↔2, 3↔4…). 올라서면 짝 패드로 순간이동해요.",
@@ -464,7 +464,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   deco_flower_arch: "알록달록 꽃 아치예요. 지나갈 수 있어요. 예쁨 +4.",
   deco_duck_pond: "아기 오리가 헤엄치는 연못이에요. 예쁨 +5.",
   deco_rainbow: "반짝이는 무지개 구름이에요. 예쁨 +6.",
-  pet_house: "모험 모드 전용 2x2 건물이에요. 지으면 펫을 여러 마리(최대 6) 길들일 수 있고, 데리고 다니지 않는 펫은 집 근처에서 놀아요. 집 가까이에서 펫 창(P)을 열어 데리고 다닐 펫을 바꿔요.",
+  pet_house: "모험 모드 전용 2x2 건물이에요. 지으면 펫을 여러 마리(최대 6) 길들일 수 있고, 데리고 다니지 않는 펫은 집 근처에서 놀아요. 집 가까이에서 E 를 눌러 데리고 다닐 펫을 바꿔요.",
   fence_h: "펫 마당을 두르는 울타리예요. 사람·몬스터 모두 막아요. 건설 모드에서 가리키고 돌리면 세로가 돼요.",
   fence_v: "펫 마당을 두르는 세로 울타리예요. 돌리면 가로가 돼요.",
   fence_gate: "울타리 문이에요. 사람만 지나갈 수 있어요.",
@@ -478,7 +478,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   repair_workshop: "범위 안에서 가장 많이 부서진 건물을 2초마다 30씩 자동으로 고쳐요. 재료는 안 들어요.",
   war_banner: "범위 안 플레이어의 공격력이 +25% 올라요. 전투가 벌어지는 곳 가까이에 세우세요.",
   lamp_tower: "모닥불보다 훨씬 넓게 밝혀요. 밤에 먼 곳까지 환해져요.",
-  shop: "모험 모드 전용, 마을 건설 구역에 하나만 지을 수 있는 2x2 건물이에요. 알파카 상인이 와서 별사탕 코인으로 씨앗·물약·펫 간식 등을 팔고, 남는 자원·농작물을 사 줘요. 근처에서 V 키(폰은 🏪 버튼).",
+  shop: "모험 모드 전용, 마을 건설 구역에 하나만 지을 수 있는 2x2 건물이에요. 알파카 상인이 와서 별사탕 코인으로 씨앗·물약·펫 간식 등을 팔고, 남는 자원·농작물을 사 줘요. 근처에서 E (폰은 ✋ 상호작용 버튼).",
 };
 
 /** 기술 단계: 아직 안 지은 선행 건물 (다 있으면 빈 배열) */

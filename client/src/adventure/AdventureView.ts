@@ -181,6 +181,12 @@ export class AdventureView {
     badge.textContent = `🏡 ${n}`;
   }
 
+  /** 20단계: 마을 표지판 위치 (상호작용 E) */
+  signPos(): { x: number; y: number } {
+    const st = signTile(this.geo);
+    return { x: (st.tx + 0.5) * TILE_SIZE, y: (st.ty + 0.5) * TILE_SIZE };
+  }
+
   /** 마을 이름 바꾸기 창 */
   private setupRenameModal() {
     const modal = $id("village-modal");
@@ -229,7 +235,8 @@ export class AdventureView {
     this.updateFog(cam.worldView);
     this.zone.setVisible(buildMode);
     if (me) {
-      this.signHint.setVisible(Math.hypot(me.x - this.geo.villageX, me.y - this.geo.villageY) < 220);
+      // 20단계: 가까이 가면 상호작용 안내(E)가 대신 보여서 예전 안내 글자는 숨김
+      this.signHint.setVisible(false);
       if (time >= this.regionCheckAt) {
         this.regionCheckAt = time + 500;
         this.updateRegion(me);

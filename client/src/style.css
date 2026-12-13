@@ -3318,3 +3318,455 @@ body.adventure.touch #minimap.big {
   display: inline-block;
   animation: coin-bump 0.45s ease-out;
 }
+
+/* ───────── 20단계: 조작 단순화 (버튼 5개 · 상호작용 · 큰 메뉴 · 빠른 칸) ───────── */
+
+#legacy-btns,
+#legacy-btns[hidden] {
+  display: none !important;
+}
+
+#btn-menu,
+#btn-build {
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+}
+
+#btn-interact {
+  width: 64px;
+  height: 64px;
+  font-size: 28px;
+  border-color: #ffd98a !important;
+  background: rgba(120, 70, 20, 0.55) !important;
+}
+
+#btn-interact.idle {
+  opacity: 0.5;
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  background: rgba(0, 0, 0, 0.35) !important;
+}
+
+#btn-interact:not(.idle) {
+  animation: interact-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes interact-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 217, 138, 0.35);
+  }
+}
+
+#btn-menu small,
+#btn-build small,
+#btn-interact small {
+  position: absolute;
+  bottom: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+}
+
+#controls .ctl-col {
+  gap: 22px;
+}
+
+body.touch #controls .key {
+  display: none;
+}
+
+/* 큰 메뉴 탭 줄 (위 가운데) */
+#menu-tabs {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(40, 24, 60, 0.95);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  z-index: 70;
+}
+
+#menu-tabs[hidden] {
+  display: none;
+}
+
+#menu-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 54px;
+  padding: 4px 6px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+#menu-tabs button span {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+#menu-tabs button small {
+  font-size: 11px;
+}
+
+#menu-tabs button.on {
+  border-color: #ffd98a;
+  background: rgba(255, 217, 138, 0.25);
+}
+
+#menu-tabs .menu-close {
+  min-width: 36px;
+  font-size: 16px;
+  justify-content: center;
+}
+
+body.touch #menu-tabs button {
+  min-width: 44px;
+  padding: 3px 4px;
+}
+
+/* 🍳 요리 탭 */
+#cook-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: min(360px, 92vw);
+  padding: 8px 12px 12px;
+  border-radius: 14px;
+  background: rgba(40, 28, 20, 0.94);
+  border: 2px solid #c98a5a;
+  color: #fff3dd;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+#cook-panel[hidden] {
+  display: none;
+}
+
+.cook-have {
+  margin: 6px 0;
+  font-size: 14px;
+}
+
+.cook-btns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.cook-btns button {
+  padding: 10px 4px;
+  border: 2px solid #8a5f3c;
+  border-radius: 10px;
+  background: #5a3e28;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cook-btns button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cook-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* 가방: 빠른 칸에 넣기 */
+.bag-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bag-quick {
+  display: flex;
+  gap: 2px;
+}
+
+.bag-quick button {
+  flex: 1;
+  padding: 0;
+  border: 1px solid #8a5f3c;
+  border-radius: 5px;
+  background: #3a2818;
+  color: #e8cfb0;
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.bag-quick button.on {
+  background: #ffd98a;
+  color: #3a2400;
+}
+
+/* 빠른 사용 칸 (아래 가운데) */
+#quickbar {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  z-index: 11;
+}
+
+#quickbar[hidden] {
+  display: none;
+}
+
+.quick-slot {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.quick-slot.empty {
+  opacity: 0.4;
+  border-style: dashed;
+}
+
+.quick-slot.none {
+  opacity: 0.55;
+}
+
+.quick-slot .quick-emoji {
+  font-size: 24px;
+}
+
+.quick-slot b {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #ffd34d;
+  color: #3a2a00;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.quick-slot .key {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+body.touch #quickbar {
+  bottom: 8px;
+  gap: 4px;
+}
+
+body.touch .quick-slot {
+  width: 36px;
+  height: 36px;
+}
+
+body.touch .quick-slot .quick-emoji {
+  font-size: 18px;
+}
+
+body.touch .quick-slot .key {
+  display: none;
+}
+
+/* ───────── 20단계: 조작법 그림 ───────── */
+#controls-guide {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 8, 30, 0.65);
+  z-index: 95;
+}
+#controls-guide[hidden] {
+  display: none;
+}
+.guide-card {
+  width: min(760px, 96vw);
+  max-height: 94vh;
+  overflow-y: auto;
+}
+.guide-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+.guide-pics figure {
+  flex: 1 1 300px;
+  margin: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.guide-pics figcaption {
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.kb {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kb-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.kb kbd {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 2px solid #c9c0e0;
+  border-bottom-width: 5px;
+  background: #f6f2ff;
+  color: #2a2040;
+  font: 700 15px/1.1 inherit;
+}
+.kb kbd small {
+  font-size: 9px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.kb .k-wide {
+  min-width: 70px;
+}
+.kb .k-space {
+  min-width: 150px;
+}
+.kb .k-hi {
+  background: #d9f1ff;
+  border-color: #7fc4ea;
+}
+.kb .k-e {
+  background: #ffe8b0;
+  border-color: #e0a84a;
+}
+.kb-note {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.guide-mouse {
+  margin: 8px 0 0;
+  font-size: 12px;
+  opacity: 0.9;
+}
+.phone {
+  position: relative;
+  height: 170px;
+  border-radius: 18px;
+  border: 4px solid #2a2040;
+  background: linear-gradient(#7cc47a, #5aa458);
+}
+.ph-stick {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+.ph-stick small,
+.ph-btns small {
+  font-size: 9px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.ph-quick {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 3px;
+}
+.ph-quick i {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(0, 0, 0, 0.35);
+  font-style: normal;
+  font-size: 12px;
+  text-align: center;
+  line-height: 22px;
+}
+.ph-btns span {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 16px;
+}
+.ph-btns .b-menu { right: 150px; bottom: 64px; }
+.ph-btns .b-build { right: 150px; bottom: 12px; }
+.ph-btns .b-int { right: 94px; bottom: 12px; width: 48px; height: 48px; background: rgba(120, 70, 20, 0.6); }
+.ph-btns .b-skill { right: 14px; bottom: 76px; }
+.ph-btns .b-atk { right: 14px; bottom: 14px; width: 52px; height: 52px; }
+.guide-list {
+  margin: 10px 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+}
+.set-row.check small {
+  display: block;
+  font-size: 10px;
+  opacity: 0.7;
+  line-height: 1.3;
+}

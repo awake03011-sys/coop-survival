@@ -12,6 +12,8 @@ export function setupSettingsPanel() {
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
+  const advBox = $id("set-advkeys") as HTMLInputElement;
+  const guide = $id("controls-guide");
 
   onSettingsChange((s) => {
     sfxRange.value = String(Math.round(s.sfxVolume * 100));
@@ -19,6 +21,7 @@ export function setupSettingsPanel() {
     sfxVal.textContent = `${Math.round(s.sfxVolume * 100)}%`;
     musicVal.textContent = `${Math.round(s.musicVolume * 100)}%`;
     shakeBox.checked = s.shake;
+    advBox.checked = s.advancedKeys;
   });
 
   sfxRange.addEventListener("input", () => updateSettings({ sfxVolume: Number(sfxRange.value) / 100 }));
@@ -26,6 +29,16 @@ export function setupSettingsPanel() {
   sfxRange.addEventListener("change", () => sfx.buildDone());
   musicRange.addEventListener("input", () => updateSettings({ musicVolume: Number(musicRange.value) / 100 }));
   shakeBox.addEventListener("change", () => updateSettings({ shake: shakeBox.checked }));
+  advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
+  // 20단계: 조작법 그림
+  $id("set-guide").addEventListener("click", () => {
+    sfx.click();
+    guide.hidden = false;
+  });
+  guide.querySelector(".guide-close")!.addEventListener("click", () => (guide.hidden = true));
+  guide.addEventListener("click", (e) => {
+    if (e.target === guide) guide.hidden = true;
+  });
 
   tutorialBtn.addEventListener("click", () => {
     setTutorialDone(false);
@@ -43,7 +56,13 @@ export function setupSettingsPanel() {
     if (e.target === modal) close();
   });
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !modal.hidden) close();
+    if (e.key !== "Escape") return;
+    if (!guide.hidden) {
+      guide.hidden = true;
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!modal.hidden) close();
   });
 
   for (const btn of document.querySelectorAll<HTMLElement>("[data-open-settings]")) {

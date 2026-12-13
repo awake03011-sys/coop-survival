@@ -4,10 +4,12 @@ import { sfx } from "../audio/sfx";
 import { collection } from "../progress/collection";
 import { showAnnounce, showToast } from "./hud";
 import { itemIcon } from "./shopPanel";
+import { assignQuick, quickSlots } from "./quickbar";
 
 /**
  * 18단계: 개인 가방 — 상점에서 산 물건 (물약·씨앗·펫 간식·선물·두루마리) + 꾸미기 설치권
- * - I (폰은 🎒 버튼)로 열고, 칸을 누르거나 숫자키 1~9 로 사용 / Z = 하트 물약 바로 마시기
+ * - 메뉴(Tab · ☰)의 🎒 탭에서 열고, 칸을 누르면 사용
+ * - 20단계: 물건 아래 1~4 를 누르면 빠른 사용 칸에 넣기 (화면 아래, 숫자키 1~4)
  * - 깜짝 선물: 이 브라우저에 있는 모자 목록을 보내면 서버가 없는 모자 중 하나를 골라 줌
  */
 
@@ -77,10 +79,11 @@ function build() {
   panel.id = "bag-panel";
   panel.hidden = true;
   panel.innerHTML = `
-    <div class="bag-head"><b>🎒 내 가방</b><small>누르거나 숫자키로 쓰기 · Z 하트 물약</small><button type="button" class="bag-close" aria-label="닫기">✕</button></div>
+    <div class="bag-head"><b>🎒 내 가방</b><small>누르면 쓰기 · 아래 1~4 = 빠른 칸에 넣기</small><button type="button" class="bag-close" aria-label="닫기">✕</button></div>
     <div class="bag-slots"></div>
     <div class="bag-tickets"></div>
     <p class="bag-empty" hidden>비어 있어요 — 마을의 🏪 상점에서 물건을 사 보세요</p>`;
+  panel.addEventListener("pointerdown", (e) => e.stopPropagation());
   document.body.append(panel);
   panel.querySelector(".bag-close")!.addEventListener("click", closeBag);
 }
@@ -90,7 +93,7 @@ function render() {
   const me = room.state.players.get(room.sessionId);
   const bag: Record<string, number> = {};
   me?.bag?.forEach((v: number, k: string) => (bag[k] = v));
-  const key = JSON.stringify(bag);
+  const key = JSON.stringify(bag) + quickSlots().join(",");
   if (key === renderKey) return;
   renderKey = key;
 
@@ -107,12 +110,32 @@ function render() {
     n.textContent = String(bag[id]);
     const name = document.createElement("small");
     name.textContent = ITEMS[id].name;
-    const k = document.createElement("span");
-    k.className = "key";
-    k.textContent = i < 9 ? String(i + 1) : "";
-    b.append(itemIcon(id, 36), n, name, k);
+    b.append(itemIcon(id, 36), n, name);
     b.addEventListener("click", () => useItemNow(room!, id));
-    box.append(b);
+    // 20단계: 빠른 사용 칸에 넣기
+    const wrap = document.createElement("div");
+    wrap.className = "bag-cell";
+    const q = document.createElement("div");
+    q.className = "bag-quick";
+    const cur = quickSlots();
+    for (let s = 0; s < 4; s++) {
+      const qb = document.createElement("button");
+      qb.type = "button";
+      qb.textContent = String(s + 1);
+      qb.title = `${s + 1}번 빠른 칸에 넣기`;
+      qb.dataset.quick = String(s);
+      if (cur[s] === id) qb.classList.add("on");
+      qb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        assignQuick(s, id);
+        renderKey = "";
+        render();
+      });
+      q.append(qb);
+    }
+    wrap.append(b, q);
+    box.append(wrap);
+    void i;
   });
   const tickets = panel.querySelector(".bag-tickets")!;
   tickets.textContent = "";

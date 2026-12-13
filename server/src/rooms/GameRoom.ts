@@ -375,6 +375,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("cook", act((client, msg) => this.handleCook(client, msg)));
+    this.onMessage("takeMail", act((client) => this.handleTakeMail(client)));
     this.onMessage("shopBuyMeal", act((client, msg) => this.handleShopBuyMeal(client, msg)));
     this.onMessage("eat", act((client) => this.handleEat(client)));
     this.onMessage("giveMeal", act((client, msg) => this.handleGiveMeal(client, msg)));
@@ -1771,6 +1772,21 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 우체통 편지: 작은 선물 (모험 모드: 코인·간식·물약 / 생존 모드: 식량) */
+  /** 20단계: 상호작용(E)으로 우체통 편지 받기 (조금 떨어져 있어도) */
+  private handleTakeMail(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || p.dead) return;
+    let best: { b: Building; id: string; d: number } | undefined;
+    this.state.buildings.forEach((b, id) => {
+      if (b.kind !== "deco_mailbox" || !b.letter || b.progress < 100) return;
+      const d = Math.hypot(p.x - (b.tx + 0.5) * TILE_SIZE, p.y - (b.ty + 0.5) * TILE_SIZE);
+      if (d <= MAILBOX.range * 2.5 && (!best || d < best.d)) best = { b, id, d };
+    });
+    if (!best) return client.send("buildError", { reason: "📮 편지가 온 우체통 가까이에서 받아요" });
+    const t = best as { b: Building; id: string };
+    this.deliverMail(t.b, t.id, client.sessionId, p);
+  }
+
   private deliverMail(b: Building, id: string, pid: string, p: Player) {
     b.letter = false;
     const cx = (b.tx + 0.5) * TILE_SIZE;
