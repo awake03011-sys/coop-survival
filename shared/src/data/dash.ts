@@ -1,0 +1,58 @@
+/**
+ * 21단계: 대시 (Space · 폰 대시 버튼)
+ * - 이동 중인 방향, 멈춰 있으면 바라보는 방향으로 짧고 빠르게 이동
+ * - 충전(횟수)이 하나씩 다시 차오름 · 아주 짧은 무적 · 벽·건물은 통과 못 함
+ * 수치는 여기서 조정합니다.
+ */
+export const DASH = {
+  /** 대시가 이어지는 틱 수 (1틱 = 50ms) */
+  ticks: 3,
+  /** 기본 대시 거리 (px) */
+  distance: 110,
+  /** 충전 하나가 다시 차는 시간 (ms) */
+  cooldownMs: 3000,
+  /** 대시 시작부터 무적 (ms) */
+  invulnMs: 200,
+  /** 쿨타임 최소 (능력·환생으로 줄여도 이 밑으로는 안 내려감) */
+  minCooldownMs: 1200,
+  /** 최대 충전 (능력·환생 포함) */
+  maxCharges: 5,
+};
+
+export interface DashClassDef {
+  /** 충전 횟수 */
+  charges: number;
+  /** 거리 배율 */
+  distanceMul: number;
+  /** 전사: 부딪친 적을 밀쳐냄 (px) */
+  shove?: number;
+  /** 유니콘: 지나간 자리에 무지개 반짝이 */
+  rainbow?: boolean;
+}
+
+export const DASH_CLASSES: Record<string, DashClassDef> = {
+  warrior: { charges: 1, distanceMul: 1, shove: 46 },
+  hunter: { charges: 2, distanceMul: 1 },
+  builder: { charges: 1, distanceMul: 1 },
+  gatherer: { charges: 1, distanceMul: 1.5 },
+  unicorn: { charges: 2, distanceMul: 1, rainbow: true },
+};
+
+export function dashClass(cls: string | undefined): DashClassDef {
+  return DASH_CLASSES[cls ?? ""] ?? DASH_CLASSES.warrior;
+}
+
+/** 한 틱 대시로 더 움직이는 거리 */
+export function dashStepDistance(cls: string | undefined): number {
+  return (DASH.distance * dashClass(cls).distanceMul) / DASH.ticks;
+}
+
+/** 충전 수 (직업 + 능력·환생 보너스) */
+export function dashCharges(cls: string | undefined, bonus: number): number {
+  return Math.max(1, Math.min(DASH.maxCharges, dashClass(cls).charges + Math.round(bonus)));
+}
+
+/** 충전 쿨타임 (ms, 감소 비율 0~) */
+export function dashCooldown(reduce: number): number {
+  return Math.max(DASH.minCooldownMs, Math.round(DASH.cooldownMs * (1 - reduce)));
+}

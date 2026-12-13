@@ -8,15 +8,22 @@ export type StatId =
   | "boss_slayer" | "skill_master" | "execute"
   | "second_life" | "night_shield" | "tough"
   | "free_building" | "quick_build" | "sturdy"
-  | "bounty" | "treasure" | "lunchbox";
+  | "bounty" | "treasure" | "lunchbox"
+  // 21단계: 새 환생 스킬 12종
+  | "pet_xp" | "pet_cookie" | "tamer"
+  | "coin_luck" | "green_thumb"
+  | "pad_quick" | "turret_up"
+  | "class_power" | "dash_charge_r" | "dash_cd_r"
+  | "hearty" | "fast_learner";
 
-export type StatCategory = "combat" | "survival" | "build" | "economy";
+export type StatCategory = "combat" | "survival" | "build" | "economy" | "pet";
 
 export const STAT_CATEGORIES: { id: StatCategory; name: string; icon: string }[] = [
   { id: "combat", name: "전투", icon: "⚔️" },
   { id: "survival", name: "생존", icon: "❤️" },
   { id: "build", name: "건설", icon: "🔨" },
   { id: "economy", name: "경제", icon: "💰" },
+  { id: "pet", name: "펫", icon: "🐾" },
 ];
 
 export interface StatDef {
@@ -41,6 +48,12 @@ export const STAT_IDS: StatId[] = [
   "second_life", "night_shield", "tough",
   "free_building", "quick_build", "sturdy",
   "bounty", "treasure", "lunchbox",
+  // 21단계 (뒤에만 추가)
+  "pet_xp", "pet_cookie", "tamer",
+  "coin_luck", "green_thumb",
+  "pad_quick", "turret_up",
+  "class_power", "dash_charge_r", "dash_cd_r",
+  "hearty", "fast_learner",
 ];
 
 /** 특수 환생 스킬 수치 (숫자만 바꾸면 밸런스 조정) */
@@ -69,6 +82,31 @@ export const SPECIAL = {
   treasureChancePerLv: 0.04,
   /** 도시락: 판 시작 회복식 레벨당 */
   lunchboxPerLv: 2,
+  // ── 21단계 ──
+  /** 펫 키우기: 펫 경험치 +레벨당 */
+  petXpPerLv: 0.25,
+  /** 펫 간식 주머니: 판 시작 펫 쿠키 레벨당 */
+  petCookiePerLv: 1,
+  /** 길들이기 달인: 길들이기 확률 +레벨당 */
+  tamerPerLv: 0.05,
+  /** 반짝 코인: 코인 획득 +레벨당 */
+  coinLuckPerLv: 0.15,
+  /** 초록 손: 농작물 자라는 속도 +레벨당 (팀에서 가장 높은 사람 기준) */
+  greenThumbPerLv: 0.2,
+  /** 빠른 패드: 텔레포트 패드 대기 시간 -레벨당 */
+  padQuickPerLv: 0.25,
+  /** 포탑 정비: 포탑 피해 +레벨당 (팀에서 가장 높은 사람 기준) */
+  turretUpPerLv: 0.08,
+  /** 직업 스킬 강화: 스킬 피해·회복 +레벨당 */
+  classPowerPerLv: 0.1,
+  /** 대시 한 번 더: 대시 충전 +레벨당 */
+  dashChargePerLv: 1,
+  /** 숨 고르기: 대시 쿨타임 -레벨당 */
+  dashCdPerLv: 0.08,
+  /** 든든한 밥: 회복식 회복량 +레벨당 */
+  heartyPerLv: 0.15,
+  /** 빠른 성장: 레벨업 경험치 +레벨당 */
+  fastLearnerPerLv: 0.1,
 } as const;
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -108,7 +146,68 @@ export const STATS: Record<StatId, StatDef> = {
     effect: "발견 확률", value: (lv) => pct(lv * SPECIAL.treasureChancePerLv) },
   lunchbox: { name: "도시락", icon: "🍱", category: "economy", maxLevel: 2, baseCost: 2, special: "판 시작 때 회복식을 챙겨 감",
     effect: "시작 회복식", value: (lv) => `${lv * SPECIAL.lunchboxPerLv}개` },
+  // ── 21단계: 새 환생 스킬 ──
+  pet_xp: { name: "펫 키우기", icon: "🐾", category: "pet", maxLevel: 3, baseCost: 2, special: "내 펫이 얻는 경험치 증가",
+    effect: "펫 경험치", value: (lv) => `+${pct(lv * SPECIAL.petXpPerLv)}` },
+  pet_cookie: { name: "펫 간식 주머니", icon: "🍪", category: "pet", maxLevel: 2, baseCost: 3, special: "판(세계)에 들어갈 때 펫 쿠키를 챙겨 감",
+    effect: "시작 펫 쿠키", value: (lv) => `${lv * SPECIAL.petCookiePerLv}개` },
+  tamer: { name: "길들이기 달인", icon: "💕", category: "pet", maxLevel: 2, baseCost: 3, special: "몬스터를 길들일 확률 증가",
+    effect: "길들이기 확률", value: (lv) => `+${pct(lv * SPECIAL.tamerPerLv)}` },
+  coin_luck: { name: "반짝 코인", icon: "💲", category: "economy", maxLevel: 3, baseCost: 2, special: "내가 줍는 코인 증가 (모험 모드)",
+    effect: "코인", value: (lv) => `+${pct(lv * SPECIAL.coinLuckPerLv)}` },
+  green_thumb: { name: "초록 손", icon: "🌱", category: "economy", maxLevel: 3, baseCost: 2, special: "농작물이 빨리 자람 (팀에서 가장 높은 사람 기준)",
+    effect: "자라는 속도", value: (lv) => `+${pct(lv * SPECIAL.greenThumbPerLv)}` },
+  pad_quick: { name: "빠른 패드", icon: "🌀", category: "build", maxLevel: 2, baseCost: 2, special: "텔레포트 패드를 다시 탈 때까지 기다리는 시간 감소",
+    effect: "패드 대기", value: (lv) => `-${pct(lv * SPECIAL.padQuickPerLv)}` },
+  turret_up: { name: "포탑 정비", icon: "🏹", category: "build", maxLevel: 3, baseCost: 3, special: "포탑 피해 증가 (팀에서 가장 높은 사람 기준)",
+    effect: "포탑 피해", value: (lv) => `+${pct(lv * SPECIAL.turretUpPerLv)}` },
+  class_power: { name: "직업 스킬 강화", icon: "✨", category: "combat", maxLevel: 3, baseCost: 3, special: "Q 직업 스킬의 피해·회복 증가",
+    effect: "스킬 세기", value: (lv) => `+${pct(lv * SPECIAL.classPowerPerLv)}` },
+  dash_charge_r: { name: "대시 한 번 더", icon: "💨", category: "combat", maxLevel: 1, baseCost: 6, special: "대시 충전 +1",
+    effect: "대시 충전", value: (lv) => `+${lv * SPECIAL.dashChargePerLv}` },
+  dash_cd_r: { name: "숨 고르기", icon: "🌬️", category: "combat", maxLevel: 3, baseCost: 2, special: "대시 충전이 빨리 다시 참",
+    effect: "대시 쿨타임", value: (lv) => `-${pct(lv * SPECIAL.dashCdPerLv)}` },
+  hearty: { name: "든든한 밥", icon: "🍲", category: "survival", maxLevel: 3, baseCost: 2, special: "회복식으로 회복하는 양 증가",
+    effect: "회복식 회복", value: (lv) => `+${pct(lv * SPECIAL.heartyPerLv)}` },
+  fast_learner: { name: "빠른 성장", icon: "📈", category: "survival", maxLevel: 3, baseCost: 2, special: "레벨업 경험치 증가",
+    effect: "경험치", value: (lv) => `+${pct(lv * SPECIAL.fastLearnerPerLv)}` },
 };
+
+// ───────────────────────── 21단계: 별빛 등급 ─────────────────────────
+// 모든 능력치를 다 찍으면 별빛 등급이 하나 열리고, 각 능력치 최대치가 조금 더 올라감 (비용은 크게).
+// 최대치가 1인 것(불굴·대시 한 번 더)은 그대로.
+export const STAR = {
+  /** 별빛 등급 최대 */
+  maxTier: 3,
+  /** 기본 최대치를 넘는 레벨의 비용 배율 */
+  costMul: 3,
+  /** 등급마다 최대치 증가 = 기본 최대치 × 이 비율 (최소 1, 최대치가 1이면 0) */
+  stepFrac: 0.2,
+};
+
+/** 별빛 등급 하나마다 늘어나는 최대치 */
+export function starStep(id: StatId): number {
+  const m = STATS[id].maxLevel;
+  return m >= 2 ? Math.max(1, Math.round(m * STAR.stepFrac)) : 0;
+}
+
+/** 별빛 등급 tier 에서의 최대 레벨 */
+export function maxLevelAt(id: StatId, tier: number): number {
+  return STATS[id].maxLevel + starStep(id) * Math.max(0, Math.min(STAR.maxTier, tier));
+}
+
+/** 열린 별빛 등급 (0 = 아직, 모두 다 찍을 때마다 +1) */
+export function starTier(levels: StatLevels): number {
+  let t = 0;
+  while (t < STAR.maxTier && STAT_IDS.every((id) => levels[id] >= maxLevelAt(id, t))) t++;
+  return t;
+}
+
+/** 지금 등급에서 모든 능력치를 다 찍었는지 */
+export function allMaxed(levels: StatLevels): boolean {
+  const t = starTier(levels);
+  return STAT_IDS.every((id) => levels[id] >= maxLevelAt(id, t));
+}
 
 export type StatLevels = Record<StatId, number>;
 
@@ -124,10 +223,11 @@ export function statsIn(category: StatCategory): StatId[] {
 }
 
 /** 현재 레벨에서 한 단계 올리는 비용 (최대 레벨이면 null) */
-export function nextCost(stat: StatId, level: number): number | null {
+export function nextCost(stat: StatId, level: number, tier = 0): number | null {
   const def = STATS[stat];
-  if (level >= def.maxLevel) return null;
-  return def.baseCost * (level + 1);
+  if (level >= maxLevelAt(stat, tier)) return null;
+  // 21단계: 별빛 등급(기본 최대치 위)은 비용이 크게
+  return def.baseCost * (level + 1) * (level >= def.maxLevel ? STAR.costMul : 1);
 }
 
 /** 레벨 합계 (이름 옆에 표시, 따라잡기 보너스 기준) */
@@ -146,8 +246,13 @@ export function validateLevels(raw: unknown): { ok: true; levels: StatLevels } |
     const v = (raw as Record<string, unknown>)[id];
     if (v === undefined) continue;
     if (typeof v !== "number" || !Number.isInteger(v) || v < 0) return { ok: false, reason: `${STATS[id].name} 값이 잘못됐어요` };
-    if (v > STATS[id].maxLevel) return { ok: false, reason: `${STATS[id].name} 레벨이 최대치(${STATS[id].maxLevel})를 넘어요` };
+    if (v > maxLevelAt(id, STAR.maxTier)) return { ok: false, reason: `${STATS[id].name} 레벨이 최대치(${maxLevelAt(id, STAR.maxTier)})를 넘어요` };
     levels[id] = v;
+  }
+  // 21단계: 기본 최대치를 넘는 레벨은 그 별빛 등급이 열렸을 때만
+  const tier = starTier(levels);
+  for (const id of STAT_IDS) {
+    if (levels[id] > maxLevelAt(id, tier)) return { ok: false, reason: `${STATS[id].name}: 별빛 등급이 아직 안 열렸어요` };
   }
   return { ok: true, levels };
 }

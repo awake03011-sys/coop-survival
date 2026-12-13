@@ -60,6 +60,21 @@ export class PetView {
     if (this.heart) this.heart.setY(this.spec.top - 18);
   }
 
+  /** 21단계: 환생 꾸미기 펫 장식 (머리 위 작은 그림) */
+  private deco?: Phaser.GameObjects.Text;
+  setDeco(icon: string) {
+    if (!icon) {
+      this.deco?.destroy();
+      this.deco = undefined;
+      return;
+    }
+    if (!this.deco) {
+      this.deco = this.scene.add.text(0, 0, icon, { fontSize: "11px" }).setOrigin(0.5, 1).setResolution(2);
+      this.container.add(this.deco);
+    }
+    this.deco.setText(icon).setY(this.spec.top - 2);
+  }
+
   /** 발밑 작은 이름 (주인 이름표와 겹치지 않게) */
   setName(text: string) {
     this.label.setText(text);

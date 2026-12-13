@@ -61,6 +61,7 @@
         <button id="btn-upgrade" type="button">⬆️ 업그레이드</button>
         <button id="btn-rotate" type="button" hidden>↻ 돌리기</button>
         <button id="btn-move" type="button" hidden>✥ 옮기기</button>
+        <button id="btn-merge" type="button" hidden>✨ 합치기</button>
         <button id="btn-demolish" type="button">🗑️ 철거</button>
       </div>
     </div>
@@ -77,6 +78,10 @@
       <p class="big" id="gameover-big">생존한 날 <b id="gameover-survived">0</b>일</p>
       <div id="clear-stats" hidden></div>
       <div id="reward" hidden></div>
+      <div id="gameover-diff" hidden>
+        <p class="title-label">다음 판 난이도 <small>(누구나 바꿀 수 있어요)</small></p>
+        <div id="gameover-diff-btns" class="title-diff" role="radiogroup" aria-label="다음 판 난이도"></div>
+      </div>
       <div id="gameover-class" class="class-row"></div>
       <div id="gameover-rebirth" class="rebirth-panel"></div>
       <div class="gameover-actions">
@@ -93,7 +98,7 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      WASD 이동 · 클릭/Space 공격·채집 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 · B 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
+      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 · B 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
     </div>
 
     <div id="build-bar" hidden>
@@ -113,6 +118,7 @@
       <div class="ctl-col">
         <button id="btn-skill" type="button" aria-label="스킬"><span class="icon">🌀</span><span class="cd-text"></span><span class="key">Q</span></button>
         <button id="btn-action" class="touch-only" type="button" aria-label="공격/채집">⚔️</button>
+        <button id="btn-dash" class="touch-only" type="button" aria-label="대시">💨<span class="dash-dots"></span></button>
       </div>
       <!-- 20단계: 예전 버튼들은 화면에서 빼고 상호작용(E)·메뉴(Tab)로 -->
       <div id="legacy-btns" hidden>
@@ -193,6 +199,10 @@
         <p id="title-mode-note" class="title-diff-note"></p>
         <div id="title-diff" class="title-diff" role="radiogroup" aria-label="난이도"></div>
         <p id="title-diff-note" class="title-diff-note"></p>
+        <label id="title-rebirth-row" class="title-check">
+          <input id="title-rebirth" type="checkbox" checked />
+          <span>✨ 환생 능력 적용 <small id="title-rebirth-note">(끄면 이번 방은 0 레벨로 시작 · 환생 레벨은 그대로 저장돼요)</small></span>
+        </label>
         <div id="title-village-row" hidden>
           <label class="title-label" for="title-village">마을 이름</label>
           <input id="title-village" type="text" maxlength="24" placeholder="우리 마을" autocomplete="off" spellcheck="false" enterkeyhint="go" />
@@ -265,6 +275,10 @@
           <span>⌨️ 고급 단축키 <small>(예전 키: C 요리 · R 준비 · F 강화 · G 순간이동 · H 건네주기 · T 이모티콘 · Y 길들이기 · V 상점 · I 가방 · Z 물약 · P 펫 · U 업그레이드)</small></span>
           <input id="set-advkeys" type="checkbox" />
         </label>
+        <label id="set-spaceattack-row" class="set-row check" hidden>
+          <span>⚔️ Space 로 공격 <small>(끄면 Space = 대시 · 켜면 예전처럼 Space = 공격, 대시는 Shift)</small></span>
+          <input id="set-spaceattack" type="checkbox" />
+        </label>
         <button id="set-guide" class="title-btn" type="button">🎮 조작법 보기</button>
         <button id="set-tutorial" class="title-btn ghost" type="button">튜토리얼 다시 보기</button>
         <button id="set-exit" class="title-btn ghost" type="button" data-exit-title hidden>🏠 타이틀로 나가기</button>
@@ -283,7 +297,7 @@
               <div class="kb-row"><kbd class="k-wide">Tab<small>메뉴</small></kbd><kbd>Q<small>스킬</small></kbd><kbd class="k-hi">W</kbd><kbd class="k-e">E<small>상호작용</small></kbd></div>
               <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>건설</small></kbd></div>
               <div class="kb-row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><span class="kb-note">빠른 칸</span></div>
-              <div class="kb-row"><kbd class="k-space">Space<small>공격·채집</small></kbd><kbd class="k-wide">Enter<small>채팅</small></kbd><kbd class="k-wide">Esc<small>닫기·멈춤</small></kbd></div>
+              <div class="kb-row"><kbd class="k-space">Space<small>대시</small></kbd><kbd class="k-wide">Enter<small>채팅</small></kbd><kbd class="k-wide">Esc<small>닫기·멈춤</small></kbd></div>
             </div>
             <p class="guide-mouse">🖱️ 왼쪽 클릭: 공격·채집 · 건설 중엔 짓기 / 오른쪽 클릭: 철거 / 휠: 확대·축소</p>
           </figure>
@@ -298,15 +312,17 @@
                 <span class="b-int">✋<small>상호작용</small></span>
                 <span class="b-skill">🌀<small>스킬</small></span>
                 <span class="b-atk">⚔️<small>공격</small></span>
+                <span class="b-dash">💨<small>대시</small></span>
               </div>
             </div>
             <p class="guide-mouse">✌️ 두 손가락: 확대·축소 · 상호작용 버튼은 근처에 있는 것에 따라 아이콘이 바뀌어요</p>
           </figure>
         </div>
         <ul class="guide-list">
-          <li><b>E · ✋ 상호작용</b>: 상점, 순간이동 돌, 대장간, 펫·펫 집, 길들이기, 동료에게 회복식, 우체통, 표지판, 밥그릇, 내 건물 정보 — 가까이 가면 위에 안내가 떠요</li>
+          <li><b>E · ✋ 상호작용</b>: 상점, 순간이동 돌, 대장간, 펫·펫 집, 길들이기, 동료에게 회복식, 우체통, 표지판, 밥그릇, 건물 정보 — 가까이 가면 위에 안내가 떠요</li>
           <li><b>Tab · ☰ 메뉴</b>: 🎒 가방 · 🍳 요리 · 🐾 펫 · 📖 도감 · 👒 모자 · 🗺️ 지도</li>
           <li><b>1~4 빠른 칸</b>: 1번은 🍲 회복식 먹기. 가방에서 물건 아래 1~4 를 눌러 넣어요</li>
+          <li><b>Space · 💨 대시</b>: 움직이는 방향(멈춰 있으면 바라보는 방향)으로 휙! 아주 잠깐 무적이에요. 캐릭터 아래 점이 남은 횟수 (사냥꾼·유니콘 2번, 나머지 1번, 약 3초마다 하나씩 다시 참)</li>
           <li>🌙 준비·아침 투표는 화면 위 버튼, 😊 이모티콘은 채팅 옆 버튼</li>
         </ul>
         <button class="title-btn primary guide-close" type="button">닫기</button>

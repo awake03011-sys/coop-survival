@@ -7,6 +7,8 @@ import {
   UPGRADE_MAX_LEVEL,
   PLAYER_RADIUS,
   SMELT_RECIPES,
+  mergeMul,
+  MERGE,
   Stock,
   TILE_SIZE,
 } from "../../../shared/src/constants";
@@ -35,6 +37,8 @@ export interface StructureContext {
   harvestNear(x: number, y: number, radius: number, by: string, amount: number): boolean;
   /** 15단계 아기 구름: 이 농장 근처 생산 배율 (1 = 없음) */
   farmBoost?(x: number, y: number): number;
+  /** 21단계 환생 "포탑 정비": 포탑 피해 배율 */
+  turretMul?(): number;
 }
 
 interface Structure {
@@ -121,7 +125,7 @@ export class Structures {
   storageBonus(): number {
     let sum = 0;
     this.list.forEach((s) => {
-      if (s.progress >= 1) sum += s.def.storage ?? 0;
+      if (s.progress >= 1) sum += (s.def.storage ?? 0) * mergeMul(s.schema.merged);
     });
     return sum;
   }
@@ -202,6 +206,18 @@ export class Structures {
     const add = max - s.schema.maxHp;
     s.schema.maxHp = max;
     s.schema.hp = Math.min(max, s.schema.hp + Math.max(0, add));
+    return true;
+  }
+
+  /** 21단계: 합치기 — 단계 +1, 최대 체력 ×MERGE.hpMul, 다 채움 */
+  merge(id: string): boolean {
+    const s = this.list.get(id);
+    if (!s || s.progress < 1 || s.schema.merged >= MERGE.maxTier) return false;
+    s.schema.merged++;
+    s.baseMaxHp = Math.min(65000, Math.round(s.baseMaxHp * MERGE.hpMul));
+    s.schema.maxHp = Math.min(65000, Math.round(s.baseMaxHp * levelStats(s.schema.level).hp));
+    s.schema.hp = s.schema.maxHp;
+    s.recipe = -1;
     return true;
   }
 
@@ -426,7 +442,7 @@ export class Structures {
     s.timer -= dtMs;
     if (s.timer > 0) return;
     const lv = levelStats(s.schema.level);
-    const damage = turret.damage * lv.damage;
+    const damage = turret.damage * lv.damage * (this.ctx.turretMul?.() ?? 1);
     const t = this.nearestMonster(s.cx, s.cy, turret.range * lv.range);
     if (!t) return;
     s.timer = turret.cooldownMs;
@@ -489,16 +505,19 @@ export class Structures {
 
   /** 화로: 창고의 광석을 레시피 순서대로 번갈아 제련 (재료 있는 것만) */
   private updateSmelter(s: Structure, dtMs: number) {
+    // 21단계: 화로마다 녹일 광석을 정할 수 있음 ("" = 있는 것 번갈아)
+    const only = s.schema.ore ? SMELT_RECIPES.findIndex((r) => s.schema.ore in r.consumes) : -1;
+    if (s.recipe >= 0 && only >= 0 && s.recipe !== only) s.recipe = -1; // 광석을 바꿈
     if (s.recipe < 0) {
-      // 다음 레시피 고르기 (지난번 다음 것부터 돌아가며)
       for (let i = 0; i < SMELT_RECIPES.length; i++) {
-        const idx = (s.nextRecipe + i) % SMELT_RECIPES.length;
+        const idx = only >= 0 ? only : (s.nextRecipe + i) % SMELT_RECIPES.length;
         const r = SMELT_RECIPES[idx];
         if (this.ctx.canPay(r.consumes) && this.ctx.hasRoom(r.gives)) {
           s.recipe = idx;
           s.timer = 0;
           break;
         }
+        if (only >= 0) break;
       }
       if (s.recipe < 0) return;
     }
@@ -508,9 +527,13 @@ export class Structures {
     const done = s.recipe;
     s.recipe = -1;
     s.nextRecipe = (done + 1) % SMELT_RECIPES.length;
-    if (!this.ctx.canPay(r.consumes) || !this.ctx.hasRoom(r.gives)) return; // 그새 다른 곳에 써버림 / 가득 참
-    this.ctx.pay(r.consumes);
-    this.ctx.gain(r.gives);
+    // 21단계: 합친 화로는 한 번에 ×10 (×100 …) 만큼 (있는 만큼만)
+    const mul = mergeMul(s.schema.merged);
+    for (let k = 0; k < mul; k++) {
+      if (!this.ctx.canPay(r.consumes) || !this.ctx.hasRoom(r.gives)) break; // 그새 다른 곳에 써버림 / 가득 참
+      this.ctx.pay(r.consumes);
+      this.ctx.gain(r.gives);
+    }
   }
 
   /** 자동 채집기: 주기마다 주변 자원을 한 번에 1씩 캠 (공격 없음) */

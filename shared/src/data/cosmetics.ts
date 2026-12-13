@@ -9,6 +9,8 @@ export interface HatDef {
   image: string;
   /** 색 바꾸기 (0xRRGGBB 곱하기). 없으면 원래 색 */
   tint?: number;
+  /** 21단계: 환생 포인트 꾸미기 상점에서 사는 모자 (가격) */
+  shop?: number;
 }
 
 // prettier-ignore
@@ -28,6 +30,13 @@ export const HATS = {
   hat_ribbon_lemon:  { name: "레몬 리본",      image: "hat_ribbon", tint: 0xfff07a },
   hat_witch_berry:   { name: "딸기 마법 모자", image: "hat_witch", tint: 0xffa8d0 },
   hat_chef_peach:    { name: "복숭아 요리사 모자", image: "hat_chef", tint: 0xffcfb8 },
+  // 21단계: 환생 포인트 꾸미기 상점 모자 (능력 없음)
+  hat_crown_gold:    { name: "황금 왕관",       image: "hat_crown", tint: 0xffd84a, shop: 40 },
+  hat_crown_rose:    { name: "장미 왕관",       image: "hat_crown", tint: 0xff9ac0, shop: 30 },
+  hat_witch_night:   { name: "밤하늘 마법 모자", image: "hat_witch", tint: 0x8f9cff, shop: 25 },
+  hat_party_gold:    { name: "반짝 파티 모자",   image: "hat_party", tint: 0xffe08a, shop: 20 },
+  hat_bear_ears_snow:{ name: "눈곰 귀",         image: "hat_bear_ears", tint: 0xe8f2ff, shop: 20 },
+  hat_flower_star:   { name: "별꽃 화관",       image: "hat_flower", tint: 0xc8d8ff, shop: 15 },
 } satisfies Record<string, HatDef>;
 export type HatId = keyof typeof HATS;
 export const HAT_IDS = Object.keys(HATS) as HatId[];

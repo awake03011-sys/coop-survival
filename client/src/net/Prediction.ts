@@ -1,7 +1,9 @@
-import { TICK_DT } from "../../../shared/src/constants";
+import { DASH, TICK_DT } from "../../../shared/src/constants";
 import { CollisionWorld, moveStep, Vec2 } from "../../../shared/src/movement";
 
-type PendingInput = { seq: number; x: number; y: number };
+/** d = 이번 입력에서 대시 시작 (방향) / b = 대시 이어지는 입력 */
+export type InputMsg = { seq: number; x: number; y: number; d?: Vec2; b?: 1 };
+type PendingInput = InputMsg & { boost?: Vec2 };
 
 /** 보정 오차가 이보다 크면 부드럽게 말고 바로 맞춘다 (순간이동 등) */
 const SNAP_DISTANCE = 96;
@@ -21,6 +23,8 @@ export class Prediction {
   private offset: Vec2 = { x: 0, y: 0 };
   private pending: PendingInput[] = [];
   private seq = 0;
+  /** 21단계: 대시 중 (남은 틱·방향·틱당 거리) */
+  private dash: { left: number; dir: Vec2; step: number; first: boolean } | null = null;
 
   /** isGhost: 유령이면 벽을 통과하는 이동 (서버와 같은 규칙) */
   /** getSpeed: 서버가 적용한 내 이동속도 (환생 능력치) */
@@ -36,14 +40,34 @@ export class Prediction {
   }
 
   /** 고정 틱 한 번. 움직였으면 서버로 보낼 입력을 돌려준다. */
-  step(input: Vec2): PendingInput | null {
+  step(input: Vec2): InputMsg | null {
     this.previous = { ...this.current };
-    if (input.x === 0 && input.y === 0) return null;
+    let boost: Vec2 | undefined;
+    const msg: InputMsg = { seq: 0, x: input.x, y: input.y };
+    if (this.dash) {
+      boost = { x: this.dash.dir.x * this.dash.step, y: this.dash.dir.y * this.dash.step };
+      if (this.dash.first) msg.d = { x: this.dash.dir.x, y: this.dash.dir.y };
+      else msg.b = 1;
+      this.dash.first = false;
+      if (--this.dash.left <= 0) this.dash = null;
+    }
+    if (input.x === 0 && input.y === 0 && !boost) return null;
 
-    const msg = { seq: ++this.seq, x: input.x, y: input.y };
-    this.pending.push(msg);
-    this.current = moveStep(this.current.x, this.current.y, msg, TICK_DT, this.world, this.isGhost(), this.getSpeed());
+    msg.seq = ++this.seq;
+    this.pending.push({ ...msg, boost });
+    this.current = moveStep(this.current.x, this.current.y, msg, TICK_DT, this.world, this.isGhost(), this.getSpeed(), boost);
     return msg;
+  }
+
+  /** 21단계: 대시 시작 (다음 틱부터 DASH.ticks 동안). 이미 대시 중이면 false */
+  startDash(dir: Vec2, stepDistance: number): boolean {
+    if (this.dash) return false;
+    this.dash = { left: DASH.ticks, dir, step: stepDistance, first: true };
+    return true;
+  }
+
+  get dashing(): boolean {
+    return this.dash !== null;
   }
 
   /** 서버에서 내 플레이어 상태가 왔을 때 */
@@ -53,7 +77,7 @@ export class Prediction {
     let pos: Vec2 = { x: serverX, y: serverY };
     const ghost = this.isGhost();
     const speed = this.getSpeed();
-    for (const p of this.pending) pos = moveStep(pos.x, pos.y, p, TICK_DT, this.world, ghost, speed);
+    for (const p of this.pending) pos = moveStep(pos.x, pos.y, p, TICK_DT, this.world, ghost, speed, p.boost);
 
     const dx = this.current.x - pos.x;
     const dy = this.current.y - pos.y;

@@ -295,30 +295,30 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     name: "무지개 구름", icon: "🌈", category: "decor", description: "반짝이는 무지개 (지나갈 수 있음)",
     cost: { wood: 10, stone: 10 }, maxHp: 80, buildTime: 2, passable: { player: true, monster: true },
   },
-  // 19단계 펫 마당 (모험 모드): 펫 집이 있으면 펫을 여러 마리 키우고, 쉬는 펫이 집 근처에서 놂
+  // 19단계 펫 마당 (21단계: 생존 모드에서도): 펫 집이 있으면 펫을 여러 마리 키우고, 쉬는 펫이 집 근처에서 놂
   pet_house: {
     name: "펫 집", icon: "🏠", category: "decor", description: "펫 마당 · 펫을 여러 마리 키워요 (데리고 다닐 펫 바꾸기)",
-    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 3, size: 2, adventureOnly: true, unique: true,
+    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 3, size: 2, unique: true,
   },
   fence_h: {
     name: "울타리 (가로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 세로",
-    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5, adventureOnly: true,
+    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5,
   },
   fence_v: {
     name: "울타리 (세로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 가로",
-    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5, adventureOnly: true,
+    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5,
   },
   fence_gate: {
     name: "울타리 문", icon: "🚪", category: "decor", description: "사람만 지나가는 울타리 문",
-    cost: { wood: 4 }, maxHp: 100, buildTime: 1, adventureOnly: true, passable: { player: true },
+    cost: { wood: 4 }, maxHp: 100, buildTime: 1, passable: { player: true },
   },
   bowl_food: {
     name: "밥그릇", icon: "🥣", category: "decor", description: "펫 쿠키를 넣으면 쉬는 펫 기분·경험치 UP",
-    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 0.5, adventureOnly: true, passable: { player: true, monster: true },
+    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 0.5, passable: { player: true, monster: true },
   },
   bowl_water: {
     name: "물그릇", icon: "💧", category: "decor", description: "근처 펫 기분이 천천히 내려가요",
-    cost: { stone: 3 }, maxHp: 40, buildTime: 0.5, adventureOnly: true, passable: { player: true, monster: true },
+    cost: { stone: 3 }, maxHp: 40, buildTime: 0.5, passable: { player: true, monster: true },
   },
   campfire: {
     name: "모닥불", icon: "🔥", category: "survival", description: "넓게 밝힘",
@@ -445,9 +445,9 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   frost_turret: "맞은 몬스터를 2초 동안 50% 느리게 해요. 다른 포탑과 함께 쓰면 좋아요.",
   magic_turret: "번개가 몬스터 3마리에게 튕겨요. 무리를 상대할 때 가장 강한 포탑이에요.",
   workbench: "기술 1단계. 이걸 지으면 함정·포탑·화로·농장·치료소 같은 2단계 건물이 열려요.",
-  furnace: "광석을 넣으면 자동으로 철·구리·금·수정으로 녹여요. 창고에 광석이 있으면 알아서 제련해요. 3단계 건물이 열려요.",
+  furnace: "광석을 넣으면 자동으로 철·구리·금·수정으로 녹여요. 창고에 광석이 있으면 알아서 제련해요. E 로 열어서 이 화로가 녹일 광석을 고를 수 있어요. 10개를 합치면 한 번에 10배. 3단계 건물이 열려요.",
   farm: "낮 동안 5초마다 식량을 1씩 만들어요. 우물 옆에 지으면 더 빨라져요.",
-  storage: "가지고 다닐 수 있는 자원 보관량이 +100 늘어요. 많이 지을수록 더 많이 모아요.",
+  storage: "가지고 다닐 수 있는 자원 보관량이 +100 늘어요. 많이 지을수록 더 많이 모아요. 10개를 합치면 1칸에 10배.",
   blacksmith: "대장간 근처에서 E (폰은 ✋ 상호작용 버튼)를 누르면 팀 모두의 무기를 강화해요. 근접·활·스킬 피해가 함께 올라요. 4단계 건물이 열려요.",
   auto_harvester: "주변의 나무·돌·광석을 3초마다 1씩 자동으로 캐서 창고로 보내요. 공격은 하지 않아요.",
   well: "주변 농장의 생산 속도가 1.6배가 되고 밤에도 식량을 만들어요.",
@@ -485,3 +485,30 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
 export function missingRequirements(kind: BuildingKind, completed: ReadonlySet<string>): BuildingKind[] {
   return (BUILDINGS[kind].requires ?? []).filter((r) => !completed.has(r));
 }
+
+/**
+ * 21단계: 같은 종류 건물 합치기 — 같은 단계(merged) 건물 count 개 → 1개 (단계 +1, 효과 ×count).
+ * kinds: 합칠 수 있는 건물 · colors: 단계별 색 (1단계부터) · hpMul: 단계마다 최대 체력 배율
+ */
+export const MERGE = {
+  count: 10,
+  maxTier: 3,
+  kinds: ["storage", "furnace"] as BuildingKind[],
+  colors: [0xffd84a, 0x8fd8ff, 0xc8a0ff],
+  names: ["금빛", "하늘빛", "보랏빛"],
+  hpMul: 2,
+  /** 같은 단계 건물을 찾는 거리 (타일) — 0 이면 맵 전체 */
+  rangeTiles: 0,
+};
+
+/** 합친 단계의 효과 배율 (0단계 ×1, 1단계 ×10 …) */
+export function mergeMul(tier: number): number {
+  return Math.pow(MERGE.count, Math.max(0, Math.min(MERGE.maxTier, tier | 0)));
+}
+
+export function canMerge(kind: string): boolean {
+  return (MERGE.kinds as string[]).includes(kind);
+}
+
+/** 화로에서 고를 수 있는 광석 ("" = 있는 것 번갈아) */
+export const FURNACE_ORES = ["", "ore", "copper_ore", "gold_ore", "crystal_ore"] as const;

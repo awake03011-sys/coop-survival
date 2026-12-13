@@ -108,7 +108,8 @@ function render() {
   s.pets?.forEach((p: any, key: string) => {
     if (p.owner === me && p.resting) resting.push({ key, p });
   });
-  const adv = s.mode === "adventure";
+  // 21단계: 생존 모드에서도 펫 집 · 펫 마당
+  const adv = true;
   const near = adv && nearHouse();
   const key = JSON.stringify([pet && [pet.kind, pet.xp, pet.name, pet.mood, pet.happy], resting.map((r) => [r.key, r.p.kind, r.p.xp, r.p.mood, r.p.name]), near, adv]);
   if (key === renderKey) return;

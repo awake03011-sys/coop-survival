@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { BuildingKind, BUILDINGS, TILE_SIZE } from "../../../shared/src/constants";
+import { BuildingKind, BUILDINGS, TILE_SIZE, MERGE, mergeMul, RESOURCE_TYPES, ResourceType } from "../../../shared/src/constants";
 import { HealthBar } from "./HealthBar";
 import { DECOR_STILL } from "../assets/sprites";
 
@@ -268,6 +268,53 @@ export class BuildingView {
     (this.main as Phaser.GameObjects.Image).setFlipX(rot % 2 === 1);
   }
 
+  /** 21단계: 합친 단계 — 단계별 색 + "×10" 표시 */
+  private mergeFx: Phaser.GameObjects.GameObject[] = [];
+  merged = 0;
+  setMerged(tier: number, animate = false) {
+    this.merged = tier;
+    this.mergeFx.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
+    this.mergeFx = [];
+    if (tier <= 0) {
+      this.main.clearTint();
+      return;
+    }
+    const color = MERGE.colors[Math.min(tier, MERGE.colors.length) - 1];
+    this.main.setTint(color);
+    const ring = this.scene.add.image(this.cx, this.cy, "glow").setTint(color).setDisplaySize(64, 64).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.4).setDepth(5);
+    this.scene.tweens.add({ targets: ring, alpha: 0.18, duration: 900, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    const label = this.scene.add
+      .text(this.cx + 13, this.cy + 15, `×${mergeMul(tier)}`, { fontSize: "10px", fontStyle: "bold", color: "#ffffff", stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5)
+      .setDepth(this.depth + 0.002)
+      .setResolution(2);
+    this.mergeFx.push(ring, label);
+    if (animate) {
+      this.main.setScale(1.4);
+      this.scene.tweens.add({ targets: this.main, scale: 1 + 0.04 * (this.level - 1), duration: 400, ease: "Back.Out" });
+    }
+  }
+
+  /** 21단계 화로: 고른 광석 아이콘 */
+  private oreIcon?: Phaser.GameObjects.Text;
+  setOre(ore: string) {
+    if (this.kind !== "furnace") return;
+    const icon = ore && ore in RESOURCE_TYPES ? RESOURCE_TYPES[ore as ResourceType].icon : "";
+    if (!icon) {
+      this.oreIcon?.destroy();
+      this.oreIcon = undefined;
+      return;
+    }
+    if (!this.oreIcon) {
+      this.oreIcon = this.scene.add.text(this.cx - 12, this.cy - 14, "", { fontSize: "12px" }).setOrigin(0.5).setDepth(this.depth + 0.002);
+      this.objects.push(this.oreIcon);
+    }
+    this.oreIcon.setText(icon);
+  }
+
   /** 19단계 우체통: 편지가 오면 깃발 칸 + 💌 */
   private letterIcon?: Phaser.GameObjects.Text;
   setLetter(on: boolean) {
@@ -343,6 +390,10 @@ export class BuildingView {
     }
     this.objects.forEach((o) => o.destroy());
     this.levelFx.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
+    this.mergeFx.forEach((o) => {
       this.scene.tweens.killTweensOf(o);
       o.destroy();
     });

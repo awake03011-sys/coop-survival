@@ -815,7 +815,7 @@ body.touch .hp-bar {
 /* 환생 카테고리 탭 */
 .stat-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   margin-bottom: 6px;
 }
@@ -2233,6 +2233,32 @@ body.touch .xp-bar {
   text-align: center;
 }
 
+/* 21단계: 환생 능력 적용 / 끄고 시작 */
+.title-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.title-check small {
+  opacity: 0.7;
+  font-size: 11px;
+}
+#gameover-diff {
+  margin: 8px auto;
+  max-width: 420px;
+}
+#gameover-diff .title-label {
+  margin: 0 0 4px;
+}
+.diff-btn.d-nightmare.on {
+  border-color: #c58bff;
+  background: rgba(150, 80, 255, 0.25);
+}
+
 #diff-badge {
   font-weight: 700;
   white-space: nowrap;
@@ -2676,8 +2702,7 @@ body.touch .xp-bar {
 }
 body.adventure #final-days,
 body.adventure #cores,
-body.adventure #btn-ready-night,
-body.adventure #diff-badge {
+body.adventure #btn-ready-night {
   display: none !important;
 }
 
@@ -3757,6 +3782,7 @@ body.touch .quick-slot .key {
 .ph-btns .b-int { right: 94px; bottom: 12px; width: 48px; height: 48px; background: rgba(120, 70, 20, 0.6); }
 .ph-btns .b-skill { right: 14px; bottom: 76px; }
 .ph-btns .b-atk { right: 14px; bottom: 14px; width: 52px; height: 52px; }
+.ph-btns .b-dash { right: 72px; bottom: 74px; width: 36px; height: 36px; border-color: #b6f0ff; }
 .guide-list {
   margin: 10px 0;
   padding-left: 18px;
@@ -4016,4 +4042,176 @@ body.touch #build-info {
 /* 20단계: 큰 지도는 오른쪽 아래 버튼 묶음 위로 (목적지 고르기가 버튼에 막히지 않게) */
 #minimap.big {
   z-index: 14;
+}
+
+/* 21단계: 회복식 먹기 쿨타임 (빠른 칸) */
+.quick-slot.cooling {
+  filter: grayscale(0.7) brightness(0.8);
+}
+.quick-slot .quick-cd {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-weight: 800;
+  font-size: 18px;
+  color: #fff;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  pointer-events: none;
+}
+
+/* 21단계: 대시 버튼 (폰·아이패드) */
+#btn-dash {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+  border-color: #b6f0ff !important;
+}
+#btn-dash.empty {
+  opacity: 0.45;
+}
+#btn-dash .dash-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+#btn-dash .dash-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+#btn-dash .dash-dots i.on {
+  background: #8ff0ff;
+  box-shadow: 0 0 3px #8ff0ff;
+}
+body.touch #btn-dash {
+  right: 6px;
+  bottom: 152px;
+  width: 48px;
+  height: 48px;
+  font-size: 22px;
+}
+
+/* 21단계: 환생 확장 — 별빛 등급 · 다 찍음 · 꾸미기 상점 */
+.star-tier {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: linear-gradient(90deg, #6b7bff, #c88bff);
+  color: #fff;
+}
+.rebirth-maxed {
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(255, 211, 77, 0.16);
+  border: 1px solid rgba(255, 211, 77, 0.5);
+}
+.rebirth-maxed.star {
+  background: rgba(160, 130, 255, 0.16);
+  border-color: rgba(190, 160, 255, 0.55);
+}
+.stat-tabs button.full small {
+  color: #8fff9c;
+  opacity: 1;
+}
+.stat-pips i.star-slot {
+  background: rgba(190, 160, 255, 0.25);
+}
+.stat-pips i.on.star {
+  background: #c8a0ff;
+  box-shadow: 0 0 3px #c8a0ff;
+}
+.stat-buy.maxed:disabled {
+  background: rgba(120, 220, 140, 0.25);
+  color: #bfffc8;
+}
+.stat-row.maxed {
+  opacity: 0.85;
+}
+.shop-row.owned .stat-buy {
+  background: #8fd8ff;
+  color: #062a3a;
+}
+
+/* 21단계: 화로 창 · 합치기 */
+#furnace-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 190px;
+  transform: translateX(-50%);
+  z-index: 12; /* 능력 고르기 창(30) 아래 */
+  background: rgba(40, 24, 60, 0.94);
+  color: #fff;
+  border: 2px solid #ffb06a;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 260px;
+  max-width: 92vw;
+}
+#furnace-panel[hidden],
+#btn-merge[hidden] {
+  display: none;
+}
+#furnace-panel .furnace-ores {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#furnace-panel button {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #8a6aa8;
+  background: #5a3c78;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+#furnace-panel button.on {
+  background: #ff9a4a;
+  border-color: #ffd84a;
+  font-weight: bold;
+}
+#furnace-panel .furnace-close {
+  text-align: center;
+  background: #3a2a4a;
+}
+.merge-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: #222;
+  font-size: 11px;
+  font-weight: bold;
+}
+.merge-tag.t1 { background: #ffd84a; }
+.merge-tag.t2 { background: #8fd8ff; }
+.merge-tag.t3 { background: #c8a0ff; }
+#btn-merge {
+  background: linear-gradient(90deg, #ffd84a, #8fd8ff, #c8a0ff);
+  color: #2a1840;
+  font-weight: bold;
+}
+#btn-merge:disabled {
+  opacity: 0.5;
+}
+
+/* 21단계: 낮은 가로 화면에서 HUD 줄이기 (layout.ts 가 겹칠 때만 붙임) */
+body.touch #hud.compact #player-count,
+body.touch #hud.compact #diff-badge {
+  display: none;
 }

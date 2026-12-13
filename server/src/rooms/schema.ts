@@ -22,6 +22,9 @@ export class Player extends Schema {
   @type("uint8") lv = 1;
   /** 15단계: 꾸미기 모자 (HATS 이름, "" = 없음) — 모두에게 보임 */
   @type("string") hat = "";
+  /** 21단계: 환생 꾸미기 — 이름표 색 · 펫 장식 (능력 없음) */
+  @type("string") nameColor = "";
+  @type("string") petDeco = "";
   @type("uint16") xp = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;
@@ -52,6 +55,10 @@ export class Player extends Schema {
   /** 18단계: 번개 물약(빨라짐) / 별 물약(강해짐) 남은 초 */
   @type("uint16") speedSec = 0;
   @type("uint16") powerSec = 0;
+  /** 21단계 대시: 남은 충전 / 최대 충전 / 다음 충전이 찬 정도 0~100 */
+  @type("uint8") dashCharges = 1;
+  @type("uint8") dashMax = 1;
+  @type("uint8") dashFill = 100;
 }
 
 export class ResourceNode extends Schema {
@@ -83,6 +90,9 @@ export class Building extends Schema {
   @type("uint8") rot = 0;
   @type("boolean") letter = false;
   @type("uint16") fill = 0;
+  /** 21단계: 화로가 녹일 광석 ("" = 있는 것 번갈아) · 합친 단계 (0 = 안 합침, 1 = ×10 …) */
+  @type("string") ore = "";
+  @type("uint8") merged = 0;
 }
 
 /** 18단계: 땅에 떨어진 별사탕 코인 */
@@ -154,6 +164,10 @@ export class GameState extends Schema {
   @type("uint32") mapWidth = 0;
   /** 15단계: 난이도 (easy / normal / hard) — 방 만들 때 정함 */
   @type("string") difficulty = "normal";
+  /** 21단계: 게임이 끝난 뒤 다음 판 난이도 (비어 있으면 그대로) */
+  @type("string") nextDifficulty = "";
+  /** 21단계: 이 방은 환생 능력 없이 (방 만들 때 고름, 이어하기는 그대로) */
+  @type("boolean") noRebirth = false;
   @type("uint32") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;

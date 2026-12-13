@@ -67,6 +67,15 @@ import {
   SWING_SIT,
   isItemId,
   ITEMS,
+  dashClass,
+  dashStepDistance,
+  isNameColorId,
+  isPetDecoId,
+  NAME_COLORS,
+  PET_DECOS,
+  MERGE,
+  mergeMul,
+  canMerge,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -99,6 +108,7 @@ import type {
   ShotEvent,
   SkillEvent,
   SwingEvent,
+  DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
@@ -108,13 +118,14 @@ import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
-import { getSettings } from "../settings";
+import { getSettings, spaceIsAttack } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { AdventureView } from "../adventure/AdventureView";
 import { ShopView } from "../adventure/ShopView";
 import { closeShop, isShopOpen, openShop } from "../ui/shopPanel";
 import { closeBag, isBagOpen, listenBag, openBag, useItemNow } from "../ui/bagPanel";
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
+import { closeFurnace, openFurnace, openFurnaceId } from "../ui/furnacePanel";
 import { closeMenu, isMenuOpen, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
 import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
 import { startLayout } from "../ui/layout";
@@ -141,7 +152,7 @@ import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicke
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p"
+  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -354,12 +365,13 @@ export class GameScene extends Phaser.Scene {
       const pointer = this.input.activePointer;
       if (!pointer.wasTouch && pointer.leftButtonDown() && this.mouseActive) {
         this.tryAttack(this.aimAtPointer(pointer));
-      } else if ((this.keys?.space.isDown ?? false) || this.controls.actionHeld) {
+      } else if ((spaceIsAttack() && (this.keys?.space.isDown ?? false)) || this.controls.actionHeld) {
         this.tryAttack();
       }
     }
 
     this.updateHighlight();
+    this.updateDashDots();
     this.updatePinch();
     this.updateVision(delta);
     this.updateBuildPreview();
@@ -522,12 +534,17 @@ export class GameScene extends Phaser.Scene {
       const sp = this.adv.signPos();
       if (Math.hypot(sp.x - me.x, sp.y - me.y) < 110) add("sign", "📝", "마을 이름 바꾸기", sp.x, sp.y - 20, () => this.adv?.openRename());
     }
-    // 내 건물 정보·업그레이드 (다른 게 없을 때)
+    // 21단계: 화로마다 녹일 광석 고르기
+    this.buildings.forEach((b, id) => {
+      if (b.kind !== "furnace" || !b.complete || Math.hypot(b.cx - me.x, b.cy - me.y) > TILE_SIZE * 1.4) return;
+      add("ore:" + id, "♨️", "화로 광석 고르기", b.cx, b.cy, () => openFurnace(this.room, id, () => this.inspectBuilding(b.tx, b.ty)), 100);
+    });
+    // 건물 정보·업그레이드 (다른 게 없을 때) · 21단계: 누가 지었든 팀 공용
     this.buildings.forEach((b, id) => {
       if (!b.complete || Math.hypot(b.cx - me.x, b.cy - me.y) > TILE_SIZE * 1.4) return;
       const sb = s.buildings.get(id);
-      if (!sb || (sb.owner !== this.room.sessionId && s.players.has(sb.owner))) return;
-      if (b.kind === "bowl_food" || b.kind === "deco_mailbox" || b.kind === "shop") return;
+      if (!sb) return;
+      if (b.kind === "bowl_food" || b.kind === "deco_mailbox" || b.kind === "shop" || b.kind === "furnace") return;
       add("info:" + id, "🔍", `${BUILDINGS[b.kind].name} 정보·업그레이드`, b.cx, b.cy, () => this.inspectBuilding(b.tx, b.ty), 120);
     });
     // 내 펫 돌보기 (제일 나중)
@@ -540,6 +557,9 @@ export class GameScene extends Phaser.Scene {
   private updateInteract(time: number) {
     if (time >= this.interactAt) {
       this.interactAt = time + 120;
+      const fid = openFurnaceId();
+      const fv = fid ? this.buildings.get(fid) : undefined;
+      if (fid && (!fv || !this.prediction || Math.hypot(fv.cx - this.prediction.position.x, fv.cy - this.prediction.position.y) > TILE_SIZE * 3)) closeFurnace();
       this.interact = this.findInteract();
     }
     const it = this.interact;
@@ -622,6 +642,8 @@ export class GameScene extends Phaser.Scene {
       if (!home && b.kind === "pet_house" && b.progress >= 100) home = { x: (b.tx + 1) * TILE_SIZE, y: (b.ty + 1) * TILE_SIZE + 80 };
     });
     if (!home && s.villageX) home = { x: s.villageX + 80, y: s.villageY + 60 };
+    // 21단계: 생존 모드는 시작 지점(맵 가운데) 근처
+    if (!home && !this.adv && s.mapWidth) home = { x: s.mapWidth / 2, y: s.mapWidth / 2 + 70 };
     return home;
   }
 
@@ -824,7 +846,7 @@ export class GameScene extends Phaser.Scene {
         {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
+          space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
           v: K.V, i: K.I, z: K.Z, p: K.P,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
@@ -835,6 +857,11 @@ export class GameScene extends Phaser.Scene {
       this.keys.b.on("down", () => this.setBuildMode(!this.buildMode));
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
+        // 21단계: Space = 대시 (고급 단축키에서 "Space 로 공격"을 켜면 예전처럼 공격)
+        else if (!spaceIsAttack()) this.tryDash();
+      });
+      this.keys.shift.on("down", () => {
+        if (!this.buildMode) this.tryDash();
       });
       // 20단계: 기본 키는 WASD · Space · Q · B · E · Tab · 1~4 · Esc · Enter 만.
       //         설정의 "고급 단축키"를 켜면 예전 키(C R F U G H T Y V I Z P, 5~9)도 씀
@@ -890,6 +917,7 @@ export class GameScene extends Phaser.Scene {
     document.getElementById("btn-upgrade")?.addEventListener("click", () => this.tryUpgrade());
     document.getElementById("btn-rotate")?.addEventListener("click", () => this.rotateDecor());
     document.getElementById("btn-move")?.addEventListener("click", () => this.startMove());
+    document.getElementById("btn-merge")?.addEventListener("click", () => this.tryMerge());
     document.getElementById("btn-demolish")?.addEventListener("click", () => {
       const t = this.upgradeTile;
       if (t) this.tryDemolish(t);
@@ -941,6 +969,7 @@ export class GameScene extends Phaser.Scene {
       onBag: () => this.toggleBag(),
       onInteract: () => this.doInteract(),
       onMenu: () => toggleMenu(),
+      onDash: () => this.tryDash(),
     });
     // 20단계: 큰 메뉴 · 빠른 사용 칸
     setupMainMenu(this.room, !!this.adv, {
@@ -1115,6 +1144,7 @@ export class GameScene extends Phaser.Scene {
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
+        $(player).listen("dashCharges", () => (this.dashSpent = 0));
       } else {
         $(player).onChange(() => view.pushSnapshot(player.x, player.y));
       }
@@ -1137,6 +1167,13 @@ export class GameScene extends Phaser.Scene {
       });
       $(player).listen("level", (level: number) => view.setLevel(level));
       // 15단계: 꾸미기 모자 (모두에게 보임)
+      // 21단계: 이름표 색 · 펫 장식
+      $(player).listen("nameColor", (c: string) => view.setNameColor(isNameColorId(c) ? NAME_COLORS[c].color : ""));
+      $(player).listen("petDeco", (d: string) => {
+        this.room.state.pets.forEach((pet: any, key: string) => {
+          if (pet.owner === sessionId) this.pets.get(key)?.setDeco(isPetDecoId(d) ? PET_DECOS[d].icon : "");
+        });
+      });
       $(player).listen("hat", (hat: string) => {
         const def = isHatId(hat) ? (HATS[hat] as { image: string; tint?: number }) : undefined;
         view.setHat(def?.image ?? "", def?.tint);
@@ -1231,6 +1268,12 @@ export class GameScene extends Phaser.Scene {
       if (b.kind === "deco_mailbox") $(b).listen("letter", (on: boolean) => v().setLetter(on));
       if (b.kind === "bowl_food") $(b).listen("fill", (sec: number) => v().setFill(sec));
       if (b.kind === "pet_house") $(b).listen("progress", () => this.refreshYard());
+      // 21단계: 합친 단계 · 화로 광석
+      $(b).listen("merged", (t: number, prev: number | undefined) => {
+        v().setMerged(t || 0, prev !== undefined && t > prev);
+        this.upgradeKey = "";
+      });
+      if (b.kind === "furnace") $(b).listen("ore", (ore: string) => v().setOre(ore || ""));
       // 옮기기 · 울타리 돌리기(가로↔세로): 그림을 새로
       const remount = () => {
         const old = this.buildings.get(id);
@@ -1240,6 +1283,8 @@ export class GameScene extends Phaser.Scene {
         nv.setRot(b.rot || 0);
         nv.setLetter(!!b.letter);
         if (b.kind === "bowl_food") nv.setFill(b.fill);
+        if (b.merged) nv.setMerged(b.merged);
+        if (b.kind === "furnace") nv.setOre(b.ore || "");
         if (b.kind === "pet_house") this.refreshYard();
       };
       $(b).listen("tx", remount, false);
@@ -1300,6 +1345,9 @@ export class GameScene extends Phaser.Scene {
         view.setLook(pet.kind, pet.lv || 1);
         view.setName(isPetKind(pet.kind) ? petDisplayName(pet.kind, pet.lv || 1, pet.name) : "");
         view.setResting(pet.resting ? this.yardHome() : undefined);
+        // 21단계: 주인의 펫 장식 (환생 꾸미기)
+        const deco = this.room.state.players.get(pet.owner)?.petDeco;
+        view.setDeco(deco && isPetDecoId(deco) ? PET_DECOS[deco].icon : "");
         if (mine) this.updatePetBadge(pet.kind);
       };
       refresh();
@@ -1427,6 +1475,7 @@ export class GameScene extends Phaser.Scene {
         }
       } else if (mine) showToast("냠냠 먹었지만 아직 경계해요… 다시 해 봐요");
     });
+    this.room.onMessage("dash", (e: DashEvent) => this.onDash(e));
     this.room.onMessage("emote", (e: EmoteEvent) => {
       if (!isEmoteId(e.emote)) return;
       this.players.get(e.id)?.showEmote(e.emote);
@@ -1716,6 +1765,17 @@ export class GameScene extends Phaser.Scene {
         }
       }
     });
+    this.room.onMessage("merged", (e: { id: string; tier: number; kind: string; by: string }) => {
+      const view = this.buildings.get(e.id);
+      if (view) {
+        const c = MERGE.colors[Math.min(e.tier, MERGE.colors.length) - 1];
+        if (e.by === this.room.sessionId || this.hearVolume(view.cx, view.cy) > 0.3) sfx.anvil();
+        this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [c, 0xffffff], count: 28, speed: [60, 200], lifespan: 800, scale: [1.5, 0] });
+      }
+      const name = BUILDINGS[e.kind as BuildingKind]?.name ?? "건물";
+      showToast(`✨ ${name} ${MERGE.count}개를 합쳤어요 → ${MERGE.names[e.tier - 1] ?? ""} ${name} (×${mergeMul(e.tier)})`, 3000);
+      this.upgradeKey = "";
+    });
     this.room.onMessage("upgraded", (e: { id: string; level: number; by: string }) => {
       const view = this.buildings.get(e.id);
       if (!view) return;
@@ -1727,6 +1787,75 @@ export class GameScene extends Phaser.Scene {
       if (e.on) showToast(`⏸️ ${e.by} 님이 일시정지함`, 2500);
       else showToast(e.auto ? "▶️ 일시정지 시간이 다 되어 자동으로 계속해요" : `▶️ ${e.by || "누군가"} 님이 게임을 재개함`, 2500);
     });
+  }
+
+  // ───────────────────────── 21단계: 대시 ─────────────────────────
+
+  /** 서버가 아직 못 본 내 대시 사용 수 (서버 충전 수가 바뀌면 0) */
+  private dashSpent = 0;
+  private dashDots?: Phaser.GameObjects.Graphics;
+
+  /** Space · Shift · 폰 대시 버튼: 움직이는 방향 (멈춰 있으면 바라보는 방향) */
+  private tryDash() {
+    if (!this.canAct || !this.localView || !this.prediction || !this.localPlayer) return;
+    if (this.localPlayer.picking) return;
+    if ((this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
+      this.floatText(this.localView.container.x, this.localView.container.y - 40, "💨 숨 고르는 중", false, "#b6f0ff");
+      return;
+    }
+    const mv = this.readMoveInput();
+    const len = Math.hypot(mv.x, mv.y);
+    const dir = len > 0.1 ? { x: mv.x / len, y: mv.y / len } : { x: this.localView.facing.x, y: this.localView.facing.y };
+    const dl = Math.hypot(dir.x, dir.y) || 1;
+    if (!this.prediction.startDash({ x: round2(dir.x / dl), y: round2(dir.y / dl) }, dashStepDistance(this.localPlayer.cls))) return;
+    this.dashSpent++;
+    sfx.click();
+    gameEvents.emit("dash", {});
+  }
+
+  /** 대시 효과 (모두에게): 바람 + 유니콘은 무지개 반짝이 */
+  private onDash(e: DashEvent) {
+    const def = dashClass(e.cls);
+    const dist = dashStepDistance(e.cls) * 3;
+    const x1 = e.x + e.dx * dist;
+    const y1 = e.y + e.dy * dist;
+    this.effects.burst(e.x, e.y, { texture: "spark", tint: [0xffffff, 0xd8f6ff], count: 6, speed: [20, 70], lifespan: 300, scale: [1, 0] });
+    if (def.rainbow) {
+      const colors = [0xff6b8b, 0xffa94d, 0xffe066, 0x7be07b, 0x6bc8ff, 0x9b8bff];
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 6;
+        this.time.delayedCall(i * 22, () =>
+          this.effects.burst(e.x + (x1 - e.x) * t, e.y + (y1 - e.y) * t, { texture: "spark", tint: colors, count: 4, speed: [10, 45], lifespan: 650, scale: [1.3, 0] }),
+        );
+      }
+    }
+    if (def.shove) this.effects.ring(x1, y1, 26, 0xffd27a, 2);
+  }
+
+  /** 내 캐릭터 아래 대시 충전 점 + 폰 버튼 점 */
+  private updateDashDots() {
+    const p = this.localPlayer;
+    if (!p || !this.localView) return;
+    const max = p.dashMax ?? 1;
+    const charges = Math.max(0, (p.dashCharges ?? 0) - this.dashSpent);
+    this.controls.setDash(charges, max);
+    if (!this.dashDots) this.dashDots = this.add.graphics().setDepth(940);
+    const g = this.dashDots.clear();
+    if (p.dead || p.picking) return;
+    const c = this.localView.container;
+    const gap = 8;
+    const x0 = c.x - ((max - 1) * gap) / 2;
+    const y = c.y + 22;
+    for (let i = 0; i < max; i++) {
+      const on = i < charges;
+      g.fillStyle(0x000000, 0.35).fillCircle(x0 + i * gap, y, 3.2);
+      if (on) g.fillStyle(0x8ff0ff, 0.95).fillCircle(x0 + i * gap, y, 2.4);
+      else if (i === charges) {
+        // 다음 충전이 차오르는 중
+        const f = (p.dashFill ?? 0) / 100;
+        g.fillStyle(0x8ff0ff, 0.35).fillCircle(x0 + i * gap, y, 2.4 * f);
+      }
+    }
   }
 
   // ───────────────────────── 공격 / 채집 ─────────────────────────
@@ -2252,18 +2381,17 @@ export class GameScene extends Phaser.Scene {
     this.room.send("summonFinal");
   }
 
-  /** 업그레이드할 수 있는 내 건물이면 그 건물 정보 */
+  /** 가리킨 건물 정보 (21단계: 팀 공용) */
   private upgradeTarget(tile: Tile | undefined) {
     if (!tile) return;
     const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
     if (!t) return;
     const b = this.room.state.buildings.get(t.id);
     if (!b) return;
-    if (b.owner !== this.room.sessionId && this.room.state.players.has(b.owner)) return;
     return { b, id: t.id, kind: t.kind as BuildingKind };
   }
 
-  /** 건설 모드에서 내 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
+  /** 건설 모드에서 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
   private updateUpgradePanel() {
     const panel = document.getElementById("upgrade-panel")!;
     const tile = this.buildMode && this.canAct && !this.moving ? this.getTargetTile() : undefined;
@@ -2280,7 +2408,15 @@ export class GameScene extends Phaser.Scene {
     const upgradable = canUpgrade(kind);
     const cost = upgradable ? upgradeCost(kind, level) : null;
     const affordable = !!cost && canPay(this.stock(), cost);
-    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}`;
+    // 21단계: 합치기 (창고·화로) — 같은 종류·같은 단계 완성 건물 수
+    const mergeable = canMerge(kind);
+    let sameCount = 0;
+    if (mergeable) {
+      this.room.state.buildings.forEach((o: any) => {
+        if (o.kind === b.kind && (o.merged || 0) === (b.merged || 0) && o.progress >= 100) sameCount++;
+      });
+    }
+    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}:${b.merged}:${sameCount}`;
     panel.hidden = false;
     if (key === this.upgradeKey) return;
     this.upgradeKey = key;
@@ -2306,6 +2442,16 @@ export class GameScene extends Phaser.Scene {
     if (decor) lines.push(`<small>↻ 돌리기 · ✥ 옮기기 (다시 짓지 않아요)</small>`);
     (document.getElementById("btn-rotate") as HTMLButtonElement).hidden = !decor;
     (document.getElementById("btn-move") as HTMLButtonElement).hidden = !decor;
+    const mergeBtn = document.getElementById("btn-merge") as HTMLButtonElement;
+    const tier = b.merged || 0;
+    if (mergeable) {
+      if (tier) lines[0] += ` <span class="merge-tag t${tier}">${MERGE.names[tier - 1]} ×${mergeMul(tier)}</span>`;
+      if (tier >= MERGE.maxTier) lines.push(`<small>✨ 최고 단계까지 합쳤어요</small>`);
+      else lines.push(`<small>✨ 합치기: 같은 단계 ${def.name} ${sameCount}/${MERGE.count}개 — ${MERGE.count}개를 1칸으로 (효과 ×${mergeMul(tier + 1)})</small>`);
+    }
+    mergeBtn.hidden = !mergeable || tier >= MERGE.maxTier;
+    mergeBtn.disabled = sameCount < MERGE.count || b.progress < 100;
+    mergeBtn.textContent = `✨ 합치기 (${Math.min(sameCount, MERGE.count)}/${MERGE.count})`;
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
@@ -2336,12 +2482,21 @@ export class GameScene extends Phaser.Scene {
     if (time - this.lastAuraGlitter > 160) this.lastAuraGlitter = time;
   }
 
+  /** 21단계: 가리킨 창고·화로 합치기 */
+  private tryMerge() {
+    if (!this.canAct) return;
+    const target = this.upgradeTarget(this.upgradeTile ?? this.getTargetTile());
+    if (!target) return showToast("합칠 창고·화로를 가리키세요");
+    sfx.click();
+    this.room.send("merge", { id: target.id });
+  }
+
   private tryUpgrade() {
     if (!this.canAct || !this.prediction) return;
-    if (!this.buildMode) return showToast("내 건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
+    if (!this.buildMode) return showToast("건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
     const tile = this.upgradeTile ?? this.getTargetTile();
     const target = this.upgradeTarget(tile);
-    if (!tile || !target) return showToast("업그레이드할 내 건물을 가리키세요");
+    if (!tile || !target) return showToast("업그레이드할 건물을 가리키세요");
     if (!canUpgrade(target.kind)) return showToast("방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요");
     if ((target.b.level || 1) >= UPGRADE_MAX_LEVEL) return showToast("이미 최고 레벨이에요");
     if (target.b.progress < 100) return showToast("다 지은 뒤에 업그레이드할 수 있어요");

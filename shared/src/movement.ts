@@ -40,10 +40,23 @@ export function moveStep(
   ghost = false,
   /** 살아있을 때 속도 (환생 능력치 반영) */
   aliveSpeed = PLAYER_SPEED,
+  /** 21단계: 대시로 이번 틱에 더 움직일 거리 (방향 벡터 × 거리, 없으면 0) */
+  boost?: Vec2,
 ): Vec2 {
   const v = clampInput(input.x, input.y);
   const speed = ghost ? Math.max(GHOST_SPEED, aliveSpeed) : aliveSpeed;
-  return moveCircle(x, y, v.x * speed * dt, v.y * speed * dt, PLAYER_RADIUS, world, !ghost, "player");
+  let dx = v.x * speed * dt;
+  let dy = v.y * speed * dt;
+  if (boost && (boost.x !== 0 || boost.y !== 0)) {
+    dx += boost.x;
+    dy += boost.y;
+  }
+  // 한 번에 많이 움직이면 벽을 뚫고 지나갈 수 있어서 작게 나눠 움직임 (대시)
+  const len = Math.hypot(dx, dy);
+  const parts = Math.max(1, Math.ceil(len / 10));
+  let pos: Vec2 = { x, y };
+  for (let i = 0; i < parts; i++) pos = moveCircle(pos.x, pos.y, dx / parts, dy / parts, PLAYER_RADIUS, world, !ghost, "player");
+  return pos;
 }
 
 /**

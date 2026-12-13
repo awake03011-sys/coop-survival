@@ -18,7 +18,8 @@ import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
-import { collection } from "./progress/collection";
+import { collection, setShopHatCheck } from "./progress/collection";
+import { loadCarriedPets, watchCarriedPets } from "./progress/petStore";
 import { lastDifficulty, normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
 import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
@@ -44,7 +45,7 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
   // pid: 저장된 판에 다시 들어올 때 내 직업·능력을 찾는 id (브라우저에 저장)
-  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat };
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco, pets: loadCarriedPets() };
   const params = new URLSearchParams(window.location.search);
 
   if (choice.mode === "join") {
@@ -77,7 +78,9 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   // 16단계: 게임 모드 (?adv=1 로도 — 자동 테스트용) · 마을 이름
   const gameMode = params.has("adv") ? "adventure" : choice.mode === "create" ? choice.gameMode ?? "survival" : "survival";
   const villageName = params.get("village") ?? (choice.mode === "create" ? choice.villageName : undefined);
-  const room = await client.create("game", { ...options, difficulty, mode: gameMode, villageName });
+  // 21단계: 환생 능력 끄고 시작 (?norebirth=1 로도 — 자동 테스트용)
+  const rebirth = params.has("norebirth") ? false : choice.mode === "create" ? choice.rebirth !== false : true;
+  const room = await client.create("game", { ...options, difficulty, mode: gameMode, villageName, rebirth });
   // 주소창을 ?room=CODE 로 바꿔서 그대로 공유할 수 있게
   params.set("room", room.roomId);
   params.delete("quick");
@@ -88,6 +91,8 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
 async function start() {
   // 진행 상황 저장소: 나중에 계정/스팀 저장으로 바꿀 때는 이 줄만 바꾸면 된다
   const progression = await Progression.load(new LocalStorageProgressStore());
+  // 21단계: 환생 꾸미기 상점에서 산 모자도 "가진 모자"
+  setShopHatCheck((hat) => progression.owns(hat));
 
   setupSettingsPanel();
   setupCollectionPanel();
@@ -134,6 +139,7 @@ async function start() {
   }
   setupHud(room);
   setupRebirth(room, progression);
+  watchCarriedPets(room);
   setupClassPicker(room);
   setupPerkPicker(room);
   setupBossBar(room);

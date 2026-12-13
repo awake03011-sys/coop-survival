@@ -8,7 +8,7 @@ import { fetchSaves, savedAgo } from "../progress/savedGames";
 
 const $id = (id: string) => document.getElementById(id)!;
 
-export type TitleChoice = { mode: "create"; difficulty?: GameDifficulty; gameMode?: GameMode; villageName?: string } | { mode: "join"; code: string };
+export type TitleChoice = { mode: "create"; difficulty?: GameDifficulty; gameMode?: GameMode; villageName?: string; rebirth?: boolean } | { mode: "join"; code: string };
 
 const MODE_KEY = "coop-survival.mode";
 /** 16단계: 지난번 고른 게임 모드 */
@@ -18,6 +18,7 @@ export function lastGameMode(): GameMode {
 }
 
 const DIFF_KEY = "coop-survival.difficulty";
+const REBIRTH_KEY = "coop-survival.rebirthOn";
 /** 15단계: 지난번 고른 난이도 (브라우저에 저장) */
 export function lastDifficulty(): GameDifficulty {
   const v = localStorage.getItem(DIFF_KEY);
@@ -78,7 +79,7 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
       resolve(choice);
     };
     const onCreate = () =>
-      done({ mode: "create", difficulty: diff, gameMode, villageName: sanitizeVillageName(villageInput.value) || ADV.defaultVillageName });
+      done({ mode: "create", difficulty: diff, gameMode, villageName: sanitizeVillageName(villageInput.value) || ADV.defaultVillageName, rebirth: rebirthBox.checked });
     const onJoin = () => {
       const code = normalizeRoomCode(codeInput.value);
       if (!code) {
@@ -124,13 +125,18 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
       }
       const adv = gameMode === "adventure";
       $id("title-mode-note").textContent = GAME_MODES[gameMode].description;
-      $id("title-diff").hidden = adv;
-      $id("title-diff-note").hidden = adv;
       villageRow.hidden = !adv;
       createBtn.textContent = adv ? "🗺️ 새 세계 만들기" : "🏕️ 방 만들기";
       $id("title-saves-label").textContent = adv ? "🗺️ 내 세계 이어하기" : "💾 이어하기";
     };
-    // 15단계: 난이도 (쉬움 / 보통 / 어려움) — 방 만들 때만
+    // 21단계: 환생 능력 적용 / 끄고 시작 (새 방만, 이어하기는 원래 설정)
+    const rebirthBox = $id("title-rebirth") as HTMLInputElement;
+    rebirthBox.checked = localStorage.getItem(REBIRTH_KEY) !== "off";
+    rebirthBox.onchange = () => {
+      localStorage.setItem(REBIRTH_KEY, rebirthBox.checked ? "on" : "off");
+      sfx.click();
+    };
+    // 15단계: 난이도 (쉬움 / 보통 / 어려움 / 21단계: 악몽) — 방 만들 때만 (21단계: 모험 모드 새 세계도)
     let diff = lastDifficulty();
     const diffBox = $id("title-diff");
     const diffNote = $id("title-diff-note");
@@ -140,7 +146,7 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
         const d = GAME_DIFFICULTIES[id];
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "diff-btn";
+        b.className = `diff-btn d-${id}`;
         b.dataset.diff = id;
         b.setAttribute("role", "radio");
         b.setAttribute("aria-checked", String(id === diff));
@@ -175,7 +181,8 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
         const head = document.createElement("span");
         head.className = "save-head";
         const dm = m.difficulty && isGameDifficulty(m.difficulty) && m.difficulty !== "normal" ? ` · ${GAME_DIFFICULTIES[m.difficulty].icon}${GAME_DIFFICULTIES[m.difficulty].name}` : "";
-        head.textContent = adv ? `${m.villageName || ADV.defaultVillageName} · ${m.day}일째 · ${m.code}` : `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}${dm}`;
+        const nr = m.noRebirth ? " · 환생 끔" : "";
+        head.textContent = adv ? `${m.villageName || ADV.defaultVillageName} · ${m.day}일째 · ${m.code}${dm}${nr}` : `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}${dm}${nr}`;
         const sub = document.createElement("small");
         sub.textContent = `${savedAgo(m.savedAt)} 저장 · ${m.players.join(", ")}`;
         btn.append(head, sub);

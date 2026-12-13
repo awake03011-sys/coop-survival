@@ -159,13 +159,15 @@ function perPlayers(table: readonly number[], playerCount: number) {
 /** n일차 밤: 몬스터 수 / 체력·공격·속도 배율 / 종류 비율 / 엘리트 확률 / 대규모 습격 수 */
 // ───────────────────────── 15단계: 난이도 선택 (방 만들 때) ─────────────────────────
 // 밤 몬스터 수·체력·피해 배율. 보스·수호자·끝판왕도 hpMul / damageMul 을 함께 받는다.
-export type GameDifficulty = "easy" | "normal" | "hard";
+export type GameDifficulty = "easy" | "normal" | "hard" | "nightmare";
 
 // prettier-ignore
 export const GAME_DIFFICULTIES: Record<GameDifficulty, { name: string; icon: string; description: string; countMul: number; hpMul: number; damageMul: number }> = {
   easy:   { name: "쉬움",   icon: "🌱", description: "몬스터 수·체력·피해가 크게 줄어요 (처음 하는 친구와 함께)", countMul: 0.55, hpMul: 0.6, damageMul: 0.5 },
   normal: { name: "보통",   icon: "⭐", description: "원래 세기",                                             countMul: 1,    hpMul: 1,   damageMul: 1 },
   hard:   { name: "어려움", icon: "🔥", description: "몬스터가 더 많고 튼튼하고 아파요",                         countMul: 1.4,  hpMul: 1.4, damageMul: 1.35 },
+  // 21단계: 어려움보다 위
+  nightmare: { name: "악몽", icon: "💀", description: "어려움보다 훨씬 많고 단단하고 아파요 (환생을 많이 한 팀에게)", countMul: 1.8, hpMul: 1.9, damageMul: 1.7 },
 };
 export const GAME_DIFFICULTY_IDS = Object.keys(GAME_DIFFICULTIES) as GameDifficulty[];
 

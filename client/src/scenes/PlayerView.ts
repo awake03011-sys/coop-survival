@@ -128,6 +128,11 @@ export class PlayerView {
   private emote: Phaser.GameObjects.Image;
   private emoteTimer?: Phaser.Time.TimerEvent;
 
+  /** 21단계: 환생 꾸미기 이름표 색 ("" = 흰색) */
+  setNameColor(color: string) {
+    this.label.setColor(color || "#ffffff");
+  }
+
   /** 모자 쓰기 ("" 이면 벗기). 모자 그림은 hats/ 8종 + 색만 바꾼 것 (tint) */
   setHat(key: string, tint?: number) {
     this.hatKey = key;

@@ -277,8 +277,10 @@ export class MonsterSystem {
   /** 16단계 모험 모드: 지역 배율로 들판 몬스터 하나 */
   spawnWild(kind: MonsterKind, x: number, y: number, mul: { hp: number; dmg: number }, elite: boolean): string {
     const base = MONSTERS[kind];
-    const hp = Math.min(65000, Math.max(1, Math.round(base.hp * mul.hp * (elite ? ELITE.hpMul : 1))));
-    const id = this.spawn({ kind, hp, elite }, { x, y }, this.buildDef(kind, elite, mul.dmg, 1));
+    // 21단계: 모험 모드도 세계마다 고른 난이도 (쉬움·보통·어려움·악몽)
+    const dm = this.difficultyDef;
+    const hp = Math.min(65000, Math.max(1, Math.round(base.hp * mul.hp * dm.hpMul * (elite ? ELITE.hpMul : 1))));
+    const id = this.spawn({ kind, hp, elite }, { x, y }, this.buildDef(kind, elite, mul.dmg * dm.damageMul, 1));
     const m = this.monsters.get(id)!;
     m.wild = true;
     return id;
@@ -286,7 +288,7 @@ export class MonsterSystem {
 
   /** 17단계 모험 모드: 몬스터 진지 (움직이지 않는 구조물, 부수면 정복) */
   spawnCamp(site: string, x: number, y: number, hp: number): string {
-    const id = this.spawn({ kind: "camp", hp }, { x, y }, MONSTERS.camp);
+    const id = this.spawn({ kind: "camp", hp: Math.min(65000, Math.round(hp * this.difficultyDef.hpMul)) }, { x, y }, MONSTERS.camp);
     const m = this.monsters.get(id)!;
     m.persistent = true;
     m.campSite = site;
@@ -491,6 +493,11 @@ export class MonsterSystem {
   }
 
   /** 15단계: 이 방의 난이도 */
+  /** 21단계: 지금 난이도 배율 (모험 모드 들판·진지) */
+  get difficultyDef() {
+    return difficultyOf(this.difficulty);
+  }
+
   private get difficulty(): GameDifficulty {
     return isGameDifficulty(this.ctx.state.difficulty) ? this.ctx.state.difficulty : "normal";
   }
@@ -625,6 +632,16 @@ export class MonsterSystem {
     this.grid.query(x, y, range + 32, (m) => {
       if (this.monsters.has(m.id) && !m.burrow) cb(m.id, { x: m.x, y: m.y, radius: m.def.radius, boss: !!m.def.boss });
     });
+  }
+
+  /** 21단계 전사 대시: 살짝 밀쳐냄 (보스·건물형은 안 밀림) */
+  shove(id: string, dx: number, dy: number, dist: number) {
+    const m = this.monsters.get(id);
+    if (!m || m.def.boss || m.def.structure || m.taming) return;
+    const p = moveCircle(m.x, m.y, dx * dist, dy * dist, m.def.radius, this.worldFor(m));
+    m.x = p.x;
+    m.y = p.y;
+    this.syncPosition(m);
   }
 
   /** 피해 계산용 정보 (보스 여부, 남은 체력 비율) */

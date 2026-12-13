@@ -323,7 +323,7 @@ export class AdventureWorld {
       }
       if (now < next) continue;
       this.spawnAt.set(p.id, now + every * (0.7 + Math.random() * 0.6));
-      const cap = region.maxNear + (night ? 1 : 0);
+      const cap = Math.max(1, Math.round(region.maxNear * this.ctx.monsters.difficultyDef.countMul)) + (night ? 1 : 0);
       if (this.ctx.monsters.countWildNear(p.x, p.y, ADV.despawnDist * 0.7) >= cap) continue;
       const spot = this.pickSpawnSpot(p.x, p.y);
       if (!spot) continue;
@@ -413,14 +413,14 @@ export class AdventureWorld {
       const reg = REGIONS[s.region];
       if (!alive && near <= SITE.campLoadDist) {
         this.campMonster.set(s.id, this.ctx.monsters.spawnCamp(s.id, s.x, s.y, campHp(reg, count)));
-        for (let i = 0; i < reg.camp.guards; i++) this.spawnGuard(s);
+        for (let i = 0; i < Math.max(1, Math.round(reg.camp.guards * this.ctx.monsters.difficultyDef.countMul)); i++) this.spawnGuard(s);
         this.guardRefillAt.set(s.id, now + SITE.guardRefillMs);
       } else if (alive && near > SITE.campUnloadDist) {
         this.ctx.monsters.removeCamp(s.id);
         this.campMonster.delete(s.id);
       } else if (alive && now >= (this.guardRefillAt.get(s.id) ?? 0)) {
         this.guardRefillAt.set(s.id, now + SITE.guardRefillMs);
-        if (this.ctx.monsters.countCampGuards(s.id) < reg.camp.guards) this.spawnGuard(s);
+        if (this.ctx.monsters.countCampGuards(s.id) < Math.max(1, Math.round(reg.camp.guards * this.ctx.monsters.difficultyDef.countMul))) this.spawnGuard(s);
       }
     }
   }
