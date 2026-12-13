@@ -146,7 +146,7 @@ export function setupHud(room: Room) {
     readyCount.textContent = `${state.readyCount}/${Math.max(1, state.readyNeeded)}`;
     readyBtn.classList.toggle("on", !!me?.nightReady);
     readyBtn.classList.toggle("dawn", !day);
-    readyBtn.title = day ? "준비 완료: 살아있는 전원이 누르면 바로 밤 (R)" : "아침 투표: 살아있는 전원이 누르면 바로 아침 (R)";
+    readyBtn.title = day ? "준비 완료: 살아있는 전원이 누르면 바로 밤" : "아침 투표: 살아있는 전원이 누르면 바로 아침";
     readyBtn.firstChild!.textContent = me?.nightReady ? "✅ 준비됨 " : day ? "🌙 준비 " : "☀️ 아침 ";
   };
   $(state).listen("readyCount", updateReady);

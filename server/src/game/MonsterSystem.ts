@@ -131,6 +131,8 @@ interface MonsterRuntime {
   slowMul: number;
   /** 13-B: 기절 (이 시각까지 움직이지도 공격하지도 못함) */
   stunUntil: number;
+  /** 20단계: 지금 받아먹는 중 (다른 사람이 같이 못 길들임) */
+  taming?: boolean;
   /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
   fleeing?: boolean;
   boss?: BossRuntime;
@@ -639,14 +641,33 @@ export class MonsterSystem {
     m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms * 0.3 : ms));
   }
 
-  /** 15단계 펫 길들이기: 길들일 수 있으면 펫 종류 (약해진 일반 밤 몬스터만) */
+  /** 펫 길들이기: 길들일 수 있으면 펫 종류 (일반 밤 손님만, 20단계: 체력 조건 없음) */
   tameable(id: string): PetKind | null {
     const m = this.monsters.get(id);
     if (!m || m.boss || m.elite || m.home || m.persistent || m.schema.burrowed) return null;
     const into = TAME_INTO[m.kind];
     if (!into) return null;
-    if (m.schema.hp > m.schema.maxHp * PET.tameHpFrac) return null;
+    if (m.taming) return null; // 다른 사람이 먹이는 중
     return into;
+  }
+
+  /** 20단계: 받아먹는 동안 멈춤 */
+  startTaming(id: string, ms: number, now: number) {
+    const m = this.monsters.get(id);
+    if (!m) return;
+    m.taming = true;
+    m.stunUntil = Math.max(m.stunUntil, now + ms);
+  }
+
+  endTaming(id: string) {
+    const m = this.monsters.get(id);
+    if (m) m.taming = false;
+  }
+
+  /** 남은 체력 비율 (없으면 null) */
+  hpFrac(id: string): number | null {
+    const m = this.monsters.get(id);
+    return m ? m.schema.hp / Math.max(1, m.schema.maxHp) : null;
   }
 
   /** 길들여진 몬스터는 처치 없이 사라짐 */
@@ -670,6 +691,8 @@ export class MonsterSystem {
   damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
     const m = this.monsters.get(id);
     if (!m || m.burrow) return { dealt: 0, killed: false };
+    // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
+    if (m.taming) return { dealt: 0, killed: false };
     // 끝판왕 페이즈 전환 중 무적
     if (m.invulnUntil && this.ctx.now() < m.invulnUntil) {
       this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);

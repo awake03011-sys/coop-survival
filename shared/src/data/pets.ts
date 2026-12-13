@@ -1,5 +1,5 @@
 // ───────────────────────── 15단계: 펫 길들이기 ─────────────────────────
-// 밤 손님 중 약해진 몬스터(체력 tameHpFrac 이하)에게 가까이서 회복식을 주면 chance 확률로 길들여 펫이 된다.
+// 밤 손님에게 가까이서 회복식(또는 🍪 펫 쿠키)을 주면 확률로 길들여 펫이 된다. (20단계: 체력 조건 없음, 체력이 낮을수록 확률 ↑)
 // - 한 사람당 펫 1마리, 주인을 따라다님 (판이 끝나면 사라짐, 판 저장에는 포함)
 // - 보스·수호자·끝판왕·엘리트·둥지 몬스터는 길들일 수 없음
 
@@ -41,14 +41,16 @@ export const TAME_INTO: Partial<Record<MonsterKind, PetKind>> = {
 };
 
 export const PET = {
-  /** 길들이기: 체력이 이 비율 이하인 몬스터만 ("약해진") */
-  tameHpFrac: 0.4,
   /** 회복식을 줄 수 있는 거리 (px) */
   tameRange: 80,
-  /** 길들일 확률 (실패해도 회복식은 먹음) */
+  /** 길들일 확률: 체력이 가득이면 chance, 체력이 0에 가까울수록 chanceMax 까지 (실패해도 회복식은 먹음) */
   chance: 0.5,
-  /** 회복식 대신 🍪 펫 쿠키를 줄 때 길들일 확률 (더 높음) */
+  chanceMax: 0.7,
+  /** 회복식 대신 🍪 펫 쿠키를 줄 때 (더 높음) */
   cookieChance: 0.8,
+  cookieChanceMax: 0.95,
+  /** 받아먹는 동안 몬스터가 멈춰 있는 시간 (이 시간이 지나면 결과) */
+  tameMs: 1000,
   /** 회복식 개수 */
   mealCost: 1,
   /** 주인 뒤 따라다니는 거리 / 너무 멀면 순간이동 */
@@ -63,3 +65,11 @@ export const PET = {
   cloud: { radius: 170, farmMul: 1.6 },
   yarn: { radius: 100, slowMul: 0.55, slowMs: 700 },
 };
+
+/** 20단계: 길들이기 성공 확률 (hpFrac: 몬스터 남은 체력 0~1) */
+export function tameChance(cookie: boolean, hpFrac: number): number {
+  const base = cookie ? PET.cookieChance : PET.chance;
+  const max = Math.max(base, cookie ? PET.cookieChanceMax : PET.chanceMax);
+  const f = Math.max(0, Math.min(1, hpFrac));
+  return Math.min(1, base + (max - base) * (1 - f));
+}

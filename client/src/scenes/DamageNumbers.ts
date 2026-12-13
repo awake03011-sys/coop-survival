@@ -12,9 +12,13 @@ import Phaser from "phaser";
  * - 트윈 없이 update() 에서 직접 움직인다.
  */
 const CHARS = "0123456789!+-";
-const CW = 14;
-const CH = 22;
-const FONT = "dmg_font";
+// 20단계: 칸을 넉넉히 (테두리까지 들어가게). 예전에는 칸(14px)보다 글자+테두리가 넓고
+//         spacing.x 를 음수로 줘서 그림을 잘못 잘라 숫자가 잘려 보였다.
+const CW = 20;
+const CH = 28;
+/** 화면에 그릴 때 글자 사이 (칸이 넓어진 만큼 당김) */
+const LETTER_SPACING = -6;
+const FONT = "dmg_font2";
 const POOL = 40;
 /** 이 개수 넘게 떠 있으면 남이 낸 작은 숫자는 건너뜀 */
 const SOFT_CAP = 26;
@@ -60,7 +64,7 @@ export class DamageNumbers {
       canvas.refresh();
     }
     if (!scene.cache.bitmapFont.exists(FONT)) {
-      const entry = Phaser.GameObjects.RetroFont.Parse(scene, { image: FONT, width: CW, height: CH, chars: CHARS, charsPerRow: CHARS.length, "offset.x": 0, "offset.y": 0, "spacing.x": -2, "spacing.y": 0, lineSpacing: 0 });
+      const entry = Phaser.GameObjects.RetroFont.Parse(scene, { image: FONT, width: CW, height: CH, chars: CHARS, charsPerRow: CHARS.length, "offset.x": 0, "offset.y": 0, "spacing.x": 0, "spacing.y": 0, lineSpacing: 0 });
       if (!entry) return;
       scene.cache.bitmapFont.add(FONT, entry as unknown as Phaser.Types.GameObjects.BitmapText.BitmapFontData & { data: never });
     }
@@ -78,7 +82,7 @@ export class DamageNumbers {
     if (this.live.length >= POOL || (!important && this.live.length >= SOFT_CAP)) return false;
     let t = this.free.pop();
     if (!t) {
-      t = this.scene.add.bitmapText(0, 0, FONT, "").setOrigin(0.5).setDepth(961);
+      t = this.scene.add.bitmapText(0, 0, FONT, "").setOrigin(0.5).setDepth(961).setLetterSpacing(LETTER_SPACING);
     }
     const start = big ? 1.6 : 1.2;
     const px = x + Phaser.Math.Between(-8, 8);

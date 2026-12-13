@@ -154,7 +154,8 @@ async function start() {
       height: window.innerHeight,
     },
     // 터치 5개까지 (왼손 조이스틱 + 오른손 버튼·탭 + 손바닥 닿는 경우 대비)
-    input: { activePointers: 5 },
+    // 20단계: windowEvents 끄기 — 화면 위 창·버튼(DOM)을 누른 게 뒤의 게임(표지판·공격·건설)으로 새지 않게
+    input: { activePointers: 5, windowEvents: false },
     scene: [new GameScene(room)],
   });
 

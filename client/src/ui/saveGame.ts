@@ -34,6 +34,27 @@ export function setupSaveUi(room: Room) {
     room.send("saveAndExit");
   });
 
+  // 20단계: 저장하지 않고 타이틀로 (두 번 눌러 확인)
+  ($id("set-exit") as HTMLButtonElement).hidden = false;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-exit-title]")) {
+    const text = b.textContent ?? "";
+    let armed = 0;
+    b.addEventListener("click", async () => {
+      if (!armed) {
+        b.textContent = "한 번 더 누르면 나가요 (저장 안 함)";
+        armed = window.setTimeout(() => {
+          armed = 0;
+          b.textContent = text;
+        }, 3000);
+        return;
+      }
+      window.clearTimeout(armed);
+      b.disabled = true;
+      await room.leave(true).catch(() => undefined);
+      window.location.assign(window.location.pathname);
+    });
+  }
+
   room.onMessage("savedExit", async (e: { code: string; day: number }) => {
     saveBtn.textContent = "💾 저장 완료!";
     showToast(`💾 저장했어요 (${e.code} · ${e.day}일차). 타이틀의 "이어하기" 에서 다시 할 수 있어요`, 3000);

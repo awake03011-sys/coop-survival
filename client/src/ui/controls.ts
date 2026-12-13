@@ -59,6 +59,9 @@ export class Controls {
   private warpBtn = $id<HTMLButtonElement>("btn-warp");
   private shopBtn = $id<HTMLButtonElement>("btn-shop");
   private bagBtn = $id<HTMLButtonElement>("btn-bag");
+  /** 20단계: 상호작용(E) · 메뉴(Tab) 버튼 */
+  private interactBtn = $id<HTMLButtonElement>("btn-interact");
+  private menuBtn = $id<HTMLButtonElement>("btn-menu");
   /** 18단계: 모험 모드 (상점처럼 모험 전용 건물이 건설 바에 보임) */
   private adventure = false;
   private lastAltarKey = "";
@@ -90,6 +93,8 @@ export class Controls {
       onWarp: () => void;
       onShop: () => void;
       onBag: () => void;
+      onInteract: () => void;
+      onMenu: () => void;
     },
   ) {
     $id("controls").hidden = false;
@@ -106,6 +111,8 @@ export class Controls {
     press(this.warpBtn, handlers.onWarp);
     press(this.shopBtn, handlers.onShop);
     press(this.bagBtn, handlers.onBag);
+    press(this.interactBtn, handlers.onInteract);
+    press(this.menuBtn, handlers.onMenu);
 
     this.actionBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -204,6 +211,14 @@ export class Controls {
       this.info.append(costEl);
     }
     this.info.classList.toggle("locked", !!lock);
+  }
+
+  /** 20단계: 상호작용 버튼 — 할 수 있는 게 있으면 그 아이콘과 이름, 없으면 흐린 ✋ */
+  setInteract(icon: string | null, label: string) {
+    this.interactBtn.classList.toggle("idle", !icon);
+    this.interactBtn.querySelector(".icon")!.textContent = icon ?? "✋";
+    this.interactBtn.querySelector("small")!.textContent = icon ? label.replace(/ \(.*\)$/, "") : "살펴보기";
+    this.interactBtn.title = icon ? `${label} (E)` : "가까이 가면 할 수 있는 게 나와요 (E)";
   }
 
   /** 스킬 버튼: 아이콘 + 남은 쿨타임 (0~1) */

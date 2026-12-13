@@ -3318,3 +3318,702 @@ body.adventure.touch #minimap.big {
   display: inline-block;
   animation: coin-bump 0.45s ease-out;
 }
+
+/* ───────── 20단계: 조작 단순화 (버튼 5개 · 상호작용 · 큰 메뉴 · 빠른 칸) ───────── */
+
+#legacy-btns,
+#legacy-btns[hidden] {
+  display: none !important;
+}
+
+#btn-menu,
+#btn-build {
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+}
+
+#btn-interact {
+  width: 64px;
+  height: 64px;
+  font-size: 28px;
+  border-color: #ffd98a !important;
+  background: rgba(120, 70, 20, 0.55) !important;
+}
+
+#btn-interact.idle {
+  opacity: 0.5;
+  border-color: rgba(255, 255, 255, 0.5) !important;
+  background: rgba(0, 0, 0, 0.35) !important;
+}
+
+#btn-interact:not(.idle) {
+  animation: interact-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes interact-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgba(255, 217, 138, 0.35);
+  }
+}
+
+#btn-menu small,
+#btn-build small,
+#btn-interact small {
+  position: absolute;
+  bottom: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+}
+
+#controls .ctl-col {
+  gap: 22px;
+}
+
+body.touch #controls .key {
+  display: none;
+}
+
+/* 큰 메뉴 탭 줄 (위 가운데) */
+#menu-tabs {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(40, 24, 60, 0.95);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  z-index: 70;
+}
+
+#menu-tabs[hidden] {
+  display: none;
+}
+
+#menu-tabs button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 54px;
+  padding: 4px 6px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+#menu-tabs button span {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+#menu-tabs button small {
+  font-size: 11px;
+}
+
+#menu-tabs button.on {
+  border-color: #ffd98a;
+  background: rgba(255, 217, 138, 0.25);
+}
+
+#menu-tabs .menu-close {
+  min-width: 36px;
+  font-size: 16px;
+  justify-content: center;
+}
+
+body.touch #menu-tabs button {
+  min-width: 44px;
+  padding: 3px 4px;
+}
+
+/* 🍳 요리 탭 */
+#cook-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: min(360px, 92vw);
+  padding: 8px 12px 12px;
+  border-radius: 14px;
+  background: rgba(40, 28, 20, 0.94);
+  border: 2px solid #c98a5a;
+  color: #fff3dd;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+#cook-panel[hidden] {
+  display: none;
+}
+
+.cook-have {
+  margin: 6px 0;
+  font-size: 14px;
+}
+
+.cook-btns {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.cook-btns button {
+  padding: 10px 4px;
+  border: 2px solid #8a5f3c;
+  border-radius: 10px;
+  background: #5a3e28;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cook-btns button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cook-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* 가방: 빠른 칸에 넣기 */
+.bag-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bag-quick {
+  display: flex;
+  gap: 2px;
+}
+
+.bag-quick button {
+  flex: 1;
+  padding: 0;
+  border: 1px solid #8a5f3c;
+  border-radius: 5px;
+  background: #3a2818;
+  color: #e8cfb0;
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.bag-quick button.on {
+  background: #ffd98a;
+  color: #3a2400;
+}
+
+/* 빠른 사용 칸 (아래 가운데) */
+#quickbar {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  z-index: 11;
+}
+
+#quickbar[hidden] {
+  display: none;
+}
+
+.quick-slot {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.quick-slot.empty {
+  opacity: 0.4;
+  border-style: dashed;
+}
+
+.quick-slot.none {
+  opacity: 0.55;
+}
+
+.quick-slot .quick-emoji {
+  font-size: 24px;
+}
+
+.quick-slot b {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: #ffd34d;
+  color: #3a2a00;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.quick-slot .key {
+  position: absolute;
+  left: 2px;
+  top: 0;
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+body.touch #quickbar {
+  bottom: 8px;
+  gap: 4px;
+}
+
+body.touch .quick-slot {
+  width: 36px;
+  height: 36px;
+}
+
+body.touch .quick-slot .quick-emoji {
+  font-size: 18px;
+}
+
+body.touch .quick-slot .key {
+  display: none;
+}
+
+/* ───────── 20단계: 조작법 그림 ───────── */
+#controls-guide {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 8, 30, 0.65);
+  z-index: 95;
+}
+#controls-guide[hidden] {
+  display: none;
+}
+.guide-card {
+  width: min(760px, 96vw);
+  max-height: 94vh;
+  overflow-y: auto;
+}
+.guide-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+.guide-pics figure {
+  flex: 1 1 300px;
+  margin: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.guide-pics figcaption {
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.kb {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kb-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.kb kbd {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 2px solid #c9c0e0;
+  border-bottom-width: 5px;
+  background: #f6f2ff;
+  color: #2a2040;
+  font: 700 15px/1.1 inherit;
+}
+.kb kbd small {
+  font-size: 9px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.kb .k-wide {
+  min-width: 70px;
+}
+.kb .k-space {
+  min-width: 150px;
+}
+.kb .k-hi {
+  background: #d9f1ff;
+  border-color: #7fc4ea;
+}
+.kb .k-e {
+  background: #ffe8b0;
+  border-color: #e0a84a;
+}
+.kb-note {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.guide-mouse {
+  margin: 8px 0 0;
+  font-size: 12px;
+  opacity: 0.9;
+}
+.phone {
+  position: relative;
+  height: 170px;
+  border-radius: 18px;
+  border: 4px solid #2a2040;
+  background: linear-gradient(#7cc47a, #5aa458);
+}
+.ph-stick {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+.ph-stick small,
+.ph-btns small {
+  font-size: 9px;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+}
+.ph-quick {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 3px;
+}
+.ph-quick i {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(0, 0, 0, 0.35);
+  font-style: normal;
+  font-size: 12px;
+  text-align: center;
+  line-height: 22px;
+}
+.ph-btns span {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 16px;
+}
+.ph-btns .b-menu { right: 150px; bottom: 64px; }
+.ph-btns .b-build { right: 150px; bottom: 12px; }
+.ph-btns .b-int { right: 94px; bottom: 12px; width: 48px; height: 48px; background: rgba(120, 70, 20, 0.6); }
+.ph-btns .b-skill { right: 14px; bottom: 76px; }
+.ph-btns .b-atk { right: 14px; bottom: 14px; width: 52px; height: 52px; }
+.guide-list {
+  margin: 10px 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+}
+.set-row.check small {
+  display: block;
+  font-size: 10px;
+  opacity: 0.7;
+  line-height: 1.3;
+}
+
+/* ───────── 20단계: 화면 겹침 정리 ───────── */
+#hud {
+  max-width: calc(100vw - 16px);
+}
+#hud .hud-row {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 2px;
+}
+body.touch #hud {
+  font-size: 12px;
+  padding: 4px 8px;
+  gap: 2px;
+}
+body.touch #hud .hud-row {
+  gap: 4px 8px;
+}
+body.touch .hud-row.stock {
+  font-size: 12px;
+}
+#help {
+  bottom: 6px;
+  max-width: min(760px, calc(100vw - 340px));
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+  font-size: 11px;
+}
+#help b {
+  color: #ffd98a;
+}
+/* 이모티콘: 채팅 옆 작은 버튼 */
+#btn-emote {
+  left: 12px;
+  right: auto;
+  bottom: 14px;
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+}
+#emote-picker {
+  left: 12px;
+  right: auto;
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+#chat {
+  left: 56px;
+  width: min(340px, calc(100vw - 80px));
+}
+body.touch #btn-emote {
+  left: 56px;
+  bottom: 176px;
+  width: 38px;
+  height: 38px;
+  font-size: 17px;
+}
+body.touch #chat {
+  left: 100px;
+  width: min(260px, calc(100vw - 230px));
+}
+body.touch #chat.typing {
+  left: 12px;
+  width: calc(100vw - 24px);
+}
+
+/* 20단계: 폰·아이패드 — 오른쪽 아래 버튼 5개를 작게 모아서 (조이스틱·빠른 칸과 안 겹치게) */
+body.touch #controls {
+  right: 8px;
+  bottom: 8px;
+  width: 196px;
+  height: 204px;
+  display: block;
+  pointer-events: none;
+}
+body.touch #controls .ctl-col {
+  display: contents;
+}
+body.touch #controls button {
+  position: absolute;
+  pointer-events: auto;
+}
+body.touch #btn-action {
+  right: 0;
+  bottom: 4px;
+  width: 70px;
+  height: 70px;
+  font-size: 30px;
+}
+body.touch #btn-skill {
+  right: 8px;
+  bottom: 92px;
+  width: 54px;
+  height: 54px;
+  font-size: 24px;
+}
+body.touch #btn-interact {
+  right: 80px;
+  bottom: 18px;
+  width: 58px;
+  height: 58px;
+  font-size: 26px;
+}
+body.touch #btn-build {
+  right: 86px;
+  bottom: 100px;
+  width: 46px;
+  height: 46px;
+  font-size: 20px;
+}
+body.touch #btn-menu {
+  right: 144px;
+  bottom: 64px;
+  width: 46px;
+  height: 46px;
+  font-size: 20px;
+}
+body.touch #btn-interact small {
+  bottom: -14px;
+  max-width: 84px;
+}
+body.touch #btn-menu small,
+body.touch #btn-build small {
+  bottom: -13px;
+}
+/* 폰 HUD: 작고 촘촘하게 */
+body.touch #hud {
+  max-width: min(calc(100vw - 16px), 560px);
+  font-size: 11px;
+  padding: 3px 8px;
+  top: 6px;
+}
+body.touch #hud .hud-lbl {
+  display: none;
+}
+body.touch #copy-link {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+body.touch .hud-row.stock {
+  font-size: 11px;
+  gap: 2px 7px;
+}
+body.touch .hud-row.stock .res-ic,
+body.touch .hud-row.stock img,
+body.touch .hud-row.stock i {
+  transform: scale(0.85);
+}
+body.touch .hud-row.phase {
+  font-size: 12px;
+}
+body.touch #village-badge,
+body.touch #region-badge {
+  padding: 1px 6px;
+}
+/* PC: 아래 설명 줄은 좁은 화면에선 숨김 (설정 → 조작법 보기) */
+#help {
+  max-width: calc(100vw - 660px);
+}
+@media (max-width: 1100px) {
+  #help {
+    display: none !important;
+  }
+}
+body.touch #pet-badge {
+  max-width: calc(100vw - 130px);
+  white-space: normal;
+  font-size: 11px;
+}
+.squeezed { display: none !important; }
+
+/* 20단계: 폰 건설 바는 한 줄 (옆으로 밀어서 보기) → 화면 가운데·왼쪽을 가리지 않아 어디든 탭해서 지을 수 있음 */
+body.touch #build-tabs,
+body.touch #build-items {
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  justify-content: flex-start;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+body.touch #build-tabs::-webkit-scrollbar,
+body.touch #build-items::-webkit-scrollbar {
+  display: none;
+}
+body.touch #build-tabs > :first-child,
+body.touch #build-items > :first-child {
+  margin-left: auto;
+}
+body.touch #build-tabs > :last-child,
+body.touch #build-items > :last-child {
+  margin-right: auto;
+}
+body.touch #build-tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+body.touch #build-items button {
+  flex: 0 0 auto;
+  width: 66px;
+  min-width: 66px;
+}
+body.touch #build-info {
+  max-width: 100%;
+  font-size: 11px;
+}
+/* 폰 가로: 조이스틱(왼쪽)과 버튼 묶음(오른쪽) 사이, 맨 아래 */
+@media (max-height: 500px) {
+  body.touch #build-bar {
+    left: 170px;
+    right: 216px;
+    bottom: 6px;
+  }
+}
+/* 폰 건설 바: 낮게 (가운데 내 캐릭터를 가리지 않게) · 버튼 묶음 바로 위 */
+body.touch #build-bar {
+  gap: 4px;
+  bottom: 160px;
+}
+@media (max-height: 500px) {
+  body.touch #build-bar {
+    bottom: 6px;
+  }
+}
+body.touch #build-tabs button {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+body.touch #build-items button {
+  padding: 3px 2px;
+  gap: 0;
+}
+body.touch #build-items .b-icon {
+  font-size: 16px;
+}
+body.touch #build-info {
+  padding: 2px 8px;
+  line-height: 1.3;
+}
+/* 20단계: 큰 지도는 오른쪽 아래 버튼 묶음 위로 (목적지 고르기가 버튼에 막히지 않게) */
+#minimap.big {
+  z-index: 14;
+}
