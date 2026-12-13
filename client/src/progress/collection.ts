@@ -117,6 +117,8 @@ class Collection {
   // ── 모자 ──
   hatUnlocked(hat: string): boolean {
     if (this.data.gifts?.includes(hat)) return true;
+    // 21단계: 환생 포인트 꾸미기 상점에서 산 모자
+    if (shopHatOwned(hat)) return true;
     return ACHIEVEMENT_IDS.some((id) => ACHIEVEMENTS[id].hat === hat && this.data.unlocked.includes(id));
   }
 
@@ -151,3 +153,9 @@ class Collection {
 
 export const collection = new Collection();
 export { HATS };
+
+// 21단계: 환생 꾸미기 상점 모자 (Progression 이 알려 줌)
+let shopHatOwned: (hat: string) => boolean = () => false;
+export function setShopHatCheck(fn: (hat: string) => boolean) {
+  shopHatOwned = fn;
+}

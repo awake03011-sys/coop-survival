@@ -1,5 +1,8 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { nextCost, RebirthReward, STAT_CATEGORIES, STAT_IDS, StatCategory, STATS, StatId, statsIn } from "../../../shared/src/rebirth";
+import { maxLevelAt, nextCost, RebirthReward, STAR, STAT_CATEGORIES, STAT_IDS, StatCategory, STATS, StatId, statsIn, starTier } from "../../../shared/src/rebirth";
+import { cosmeticItems, HATS, isHatId, type CosmeticItem } from "../../../shared/src/constants";
+import { collection } from "../progress/collection";
+import { notifyHatChange } from "./collectionPanel";
 import { Progression } from "../progress/Progression";
 import { showToast } from "./hud";
 
@@ -26,8 +29,9 @@ export function setupRebirth(room: Room, progression: Progression) {
   const refresh = () => {
     $id("rebirth-points").textContent = String(progression.points);
     // 살 수 있는 능력치가 있으면 반짝
+    const tier = starTier(progression.levels);
     const canBuy = STAT_IDS.some((id) => {
-      const cost = nextCost(id, progression.levels[id]);
+      const cost = nextCost(id, progression.levels[id], tier);
       return cost !== null && cost <= progression.points;
     });
     pointsBtn.classList.toggle("has-points", canBuy);
@@ -47,6 +51,8 @@ export function setupRebirth(room: Room, progression: Progression) {
 
   // 능력치를 바꾸면 서버에 알림 (서버가 최대치 검사 후 적용)
   progression.onChange(() => room.send("setStats", { levels: progression.levels }));
+  // 21단계: 이름표 색 · 펫 장식
+  progression.onChange(() => room.send("setLook", { nameColor: progression.nameColor, petDeco: progression.petDeco }));
 
   room.onMessage("statsRejected", (e: { reason: string }) => showToast(`능력치가 거부됐어요: ${e.reason}`));
 
@@ -93,8 +99,8 @@ export function setupRebirth(room: Room, progression: Progression) {
 }
 
 class RebirthPanel {
-  /** 지금 보고 있는 카테고리 탭 */
-  private category: StatCategory = "combat";
+  /** 지금 보고 있는 카테고리 탭 (21단계: "shop" = 꾸미기 상점) */
+  private category: StatCategory | "shop" = "combat";
 
   constructor(
     private el: HTMLElement,
@@ -104,15 +110,33 @@ class RebirthPanel {
 
   render() {
     const { points, levels } = this.progression;
+    const tier = starTier(levels);
     this.el.innerHTML = "";
 
     const head = document.createElement("div");
     head.className = "rebirth-head";
-    head.innerHTML = `<span>🌟 환생 능력치</span><span>포인트 <b>${points}</b></span>`;
+    const starText = tier > 0 ? ` <span class="star-tier" data-tier="${tier}">✨ 별빛 ${tier}${tier >= STAR.maxTier ? " (최고)" : ""}</span>` : "";
+    head.innerHTML = `<span>🌟 환생 능력치${starText}</span><span>포인트 <b>${points}</b></span>`;
     const note = document.createElement("p");
     note.className = "rebirth-note";
     note.textContent = this.note();
     this.el.append(head, note);
+
+    // 21단계: 모두 다 찍었으면 안내 (남은 포인트 쓰는 곳)
+    if (this.progression.allMaxed) {
+      const done = document.createElement("div");
+      done.className = "rebirth-maxed";
+      const nextTier = tier < STAR.maxTier;
+      done.innerHTML = nextTier
+        ? `🏅 <b>모두 다 찍었어요!</b> 다음 별빛 등급은 다 찍으면 열려요.`
+        : `🏅 <b>별빛 ${tier} 까지 모두 다 찍었어요!</b> 남은 포인트는 <b>🎁 꾸미기</b>에서 모자·이름표 색·펫 장식으로 쓸 수 있어요.`;
+      this.el.append(done);
+    } else if (tier > 0) {
+      const info = document.createElement("div");
+      info.className = "rebirth-maxed star";
+      info.innerHTML = `✨ <b>별빛 등급 ${tier}</b>: 능력치 최대치가 올라갔어요 (기본 최대치 위는 비용 ×${STAR.costMul}). 남은 포인트는 🎁 꾸미기에도 쓸 수 있어요.`;
+      this.el.append(info);
+    }
 
     // 카테고리 탭 (전투/생존/건설/경제). 살 수 있는 게 있으면 점 표시
     const tabs = document.createElement("div");
@@ -125,24 +149,90 @@ class RebirthPanel {
       btn.className = c.id === this.category ? "on" : "";
       const total = ids.reduce((n, id) => n + levels[id], 0);
       const canBuy = ids.some((id) => {
-        const cost = nextCost(id, levels[id]);
+        const cost = nextCost(id, levels[id], tier);
         return cost !== null && cost <= points;
       });
-      btn.innerHTML = `${c.icon} ${c.name}<small>${total}</small>${canBuy ? "<i></i>" : ""}`;
+      const full = ids.every((id) => levels[id] >= maxLevelAt(id, tier));
+      btn.innerHTML = `${c.icon} ${c.name}<small>${full ? "✔" : total}</small>${canBuy ? "<i></i>" : ""}`;
+      if (full) btn.classList.add("full");
       btn.addEventListener("click", () => {
         this.category = c.id;
         this.render();
       });
       tabs.append(btn);
     }
+    // 21단계: 꾸미기 상점 탭
+    const shopTab = document.createElement("button");
+    shopTab.type = "button";
+    shopTab.dataset.cat = "shop";
+    shopTab.className = this.category === "shop" ? "on" : "";
+    const shopCan = cosmeticItems().some((c) => !this.progression.owns(c.id) && c.cost <= points);
+    shopTab.innerHTML = `🎁 꾸미기<small>${this.progression.cosmetics.length}</small>${shopCan && this.progression.allMaxed ? "<i></i>" : ""}`;
+    shopTab.addEventListener("click", () => {
+      this.category = "shop";
+      this.render();
+    });
+    tabs.append(shopTab);
     this.el.append(tabs);
 
-    for (const id of statsIn(this.category)) this.el.append(this.row(id, levels[id], points));
+    if (this.category === "shop") {
+      const tip = document.createElement("p");
+      tip.className = "rebirth-note";
+      tip.textContent = "능력은 없고 예뻐지기만 해요. 모자는 메뉴의 👒 모자에서 바꿔 써요";
+      this.el.append(tip);
+      for (const item of cosmeticItems()) this.el.append(this.shopRow(item, points));
+      return;
+    }
+    for (const id of statsIn(this.category)) this.el.append(this.row(id, levels[id], points, tier));
   }
 
-  private row(id: StatId, level: number, points: number) {
+  /** 21단계: 꾸미기 상점 한 줄 */
+  private shopRow(item: CosmeticItem, points: number) {
+    const owned = this.progression.owns(item.id);
+    const row = document.createElement("div");
+    row.className = "stat-row shop-row";
+    row.dataset.item = item.id;
+    const info = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "stat-name";
+    name.textContent = `${item.icon} ${item.name}`;
+    const kind = document.createElement("div");
+    kind.className = "stat-effect";
+    kind.textContent = item.kind === "hat" ? "특별 모자" : item.kind === "name" ? "이름표 색" : "펫 장식 (내 펫 머리 위)";
+    info.append(name, kind);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stat-buy";
+    if (!owned) {
+      btn.textContent = `⭐${item.cost}`;
+      btn.disabled = item.cost > points;
+      btn.addEventListener("click", () => {
+        if (this.progression.buyCosmetic(item.id)) showToast(`${item.icon} ${item.name} 을(를) 얻었어요!`);
+      });
+    } else if (item.kind === "hat") {
+      const wearing = collection.hat === item.id;
+      btn.textContent = wearing ? "쓰는 중" : "쓰기";
+      btn.addEventListener("click", () => {
+        if (!isHatId(item.id)) return;
+        collection.setHat(wearing ? "" : item.id);
+        notifyHatChange(collection.hat);
+        showToast(wearing ? "모자를 벗었어요" : `👒 ${HATS[item.id].name}`);
+        this.render();
+      });
+    } else {
+      const wearing = (item.kind === "name" ? this.progression.nameColor : this.progression.petDeco) === item.id;
+      btn.textContent = wearing ? "쓰는 중" : "쓰기";
+      btn.addEventListener("click", () => this.progression.wear(item.kind as "name" | "pet", wearing ? "" : item.id));
+    }
+    if (owned) row.classList.add("owned");
+    row.append(info, btn);
+    return row;
+  }
+
+  private row(id: StatId, level: number, points: number, tier: number) {
     const def = STATS[id];
-    const cost = nextCost(id, level);
+    const cost = nextCost(id, level, tier);
+    const max = maxLevelAt(id, tier);
 
     const row = document.createElement("div");
     row.className = "stat-row";
@@ -153,12 +243,14 @@ class RebirthPanel {
     name.className = "stat-name";
     name.textContent = `${def.icon} ${def.name}`;
     const lv = document.createElement("small");
-    lv.textContent = `Lv.${level}/${def.maxLevel}`;
+    lv.textContent = `Lv.${level}/${max}`;
     const pips = document.createElement("span");
     pips.className = "stat-pips";
-    for (let i = 0; i < def.maxLevel; i++) {
+    for (let i = 0; i < max; i++) {
       const pip = document.createElement("i");
-      if (i < level) pip.className = "on";
+      // 21단계: 별빛 등급으로 늘어난 칸은 별빛 색
+      if (i < level) pip.className = i >= def.maxLevel ? "on star" : "on";
+      else if (i >= def.maxLevel) pip.className = "star-slot";
       pips.append(pip);
     }
     name.append(lv, pips);
@@ -171,14 +263,18 @@ class RebirthPanel {
     }
     const effect = document.createElement("div");
     effect.className = "stat-effect";
-    effect.textContent = cost === null ? `${def.effect} ${def.value(level)} (최대)` : `${def.effect} ${def.value(level)} → ${def.value(level + 1)}`;
+    effect.textContent = cost === null ? `${def.effect} ${def.value(level)}` : `${def.effect} ${def.value(level)} → ${def.value(level + 1)}${level >= def.maxLevel ? " ✨" : ""}`;
     info.prepend(name);
     info.append(effect);
 
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "stat-buy";
-    btn.textContent = cost === null ? "MAX" : `+ ⭐${cost}`;
+    btn.textContent = cost === null ? "다 찍음" : `+ ⭐${cost}`;
+    if (cost === null) {
+      btn.classList.add("maxed");
+      row.classList.add("maxed");
+    }
     btn.disabled = cost === null || cost > points;
     btn.addEventListener("click", () => {
       if (this.progression.buy(id)) showToast(`${def.icon} ${def.name} Lv.${level + 1}!`);

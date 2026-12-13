@@ -815,7 +815,7 @@ body.touch .hp-bar {
 /* 환생 카테고리 탭 */
 .stat-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   margin-bottom: 6px;
 }
@@ -4097,4 +4097,49 @@ body.touch #btn-dash {
   width: 48px;
   height: 48px;
   font-size: 22px;
+}
+
+/* 21단계: 환생 확장 — 별빛 등급 · 다 찍음 · 꾸미기 상점 */
+.star-tier {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: linear-gradient(90deg, #6b7bff, #c88bff);
+  color: #fff;
+}
+.rebirth-maxed {
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: rgba(255, 211, 77, 0.16);
+  border: 1px solid rgba(255, 211, 77, 0.5);
+}
+.rebirth-maxed.star {
+  background: rgba(160, 130, 255, 0.16);
+  border-color: rgba(190, 160, 255, 0.55);
+}
+.stat-tabs button.full small {
+  color: #8fff9c;
+  opacity: 1;
+}
+.stat-pips i.star-slot {
+  background: rgba(190, 160, 255, 0.25);
+}
+.stat-pips i.on.star {
+  background: #c8a0ff;
+  box-shadow: 0 0 3px #c8a0ff;
+}
+.stat-buy.maxed:disabled {
+  background: rgba(120, 220, 140, 0.25);
+  color: #bfffc8;
+}
+.stat-row.maxed {
+  opacity: 0.85;
+}
+.shop-row.owned .stat-buy {
+  background: #8fd8ff;
+  color: #062a3a;
 }

@@ -47,6 +47,7 @@ export * from "./data/perks";
 export * from "./data/leveling";
 export * from "./data/pets";
 export * from "./data/cosmetics";
+export * from "./data/rebirthShop";
 export * from "./data/adventure";
 export * from "./data/shop";
 

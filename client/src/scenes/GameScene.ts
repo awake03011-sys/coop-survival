@@ -69,6 +69,10 @@ import {
   ITEMS,
   dashClass,
   dashStepDistance,
+  isNameColorId,
+  isPetDecoId,
+  NAME_COLORS,
+  PET_DECOS,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -1148,6 +1152,13 @@ export class GameScene extends Phaser.Scene {
       });
       $(player).listen("level", (level: number) => view.setLevel(level));
       // 15단계: 꾸미기 모자 (모두에게 보임)
+      // 21단계: 이름표 색 · 펫 장식
+      $(player).listen("nameColor", (c: string) => view.setNameColor(isNameColorId(c) ? NAME_COLORS[c].color : ""));
+      $(player).listen("petDeco", (d: string) => {
+        this.room.state.pets.forEach((pet: any, key: string) => {
+          if (pet.owner === sessionId) this.pets.get(key)?.setDeco(isPetDecoId(d) ? PET_DECOS[d].icon : "");
+        });
+      });
       $(player).listen("hat", (hat: string) => {
         const def = isHatId(hat) ? (HATS[hat] as { image: string; tint?: number }) : undefined;
         view.setHat(def?.image ?? "", def?.tint);
@@ -1311,6 +1322,9 @@ export class GameScene extends Phaser.Scene {
         view.setLook(pet.kind, pet.lv || 1);
         view.setName(isPetKind(pet.kind) ? petDisplayName(pet.kind, pet.lv || 1, pet.name) : "");
         view.setResting(pet.resting ? this.yardHome() : undefined);
+        // 21단계: 주인의 펫 장식 (환생 꾸미기)
+        const deco = this.room.state.players.get(pet.owner)?.petDeco;
+        view.setDeco(deco && isPetDecoId(deco) ? PET_DECOS[deco].icon : "");
         if (mine) this.updatePetBadge(pet.kind);
       };
       refresh();

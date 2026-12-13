@@ -1,4 +1,5 @@
-import { emptyLevels, StatLevels, STAT_IDS, STATS } from "../../../shared/src/rebirth";
+import { emptyLevels, maxLevelAt, STAR, StatLevels, STAT_IDS } from "../../../shared/src/rebirth";
+import { cosmeticCost, isNameColorId, isPetDecoId } from "../../../shared/src/constants";
 
 /** 영구 성장 진행 상황 (저장되는 내용 전부) */
 export interface Progress {
@@ -10,6 +11,11 @@ export interface Progress {
   totalEarned: number;
   /** 이미 받은 보상 id (재접속 등으로 같은 보상을 두 번 받지 않게, 최근 것만) */
   claimed: string[];
+  /** 21단계: 환생 포인트로 산 꾸미기 (모자·이름표 색·펫 장식 id) */
+  cosmetics: string[];
+  /** 21단계: 쓰고 있는 이름표 색 / 펫 장식 ("" = 없음) */
+  nameColor: string;
+  petDeco: string;
 }
 
 /**
@@ -23,7 +29,7 @@ export interface ProgressStore {
 }
 
 export function emptyProgress(): Progress {
-  return { version: 1, points: 0, levels: emptyLevels(), totalEarned: 0, claimed: [] };
+  return { version: 1, points: 0, levels: emptyLevels(), totalEarned: 0, claimed: [], cosmetics: [], nameColor: "", petDeco: "" };
 }
 
 /** 저장된 값이 깨졌거나 예전 형식이어도 안전하게 읽기 */
@@ -34,7 +40,10 @@ export function sanitizeProgress(raw: unknown): Progress {
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   p.points = num(r.points);
   p.totalEarned = num(r.totalEarned);
-  for (const id of STAT_IDS) p.levels[id] = Math.min(STATS[id].maxLevel, num(r.levels?.[id]));
+  for (const id of STAT_IDS) p.levels[id] = Math.min(maxLevelAt(id, STAR.maxTier), num(r.levels?.[id]));
+  if (Array.isArray(r.cosmetics)) p.cosmetics = [...new Set(r.cosmetics.filter((c: unknown): c is string => typeof c === "string" && cosmeticCost(c) !== null))];
+  p.nameColor = isNameColorId(r.nameColor) && p.cosmetics.includes(r.nameColor) ? r.nameColor : "";
+  p.petDeco = isPetDecoId(r.petDeco) && p.cosmetics.includes(r.petDeco) ? r.petDeco : "";
   if (Array.isArray(r.claimed)) p.claimed = r.claimed.filter((c: unknown) => typeof c === "string").slice(-50);
   return p;
 }

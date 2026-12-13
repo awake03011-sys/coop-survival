@@ -22,6 +22,9 @@ export class Player extends Schema {
   @type("uint8") lv = 1;
   /** 15단계: 꾸미기 모자 (HATS 이름, "" = 없음) — 모두에게 보임 */
   @type("string") hat = "";
+  /** 21단계: 환생 꾸미기 — 이름표 색 · 펫 장식 (능력 없음) */
+  @type("string") nameColor = "";
+  @type("string") petDeco = "";
   @type("uint16") xp = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;

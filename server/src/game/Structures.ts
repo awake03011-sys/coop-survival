@@ -35,6 +35,8 @@ export interface StructureContext {
   harvestNear(x: number, y: number, radius: number, by: string, amount: number): boolean;
   /** 15단계 아기 구름: 이 농장 근처 생산 배율 (1 = 없음) */
   farmBoost?(x: number, y: number): number;
+  /** 21단계 환생 "포탑 정비": 포탑 피해 배율 */
+  turretMul?(): number;
 }
 
 interface Structure {
@@ -426,7 +428,7 @@ export class Structures {
     s.timer -= dtMs;
     if (s.timer > 0) return;
     const lv = levelStats(s.schema.level);
-    const damage = turret.damage * lv.damage;
+    const damage = turret.damage * lv.damage * (this.ctx.turretMul?.() ?? 1);
     const t = this.nearestMonster(s.cx, s.cy, turret.range * lv.range);
     if (!t) return;
     s.timer = turret.cooldownMs;

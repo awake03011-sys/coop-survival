@@ -30,6 +30,8 @@ export interface PetContext {
   yardHome?(): { x: number; y: number } | null;
   /** 이 자리 근처에 채워진 밥그릇 / 물그릇이 있는지 */
   bowlsNear?(x: number, y: number): { food: boolean; water: boolean };
+  /** 21단계 환생 "펫 키우기": 이 주인의 펫 경험치 배율 */
+  petXpMul?(owner: string): number;
 }
 
 /** 저장 · 옮기기용 펫 정보 */
@@ -205,6 +207,7 @@ export class PetSystem {
     const pet = this.ctx.state.pets.get(key);
     if (!pet || n <= 0) return;
     const before = pet.lv || 1;
+    n *= this.ctx.petXpMul?.(pet.owner) ?? 1;
     pet.xp = Math.min(65535, pet.xp + Math.floor(n));
     const lv = petLevel(pet.xp);
     if (lv === before) return;

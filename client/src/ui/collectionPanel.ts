@@ -59,6 +59,11 @@ export function setHatChangeHandler(fn: (hat: HatId | "") => void) {
   onHatChange = fn;
 }
 
+/** 21단계: 다른 곳(환생 꾸미기 상점)에서 모자를 바꿨을 때 */
+export function notifyHatChange(hat: HatId | "") {
+  onHatChange?.(hat);
+}
+
 /** 15단계: 도감 / 업적·꾸미기 창 (타이틀·게임 중 모두) */
 export function openCollection(tab: "dex" | "achv" = "dex") {
   const modal = $id("collection-modal");
