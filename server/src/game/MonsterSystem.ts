@@ -691,6 +691,8 @@ export class MonsterSystem {
   damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
     const m = this.monsters.get(id);
     if (!m || m.burrow) return { dealt: 0, killed: false };
+    // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
+    if (m.taming) return { dealt: 0, killed: false };
     // 끝판왕 페이즈 전환 중 무적
     if (m.invulnUntil && this.ctx.now() < m.invulnUntil) {
       this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);
