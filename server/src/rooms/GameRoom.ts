@@ -67,6 +67,9 @@ import {
   isBuildingKind,
   isClassId,
   MAP_SIZE,
+  MAP_TILES,
+  OLD_MAP_TILES,
+  RESOURCE_COUNT_MUL,
   MAX_PLAYERS,
   MEAL_HEAL,
   EAT_COOLDOWN_MS,
@@ -315,7 +318,8 @@ export class GameRoom extends Room<GameState> {
     broadcast: (type, message) => this.broadcast(type, message),
     // 19단계: 마을 예쁨 점수 → 기분 천천히 / 펫 집 / 밥그릇·물그릇
     moodDecayMul: () => beautyTier(this.state.beauty).moodMul,
-    yardHome: () => this.petHouseCenter(),
+    // 21단계: 생존 모드는 펫 집이 없으면 시작 지점(맵 가운데) 근처에서 쉼
+    yardHome: () => this.petHouseCenter() ?? (this.adv ? null : { x: this.mapPx / 2, y: this.mapPx / 2 + 70 }),
     bowlsNear: (x, y) => this.bowlsNear(x, y),
     // 21단계 환생 "펫 키우기"
     petXpMul: (owner) => 1 + (this.runtime.get(owner)?.levels.pet_xp ?? 0) * SPECIAL.petXpPerLv,
@@ -450,7 +454,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
@@ -496,6 +500,8 @@ export class GameRoom extends Room<GameState> {
       this.addStock(startBonusFor(levels.startRes));
       this.state.meal += levels.lunchbox * SPECIAL.lunchboxPerLv;
     }
+    // 21단계: 생존 모드 — 브라우저에 저장된 내 펫들 (지난 판·다른 방에서 키운 펫도 데려옴)
+    if (!this.adv && !back && !this.pets.has(client.sessionId)) this.carryPets(client.sessionId, player, options?.pets);
     // 21단계 환생 "펫 간식 주머니": 판(세계)에 새로 들어올 때 펫 쿠키
     if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", levels.pet_cookie * SPECIAL.petCookiePerLv);
 
@@ -748,7 +754,7 @@ export class GameRoom extends Room<GameState> {
     for (const id of [...this.state.resources.keys()]) this.state.resources.delete(id);
     this.respawnAt.clear();
     this.generateResources();
-    this.pets.clear(); // 15단계: 펫은 판이 끝나면 사라짐
+    // 21단계: 펫은 판이 끝나도 그대로 (플레이어별로 브라우저에도 저장돼서 다른 방에도 데려감)
     this.buildXpAwards.clear();
     this.recentDemolish.clear();
 
@@ -793,6 +799,7 @@ export class GameRoom extends Room<GameState> {
       const spawn = this.findSpawnPoint();
       p.x = spawn.x;
       p.y = spawn.y;
+      this.pets.moveTo(id, p.x - PET.followDist, p.y);
       p.hp = p.maxHp;
       p.dead = false;
       p.kills = 0;
@@ -1749,9 +1756,9 @@ export class GameRoom extends Room<GameState> {
     if (!player || player.dead || this.state.gameOver) return;
     if (this.tamingBy.has(client.sessionId)) return;
     // 19단계: 모험 모드에서 펫 집이 있으면 여러 마리 (데리고 다니는 펫 말고는 펫 마당에서 쉼)
-    const yardOk = !!this.adv && !!this.petHouseCenter();
+    // 21단계: 생존 모드도 펫 집이 있으면 여러 마리
+    const yardOk = !!this.petHouseCenter();
     if (this.pets.has(client.sessionId)) {
-      if (!this.adv) return client.send("buildError", { reason: "펫은 한 사람당 한 마리만 키울 수 있어요" });
       if (!yardOk) return client.send("buildError", { reason: "🏠 펫 집을 지으면 펫을 여러 마리 키울 수 있어요" });
       if (this.pets.count(client.sessionId) >= PET_YARD.maxPets) return client.send("buildError", { reason: `펫은 ${PET_YARD.maxPets}마리까지 키울 수 있어요` });
     }
@@ -1847,7 +1854,7 @@ export class GameRoom extends Room<GameState> {
   private handlePetSwap(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     const key = (msg as { key?: unknown } | null)?.key;
-    if (!p || p.dead || !this.adv || typeof key !== "string") return;
+    if (!p || p.dead || typeof key !== "string") return;
     if (!this.nearPetHouse(p)) return client.send("buildError", { reason: "🏠 펫 집 가까이에서 바꿀 수 있어요" });
     if (!this.pets.swap(client.sessionId, key)) return client.send("buildError", { reason: "그 펫은 펫 마당에 없어요" });
     const pet = this.state.pets.get(client.sessionId);
@@ -1857,7 +1864,7 @@ export class GameRoom extends Room<GameState> {
   /** 데리고 다니던 펫을 펫 마당에서 쉬게 하기 */
   private handlePetRest(client: Client) {
     const p = this.state.players.get(client.sessionId);
-    if (!p || p.dead || !this.adv) return;
+    if (!p || p.dead) return;
     const data = this.pets.data(client.sessionId);
     if (!data) return client.send("buildError", { reason: "데리고 다니는 펫이 없어요" });
     if (!this.nearPetHouse(p)) return client.send("buildError", { reason: "🏠 펫 집 가까이에서 쉬게 할 수 있어요" });
@@ -3139,19 +3146,26 @@ export class GameRoom extends Room<GameState> {
   // ───────────────────────── 맵 생성 ─────────────────────────
 
   /** 나무/돌을 랜덤 배치. 상태에 들어가므로 모든 클라이언트가 같은 맵을 본다. */
-  private generateResources() {
+  /** outside: 21단계 옛 저장을 넓은 맵으로 옮겼을 때 — 이 사각형(옛 맵) 바깥에만 채움 */
+  private generateResources(outside?: { x0: number; y0: number; x1: number; y1: number }) {
     const center = MAP_SIZE / 2;
     const margin = EDGE_MARGIN;
-    this.resourceGrid.clear();
-    this.resourceEntries = [];
-    this.resourceById.clear();
+    if (!outside) {
+      this.resourceGrid.clear();
+      this.resourceEntries = [];
+      this.resourceById.clear();
+    }
+    // 21단계: 맵이 넓어진 만큼 자원도 (옛 맵 바깥만 채울 때는 그 넓이만큼)
+    const areaFrac = outside ? 1 - ((outside.x1 - outside.x0) * (outside.y1 - outside.y0)) / (MAP_SIZE * MAP_SIZE) : 1;
 
     for (const kind of Object.keys(RESOURCES) as ResourceKind[]) {
       const def = RESOURCES[kind];
+      const want = Math.round(def.count * RESOURCE_COUNT_MUL * areaFrac);
       let made = 0;
-      for (let attempt = 0; made < def.count && attempt < def.count * 50; attempt++) {
+      for (let attempt = 0; made < want && attempt < want * 50; attempt++) {
         const x = Math.round(margin + Math.random() * (MAP_SIZE - margin * 2));
         const y = Math.round(margin + Math.random() * (MAP_SIZE - margin * 2));
+        if (outside && x > outside.x0 && x < outside.x1 && y > outside.y0 && y < outside.y1) continue;
         // 시작 지점(중앙) 주변은 드물게 (shared/src/data/world.ts)
         const dist = Math.hypot(x - center, y - center);
         if (Math.random() >= resourceDensityAt(dist)) continue;
@@ -3161,11 +3175,19 @@ export class GameRoom extends Room<GameState> {
         if (Math.hypot(x - ALTAR.x, y - ALTAR.y) < 90) continue;
         if (config.nests && NESTS.some((n) => Math.hypot(x - n.x, y - n.y) < NEST.clearRadius)) continue;
         // 자원끼리 겹치지 않고 사이로 지나갈 틈을 둔다
-        const gap = (e: ResourceEntry) => Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6;
-        if (this.resourceEntries.some(gap)) continue;
-        // 한 칸에 자원 하나 (길찾기 격자와 맞추기 위해)
-        const tile = (e: { x: number; y: number }) => `${Math.floor(e.x / TILE_SIZE)},${Math.floor(e.y / TILE_SIZE)}`;
-        if (this.resourceEntries.some((e) => tile(e) === tile({ x, y }))) continue;
+        // 21단계: 맵이 넓어져서 격자로 가까운 것만 검사 (예전: 전부 검사)
+        let blocked = false;
+        const tx = Math.floor(x / TILE_SIZE);
+        const ty = Math.floor(y / TILE_SIZE);
+        this.resourceGrid.query(x, y, def.radius + 40 + PLAYER_RADIUS * 2 + 6, (e: ResourceEntry) => {
+          if (blocked) return;
+          // 자원끼리 겹치지 않고 사이로 지나갈 틈 · 한 칸에 자원 하나 (길찾기 격자와 맞추기 위해)
+          if (Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6) blocked = true;
+          else if (Math.floor(e.x / TILE_SIZE) === tx && Math.floor(e.y / TILE_SIZE) === ty) blocked = true;
+        });
+        if (blocked) continue;
+        // 옛 저장을 옮겼을 때: 건물 자리는 비움
+        if (outside && this.occupancy.has(`${tx},${ty}`)) continue;
 
         const node = new ResourceNode();
         node.kind = kind;
@@ -3290,6 +3312,7 @@ export class GameRoom extends Room<GameState> {
       weaponLevel: this.state.weaponLevel,
       difficulty: this.state.difficulty,
       noRebirth: this.state.noRebirth || undefined,
+      mapTiles: this.adv ? undefined : MAP_TILES,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
       nextBuildingId: this.nextBuildingId,
@@ -3349,6 +3372,17 @@ export class GameRoom extends Room<GameState> {
   /** 저장 데이터 → 새 방 (아침부터 다시) */
   private restore(data: SaveData) {
     this.restoring = true;
+    // 21단계: 생존 맵이 넓어짐 → 옛 저장(100칸)은 새 맵 가운데로 옮기고, 넓어진 바깥에 자원을 새로 채움
+    const shiftTiles = !data.adventure && !data.mapTiles ? Math.floor((MAP_TILES - OLD_MAP_TILES) / 2) : 0;
+    if (shiftTiles > 0) {
+      const d = shiftTiles * TILE_SIZE;
+      data = {
+        ...data,
+        resources: data.resources.map((r) => ({ ...r, x: r.x + d, y: r.y + d })),
+        buildings: data.buildings.map((b) => ({ ...b, tx: b.tx + shiftTiles, ty: b.ty + shiftTiles })),
+        players: data.players.map((p) => ({ ...p, x: p.x + d, y: p.y + d })),
+      };
+    }
     this.monsters.clearAll();
     this.occupancy.clear();
     this.structures.clear();
@@ -3382,6 +3416,7 @@ export class GameRoom extends Room<GameState> {
       if (!r.alive) this.respawnAt.set(r.id, this.gameTime + def.respawnMs * (0.3 + Math.random() * 0.7));
     }
     this.nextResourceId = Math.max(data.nextResourceId, data.resources.length + 1);
+    const fillOutside = shiftTiles > 0 ? { x0: shiftTiles * TILE_SIZE, y0: shiftTiles * TILE_SIZE, x1: (shiftTiles + OLD_MAP_TILES) * TILE_SIZE, y1: (shiftTiles + OLD_MAP_TILES) * TILE_SIZE } : undefined;
 
     // 건물 (레벨·건설 진행 포함)
     for (const sb of data.buildings) {
@@ -3410,6 +3445,7 @@ export class GameRoom extends Room<GameState> {
       for (const t of buildingTiles(sb.kind, sb.tx, sb.ty)) this.occupancy.set(`${t.tx},${t.ty}`, { id: sb.id, kind: sb.kind });
     }
     this.nextBuildingId = Math.max(data.nextBuildingId, data.buildings.length + 1);
+    if (fillOutside) this.generateResources(fillOutside);
 
     for (const id of RESOURCE_TYPE_IDS) this.state[id] = Math.max(0, Math.round(data.stock[id] ?? 0));
     this.state.weaponLevel = Math.max(0, Math.min(WEAPON_UPGRADES.length, data.weaponLevel | 0));
@@ -3431,6 +3467,22 @@ export class GameRoom extends Room<GameState> {
     this.monsters.markDirty();
     this.restoring = false;
     console.log(`[room ${this.roomId}] 💾 resumed day ${this.state.day}: ${data.buildings.length} buildings, ${data.players.length} players`);
+  }
+
+  /** 21단계: 생존 모드에 들고 온 펫 (첫째 = 데리고 다니는 펫, 나머지는 펫 집에서 쉼) */
+  private carryPets(sessionId: string, p: Player, raw: unknown) {
+    if (!Array.isArray(raw)) return;
+    const list = raw
+      .filter((x): x is { kind: string; xp?: number; name?: string; mood?: number; active?: boolean } => !!x && typeof x === "object" && isPetKind((x as { kind?: unknown }).kind))
+      .slice(0, PET_YARD.maxPets);
+    if (list.length === 0) return;
+    const ai = Math.max(0, list.findIndex((x) => x.active === true));
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+    list.forEach((x, i) => {
+      const data = { name: cleanPetName(x.name), mood: num(x.mood) };
+      if (i === ai) this.pets.add(sessionId, x.kind as PetKind, p.x - PET.followDist, p.y, num(x.xp) ?? 0, data);
+      else this.pets.addResting(sessionId, { kind: x.kind as PetKind, xp: num(x.xp), ...data });
+    });
   }
 
   /** 다시 들어온 팀원 되살리기 */

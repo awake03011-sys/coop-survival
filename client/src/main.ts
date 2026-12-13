@@ -19,6 +19,7 @@ import { setupRebirth } from "./ui/rebirth";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
 import { collection, setShopHatCheck } from "./progress/collection";
+import { loadCarriedPets, watchCarriedPets } from "./progress/petStore";
 import { lastDifficulty, normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
 import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
@@ -44,7 +45,7 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
   // pid: 저장된 판에 다시 들어올 때 내 직업·능력을 찾는 id (브라우저에 저장)
-  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco };
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco, pets: loadCarriedPets() };
   const params = new URLSearchParams(window.location.search);
 
   if (choice.mode === "join") {
@@ -138,6 +139,7 @@ async function start() {
   }
   setupHud(room);
   setupRebirth(room, progression);
+  watchCarriedPets(room);
   setupClassPicker(room);
   setupPerkPicker(room);
   setupBossBar(room);

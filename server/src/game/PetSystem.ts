@@ -409,6 +409,17 @@ export class PetSystem {
     });
   }
 
+  /** 21단계: 데리고 다니는 펫을 (x, y) 로 (새 판 시작) · 쉬는 펫은 펫 집(없으면 시작 지점) 근처로 */
+  moveTo(owner: string, x: number, y: number) {
+    const pet = this.ctx.state.pets.get(owner);
+    const rt = this.runtime.get(owner);
+    if (pet && rt) {
+      pet.x = rt.x = Math.max(0, Math.round(x));
+      pet.y = rt.y = Math.max(0, Math.round(y));
+    }
+    this.gatherResting();
+  }
+
   /** 저장용: 주인 sessionId → 펫 종류 */
   snapshot(): { owner: string; kind: string }[] {
     return [...this.ctx.state.pets.values()].filter((p) => !p.resting).map((p) => ({ owner: p.owner, kind: p.kind }));

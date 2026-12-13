@@ -630,6 +630,8 @@ export class GameScene extends Phaser.Scene {
       if (!home && b.kind === "pet_house" && b.progress >= 100) home = { x: (b.tx + 1) * TILE_SIZE, y: (b.ty + 1) * TILE_SIZE + 80 };
     });
     if (!home && s.villageX) home = { x: s.villageX + 80, y: s.villageY + 60 };
+    // 21단계: 생존 모드는 시작 지점(맵 가운데) 근처
+    if (!home && !this.adv && s.mapWidth) home = { x: s.mapWidth / 2, y: s.mapWidth / 2 + 70 };
     return home;
   }
 

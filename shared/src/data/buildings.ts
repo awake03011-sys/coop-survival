@@ -295,30 +295,30 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
     name: "무지개 구름", icon: "🌈", category: "decor", description: "반짝이는 무지개 (지나갈 수 있음)",
     cost: { wood: 10, stone: 10 }, maxHp: 80, buildTime: 2, passable: { player: true, monster: true },
   },
-  // 19단계 펫 마당 (모험 모드): 펫 집이 있으면 펫을 여러 마리 키우고, 쉬는 펫이 집 근처에서 놂
+  // 19단계 펫 마당 (21단계: 생존 모드에서도): 펫 집이 있으면 펫을 여러 마리 키우고, 쉬는 펫이 집 근처에서 놂
   pet_house: {
     name: "펫 집", icon: "🏠", category: "decor", description: "펫 마당 · 펫을 여러 마리 키워요 (데리고 다닐 펫 바꾸기)",
-    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 3, size: 2, adventureOnly: true, unique: true,
+    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 3, size: 2, unique: true,
   },
   fence_h: {
     name: "울타리 (가로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 세로",
-    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5, adventureOnly: true,
+    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5,
   },
   fence_v: {
     name: "울타리 (세로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 가로",
-    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5, adventureOnly: true,
+    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5,
   },
   fence_gate: {
     name: "울타리 문", icon: "🚪", category: "decor", description: "사람만 지나가는 울타리 문",
-    cost: { wood: 4 }, maxHp: 100, buildTime: 1, adventureOnly: true, passable: { player: true },
+    cost: { wood: 4 }, maxHp: 100, buildTime: 1, passable: { player: true },
   },
   bowl_food: {
     name: "밥그릇", icon: "🥣", category: "decor", description: "펫 쿠키를 넣으면 쉬는 펫 기분·경험치 UP",
-    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 0.5, adventureOnly: true, passable: { player: true, monster: true },
+    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 0.5, passable: { player: true, monster: true },
   },
   bowl_water: {
     name: "물그릇", icon: "💧", category: "decor", description: "근처 펫 기분이 천천히 내려가요",
-    cost: { stone: 3 }, maxHp: 40, buildTime: 0.5, adventureOnly: true, passable: { player: true, monster: true },
+    cost: { stone: 3 }, maxHp: 40, buildTime: 0.5, passable: { player: true, monster: true },
   },
   campfire: {
     name: "모닥불", icon: "🔥", category: "survival", description: "넓게 밝힘",

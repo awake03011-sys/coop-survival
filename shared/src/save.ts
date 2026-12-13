@@ -102,6 +102,8 @@ export interface SaveData {
   /** 15단계: 난이도 (옛 저장에는 없음 → 보통) */
   difficulty?: string;
   noRebirth?: boolean;
+  /** 21단계: 생존 맵 크기 (없으면 옛 100칸 → 새 맵 가운데로 옮김) */
+  mapTiles?: number;
   /** 16단계: 모험 모드 세계 (생존 모드 판이면 없음) */
   adventure?: SavedAdventure;
 }
