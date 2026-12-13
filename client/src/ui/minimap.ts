@@ -174,6 +174,7 @@ export class Minimap {
     const elites: any[] = [];
     state.monsters.forEach((m: any) => {
       if ((m.nest ?? -1) >= 0) return; // 둥지 몹은 둥지 표시로 대신
+      if (m.team > 0 && MONSTERS[m.kind as MonsterKind]?.structure) return; // AI 마을 건물은 마을 표시로
       if (MONSTERS[m.kind as MonsterKind]?.boss) return void bosses.push(m);
       if (m.elite) return void elites.push(m);
       g.beginPath();
@@ -249,6 +250,8 @@ export class Minimap {
       g.fill();
       g.stroke();
     }
+    // 22단계: 악몽 꼬마용 마을
+    this.drawRivals(g, sx, sy, dpr, this.canvas.classList.contains("big"));
 
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;

@@ -96,6 +96,8 @@ export class RivalSystem {
   private loadTimer = 0;
   /** 생존 모드: 늘 실제로 (맵이 작음) */
   alwaysLoaded = false;
+  /** 쓰러진 주민이 하나씩 다시 나오는 간격 */
+  refillMs = RIVAL.residentRespawnMs / 4;
 
   constructor(private ctx: RivalContext) {}
 
@@ -395,7 +397,7 @@ export class RivalSystem {
     if (v.surrendered) return;
     // 주민 다시 채우기 (하나씩)
     if (now >= v.residentAt) {
-      v.residentAt = now + RIVAL.residentRespawnMs / 4;
+      v.residentAt = now + this.refillMs;
       if (this.ctx.monsters.countRival(v.team, "res") < this.residentTarget(v)) this.spawnResident(v);
     }
     // 가끔 일할 자리 바꾸기

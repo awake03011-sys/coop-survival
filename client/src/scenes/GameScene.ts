@@ -1717,7 +1717,7 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
     this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
-    this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; reward?: Partial<Record<string, number>> }) => {
+    this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; quietDays?: number; reward?: Partial<Record<string, number>> }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
       if (!def) return;
       sfx.victory();
@@ -1732,8 +1732,9 @@ export class GameScene extends Phaser.Scene {
       if (e.reward) parts.push(formatStock(e.reward as never, "+"));
       if (e.xp) parts.push(`경험치 +${e.xp}`);
       if (e.points) parts.push(`환생 포인트 +${e.points}`);
-      parts.push("⭐ 순간이동 돌이 켜졌어요");
-      showAnnounce(`${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
+      if (e.quietDays) parts.push(`${e.quietDays}일 동안 조용해요`);
+      else parts.push("⭐ 순간이동 돌이 켜졌어요");
+      showAnnounce(e.quietDays ? `${def.icon} ${def.name} 촌장 집을 무너뜨렸어요!` : `${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
     });
     this.chat = setupChat(
       this.room,

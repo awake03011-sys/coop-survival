@@ -109,6 +109,8 @@ export interface SaveData {
   mapTiles?: number;
   /** 16단계: 모험 모드 세계 (생존 모드 판이면 없음) */
   adventure?: SavedAdventure;
+  /** 22단계: 생존 모드 악몽 — 꼬마용 마을 */
+  survivalRival?: SavedRival;
 }
 
 /**
