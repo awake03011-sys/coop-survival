@@ -13,7 +13,10 @@ export type MonsterKind =
   // 9단계: 네 모서리 수호자 + 끝판왕 (data/guardians.ts)
   | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord"
   // 17단계 모험 모드: 몬스터 진지 (움직이지 않는 건물 — 부수면 정복)
-  | "camp";
+  | "camp"
+  // 22단계: AI 라이벌 마을 주민 (마을마다 그림) · 기지 건물 (움직이지 않음, 기존 건물 그림에 마을 색)
+  | "rv_penguin" | "rv_redpanda" | "rv_otter" | "rv_sheep" | "rv_hippo" | "rv_dragon"
+  | "rv_hall" | "rv_wall" | "rv_door" | "rv_turret" | "rv_trap" | "rv_hut";
 export type BossKind = "golem" | "lich" | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
 
 export interface MonsterDef {
@@ -58,6 +61,8 @@ export interface MonsterDef {
   split?: { into: MonsterKind; count: number };
   /** 17단계: 움직이지도 공격하지도 않는 구조물 (몬스터 진지). 도감·길들이기·처치 수에서 빠짐 */
   structure?: boolean;
+  /** 22단계: AI 라이벌 마을 (주민·기지 건물). 도감·길들이기·처치 수·밤 정리에서 빠짐. 체력·공격은 마을 세기로 정함 */
+  rival?: boolean;
 }
 
 // prettier-ignore
@@ -97,6 +102,19 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   shadow_guardian: { name: "밤 부엉이", radius: 30, speed: 82, hp: 13000, damage: 45, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
   // ── 9단계: 끝판왕 (제단에서 소환, 3페이즈) ──
   camp: { name: "몬스터 진지", radius: 46, speed: 0, hp: 1000, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true },
+  // 22단계 AI 라이벌 마을 (체력·피해는 RivalSystem 이 마을 세기로 다시 정함 — data/rivals.ts)
+  rv_penguin:  { name: "펭귄 주민",     radius: 13, speed: 74, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 1000, food: 0, knockback: 5, rival: true },
+  rv_redpanda: { name: "레서판다 주민", radius: 13, speed: 80, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 950, food: 0, knockback: 5, rival: true },
+  rv_otter:    { name: "수달 주민",     radius: 13, speed: 84, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 950, food: 0, knockback: 5, rival: true },
+  rv_sheep:    { name: "양 주민",       radius: 14, speed: 70, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 1000, food: 0, knockback: 4, rival: true },
+  rv_hippo:    { name: "하마 주민",     radius: 15, speed: 64, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 1100, food: 0, knockback: 3, rival: true },
+  rv_dragon:   { name: "꼬마용 주민",   radius: 14, speed: 78, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 950, food: 0, knockback: 4, rival: true },
+  rv_hall:   { name: "촌장 집", radius: 30, speed: 0, hp: 400, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
+  rv_wall:   { name: "마을 벽", radius: 15, speed: 0, hp: 75, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
+  rv_door:   { name: "마을 문", radius: 15, speed: 0, hp: 75, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
+  rv_turret: { name: "마을 포탑", radius: 15, speed: 0, hp: 125, damage: 0, buildingDamage: 0, attackCooldownMs: 1300, food: 0, knockback: 0, structure: true, rival: true },
+  rv_trap:   { name: "마을 함정", radius: 13, speed: 0, hp: 60, damage: 0, buildingDamage: 0, attackCooldownMs: 900, food: 0, knockback: 0, structure: true, rival: true },
+  rv_hut:    { name: "마을 건물", radius: 15, speed: 0, hp: 100, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
   overlord: { name: "천둥 먹구름 왕", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
 };
 

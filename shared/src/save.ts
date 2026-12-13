@@ -109,6 +109,8 @@ export interface SaveData {
   mapTiles?: number;
   /** 16단계: 모험 모드 세계 (생존 모드 판이면 없음) */
   adventure?: SavedAdventure;
+  /** 22단계: 생존 모드 악몽 — 꼬마용 마을 */
+  survivalRival?: SavedRival;
 }
 
 /**
@@ -133,6 +135,26 @@ export interface SavedAdventure {
   regions?: string[];
   /** 18단계: 별사탕 코인 (팀 공용) */
   coins?: number;
+  /** 22단계: AI 라이벌 마을 (옛 저장에는 없음 → 처음부터) */
+  rivals?: SavedRival[];
+}
+
+/** 22단계: AI 마을 하나의 숫자 상태 */
+export interface SavedRival {
+  key: string;
+  /** 자원 포인트 · 지은 계획 칸 수 · 업그레이드 단계 */
+  points: number;
+  built: number;
+  level: number;
+  /** 부서져서 다시 지을 계획 칸: [번호, 남은 ms] */
+  destroyed: [number, number][];
+  /** 촌장 집 남은 체력 비율 */
+  hall: number;
+  surrendered: boolean;
+  /** 다음 습격·몬스터 보내기까지 남은 ms */
+  raidIn?: number;
+  /** 생존 모드: 조용한 날이 끝나는 날짜 */
+  quietUntilDay?: number;
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

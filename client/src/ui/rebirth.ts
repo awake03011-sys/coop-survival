@@ -61,6 +61,8 @@ export function setupRebirth(room: Room, progression: Progression) {
   room.onMessage("rebirthReward", (r: RebirthReward) => {
     const added = progression.addReward(r);
     if (!added) return;
+    // 22단계: 게임 중 보너스 (AI 마을 항복) — 알림만
+    if (r.bonus) return showToast(`⭐ 환생 포인트 +${r.total} (${r.bonus})`, 3200);
     rewardEl.hidden = false;
     rewardEl.innerHTML = "";
     const line = (html: string) => {

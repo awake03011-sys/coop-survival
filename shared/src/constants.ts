@@ -42,6 +42,7 @@ export const BUILD_RANGE = TILE_SIZE * 8;
 // 자원·건물·직업 정의는 표 형태 데이터 파일로 분리했다 (숫자만 바꿔 밸런스 조정)
 export * from "./data/resources";
 export * from "./data/buildings";
+export * from "./data/rivals";
 export * from "./data/classes";
 export * from "./data/perks";
 export * from "./data/leveling";

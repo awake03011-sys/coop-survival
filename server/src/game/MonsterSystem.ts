@@ -70,7 +70,7 @@ export interface MonsterContext {
   /** 회복 토템 범위 안: 독에 걸리지 않음 */
   poisonImmune(sessionId: string): boolean;
   /** 몬스터가 죽음. by: 플레이어 sessionId 또는 건물 id */
-  onKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean): void;
+  onKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean, id?: string): void;
   broadcast(type: string, message: unknown): void;
   /** 게임 시각 (ms, 일시정지 동안 멈춤) */
   now(): number;
@@ -158,6 +158,25 @@ interface MonsterRuntime {
   campSite?: string;
   /** 9단계: 이 시각까지 무적 (끝판왕 페이즈 전환) */
   invulnUntil?: number;
+  /** 22단계: AI 라이벌 마을 (주민 · 기지 건물 · 습격 부대) */
+  rival?: RivalInfo;
+}
+
+/** 22단계: AI 마을 몬스터 정보 (RivalSystem 이 정함) */
+export interface RivalInfo {
+  /** 마을 번호 (1~6) */
+  team: number;
+  role: "res" | "bld" | "raid";
+  /** 받는 피해 ÷ armor */
+  armor: number;
+  /** 포탑: 사거리 · 간격 · 피해 */
+  turret?: { range: number; cooldownMs: number; damage: number };
+  /** 함정: 밟은 플레이어에게 간격마다 피해 */
+  trap?: { radius: number; cooldownMs: number; damage: number };
+  /** 주민: 할 일 하는 자리 (농사·채집 — 아무도 없을 때 가서 일하는 시늉) */
+  work?: { x: number; y: number };
+  /** 마지막으로 맞은 시각 (수리 기다리기) */
+  hitAt: number;
 }
 
 /** 독 장판 (at 부터 until 까지) */
@@ -207,6 +226,8 @@ interface Projectile {
   damage: number;
   /** 맞으면 느려짐 (서리) */
   chillMs?: number;
+  /** 22단계: AI 마을 포탑 화살 (자기 마을 벽을 지나감) */
+  pass?: boolean;
 }
 
 const FLOW_INTERVAL_MS = 400;
@@ -416,6 +437,185 @@ export class MonsterSystem {
     this.updateHostiles();
   }
 
+  // ───────────────────────── 22단계: AI 라이벌 마을 ─────────────────────────
+
+  /** AI 마을 몬스터 (주민 / 기지 건물 / 습격 부대). def 는 마을 세기로 다시 정한 능력치 */
+  spawnRival(o: {
+    kind: MonsterKind; x: number; y: number; hp: number; maxHp?: number; damage?: number; info: Omit<RivalInfo, "hitAt">;
+    look?: string; lv?: number; home?: { x: number; y: number; aggro: number; leash: number }; siege?: boolean;
+  }): string {
+    const base = MONSTERS[o.kind];
+    const def: MonsterDef = { ...base };
+    if (o.damage !== undefined) {
+      def.damage = o.damage;
+      def.buildingDamage = Math.round(o.damage * 1.6);
+    }
+    if (o.siege) def.siege = true;
+    const hp = Math.max(1, Math.min(65000, Math.round(o.hp)));
+    const id = this.spawn({ kind: o.kind, hp }, { x: o.x, y: o.y }, def);
+    const m = this.monsters.get(id)!;
+    if (base.structure) {
+      // 구조물은 정확히 그 자리 (밀려나지 않게)
+      m.x = o.x;
+      m.y = o.y;
+      this.syncPosition(m);
+    }
+    m.schema.maxHp = Math.max(hp, Math.min(65000, Math.round(o.maxHp ?? hp)));
+    m.persistent = true;
+    m.rival = { ...o.info, hitAt: 0 };
+    m.schema.team = o.info.team;
+    m.schema.lv = o.lv ?? 0;
+    m.schema.look = o.look ?? "";
+    if (o.home) m.home = { nest: -1, x: o.home.x, y: o.home.y, aggro: o.home.aggro, leash: o.home.leash, seenAt: 0, regenFrac: 0 };
+    return id;
+  }
+
+  /** AI 마을 몬스터 능력치 바꾸기 (업그레이드 · 세기 변화) */
+  updateRival(id: string, o: { maxHp?: number; hp?: number; lv?: number; look?: string; damage?: number; info?: Partial<RivalInfo> }) {
+    const m = this.monsters.get(id);
+    if (!m?.rival) return;
+    if (o.maxHp !== undefined) {
+      const max = Math.max(1, Math.min(65000, Math.round(o.maxHp)));
+      const add = max - m.schema.maxHp;
+      m.schema.maxHp = max;
+      m.schema.hp = Math.max(1, Math.min(max, m.schema.hp + Math.max(0, add)));
+    }
+    if (o.hp !== undefined) m.schema.hp = Math.max(1, Math.min(m.schema.maxHp, Math.round(o.hp)));
+    if (o.lv !== undefined) m.schema.lv = o.lv;
+    if (o.look !== undefined) m.schema.look = o.look;
+    if (o.damage !== undefined && o.damage !== m.def.damage) {
+      m.def = { ...m.def, damage: o.damage, buildingDamage: Math.round(o.damage * 1.6) };
+    }
+    if (o.info) Object.assign(m.rival, o.info);
+  }
+
+  /** AI 마을 몬스터 상태 (없으면 null) */
+  rivalState(id: string): { x: number; y: number; hp: number; maxHp: number; hitAt: number; role: RivalInfo["role"] } | null {
+    const m = this.monsters.get(id);
+    if (!m?.rival) return null;
+    return { x: m.x, y: m.y, hp: m.schema.hp, maxHp: m.schema.maxHp, hitAt: m.rival.hitAt, role: m.rival.role };
+  }
+
+  /** AI 마을 몬스터 없애기 (마을이 숫자로 돌아감 · 항복) — role 을 주면 그것만 */
+  removeRival(team: number, role?: RivalInfo["role"]) {
+    for (const [id, m] of [...this.monsters]) {
+      if (m.rival?.team !== team) continue;
+      if (role && m.rival.role !== role) continue;
+      this.remove(id);
+    }
+    this.updateHostiles();
+  }
+
+  removeOne(id: string) {
+    if (!this.monsters.has(id)) return;
+    this.remove(id);
+    this.updateHostiles();
+  }
+
+  /** 포탑: 사거리 안 가장 가까운 플레이어에게 화살 (자기 마을 벽은 지나감) */
+  private rivalTurret(m: MonsterRuntime, t: NonNullable<RivalInfo["turret"]>, targets: { id: string; p: Player }[], now: number) {
+    if (now - m.lastAttackAt < t.cooldownMs) return;
+    let best: { id: string; p: Player } | null = null;
+    let bd = t.range;
+    for (const c of targets) {
+      const d = Math.hypot(c.p.x - m.x, c.p.y - m.y);
+      if (d <= bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    if (!best) return;
+    m.lastAttackAt = now;
+    this.fireProjectile(m.x, m.y - 10, best.p.x - m.x, best.p.y - (m.y - 10), 430, t.range + 30, t.damage, "bone", undefined, true);
+    this.emitAttack(m, best.p.x, best.p.y);
+  }
+
+  /** 함정: 밟고 있는 플레이어에게 간격마다 피해 */
+  private rivalTrap(m: MonsterRuntime, t: NonNullable<RivalInfo["trap"]>, targets: { id: string; p: Player }[], now: number) {
+    if (now - m.lastAttackAt < t.cooldownMs) return;
+    let hit = false;
+    for (const c of targets) {
+      if (Math.abs(c.p.x - m.x) > t.radius + PLAYER_RADIUS || Math.abs(c.p.y - m.y) > t.radius + PLAYER_RADIUS) continue;
+      if (Math.hypot(c.p.x - m.x, c.p.y - m.y) > t.radius + PLAYER_RADIUS) continue;
+      this.ctx.damagePlayer(c.id, t.damage);
+      hit = true;
+    }
+    if (hit) {
+      m.lastAttackAt = now;
+      this.emitAttack(m, m.x, m.y);
+    }
+  }
+
+  /**
+   * 주민이 일하는 시늉: 마을 둘레(aggro) 안 들판 몬스터가 있으면 사냥, 없으면 일하는 자리로 가서 도구질.
+   * true: 할 일을 했음
+   */
+  private rivalWork(m: MonsterRuntime, all: { id: string; p: Player }[], dt: number, now: number): boolean {
+    const h = m.home!;
+    // 사냥: 마을 둘레에 들어온 들판 몬스터 (다른 마을 것·진지는 빼고)
+    let prey: MonsterRuntime | null = null;
+    let pd = Infinity;
+    this.grid.query(m.x, m.y, 260, (o) => {
+      if (o === m || o.rival || o.def.structure || o.boss || o.burrow || o.home) return;
+      if (Math.hypot(o.x - h.x, o.y - h.y) > h.aggro) return;
+      const d = Math.hypot(o.x - m.x, o.y - m.y);
+      if (d < pd) {
+        pd = d;
+        prey = o;
+      }
+    });
+    if (prey) {
+      const p = prey as MonsterRuntime;
+      const reach = m.def.radius + p.def.radius + MONSTER_REACH;
+      if (pd > reach) {
+        this.move(m, (p.x - m.x) / pd, (p.y - m.y) / pd, dt, now, all, false);
+      } else if (now - m.lastAttackAt >= m.def.attackCooldownMs) {
+        m.lastAttackAt = now;
+        this.emitAttack(m, p.x, p.y);
+        this.damage(p.id, m.def.damage, "", (p.x - m.x) / (pd || 1), (p.y - m.y) / (pd || 1));
+      }
+      return true;
+    }
+    const w = m.rival?.work;
+    if (!w) return false;
+    const d = Math.hypot(w.x - m.x, w.y - m.y);
+    if (d > 14) {
+      this.move(m, (w.x - m.x) / d, (w.y - m.y) / d, dt, now, all, false, null, m.def.speed * 0.6);
+    } else {
+      this.move(m, 0, 0, dt, now, all, false);
+      // 도구질 (2.4초마다)
+      if (now - m.lastAttackAt >= 2400) {
+        m.lastAttackAt = now;
+        this.emitAttack(m, w.x + (m.faceX >= 0 ? 10 : -10), w.y);
+      }
+    }
+    return true;
+  }
+
+  /** 주민에게 일할 자리 주기 */
+  setRivalWork(id: string, x: number, y: number) {
+    const m = this.monsters.get(id);
+    if (m?.rival) m.rival.work = { x, y };
+  }
+
+  /** 이 마을의 살아 있는 주민 · 습격 부대 수 */
+  countRival(team: number, role: RivalInfo["role"]): number {
+    let n = 0;
+    this.monsters.forEach((m) => {
+      if (m.rival?.team === team && m.rival.role === role) n++;
+    });
+    return n;
+  }
+
+  /** 이 마을 주민 id (일 나눠주기) */
+  rivalIds(team: number, role: RivalInfo["role"]): string[] {
+    const out: string[] = [];
+    this.monsters.forEach((m) => {
+      if (m.rival?.team === team && m.rival.role === role) out.push(m.id);
+    });
+    return out;
+  }
+
   // ───────────────────────── 9단계: 둥지 · 끝판왕 ─────────────────────────
 
   /** 새 판: 네 모서리 둥지에 수호자 + 졸개 */
@@ -524,7 +724,7 @@ export class MonsterSystem {
   private updateHostiles() {
     let n = 0;
     this.monsters.forEach((m) => {
-      if (!m.home) n++;
+      if (!m.home && (!m.rival || m.rival.role === "raid")) n++;
     });
     if (this.ctx.state.hostiles !== n) this.ctx.state.hostiles = n;
   }
@@ -556,6 +756,8 @@ export class MonsterSystem {
     const fromHome = Math.hypot(m.x - h.x, m.y - h.y);
     if (near.length > 0) h.seenAt = now;
     if (near.length === 0 || fromHome > h.leash + 40) {
+      // 22단계: AI 마을 주민은 아무도 없으면 일하는 시늉 (사냥 → 채집·농사)
+      if (m.rival && fromHome <= h.leash + 40 && this.rivalWork(m, all, dt, now)) return;
       // 집으로 (패턴 중이면 마저 끝내지 않고 취소)
       if (m.boss) m.boss.action = undefined;
       if (fromHome > 12) {
@@ -716,6 +918,11 @@ export class MonsterSystem {
       return { dealt: 0, killed: false };
     }
     if (m.home) m.home.seenAt = this.ctx.now(); // 맞는 중엔 회복 안 함
+    // 22단계: AI 마을 방어력 (마을 세기)
+    if (m.rival) {
+      amount /= m.rival.armor;
+      m.rival.hitAt = this.ctx.now();
+    }
     // 방패병: 공격이 정면(바라보는 쪽)에서 오면 피해 감소. 넉백 방향 = 공격자 → 몬스터
     let blocked = false;
     if (m.def.shield && (knockX !== 0 || knockY !== 0) && -(knockX * m.faceX + knockY * m.faceY) > 0.35) {
@@ -730,7 +937,7 @@ export class MonsterSystem {
 
     if (killed) {
       this.remove(id);
-      this.ctx.onKilled(m.kind, by, m.x, m.y, m.elite);
+      this.ctx.onKilled(m.kind, by, m.x, m.y, m.elite, id);
       // 분열 슬라임: 작은 슬라임으로 나뉨
       const split = m.def.split;
       if (split) {
@@ -841,7 +1048,12 @@ export class MonsterSystem {
         m.schema.slowed = false;
       }
       if (!this.monsters.has(m.id)) return; // 이번 틱에 자폭함
-      if (m.def.structure) return; // 17단계: 진지는 가만히 (맞기만 함)
+      if (m.def.structure) {
+        // 22단계: AI 마을 포탑·함정 (움직이지 않고 플레이어를 공격)
+        if (m.rival?.turret) this.rivalTurret(m, m.rival.turret, targets, now);
+        else if (m.rival?.trap) this.rivalTrap(m, m.rival.trap, targets, now);
+        return; // 17단계: 진지는 가만히 (맞기만 함)
+      }
       if (m.invulnUntil && now >= m.invulnUntil) {
         m.invulnUntil = undefined;
         m.schema.invuln = false;
@@ -1262,11 +1474,11 @@ export class MonsterSystem {
 
   // ───────────────────────── 투사체 ─────────────────────────
 
-  private fireProjectile(x: number, y: number, dx: number, dy: number, speed: number, range: number, damage: number, kind: ProjectileEvent["kind"], chillMs?: number) {
+  private fireProjectile(x: number, y: number, dx: number, dy: number, speed: number, range: number, damage: number, kind: ProjectileEvent["kind"], chillMs?: number, pass = false) {
     const d = Math.hypot(dx, dy) || 1;
     const vx = (dx / d) * speed;
     const vy = (dy / d) * speed;
-    const p: Projectile = { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs };
+    const p: Projectile = { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass };
     this.projectiles.push(p);
     const e: ProjectileEvent = {
       id: p.id,
@@ -1305,7 +1517,7 @@ export class MonsterSystem {
             return false;
           }
         }
-        if (this.ctx.world.isSolidTile(Math.floor(pr.x / TILE_SIZE), Math.floor(pr.y / TILE_SIZE), "monster")) {
+        if (!pr.pass && this.ctx.world.isSolidTile(Math.floor(pr.x / TILE_SIZE), Math.floor(pr.y / TILE_SIZE), "monster")) {
           this.endProjectile(pr);
           return false;
         }

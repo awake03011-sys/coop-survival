@@ -1,0 +1,465 @@
+import {
+  BUILDINGS,
+  BuildingKind,
+  levelStats,
+  MonsterKind,
+  RIVAL,
+  RIVAL_KEYS,
+  RIVAL_PLAN,
+  RIVAL_RAID,
+  RIVALS,
+  RivalKey,
+  RivalPlanItem,
+  isRivalKey,
+  planItemCost,
+  rivalLook,
+  rivalMaxLevel,
+  rivalUpgradeCost,
+  TILE_SIZE,
+} from "../../../shared/src/constants";
+import type { SavedRival } from "../../../shared/src/save";
+import type { MonsterSystem, RivalInfo } from "./MonsterSystem";
+
+const T = TILE_SIZE;
+
+/** 계획 칸 역할 → 몬스터 종류 */
+const ROLE_KIND: Record<RivalPlanItem["role"], MonsterKind> = {
+  hall: "rv_hall",
+  hut: "rv_hut",
+  wall: "rv_wall",
+  door: "rv_door",
+  turret: "rv_turret",
+  trap: "rv_trap",
+};
+
+export interface RivalContext {
+  monsters: MonsterSystem;
+  /** 게임 시각 (ms) */
+  now(): number;
+  /** 살아 있는 플레이어 위치 */
+  playerSpots(): { x: number; y: number }[];
+  /** 벽이 생기거나 없어짐 → 몬스터 길찾기 다시 */
+  onSolidChanged(): void;
+  /** 촌장 집이 무너짐 (by: 플레이어 sessionId) */
+  onHallDown(v: RivalVillage, by: string): void;
+  /** 화면 알림 */
+  broadcast(type: string, message: unknown): void;
+}
+
+/** AI 마을 하나 */
+export interface RivalVillage {
+  key: RivalKey;
+  /** 몬스터 schema.team (1~6) */
+  team: number;
+  /** 촌장 집 가운데 = 칸 모서리 (hx, hy) */
+  hx: number;
+  hy: number;
+  cx: number;
+  cy: number;
+  /** 지금 세기 (모험: 고정 · 생존: 날마다 오름) */
+  mult: number;
+  points: number;
+  built: number;
+  level: number;
+  /** 계획 칸 번호 → 다시 짓는 시각 (게임 ms) */
+  destroyed: Map<number, number>;
+  hallFrac: number;
+  surrendered: boolean;
+  /** 실제로 나타나 있음 */
+  loaded: boolean;
+  /** 계획 칸 번호 → 몬스터 id */
+  ids: Map<number, string>;
+  byId: Map<string, number>;
+  residentAt: number;
+  /** 2부: 다음 습격/몬스터 보내기 시각 · 예고 */
+  raidAt: number;
+  raidWarned: boolean;
+  /** 생존 모드: 조용한 날 (이 날짜 전까지 아무것도 안 함) */
+  quietUntilDay: number;
+  /** 지난 숫자 성장 시각 */
+  simAt: number;
+  /** 지금 세기로 적용한 레벨 (바뀌면 실제 건물 능력치 다시) */
+  appliedLevel: number;
+  appliedMult: number;
+}
+
+/**
+ * 22단계: AI 라이벌 마을들.
+ * - 숫자 성장: simEveryMs 마다 자원 포인트를 벌고 → 부서진 건물 다시 짓기 → 계획 다음 칸 짓기 → 업그레이드 (우리보다 싸게)
+ * - 가까이 오면(loadDist) 그 숫자만큼 실제 기지(구조물 몬스터) + 주민이 나타나고, 모두 멀어지면(unloadDist) 사라져 다시 숫자로
+ * - 벽·집·포탑은 칸을 막음 (플레이어는 문도 못 지나감, 주민·몬스터는 문을 지나감)
+ */
+export class RivalSystem {
+  readonly villages: RivalVillage[] = [];
+  /** 막힌 칸 "tx,ty" → 문인가 */
+  private solid = new Map<string, boolean>();
+  private loadTimer = 0;
+  /** 생존 모드: 늘 실제로 (맵이 작음) */
+  alwaysLoaded = false;
+  /** 쓰러진 주민이 하나씩 다시 나오는 간격 */
+  refillMs = RIVAL.residentRespawnMs / 4;
+
+  constructor(private ctx: RivalContext) {}
+
+  /** 마을 추가 (위치는 촌장 집 가운데 칸 모서리) */
+  add(key: RivalKey, hx: number, hy: number, mult: number, saved?: SavedRival): RivalVillage {
+    const now = this.ctx.now();
+    const v: RivalVillage = {
+      key, team: RIVAL_KEYS.indexOf(key) + 1, hx, hy, cx: hx * T, cy: hy * T, mult,
+      points: RIVAL.startPoints, built: 1, level: 1, destroyed: new Map(), hallFrac: 1, surrendered: false,
+      loaded: false, ids: new Map(), byId: new Map(), residentAt: 0,
+      raidAt: now + RIVAL_RAID.firstMs + RIVAL_KEYS.indexOf(key) * RIVAL_RAID.staggerMs, raidWarned: false, quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult,
+    };
+    if (saved) {
+      v.points = Math.max(0, Number(saved.points) || 0);
+      v.built = Math.max(1, Math.min(RIVAL_PLAN.length, saved.built | 0));
+      v.level = Math.max(1, Math.min(rivalMaxLevel(mult), saved.level | 0));
+      for (const [i, left] of saved.destroyed ?? []) {
+        if (Number.isInteger(i) && i > 0 && i < v.built) v.destroyed.set(i, now + Math.max(0, Number(left) || 0));
+      }
+      v.hallFrac = Math.max(0.05, Math.min(1, Number(saved.hall) || 1));
+      v.surrendered = saved.surrendered === true;
+      if (typeof saved.raidIn === "number") v.raidAt = now + Math.max(0, saved.raidIn);
+      v.quietUntilDay = saved.quietUntilDay ?? 0;
+    }
+    v.appliedLevel = v.level;
+    this.villages.push(v);
+    return v;
+  }
+
+  toSave(): SavedRival[] {
+    const now = this.ctx.now();
+    return this.villages.map((v) => {
+      if (v.loaded) this.captureHall(v);
+      return {
+        key: v.key, points: Math.round(v.points), built: v.built, level: v.level,
+        destroyed: [...v.destroyed].map(([i, at]) => [i, Math.max(0, Math.round(at - now))] as [number, number]),
+        hall: Math.round(v.hallFrac * 1000) / 1000, surrendered: v.surrendered,
+        raidIn: Math.max(0, Math.round(v.raidAt - now)), quietUntilDay: v.quietUntilDay || undefined,
+      };
+    });
+  }
+
+  static readSaved(list: unknown): Map<RivalKey, SavedRival> {
+    const out = new Map<RivalKey, SavedRival>();
+    if (!Array.isArray(list)) return out;
+    for (const s of list) if (s && typeof s === "object" && isRivalKey((s as SavedRival).key)) out.set((s as SavedRival).key as RivalKey, s as SavedRival);
+    return out;
+  }
+
+  get(team: number) {
+    return this.villages.find((v) => v.team === team);
+  }
+
+  // ───────────────────────── 충돌 ─────────────────────────
+
+  /** 이 칸이 AI 마을 건물로 막혔나 (플레이어는 문도 막힘) */
+  solidAt(tx: number, ty: number, mover: "player" | "monster"): boolean {
+    const door = this.solid.get(`${tx},${ty}`);
+    if (door === undefined) return false;
+    return mover === "player" || !door;
+  }
+
+  /** 길찾기용 막힌 칸 */
+  *blockedCells(mapTiles: number): Iterable<number> {
+    for (const [k, door] of this.solid) {
+      if (door) continue;
+      const [tx, ty] = k.split(",").map(Number);
+      yield ty * mapTiles + tx;
+    }
+  }
+
+  /** (x, y) 가 이 마을 영역 안인가 */
+  territoryOf(x: number, y: number): RivalVillage | null {
+    const r = RIVAL.territoryTiles * T;
+    for (const v of this.villages) if (Math.abs(v.cx - x) < r && Math.abs(v.cy - y) < r && Math.hypot(v.cx - x, v.cy - y) < r) return v;
+    return null;
+  }
+
+  /** 자원·진지가 생기면 안 되는 자리 */
+  nearAny(x: number, y: number, tiles = RIVAL.clearTiles): boolean {
+    const r = tiles * T;
+    for (const v of this.villages) if (Math.abs(v.cx - x) < r && Math.abs(v.cy - y) < r) return true;
+    return false;
+  }
+
+  private tilesOf(v: RivalVillage, it: RivalPlanItem): { tx: number; ty: number }[] {
+    if (it.role === "hall") return [{ tx: v.hx - 1, ty: v.hy - 1 }, { tx: v.hx, ty: v.hy - 1 }, { tx: v.hx - 1, ty: v.hy }, { tx: v.hx, ty: v.hy }];
+    return [{ tx: v.hx + it.dx, ty: v.hy + it.dy }];
+  }
+
+  private setSolid(v: RivalVillage, it: RivalPlanItem, on: boolean) {
+    if (it.role === "trap") return;
+    for (const t of this.tilesOf(v, it)) {
+      const k = `${t.tx},${t.ty}`;
+      if (on) this.solid.set(k, it.role === "door");
+      else this.solid.delete(k);
+    }
+    this.ctx.onSolidChanged();
+  }
+
+  // ───────────────────────── 능력치 (세기 · 레벨) ─────────────────────────
+
+  armor(v: RivalVillage) {
+    return 1 + (v.mult - 1) * RIVAL.armorPerMult;
+  }
+
+  /** 계획 칸 하나의 체력 · 그림 · 포탑/함정 */
+  statsOf(v: RivalVillage, it: RivalPlanItem) {
+    const lvl = it.role === "hut" ? 1 : v.level;
+    const ls = levelStats(lvl);
+    const look = rivalLook(it, lvl);
+    let maxHp: number;
+    if (it.role === "hall") maxHp = RIVAL.hallHp * levelStats(v.level).hp * v.mult;
+    else maxHp = (BUILDINGS[look as BuildingKind]?.maxHp ?? 150) * ls.hp * v.mult * RIVAL.buildingHpMul;
+    const info: Omit<RivalInfo, "hitAt"> = { team: v.team, role: "bld", armor: this.armor(v) };
+    if (it.role === "turret") info.turret = { range: RIVAL.turretRange * ls.range, cooldownMs: RIVAL.turretCooldownMs, damage: Math.round(RIVAL.turretDamage * ls.damage * v.mult) };
+    if (it.role === "trap") info.trap = { radius: RIVAL.trapRadius, cooldownMs: RIVAL.trapCooldownMs, damage: Math.round(RIVAL.trapDamage * ls.damage * v.mult) };
+    return { maxHp: Math.min(RIVAL.hpCap, Math.round(maxHp)), look: it.role === "hall" ? (v.surrendered ? "ruined" : "hall") : look, lv: lvl, info };
+  }
+
+  residentStats(v: RivalVillage) {
+    return {
+      hp: Math.min(RIVAL.hpCap, Math.round(RIVAL.residentHp * v.mult)),
+      damage: Math.round(RIVAL.residentDamage * v.mult),
+    };
+  }
+
+  /** 지금 주민 수 목표 */
+  residentTarget(v: RivalVillage) {
+    return Math.min(RIVAL.maxActive, RIVAL.minResidents + Math.floor(v.built / RIVAL.buildingsPerResident));
+  }
+
+  // ───────────────────────── 매 틱 ─────────────────────────
+
+  update(dtMs: number, incomeMul = 1) {
+    const now = this.ctx.now();
+    // 불러오기/내리기 (0.5초마다)
+    this.loadTimer -= dtMs;
+    const checkLoad = this.loadTimer <= 0;
+    if (checkLoad) this.loadTimer = 500;
+    const players = checkLoad ? this.ctx.playerSpots() : [];
+    for (const v of this.villages) {
+      if (checkLoad) {
+        let near = Infinity;
+        for (const p of players) near = Math.min(near, Math.hypot(p.x - v.cx, p.y - v.cy));
+        if (!v.loaded && (this.alwaysLoaded || near <= RIVAL.loadDist)) this.load(v);
+        else if (v.loaded && !this.alwaysLoaded && near > RIVAL.unloadDist) this.unload(v);
+      }
+      if (v.surrendered) continue;
+      if (now - v.simAt >= RIVAL.simEveryMs) {
+        const dt = now - v.simAt;
+        v.simAt = now;
+        this.simulate(v, dt, incomeMul);
+      }
+      if (v.loaded) this.updateLoaded(v, now, dtMs);
+    }
+  }
+
+  /** 숫자 성장: 포인트 벌기 → 다시 짓기 → 새로 짓기 → 업그레이드 */
+  simulate(v: RivalVillage, dtMs: number, incomeMul = 1) {
+    const now = this.ctx.now();
+    v.points += (RIVAL.incomePerMin * (1 + v.built * RIVAL.incomePerBuilding) * incomeMul * dtMs) / 60_000;
+    for (let step = 0; step < 6; step++) {
+      // 1) 부서진 것 다시 짓기 (가장 오래된 것부터)
+      let rebuilt = false;
+      for (const [i, at] of v.destroyed) {
+        if (now < at) continue;
+        const cost = planItemCost(RIVAL_PLAN[i]) * RIVAL.rebuildCostMul;
+        if (v.points < cost) break;
+        v.points -= cost;
+        v.destroyed.delete(i);
+        if (v.loaded) this.spawnItem(v, i);
+        rebuilt = true;
+        break;
+      }
+      if (rebuilt) continue;
+      // 2) 계획 다음 칸
+      if (v.built < RIVAL_PLAN.length) {
+        const cost = planItemCost(RIVAL_PLAN[v.built]);
+        if (v.points >= cost) {
+          v.points -= cost;
+          v.built++;
+          if (v.loaded) this.spawnItem(v, v.built - 1);
+          continue;
+        }
+        // 벽을 어느 정도 두르기 전에는 업그레이드보다 짓기 먼저
+        if (v.built < 30) break;
+      }
+      // 3) 업그레이드
+      if (v.level < rivalMaxLevel(v.mult)) {
+        const cost = rivalUpgradeCost(v.built, v.level);
+        if (v.points >= cost) {
+          v.points -= cost;
+          v.level++;
+          continue;
+        }
+      }
+      break;
+    }
+    if (v.loaded && (v.level !== v.appliedLevel || v.mult !== v.appliedMult)) this.applyStats(v);
+  }
+
+  /** 레벨·세기가 바뀜 → 실제 건물·주민 능력치 다시 */
+  applyStats(v: RivalVillage) {
+    v.appliedLevel = v.level;
+    v.appliedMult = v.mult;
+    for (const [i, id] of v.ids) {
+      const st = this.statsOf(v, RIVAL_PLAN[i]);
+      this.ctx.monsters.updateRival(id, { maxHp: st.maxHp, lv: st.lv, look: st.look, info: { armor: st.info.armor, turret: st.info.turret, trap: st.info.trap } });
+    }
+    const rs = this.residentStats(v);
+    for (const role of ["res", "raid"] as const) {
+      for (const id of this.ctx.monsters.rivalIds(v.team, role)) this.ctx.monsters.updateRival(id, { maxHp: rs.hp, damage: rs.damage, info: { armor: this.armor(v) } });
+    }
+  }
+
+  // ───────────────────────── 실제로 나타남 ─────────────────────────
+
+  load(v: RivalVillage) {
+    v.loaded = true;
+    v.appliedLevel = v.level;
+    v.appliedMult = v.mult;
+    for (let i = 0; i < v.built; i++) if (!v.destroyed.has(i)) this.spawnItem(v, i);
+    // 촌장 집은 남은 체력 그대로
+    const hall = v.ids.get(0);
+    if (hall) {
+      const st = this.ctx.monsters.rivalState(hall);
+      if (st) this.ctx.monsters.updateRival(hall, { hp: Math.max(1, st.maxHp * v.hallFrac) });
+    }
+    if (!v.surrendered) {
+      const n = this.residentTarget(v);
+      for (let i = 0; i < n; i++) this.spawnResident(v);
+    }
+    v.residentAt = this.ctx.now() + RIVAL.residentRespawnMs;
+  }
+
+  unload(v: RivalVillage) {
+    this.captureHall(v);
+    v.loaded = false;
+    for (const i of v.ids.keys()) this.setSolid(v, RIVAL_PLAN[i], false);
+    v.ids.clear();
+    v.byId.clear();
+    this.ctx.monsters.removeRival(v.team);
+  }
+
+  /** 촌장 집 남은 체력 비율 기억 */
+  private captureHall(v: RivalVillage) {
+    const hall = v.ids.get(0);
+    const st = hall ? this.ctx.monsters.rivalState(hall) : null;
+    if (st) v.hallFrac = Math.max(0.05, st.hp / Math.max(1, st.maxHp));
+  }
+
+  private spawnItem(v: RivalVillage, i: number) {
+    if (v.ids.has(i)) return;
+    const it = RIVAL_PLAN[i];
+    // 항복한 마을은 아무것도 없음 (무너진 촌장 집은 state.rivals 로 화면에 그림)
+    if (v.surrendered) return;
+    const st = this.statsOf(v, it);
+    const x = it.role === "hall" ? v.cx : (v.hx + it.dx + 0.5) * T;
+    const y = it.role === "hall" ? v.cy : (v.hy + it.dy + 0.5) * T;
+    const id = this.ctx.monsters.spawnRival({ kind: ROLE_KIND[it.role], x, y, hp: st.maxHp, maxHp: st.maxHp, info: st.info, look: st.look, lv: st.lv });
+    v.ids.set(i, id);
+    v.byId.set(id, i);
+    this.setSolid(v, it, true);
+  }
+
+  /** 주민 하나 (촌장 집 둘레에서) */
+  spawnResident(v: RivalVillage, role: "res" | "raid" = "res", at?: { x: number; y: number }) {
+    const rs = this.residentStats(v);
+    const a = Math.random() * Math.PI * 2;
+    const d = 40 + Math.random() * 60;
+    const x = at?.x ?? v.cx + Math.cos(a) * d;
+    const y = at?.y ?? v.cy + Math.sin(a) * d;
+    const id = this.ctx.monsters.spawnRival({
+      kind: `rv_${v.key}` as MonsterKind, x, y, hp: rs.hp, damage: rs.damage,
+      info: { team: v.team, role, armor: this.armor(v) },
+      home: role === "res" ? { x: v.cx, y: v.cy, aggro: RIVAL.aggro, leash: RIVAL.leash } : undefined,
+      siege: role === "raid",
+    });
+    if (role === "res") this.giveWork(v, id);
+    return id;
+  }
+
+  /** 일할 자리: 지어진 농장·창고·작업대 옆, 없으면 촌장 집 둘레 */
+  private giveWork(v: RivalVillage, id: string) {
+    const spots: { x: number; y: number }[] = [];
+    for (const i of v.ids.keys()) {
+      const it = RIVAL_PLAN[i];
+      if (it.role === "hut") spots.push({ x: (v.hx + it.dx + 0.5) * T + (Math.random() - 0.5) * 20, y: (v.hy + it.dy + 1.3) * T });
+    }
+    const a = Math.random() * Math.PI * 2;
+    const s = spots.length > 0 ? spots[Math.floor(Math.random() * spots.length)] : { x: v.cx + Math.cos(a) * 80, y: v.cy + Math.sin(a) * 80 };
+    this.ctx.monsters.setRivalWork(id, s.x, s.y);
+  }
+
+  private updateLoaded(v: RivalVillage, now: number, dtMs: number) {
+    if (v.surrendered) return;
+    // 주민 다시 채우기 (하나씩)
+    if (now >= v.residentAt) {
+      v.residentAt = now + this.refillMs;
+      if (this.ctx.monsters.countRival(v.team, "res") < this.residentTarget(v)) this.spawnResident(v);
+    }
+    // 가끔 일할 자리 바꾸기
+    if (Math.random() < dtMs / 8000) {
+      const ids = this.ctx.monsters.rivalIds(v.team, "res");
+      if (ids.length > 0) this.giveWork(v, ids[Math.floor(Math.random() * ids.length)]);
+    }
+    // 다친 건물 수리 (한동안 안 맞았으면)
+    if (Math.random() < dtMs / 1000) {
+      for (const id of v.ids.values()) {
+        const st = this.ctx.monsters.rivalState(id);
+        if (!st || st.hp >= st.maxHp || now - st.hitAt < RIVAL.repairDelayMs) continue;
+        this.ctx.monsters.updateRival(id, { hp: st.hp + Math.max(1, st.maxHp * RIVAL.repairPerSec) });
+      }
+    }
+  }
+
+  /** 몬스터가 쓰러짐 → AI 마을 것이면 처리하고 true */
+  onKilled(id: string, by: string): boolean {
+    for (const v of this.villages) {
+      const i = v.byId.get(id);
+      if (i === undefined) continue;
+      v.byId.delete(id);
+      v.ids.delete(i);
+      const it = RIVAL_PLAN[i];
+      this.setSolid(v, it, false);
+      if (it.role === "hall") {
+        v.hallFrac = 1;
+        this.ctx.onHallDown(v, by);
+      } else {
+        v.destroyed.set(i, this.ctx.now() + RIVAL.rebuildMs);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** 항복: 기지·주민이 사라지고 무너진 촌장 집만 (숫자 성장도 멈춤) */
+  surrender(v: RivalVillage) {
+    v.surrendered = true;
+    v.destroyed.clear();
+    if (v.loaded) {
+      for (const i of v.ids.keys()) this.setSolid(v, RIVAL_PLAN[i], false);
+      v.ids.clear();
+      v.byId.clear();
+      this.ctx.monsters.removeRival(v.team);
+    }
+  }
+
+  /** 생존 모드: 처음부터 다시 (촌장 집만, 포인트 처음) */
+  resetVillage(v: RivalVillage) {
+    if (v.loaded) this.unload(v);
+    v.surrendered = false;
+    v.points = RIVAL.startPoints;
+    v.built = 1;
+    v.level = 1;
+    v.destroyed.clear();
+    v.hallFrac = 1;
+  }
+
+  /** 다른 곳에서 쓰는 이름 */
+  static nameOf(key: RivalKey) {
+    return RIVALS[key].name;
+  }
+}

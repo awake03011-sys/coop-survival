@@ -76,6 +76,8 @@ import {
   MERGE,
   mergeMul,
   canMerge,
+  RIVALS,
+  RIVAL,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -120,6 +122,7 @@ import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { getSettings, spaceIsAttack } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
+import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
 import { ShopView } from "../adventure/ShopView";
 import { closeShop, isShopOpen, openShop } from "../ui/shopPanel";
@@ -219,6 +222,11 @@ export class GameScene extends Phaser.Scene {
   private achvHideTimer = 0;
   /** "tx,ty" → 그 칸의 건물 (충돌/설치/철거 판정용) */
   private tileBuildings = new Map<string, { id: string; kind: string; owner: string }>();
+  /** 22단계: AI 마을 건물이 막은 칸 "tx,ty" → 문인가 (몬스터 schema 에서) */
+  private rivalTiles = new Map<string, boolean>();
+  private rivalTilesOf = new Map<string, string[]>();
+  /** 22단계: AI 마을 영역 깃발 · 무너진 촌장 집 */
+  private rivalDecor = new Map<string, Phaser.GameObjects.Image[]>();
   /** 자원 위치 색인 (넓은 맵에서 충돌 검사/건설 미리보기를 빠르게) */
   private resourceGrid = new SpatialGrid<{ x: number; y: number; r: number; kind: string; node: any }>(TILE_SIZE * 4);
   private minimap!: Minimap;
@@ -271,7 +279,10 @@ export class GameScene extends Phaser.Scene {
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
       const b = this.tileBuildings.get(`${tx},${ty}`);
-      return !!b && blocksMover(b.kind, mover);
+      if (b) return blocksMover(b.kind, mover);
+      // 22단계: AI 마을 벽·건물 (문은 플레이어만 막음)
+      const door = this.rivalTiles.get(`${tx},${ty}`);
+      return door !== undefined && (mover === "player" || !door);
     },
     forEachObstacleNear: (x, y, range, cb) => {
       this.resourceGrid.query(x, y, range + 20, (e) => {
@@ -1317,8 +1328,14 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).monsters.onAdd((m: any, id: string) => {
-      const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y);
+      const mdef = MONSTERS[m.kind as MonsterKind];
+      const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1 } : undefined);
       this.monsters.set(id, view);
+      if (mdef?.rival && mdef.structure) {
+        this.addRivalTiles(id, m.kind, m.x, m.y);
+        $(m).listen("look", (look: string) => view.setRivalLook(look, m.lv ?? 1));
+        $(m).listen("lv", (lv: number) => view.setRivalLv(lv));
+      }
       $(m).listen("slowed", (slowed: boolean) => view.setSlowed(slowed));
       $(m).listen("elite", (elite: boolean) => view.setElite(elite));
       $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
@@ -1328,7 +1345,7 @@ export class GameScene extends Phaser.Scene {
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
-      if ((m.nest ?? -1) < 0 && !MONSTERS[m.kind as MonsterKind]?.structure) this.introduceMonster(m.kind as MonsterKind);
+      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -1370,6 +1387,19 @@ export class GameScene extends Phaser.Scene {
     $(state).monsters.onRemove((_m: any, id: string) => {
       this.monsters.get(id)?.destroy();
       this.monsters.delete(id);
+      for (const k of this.rivalTilesOf.get(id) ?? []) this.rivalTiles.delete(k);
+      this.rivalTilesOf.delete(id);
+    });
+
+    // 22단계: AI 마을 (영역 깃발 · 항복하면 무너진 촌장 집)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    $(state).rivals?.onAdd((r: any, key: string) => {
+      this.drawRivalDecor(key, r);
+      $(r).listen("surrendered", () => this.drawRivalDecor(key, r));
+    });
+    $(state).rivals?.onRemove((_r: unknown, key: string) => {
+      this.rivalDecor.get(key)?.forEach((o) => o.destroy());
+      this.rivalDecor.delete(key);
     });
 
     $(state).listen("gameOver", (over: boolean) => {
@@ -1686,6 +1716,26 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
+    this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
+    this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; quietDays?: number; reward?: Partial<Record<string, number>> }) => {
+      const def = RIVALS[e.key as keyof typeof RIVALS];
+      if (!def) return;
+      sfx.victory();
+      this.shake(600, 0.01);
+      const site = this.room.state.rivals?.get(e.key);
+      if (site) {
+        this.effects.ring(site.x, site.y, 260, def.tint, 6);
+        this.effects.burst(site.x, site.y, { texture: "spark", tint: [def.tint, 0xffffff], count: 40, speed: [80, 280], lifespan: 1000, scale: [1.8, 0] });
+      }
+      const parts: string[] = [];
+      if (e.coins) parts.push(`💲 ${e.coins}`);
+      if (e.reward) parts.push(formatStock(e.reward as never, "+"));
+      if (e.xp) parts.push(`경험치 +${e.xp}`);
+      if (e.points) parts.push(`환생 포인트 +${e.points}`);
+      if (e.quietDays) parts.push(`${e.quietDays}일 동안 조용해요`);
+      else parts.push("⭐ 순간이동 돌이 켜졌어요");
+      showAnnounce(e.quietDays ? `${def.icon} ${def.name} 촌장 집을 무너뜨렸어요!` : `${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
+    });
     this.chat = setupChat(
       this.room,
       (m) => this.players.get(m.id)?.say(m.text),
@@ -2664,6 +2714,37 @@ export class GameScene extends Phaser.Scene {
   /** 대규모 습격: 경고(방향 화살표 + 알림) → 시작(흔들림) */
   private seenMonsters = loadSeen();
   /** 처음 보는 몬스터: 이름과 특징 알림 (종류마다 한 번) */
+  /** 22단계: AI 마을 건물이 막는 칸 (서버 RivalSystem.solidAt 과 같게) */
+  private addRivalTiles(id: string, kind: string, x: number, y: number) {
+    if (kind === "rv_trap") return;
+    const keys: string[] = [];
+    if (kind === "rv_hall") {
+      const hx = Math.round(x / TILE_SIZE);
+      const hy = Math.round(y / TILE_SIZE);
+      for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) keys.push(`${hx + dx},${hy + dy}`);
+    } else keys.push(`${Math.floor(x / TILE_SIZE)},${Math.floor(y / TILE_SIZE)}`);
+    for (const k of keys) this.rivalTiles.set(k, kind === "rv_door");
+    this.rivalTilesOf.set(id, keys);
+  }
+
+  /** 22단계: 영역 경계 깃발 8개 + 항복했으면 무너진 촌장 집 */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private drawRivalDecor(key: string, r: any) {
+    this.rivalDecor.get(key)?.forEach((o) => o.destroy());
+    const out: Phaser.GameObjects.Image[] = [];
+    const rad = RIVAL.territoryTiles * TILE_SIZE;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const fx = r.x + Math.cos(a) * rad;
+      const fy = r.y + Math.sin(a) * rad;
+      const f = this.add.image(fx, fy, rivalFlagKey(key)).setOrigin(0.5, 1).setDepth(10 + fy / 10000);
+      if (r.surrendered) f.setAlpha(0.45);
+      out.push(f);
+    }
+    if (r.surrendered) out.push(this.add.image(r.x, r.y + TILE_SIZE, rivalHallKey(key, true)).setOrigin(0.5, 1).setDepth(10 + (r.y + TILE_SIZE) / 10000));
+    this.rivalDecor.set(key, out);
+  }
+
   private introduceMonster(kind: MonsterKind) {
     const def = MONSTERS[kind];
     if (!def?.description || this.seenMonsters.has(kind)) return;
@@ -2681,6 +2762,37 @@ export class GameScene extends Phaser.Scene {
     });
   }
   private introQueue = 0;
+
+  /** 22단계: AI 마을 — 라이벌은 몬스터 무리를 보냄, 적은 경고 뒤 주민 부대가 쳐들어옴 */
+  private onRivalRaid(e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) {
+    const def = RIVALS[e.key as keyof typeof RIVALS];
+    if (!def) return;
+    const dir = compassName(e.dirX, e.dirY);
+    if (!e.squad) {
+      sfx.warning();
+      showToast(`${def.icon} ${def.name}이(가) ${dir}쪽에서 몬스터 무리 ${e.count}마리를 보냈어요!`, 3600);
+      return;
+    }
+    const arrow = document.getElementById("raid-arrow")!;
+    arrow.style.setProperty("--raid-angle", `${Math.atan2(e.dirY, e.dirX)}rad`);
+    arrow.style.setProperty("--raid-x", `${e.dirX}`);
+    arrow.style.setProperty("--raid-y", `${e.dirY}`);
+    arrow.hidden = false;
+    window.clearTimeout(this.raidArrowTimer);
+    if (e.warn) {
+      sfx.warning();
+      this.time.delayedCall(450, () => sfx.warning(0.8));
+      showAnnounce(`⚔️ ${def.name} 부대가 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 ${def.resident} ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
+      arrow.classList.remove("started");
+      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), e.inMs + 8000);
+    } else {
+      sfx.bossRoar();
+      this.shake(500, 0.006);
+      showToast(`⚔️ ${def.name} 부대 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
+      arrow.classList.add("started");
+      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
+    }
+  }
 
   private onRaid(e: RaidEvent) {
     const arrow = document.getElementById("raid-arrow")!;

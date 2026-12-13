@@ -1,5 +1,5 @@
 import { Room } from "colyseus.js";
-import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
+import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS, RIVAL, RIVALS, RIVAL_SURRENDER, REGIONS, ourRaceProgress } from "../../../shared/src/constants";
 import type { FogStore } from "../adventure/fogStore";
 import { groundColor } from "../adventure/AdventureView";
 
@@ -174,6 +174,7 @@ export class Minimap {
     const elites: any[] = [];
     state.monsters.forEach((m: any) => {
       if ((m.nest ?? -1) >= 0) return; // 둥지 몹은 둥지 표시로 대신
+      if (m.team > 0 && MONSTERS[m.kind as MonsterKind]?.structure) return; // AI 마을 건물은 마을 표시로
       if (MONSTERS[m.kind as MonsterKind]?.boss) return void bosses.push(m);
       if (m.elite) return void elites.push(m);
       g.beginPath();
@@ -249,6 +250,8 @@ export class Minimap {
       g.fill();
       g.stroke();
     }
+    // 22단계: 악몽 꼬마용 마을
+    this.drawRivals(g, sx, sy, dpr, this.canvas.classList.contains("big"));
 
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;
@@ -329,13 +332,14 @@ export class Minimap {
     // 몬스터 (보이는 곳만 — 안개 속은 숨김)
     g.fillStyle = COLORS.monster;
     state.monsters.forEach((m: any) => {
-      if (!fog.seenAt(m.x, m.y) || m.kind === "camp") return;
+      if (!fog.seenAt(m.x, m.y) || m.kind === "camp" || (m.team > 0 && MONSTERS[m.kind as keyof typeof MONSTERS]?.structure)) return;
       g.beginPath();
       g.arc(m.x * sx, m.y * sy, 1.8 * dpr, 0, Math.PI * 2);
       g.fill();
     });
     // 17단계: 몬스터 진지 (가 본 곳만) — 정복하면 꽃 + 안전 구역
     this.drawSites(g, sx, sy, dpr, big);
+    this.drawRivals(g, sx, sy, dpr, big);
     // 앞으로 열릴 장소 (최종 보스 자리 등)
     g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
     g.textAlign = "center";
@@ -375,6 +379,7 @@ export class Minimap {
       }
       g.textAlign = "center";
     }
+    this.drawRace(g, W, H, dpr, big);
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;
     g.lineWidth = 1 * dpr;
@@ -466,6 +471,119 @@ export class Minimap {
       g.closePath();
       g.fill();
       g.stroke();
+    });
+  }
+
+  /** 22단계: 끝판왕 경쟁 — 우리 마을 vs AI 마을 진행도 (작은 지도: 한 줄, 큰 지도: 목록) */
+  raceRows(): { icon: string; name: string; pct: number; me: boolean; out: boolean }[] {
+    const state = this.room.state;
+    let camps = 0;
+    let conquered = 0;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    state.sites?.forEach((s: any) => {
+      if (s.type !== "camp") return;
+      camps++;
+      if (s.on) conquered++;
+    });
+    const found = String(state.regionsFound ?? "").split(",").filter(Boolean).length;
+    const rows = [{ icon: "🏡", name: state.villageName || ADV.defaultVillageName, pct: ourRaceProgress(found, REGIONS.length, conquered, camps, !!(state.gameOver && state.victory)), me: true, out: false }];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    state.rivals?.forEach((r: any, key: string) => {
+      const def = RIVALS[key as keyof typeof RIVALS];
+      if (def) rows.push({ icon: def.icon, name: def.name, pct: r.progress, me: false, out: !!r.surrendered });
+    });
+    return rows.sort((a, b) => Number(a.out) - Number(b.out) || b.pct - a.pct);
+  }
+
+  private drawRace(g: CanvasRenderingContext2D, W: number, H: number, dpr: number, big: boolean) {
+    if (!this.room.state.rivals || this.room.state.rivals.size === 0) return;
+    const rows = this.raceRows();
+    const mine = rows.find((r) => r.me)!;
+    g.textBaseline = "middle";
+    g.lineWidth = 3 * dpr;
+    g.strokeStyle = "rgba(20,14,8,0.9)";
+    if (!big) {
+      const top = rows.find((r) => !r.me && !r.out);
+      g.textAlign = "left";
+      g.font = `bold ${Math.round(9 * dpr)}px sans-serif`;
+      const t = `🏁 ${mine.pct}%${top ? ` · ${top.icon} ${top.pct}%` : ""}`;
+      g.strokeText(t, 4 * dpr, H - 8 * dpr);
+      g.fillStyle = mine.pct >= (top?.pct ?? 0) ? "#c8ffd0" : "#ffe0a0";
+      g.fillText(t, 4 * dpr, H - 8 * dpr);
+      return;
+    }
+    // 큰 지도: 오른쪽 위 목록 (막대)
+    const x0 = W - 210 * dpr;
+    let y = 22 * dpr;
+    g.fillStyle = "rgba(30,22,12,0.72)";
+    g.fillRect(x0 - 8 * dpr, 6 * dpr, 212 * dpr, (24 + rows.length * 19) * dpr);
+    g.textAlign = "left";
+    g.font = `bold ${Math.round(13 * dpr)}px sans-serif`;
+    g.fillStyle = "#ffe9a0";
+    g.fillText("🏁 끝판왕 경쟁", x0, y);
+    y += 19 * dpr;
+    g.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
+    for (const r of rows) {
+      g.globalAlpha = r.out ? 0.5 : 1;
+      g.fillStyle = r.me ? "#c8ffd0" : "#fff6dc";
+      g.fillText(`${r.icon} ${r.name}${r.out ? " (항복)" : ""}`, x0, y);
+      const bx = x0 + 120 * dpr;
+      g.fillStyle = "rgba(255,255,255,0.18)";
+      g.fillRect(bx, y - 4 * dpr, 52 * dpr, 8 * dpr);
+      g.fillStyle = r.me ? "#78e08c" : "#ff9a6a";
+      g.fillRect(bx, y - 4 * dpr, 52 * dpr * (r.pct / 100), 8 * dpr);
+      g.fillStyle = "#fff";
+      g.fillText(`${r.pct}%`, bx + 56 * dpr, y);
+      g.globalAlpha = 1;
+      y += 19 * dpr;
+    }
+    g.textAlign = "center";
+  }
+
+  /** 22단계: AI 마을 (늘 보임) — 마을 색 원 + 동물 아이콘 + 세기, 항복하면 흰 깃발 + 초록 안전 구역 */
+  private drawRivals(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.rivals?.forEach((r: any, key: string) => {
+      const def = RIVALS[key as keyof typeof RIVALS];
+      if (!def) return;
+      const x = r.x * sx;
+      const y = r.y * sy;
+      const col = `#${def.tint.toString(16).padStart(6, "0")}`;
+      if (r.surrendered) {
+        g.fillStyle = "rgba(120,230,140,0.18)";
+        g.strokeStyle = "rgba(120,230,140,0.75)";
+        g.lineWidth = 1 * dpr;
+        g.beginPath();
+        g.arc(x, y, Math.max(4 * dpr, RIVAL_SURRENDER.safeTiles * 32 * sx), 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      } else {
+        // 영역
+        g.fillStyle = col + "44";
+        g.strokeStyle = col;
+        g.lineWidth = 1.5 * dpr;
+        g.beginPath();
+        g.arc(x, y, Math.max(5 * dpr, RIVAL.territoryTiles * 32 * sx), 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.font = `${Math.round((big ? 18 : 11) * dpr)}px sans-serif`;
+      g.globalAlpha = r.surrendered ? 0.75 : 1;
+      g.fillText(r.surrendered ? "🏳️" : def.icon, x, y);
+      g.globalAlpha = 1;
+      // 세기 (×2 …) · 항복 · 적
+      const label = big ? `${def.name} ×${r.mult10 / 10}${r.surrendered ? " · 항복" : r.relation === "enemy" ? " · ⚔️적" : ""}` : r.surrendered ? "" : `×${r.mult10 / 10}`;
+      if (label) {
+        g.font = `bold ${Math.round((big ? 12 : 8) * dpr)}px sans-serif`;
+        g.lineWidth = 3 * dpr;
+        g.strokeStyle = "rgba(20,14,8,0.9)";
+        const ly = y + (big ? 17 : 10) * dpr;
+        g.strokeText(label, x, ly);
+        g.fillStyle = r.surrendered ? "#c8ffd0" : r.relation === "enemy" ? "#ffb0a0" : "#fff6dc";
+        g.fillText(label, x, ly);
+      }
     });
   }
 
