@@ -1856,20 +1856,29 @@ export class GameScene extends Phaser.Scene {
 
   private cullAt = 0;
   private cullKey = "";
+  private cullX = 0;
+  private cullY = 0;
   /** 화면(+여유 한 칸 반 화면) 밖 나무·돌은 그리기 목록에서 뺀다. 0.2초마다 · 카메라가 그대로면 건너뜀 */
   private updateCulling(time: number) {
-    if (time - this.cullAt < 200) return;
-    this.cullAt = time;
     const v = this.cameras.main.worldView;
-    const key = `${Math.round(v.x / 32)},${Math.round(v.y / 32)},${Math.round(v.width / 32)},${Math.round(v.height / 32)},${this.resources.size}`;
-    if (key === this.cullKey) return;
-    this.cullKey = key;
+    // 카메라는 내 캐릭터를 천천히 따라가므로 (순간이동 직후 등) "지금 화면"과 "캐릭터 둘레 화면"을 함께 덮는다
+    const me = this.localView?.container;
+    const px = me ? me.x : v.centerX;
+    const py = me ? me.y : v.centerY;
+    const moved = Math.abs(px - this.cullX) > v.width * 0.25 || Math.abs(py - this.cullY) > v.height * 0.25;
+    if (time - this.cullAt < 200 && !moved) return;
+    this.cullAt = time;
+    this.cullX = px;
+    this.cullY = py;
     const mx = Math.max(160, v.width * 0.5);
     const my = Math.max(160, v.height * 0.5);
-    const x0 = v.x - mx;
-    const x1 = v.right + mx;
-    const y0 = v.y - my;
-    const y1 = v.bottom + my;
+    const x0 = Math.min(v.x, px - v.width / 2) - mx;
+    const x1 = Math.max(v.right, px + v.width / 2) + mx;
+    const y0 = Math.min(v.y, py - v.height / 2) - my;
+    const y1 = Math.max(v.bottom, py + v.height / 2) + my;
+    const key = `${Math.round(x0 / 32)},${Math.round(y0 / 32)},${Math.round(x1 / 32)},${Math.round(y1 / 32)},${this.resources.size}`;
+    if (key === this.cullKey) return;
+    this.cullKey = key;
     this.resources.forEach((r) => r.setOnScreen(r.x >= x0 && r.x <= x1 && r.y >= y0 && r.y <= y1));
     // AI 마을 깃발·무너진 촌장 집 (모험 모드는 6곳 × 깃발 8개가 늘 그려지던 것)
     this.rivalDecor.forEach((list) => list.forEach((o) => o.setVisible(o.x >= x0 && o.x <= x1 && o.y >= y0 && o.y <= y1 + 64)));
