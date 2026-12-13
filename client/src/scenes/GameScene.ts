@@ -568,6 +568,7 @@ export class GameScene extends Phaser.Scene {
     if (!it) return showToast("가까이에 할 수 있는 게 없어요");
     sfx.click();
     it.run();
+    gameEvents.emit("interact", { kind: it.key });
   }
 
   /** 내 건물 정보: 건설 모드로 들어가 그 건물을 가리킴 (업그레이드·돌리기·옮기기·철거 창) */

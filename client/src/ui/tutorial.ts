@@ -32,29 +32,29 @@ export function setupTutorial(room: Room) {
 
   const STEPS: (Step & { done: () => boolean; on?: () => () => void })[] = [
     {
-      pc: "👣 WASD 또는 방향키로 움직여 보세요",
+      pc: "👣 WASD 로 움직여 보세요",
       touch: "👣 왼쪽 아래를 끌어서 움직여 보세요",
       done: () => moved >= MOVE_GOAL,
     },
     {
-      pc: "🌲 나무 가까이 가서 클릭하거나 Space 를 눌러 목재를 모으세요",
-      touch: "🌲 나무 가까이 가서 ⚔️ 버튼을 눌러 목재를 모으세요",
+      pc: "🌲 나무 가까이 가서 클릭하거나 Space 로 목재를 모으세요",
+      touch: "🌲 나무 가까이 가서 ⚔️ 버튼으로 목재를 모으세요",
       progress: () => `${Math.min(wood, WOOD_GOAL)}/${WOOD_GOAL}`,
       done: () => wood >= WOOD_GOAL,
     },
     {
       pc: "🔨 B 를 눌러 건설 모드를 열어 보세요",
-      touch: "🔨 오른쪽의 🔨 버튼을 눌러 건설 모드를 열어 보세요",
+      touch: "🔨 🔨 건설 버튼을 눌러 보세요",
       done: () => buildModeOpened,
     },
     {
       pc: "🧱 아래 바에서 벽을 고르고, 땅을 클릭해서 지어 보세요",
-      touch: "🧱 아래 바에서 벽을 고르고, 화면 오른쪽 땅을 탭한 뒤 ⚔️ 로 지어 보세요",
+      touch: "🧱 아래 바에서 벽을 고르고, 땅을 탭한 뒤 🧱 설치 버튼을 누르세요",
       done: () => builtAny,
     },
     {
-      pc: "🔥 Tab 으로 '생존' 분류를 열고 모닥불을 지으세요. 밤에는 불빛 근처가 안전해요",
-      touch: "🔥 건설 바의 '🔥생존' 탭에서 모닥불을 지으세요. 밤에는 불빛 근처가 안전해요",
+      pc: "🔥 '🔥생존·지원' 분류에서 모닥불을 지으세요. 밤에는 불빛 근처가 안전해요",
+      touch: "🔥 건설 바의 '🔥생존·지원' 에서 모닥불을 지으세요. 밤에는 불빛 근처가 안전해요",
       done: () => builtCampfire,
     },
     {
@@ -62,12 +62,24 @@ export function setupTutorial(room: Room) {
       touch: "✨ 파란 스킬 버튼으로 직업 스킬을 써 보세요 (쿨타임이 있어요)",
       done: () => usedSkill,
     },
+    {
+      pc: "📋 Tab 으로 큰 메뉴를 열어 보세요 (가방·요리·펫·도감·모자·지도)",
+      touch: "📋 ☰ 메뉴 버튼을 눌러 보세요 (가방·요리·펫·도감·모자·지도)",
+      done: () => openedMenu,
+    },
+    {
+      pc: "✋ 무언가 가까이 가면 'E ...' 안내가 떠요. E 를 눌러 보세요 (방금 지은 모닥불 옆도 돼요)",
+      touch: "✋ 무언가 가까이 가면 ✋ 버튼 그림이 바뀌어요. 눌러 보세요 (방금 지은 모닥불 옆도 돼요)",
+      done: () => interacted,
+    },
   ];
 
   let buildModeOpened = false;
   let builtAny = false;
   let builtCampfire = false;
   let usedSkill = false;
+  let openedMenu = false;
+  let interacted = false;
 
   let active = false;
   let index = 0;
@@ -124,7 +136,7 @@ export function setupTutorial(room: Room) {
     index = 0;
     moved = 0;
     wood = 0;
-    buildModeOpened = builtAny = builtCampfire = usedSkill = false;
+    buildModeOpened = builtAny = builtCampfire = usedSkill = openedMenu = interacted = false;
     box.hidden = false;
     render();
   };
@@ -150,6 +162,14 @@ export function setupTutorial(room: Room) {
   });
   gameEvents.on("skill", () => {
     usedSkill = true;
+    check();
+  });
+  gameEvents.on("menu", () => {
+    openedMenu = true;
+    check();
+  });
+  gameEvents.on("interact", () => {
+    interacted = true;
     check();
   });
 

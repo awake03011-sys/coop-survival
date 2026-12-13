@@ -1,3 +1,4 @@
+import { gameEvents } from "../gameEvents";
 import type { Room } from "colyseus.js";
 import { CROP_IDS, CROP_MEAL_COST, CROP_MEAL_COST_GATHERER, classOf, MEAL_HEAL, MEAL_RECIPE, MEAL_RECIPE_GATHERER, MEAL_YIELD_GATHERER } from "../../../shared/src/constants";
 import { sfx } from "../audio/sfx";
@@ -88,6 +89,7 @@ export function openMenu(tab?: MenuTab) {
   active = true;
   bar.hidden = false;
   showTab(tab ?? last ?? (adventure ? "bag" : "cook"));
+  gameEvents.emit("menu", { open: true });
 }
 
 export function closeMenu() {
