@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { MONSTERS } from "../../../shared/src/constants";
+import { MONSTERS, RIVAL_KEYS } from "../../../shared/src/constants";
 
 /**
  * 13-B: 귀여운 오리지널 캐릭터 그림 (게임 전용 픽셀 아트, client/public/assets/sprites/).
@@ -55,6 +55,11 @@ for (const kind of Object.keys(MONSTERS)) {
   if (!boss && !(MONSTER_ART as readonly string[]).includes(base)) continue;
   MONSTER_SPRITES[kind] = boss ? make(base, 112, (r * 2.9) / 95) : make(base, 56, (r * 2.6) / 45);
 }
+/** 22단계: AI 마을 주민 (assets/rival/<마을>_walk.png …, 텍스처 키 rv_<마을>_walk) */
+for (const key of RIVAL_KEYS) {
+  const kind = `rv_${key}` as keyof typeof MONSTERS;
+  MONSTER_SPRITES[kind] = make(kind, 56, (MONSTERS[kind].radius * 2.6) / 45);
+}
 
 /** 15단계: 펫 6종 (56x56 칸, 플레이어보다 작게 그려져 있음 → 같은 배율) */
 export const PET_ART = ["pet_jelly", "pet_squirrel", "pet_bat", "pet_shroom", "pet_cloud", "pet_yarn"] as const;
@@ -103,13 +108,18 @@ export function hatOffset(cls: string | undefined, hat: string, facingRight: boo
 }
 
 /** 불러올 그림 (이름, 폴더, 칸 크기) */
-const ART: { base: string; dir: string; frame: number }[] = [
+const ART: { base: string; dir: string; frame: number; file?: string }[] = [
   ...PET_ART.map((b) => ({ base: b, dir: "pets", frame: 56 })),
   ...PET_ART.flatMap((b) => PET_GROWN_STAGES.map((st) => ({ base: `${b}_${st}`, dir: "pets", frame: 56 }))),
   ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: 56 })),
   ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
   ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),
+  ...RIVAL_KEYS.map((k) => ({ base: `rv_${k}`, dir: "", frame: 56, file: `assets/rival/${k}` })),
 ];
+
+/** 22단계: AI 마을 촌장 집(64x64) · 무너진 촌장 집 · 영역 깃발(24x32) 텍스처 키 */
+export const rivalHallKey = (key: string, ruined = false) => `rv_${key}_${ruined ? "ruined" : "hall"}`;
+export const rivalFlagKey = (key: string) => `rv_${key}_flag`;
 
 /** 모든 스프라이트 텍스처 키 (테스트·확인용) */
 export function spriteKeys(): string[] {
@@ -120,9 +130,15 @@ export function preloadSprites(scene: Phaser.Scene) {
   for (const h of HAT_ART) scene.load.image(h, `assets/sprites/hats/${h}.png`);
   for (const e of EMOTE_ART) scene.load.image(e, `assets/sprites/emotes/${e}.png`);
   for (const d of DECOR_ART) scene.load.spritesheet(d, `assets/sprites/decor/${d}.png`, { frameWidth: 48, frameHeight: 48 });
+  for (const k of RIVAL_KEYS) {
+    scene.load.image(rivalHallKey(k), `assets/rival/${k}_hall.png`);
+    scene.load.image(rivalHallKey(k, true), `assets/rival/${k}_hall_ruined.png`);
+    scene.load.image(rivalFlagKey(k), `assets/rival/${k}_flag.png`);
+  }
   for (const a of ART) {
     for (const s of STATES) {
-      scene.load.spritesheet(`${a.base}_${s.state}`, `assets/sprites/${a.dir}/${a.base}_${s.state}.png`, { frameWidth: a.frame, frameHeight: a.frame });
+      const url = a.file ? `${a.file}_${s.state}.png` : `assets/sprites/${a.dir}/${a.base}_${s.state}.png`;
+      scene.load.spritesheet(`${a.base}_${s.state}`, url, { frameWidth: a.frame, frameHeight: a.frame });
     }
   }
 }

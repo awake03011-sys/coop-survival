@@ -114,6 +114,22 @@ export class AdvSite extends Schema {
   @type("boolean") on = false;
 }
 
+/** 22단계: AI 라이벌 마을 (지도 · 경쟁 표시 · 무너진 촌장 집 · 영역 깃발) */
+export class RivalSite extends Schema {
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  /** 세기 ×10 (생존 모드는 날마다 오름) */
+  @type("uint8") mult10 = 0;
+  @type("boolean") surrendered = false;
+  /** 지은 건물 수 · 업그레이드 단계 */
+  @type("uint8") built = 0;
+  @type("uint8") level = 1;
+  /** 끝판왕 경쟁: 성장 정도 0~100 */
+  @type("uint8") progress = 0;
+  /** "rival" (쉬움·보통: 라이벌) | "enemy" (어려움·악몽: 적) */
+  @type("string") relation = "rival";
+}
+
 export class Monster extends Schema {
   @type("string") kind = "zombie";
   /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수). 16단계: 모험 맵(최대 65535px)을 위해 부호 없는 16비트 */
@@ -135,6 +151,10 @@ export class Monster extends Schema {
   @type("boolean") invuln = false;
   /** 9단계: 둥지 몬스터 (NESTS 순서, -1 = 아님) */
   @type("int8") nest = -1;
+  /** 22단계 AI 라이벌 마을: 마을 번호 (RIVAL_KEYS 순서 + 1, 0 = 아님) · 건물 레벨 · 건물 그림 (기존 건물 kind 또는 "hall"/"ruined") */
+  @type("uint8") team = 0;
+  @type("uint8") lv = 0;
+  @type("string") look = "";
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */
@@ -232,6 +252,8 @@ export class GameState extends Schema {
   @type({ map: Pet }) pets = new MapSchema<Pet>();
   /** 17단계 모험 모드: 진지 · 순간이동 돌 */
   @type({ map: AdvSite }) sites = new MapSchema<AdvSite>();
+  /** 22단계: AI 라이벌 마을 (키 = RivalKey) */
+  @type({ map: RivalSite }) rivals = new MapSchema<RivalSite>();
   /** 17단계: 팀이 가 본 지역 id (쉼표로 구분) */
   @type("string") regionsFound = "";
   /** 18단계: 별사탕 코인 (팀 공용) · 땅에 떨어진 코인 · 오늘의 특가 (쉼표로 구분된 물건 id) */

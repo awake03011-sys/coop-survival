@@ -25,6 +25,9 @@ import {
   rollMonster,
   signTile,
   TILE_SIZE,
+  RIVAL,
+  RIVAL_KEYS,
+  rivalHallTile,
 } from "../../../shared/src/constants";
 import type { SavedAdventure } from "../../../shared/src/save";
 import type { FogEvent, FogInitEvent } from "../../../shared/src/messages";
@@ -74,6 +77,16 @@ export class AdventureWorld {
   /** 저장 전까지 흐른 게임 시간 (이어하기마다 더해짐) */
   private playMsBase = 0;
 
+  /** 22단계: AI 마을 촌장 집 자리 */
+  readonly rivalSpots: { x: number; y: number }[];
+
+  /** 22단계: AI 마을 둘레 (칸) 안인가 */
+  nearRival(x: number, y: number, tiles = RIVAL.clearTiles) {
+    const r = tiles * TILE_SIZE;
+    for (const v of this.rivalSpots) if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
+    return false;
+  }
+
   /** 17단계: 진지 · 순간이동 돌 (씨앗으로 정해짐) */
   readonly sites: AdvSiteDef[];
   private siteById = new Map<string, AdvSiteDef>();
@@ -95,7 +108,12 @@ export class AdventureWorld {
     const f = fogSize(mapTiles);
     this.fogCols = f.cols;
     this.fog = new Uint8Array(Math.ceil((f.cols * f.rows) / 8));
-    this.sites = generateSites(seed, this.geo);
+    // 22단계: AI 마을 자리 (자원·진지·돌이 생기지 않음 · 몬스터도 안 생김)
+    this.rivalSpots = RIVAL_KEYS.map((k) => {
+      const t = rivalHallTile(k, mapTiles);
+      return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE };
+    });
+    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, RIVAL.clearTiles + 8));
     ctx.state.sites.clear();
     for (const site of this.sites) {
       this.siteById.set(site.id, site);
@@ -351,6 +369,7 @@ export class AdventureWorld {
       if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
       if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
       if (this.inCampSafeZone(x, y)) continue; // 17단계: 정복한 진지 둘레
+      if (this.nearRival(x, y, RIVAL.territoryTiles + 4)) continue; // 22단계: AI 마을 둘레
       // 다른 플레이어 바로 옆에도 안 생기게
       let tooClose = false;
       this.ctx.state.players.forEach((q) => {
@@ -383,6 +402,7 @@ export class AdventureWorld {
 
   /** 자원이 생기면 안 되는 진지·돌 자리 */
   private nearSite(x: number, y: number) {
+    if (this.nearRival(x, y)) return true;
     for (const s of this.sites) {
       const r = (s.type === "camp" ? SITE.campClearTiles : SITE.stoneClearTiles) * TILE_SIZE;
       if (Math.abs(s.x - x) < r && Math.abs(s.y - y) < r && Math.hypot(s.x - x, s.y - y) < r) return true;

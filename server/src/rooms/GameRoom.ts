@@ -134,6 +134,11 @@ import {
   mergeMul,
   canMerge,
   FURNACE_ORES,
+  RIVAL_KEYS,
+  RIVALS,
+  rivalHallTile,
+  rivalProgress,
+  RIVAL_XP,
 } from "../../../shared/src/constants";
 import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
@@ -167,7 +172,8 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
-import { Building, CoinDrop, GameState, Player, ResourceNode } from "./schema";
+import { Building, CoinDrop, GameState, Player, ResourceNode, RivalSite } from "./schema";
+import { RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
 import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SaveMeta } from "../../../shared/src/save";
@@ -248,6 +254,8 @@ export class GameRoom extends Room<GameState> {
   private resourceById = new Map<string, ResourceEntry>();
   /** 16단계 모험 모드 세계 (생존 모드면 없음) */
   private adv?: AdventureWorld;
+  /** 22단계: AI 라이벌 마을 (모험 모드 6곳 · 생존 악몽 1곳) */
+  private rivals?: RivalSystem;
   /** 맵 한 변 (px / 타일). 모험 모드는 훨씬 큼 */
   private mapPx = MAP_SIZE;
   private mapTiles = Math.round(MAP_SIZE / TILE_SIZE);
@@ -273,7 +281,9 @@ export class GameRoom extends Room<GameState> {
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
       const b = this.occupancy.get(`${tx},${ty}`);
-      return !!b && blocksMover(b.kind, mover);
+      if (b) return blocksMover(b.kind, mover);
+      // 22단계: AI 마을 벽·건물 (플레이어는 문도 막힘)
+      return !!this.rivals && this.rivals.solidAt(tx, ty, mover === "player" ? "player" : "monster");
     },
     forEachObstacleNear: (x, y, range, cb) => {
       this.resourceGrid.query(x, y, range, (e) => {
@@ -300,7 +310,7 @@ export class GameRoom extends Room<GameState> {
       const p = this.state.players.get(id);
       return !!p && this.structures.cleanses(p.x, p.y);
     },
-    onKilled: (kind, by, x, y, elite) => this.onMonsterKilled(kind, by, x, y, elite),
+    onKilled: (kind, by, x, y, elite, id) => this.onMonsterKilled(kind, by, x, y, elite, id),
     broadcast: (type, message) => this.broadcast(type, message),
     now: () => this.gameTime,
     chillPlayer: (id, ms) => {
@@ -632,6 +642,10 @@ export class GameRoom extends Room<GameState> {
       else this.startDay(this.state.day + 1);
     }
     if (this.adv) this.updateAdventure(now);
+    if (this.rivals) {
+      this.rivals.update(TICK_MS);
+      this.syncRivalSites();
+    }
 
     // 4) 몬스터 / 건물 (건설, 함정, 포탑, 생산, 치료)
     this.monsters.update(TICK_MS, now);
@@ -889,7 +903,18 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 사냥: 몬스터를 잡으면 식량. 잡은 사람은 처치 수 +1. 보스는 큰 보상 */
-  private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean) {
+  private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean, id?: string) {
+    // 22단계: AI 마을 건물·주민
+    if (MONSTERS[kind]?.rival) {
+      if (id && this.rivals) this.rivals.onKilled(id, by);
+      const p = this.state.players.get(by);
+      if (p && !MONSTERS[kind].structure) {
+        p.kills++;
+        const v = this.rivals?.villages.find((q) => `rv_${q.key}` === kind);
+        this.addXp(by, Math.round(RIVAL_XP.resident * (v?.mult ?? 2)));
+      } else if (p) this.addXp(by, RIVAL_XP.building);
+      return;
+    }
     // 17단계: 몬스터 진지를 부숨 → 정복 (처치 수·경험치는 정복 보상으로)
     if (kind === "camp") {
       this.adv?.conquerAt(x, y, by);
@@ -1124,6 +1149,7 @@ export class GameRoom extends Room<GameState> {
     for (const e of this.resourceEntries) {
       if (e.node.alive) yield Math.floor(e.y / TILE_SIZE) * this.mapTiles + Math.floor(e.x / TILE_SIZE);
     }
+    if (this.rivals) yield* this.rivals.blockedCells(this.mapTiles);
   }
 
   // ───────────────────────── 메시지 처리 ─────────────────────────
@@ -2137,7 +2163,22 @@ export class GameRoom extends Room<GameState> {
       const avg = t.reduce((a, b) => a + b, 0) / Math.max(1, t.length);
       client.send("perf", { avgMs: Math.round(avg * 100) / 100, maxMs: Math.round(Math.max(0, ...t) * 100) / 100, monsters: this.monsters.count, resources: this.state.resources.size });
     } else if (action === "suicide") this.damagePlayer(client.sessionId, 255);
-    else if (action === "advInfo") {
+    else if (action === "rivalInfo") {
+      // { action: "rivalInfo" } — 22단계 AI 마을 상태 (테스트)
+      client.send("rivalInfo", (this.rivals?.villages ?? []).map((v) => ({
+        key: v.key, team: v.team, cx: v.cx, cy: v.cy, mult: v.mult, points: Math.round(v.points), built: v.built, level: v.level,
+        loaded: v.loaded, surrendered: v.surrendered, destroyed: v.destroyed.size, ids: v.ids.size,
+        residents: this.monsters.countRival(v.team, "res"), raiders: this.monsters.countRival(v.team, "raid"),
+      })));
+    } else if (action === "rivalGrow") {
+      // { action: "rivalGrow", key?, ms } — 숫자 성장 빨리 감기 (테스트)
+      const g = msg as { ms?: unknown; key?: unknown };
+      const ms = Math.max(0, Math.min(6 * 3600_000, Number(g.ms) || 0));
+      for (const v of this.rivals?.villages ?? []) {
+        if (g.key && v.key !== g.key) continue;
+        for (let t = 0; t < ms; t += 10_000) this.rivals!.simulate(v, Math.min(10_000, ms - t));
+      }
+    } else if (action === "advInfo") {
       // { action: "advInfo" } — 16단계 모험 모드 상태 (측정·테스트)
       const t = this.tickTimes;
       client.send("advInfo", {
@@ -3115,8 +3156,9 @@ export class GameRoom extends Room<GameState> {
     };
   }
 
-  private setupAdventure(world: AdventureWorld) {
+  private setupAdventure(world: AdventureWorld, savedRivals?: unknown) {
     this.adv = world;
+    this.setupRivalsAdventure(world, savedRivals);
     this.mapTiles = world.mapTiles;
     this.mapPx = world.geo.mapPx;
     this.world.mapPx = this.mapPx;
@@ -3128,6 +3170,71 @@ export class GameRoom extends Room<GameState> {
     // 길찾기: 플레이어 둘레 약 44칸까지만 (몬스터는 그보다 가까이에서 생김)
     this.monsters.configureMap(world.mapTiles, 44);
     this.autosaveAt = this.gameTime + ADV.saveIntervalMs;
+  }
+
+  // ───────────────────────── 22단계: AI 라이벌 마을 ─────────────────────────
+
+  private rivalContext(): RivalContext {
+    return {
+      monsters: this.monsters,
+      now: () => this.gameTime,
+      playerSpots: () => {
+        const out: { x: number; y: number }[] = [];
+        this.state.players.forEach((p) => {
+          if (!p.picking) out.push({ x: p.x, y: p.y });
+        });
+        return out;
+      },
+      onSolidChanged: () => this.monsters.markDirty(),
+      onHallDown: (v, by) => this.onRivalHallDown(v, by),
+      broadcast: (type, message) => this.broadcast(type, message),
+    };
+  }
+
+  /** 모험 모드: 6곳 (저장된 숫자 상태 그대로) */
+  private setupRivalsAdventure(world: AdventureWorld, saved?: unknown) {
+    this.rivals = new RivalSystem(this.rivalContext());
+    const prev = RivalSystem.readSaved(saved);
+    this.state.rivals.clear();
+    for (const key of RIVAL_KEYS) {
+      const t = rivalHallTile(key, world.mapTiles);
+      this.rivals.add(key, t.tx, t.ty, RIVALS[key].mult, prev.get(key));
+    }
+    this.syncRivalSites();
+  }
+
+  /** state.rivals (지도 · 경쟁 · 무너진 촌장 집) */
+  private syncRivalSites() {
+    if (!this.rivals) return;
+    const enemy = this.state.difficulty === "hard" || this.state.difficulty === "nightmare";
+    for (const v of this.rivals.villages) {
+      let site = this.state.rivals.get(v.key);
+      if (!site) {
+        site = new RivalSite();
+        site.x = Math.round(v.cx);
+        site.y = Math.round(v.cy);
+        this.state.rivals.set(v.key, site);
+      }
+      const mult10 = Math.min(255, Math.round(v.mult * 10));
+      if (site.mult10 !== mult10) site.mult10 = mult10;
+      if (site.surrendered !== v.surrendered) site.surrendered = v.surrendered;
+      if (site.built !== v.built) site.built = v.built;
+      if (site.level !== v.level) site.level = v.level;
+      const prog = rivalProgress(v.built, v.level, v.mult);
+      if (site.progress !== prog) site.progress = prog;
+      const rel = enemy ? "enemy" : "rival";
+      if (site.relation !== rel) site.relation = rel;
+    }
+  }
+
+  /** 촌장 집이 무너짐 → 항복 */
+  private onRivalHallDown(v: RivalVillage, by: string) {
+    if (!this.rivals) return;
+    this.rivals.surrender(v);
+    const name = this.state.players.get(by)?.name ?? "";
+    this.broadcast("rivalSurrender", { key: v.key, by: name });
+    this.syncRivalSites();
+    void this.saveGame("auto").catch(() => undefined);
   }
 
   /** 모험 모드 새 세계: 마을 들판에서 첫날 아침 */
@@ -3374,7 +3481,7 @@ export class GameRoom extends Room<GameState> {
       nextResourceId: this.nextResourceId,
       // 16단계 모험 모드: 자원은 씨앗으로 다시 만들 수 있어서 adventure 에 바뀐 것만
       resources: this.adv ? [] : [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
-      adventure: this.adv ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins } : undefined,
+      adventure: this.adv ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins, rivals: this.rivals?.toSave() } : undefined,
       buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
         id, kind: b.kind, tx: b.tx, ty: b.ty, hp: b.hp, maxHp: b.maxHp, level: b.level,
         baseMaxHp: this.structures.baseMaxHpOf(id) ?? b.maxHp,
@@ -3452,7 +3559,7 @@ export class GameRoom extends Room<GameState> {
     // 16단계 모험 모드: 세계 (자원은 청크를 불러올 때 씨앗 + 바뀐 것으로)
     if (data.adventure) {
       this.state.villageName = sanitizeVillageName(data.adventure.villageName) || ADV.defaultVillageName;
-      this.setupAdventure(AdventureWorld.fromSave(this.advContext(), data.adventure));
+      this.setupAdventure(AdventureWorld.fromSave(this.advContext(), data.adventure), data.adventure.rivals);
       this.state.coins = Math.max(0, Math.floor(Number(data.adventure.coins) || 0));
     }
     // 자원 (맵)

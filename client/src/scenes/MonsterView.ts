@@ -1,8 +1,15 @@
 import Phaser from "phaser";
-import { ELITE, MONSTERS, MonsterKind } from "../../../shared/src/constants";
+import { ELITE, MONSTERS, MonsterKind, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
-import { animKey, MONSTER_SPRITES, SpriteSpec } from "../assets/sprites";
+import { animKey, MONSTER_SPRITES, rivalHallKey, SpriteSpec } from "../assets/sprites";
+
+/** 22단계: AI 마을 정보 (schema team 1~6 · 건물 그림 · 업그레이드 단계) */
+export interface RivalLook {
+  team: number;
+  look: string;
+  lv: number;
+}
 
 /** 밤에 몬스터 몸에 입히는 포근한 남색 (어둠이 짙을수록 이 색에 가까워짐, 무섭지 않게 살짝만) */
 const NIGHT_TINT = 0xa8b0e8;
@@ -78,8 +85,18 @@ export class MonsterView {
   burrowed = false;
   private shadow?: Phaser.GameObjects.Image;
 
-  constructor(private scene: Phaser.Scene, readonly kind: MonsterKind, x: number, y: number) {
+  /** 22단계: AI 마을 건물 (마을 색을 입힌 건물 그림) */
+  readonly rivalBuilding: boolean;
+  private rivalKey?: string;
+  /** 마을 색 (건물 그림에 곱함) */
+  private baseTint = 0xffffff;
+  private lvText?: Phaser.GameObjects.Text;
+  private hpShown = true;
+
+  constructor(private scene: Phaser.Scene, readonly kind: MonsterKind, x: number, y: number, rival?: RivalLook) {
     const def = MONSTERS[kind];
+    this.rivalBuilding = !!def.rival && !!def.structure;
+    this.rivalKey = rival && rival.team > 0 ? RIVAL_KEYS[rival.team - 1] : undefined;
     const r = def.radius;
     this.boss = !!def.boss;
     this.flying = !!def.flying;
@@ -87,7 +104,13 @@ export class MonsterView {
     this.interp = new Interpolator(x, y);
     const sprite = MONSTER_SPRITES[kind];
     this.structure = !!def.structure;
-    if (this.structure) {
+    if (this.rivalBuilding) {
+      // 22단계: AI 마을 건물 — 기존 건물 그림에 마을 색. 촌장 집은 마을 그림 (2x2 칸)
+      this.body = scene.add.sprite(0, 0, "zombie");
+      this.setRivalLook(rival?.look ?? "", rival?.lv ?? 1);
+      if (this.rivalKey && kind !== "rv_hall") this.baseTint = RIVALS[this.rivalKey as keyof typeof RIVALS].tint;
+      this.body.setTint(this.baseTint);
+    } else if (this.structure) {
       // 17단계: 몬스터 진지 (움직이지 않음, 깃발만 펄럭)
       this.body = scene.add.sprite(0, 26, "adv_camp", 0).setOrigin(0.5, 0.78).setScale(1.5);
       this.baseScale = 1.5;
@@ -101,12 +124,20 @@ export class MonsterView {
       // 그림 파일이 없으면 예전처럼 코드로 그린 텍스처
       this.body = scene.add.sprite(0, 0, scene.textures.exists(kind) ? kind : "zombie");
     }
-    this.topY = this.structure ? -88 : sprite ? sprite.top - 6 : -r - 8;
-    this.bar = new HealthBar(scene, 0, this.topY, this.boss ? 24 : this.structure ? 100 : Math.max(24, r * 2), 0xff8aa8);
+    this.topY = this.rivalBuilding ? (kind === "rv_hall" ? -40 : -22) : this.structure ? -88 : sprite ? sprite.top - 6 : -r - 8;
+    this.bar = new HealthBar(scene, 0, this.topY, this.boss ? 24 : this.rivalBuilding ? (kind === "rv_hall" ? 60 : 28) : this.structure ? 100 : Math.max(24, r * 2), 0xff8aa8);
     this.bar.set(1);
+    // AI 마을 건물: 다치기 전에는 체력바를 숨김 (벽이 많아서)
+    if (this.rivalBuilding) this.showBar(false);
     // 보스는 화면 위 큰 체력바로 표시
     if (this.boss) this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false));
     this.container = scene.add.container(x, y, [this.body, ...this.bar.objects]);
+    if (this.rivalBuilding && kind !== "rv_trap") {
+      // 업그레이드 단계 (작은 숫자)
+      this.lvText = scene.add.text(kind === "rv_hall" ? 26 : 11, kind === "rv_hall" ? 22 : 9, "", { fontSize: "10px", fontStyle: "bold", color: "#ffffff", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5);
+      this.container.add(this.lvText);
+      this.setRivalLv(rival?.lv ?? 1);
+    }
     // 발밑 그림자 (날아다니는 몹은 땅에 흐리게, 몸은 떠 있음)
     if (!this.structure) {
       this.shadow = scene.add.image(0, r * 0.55, "shadow").setDisplaySize(r * 2.1, r * 0.75).setAlpha(this.flying ? 0.35 : 0.7);
@@ -143,6 +174,37 @@ export class MonsterView {
 
   setHp(hp: number, maxHp: number) {
     this.bar.set(hp / maxHp);
+    if (this.rivalBuilding) this.showBar(hp < maxHp - 0.5);
+  }
+
+  private showBar(on: boolean) {
+    if (on === this.hpShown) return;
+    this.hpShown = on;
+    this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(on));
+  }
+
+  /** 22단계: AI 마을 건물 그림 (업그레이드되면 바뀜: 나무 벽 → 돌 벽 …) */
+  setRivalLook(look: string, lv = 1) {
+    if (!this.rivalBuilding) return;
+    if (this.kind === "rv_hall") {
+      const key = this.rivalKey ?? "penguin";
+      // 촌장 집: 64x64, 가운데가 칸 모서리 (2x2 칸을 덮음)
+      this.body.setTexture(rivalHallKey(key, look === "ruined")).setOrigin(0.5, 1).setPosition(0, TILE_SIZE);
+      this.body.setScale(1);
+    } else {
+      const tex = this.scene.textures.exists(look) ? look : "building_default";
+      this.body.setTexture(tex).setOrigin(0.5, 1).setPosition(0, TILE_SIZE / 2);
+      if (this.kind === "rv_trap") this.body.setAlpha(0.85);
+      // 기존 건물 그림 폭에 맞춤 (팩 그림은 32px 이 아닐 수도)
+      const w = this.body.width || TILE_SIZE;
+      this.body.setScale(w > TILE_SIZE + 8 ? TILE_SIZE / w : 1);
+    }
+    this.baseScale = this.body.scaleX;
+    this.setRivalLv(lv);
+  }
+
+  setRivalLv(lv: number) {
+    this.lvText?.setText(lv > 1 ? `${lv}` : "");
   }
 
   /** darkness: 현재 밤 어둡기 (0~1). 어두울수록 실루엣이 진해진다 */
@@ -200,7 +262,7 @@ export class MonsterView {
       this.body.setScale(sc * (1.1 - 0.1 * e), sc * (0.9 + 0.1 * e));
     }
     // 날아다니는 몹은 벽·사람 위에 그림 (어둠 아래)
-    this.container.setPosition(x, y).setDepth((this.flying ? 600 : this.burrowed ? 4 : 10) + y / 10000);
+    this.container.setPosition(x, y).setDepth((this.flying ? 600 : this.burrowed || this.kind === "rv_trap" ? 4 : 10) + (this.rivalBuilding ? TILE_SIZE / 2 : 0) / 10000 + y / 10000);
     if (this.flying) this.body.setY(-FLY_HEIGHT + Math.sin(now / 180) * 3);
 
     const t = this.scene.time.now;
@@ -430,12 +492,12 @@ export class MonsterView {
   }
 
   private applyTint() {
-    let tint = 0xffffff;
+    let tint = this.baseTint;
     if (this.phase > 0) tint = PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].tint;
     else if (this.slowed) tint = 0x8ab8ff;
     else if (this.elite) tint = 0xffe0a0;
     // 밤에는 포근한 남색으로 살짝 (무섭지 않게 최대 60%)
-    if (this.sprite && this.darkness > 0.01) tint = mixColor(tint, NIGHT_TINT, Math.min(0.6, this.darkness * 0.7));
+    if ((this.sprite || this.rivalBuilding) && this.darkness > 0.01) tint = mixColor(tint, NIGHT_TINT, Math.min(0.6, this.darkness * 0.7));
     if (tint === 0xffffff) this.body.clearTint();
     else this.body.setTint(tint);
   }
