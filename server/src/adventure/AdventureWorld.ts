@@ -127,6 +127,11 @@ export class AdventureWorld {
   }
 
   /** 항복한 AI 마을 둘레인가 */
+  /** 27단계: 항복한 마을이 재건 → 안전 구역이 사라짐 (순간이동 돌은 그대로) */
+  rivalRebuilt(x: number, y: number) {
+    this.rivalSafe = this.rivalSafe.filter((q) => q.x !== x || q.y !== y);
+  }
+
   inRivalSafeZone(x: number, y: number) {
     const r = RIVAL_SURRENDER.safeTiles * TILE_SIZE;
     for (const q of this.rivalSafe) if (Math.abs(q.x - x) < r && Math.abs(q.y - y) < r && Math.hypot(q.x - x, q.y - y) < r) return true;

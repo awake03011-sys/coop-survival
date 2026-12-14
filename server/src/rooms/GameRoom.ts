@@ -197,7 +197,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { emptyTotals, GEAR, GEAR_BASES, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, sellPrice } from "../../../shared/src/constants";
+import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
@@ -737,6 +737,7 @@ export class GameRoom extends Room<GameState> {
     if (this.flames.length > 0) this.updateFlames(now);
     if (this.rivals) {
       if (!this.adv) this.updateSurvivalRival();
+      else this.updateRivalRebuild();
       this.rivals.update(TICK_MS, this.adv ? 1 : SURVIVAL_RIVAL.incomeMul);
       this.syncRivalSites();
     }
@@ -1014,7 +1015,10 @@ export class GameRoom extends Room<GameState> {
       const who = id && kind === "rv_ai" ? this.rivals?.memberOf(id) : undefined;
       const lv = who?.mb.level ?? 1;
       const mult = who?.v.mult ?? 2;
+      // 27단계: 벽·탑·포탑 등 AI 기지 건물은 낮은 확률로 장비 (촌장 집·전초기지 깃발은 따로)
+      const part = id && MONSTERS[kind].structure ? this.rivals?.partOf(id) : undefined;
       if (id && this.rivals) this.rivals.onKilled(id, by);
+      if (part && part.role === "part" && this.state.players.has(by)) this.dropGearAll(x, y, part.v.mult, 0, GEAR_DROP.rivalPart);
       const p = this.state.players.get(by);
       if (p && !MONSTERS[kind].structure) {
         p.kills++;
@@ -1067,6 +1071,13 @@ export class GameRoom extends Room<GameState> {
     const food = Math.round(MONSTERS[kind].food * (p ? classOf(p.cls).huntFoodMul : 1) * (elite ? ELITE.foodMul : 1));
     if (food > 0) this.gain({ food });
     if (elite) this.onEliteKilled(kind, by, x, y);
+    // 27단계: 정예 (특성마다 조금 더) · 사냥꾼 · 보스는 가끔 장비
+    if (p) {
+      const power = this.gearPowerAt(x, y);
+      if (hunterRegion !== null) this.dropGearAll(x, y, power + 1, 1, GEAR_DROP.hunter);
+      else if (isBossKind(kind)) this.dropGearAll(x, y, power + 2, 1, GEAR_DROP.boss);
+      else if (elite) this.dropGearAll(x, y, power, 0, GEAR_DROP.elite + (id ? this.monsters.affixesOf(id).length : 0) * GEAR_DROP.elitePerAffix);
+    }
     if (isGuardianKind(kind)) this.onGuardianKilled(kind, x, y);
     else if (kind === "overlord") this.onFinalKilled(x, y);
     else if (isBossKind(kind)) this.onBossKilled(kind, x, y);
@@ -2429,6 +2440,8 @@ export class GameRoom extends Room<GameState> {
         loaded: v.loaded, surrendered: v.surrendered, destroyed: v.destroyed.size, ids: v.ids.size,
         residents: this.monsters.countRival(v.team, "res"), raiders: this.monsters.countRival(v.team, "raid"),
         members: this.rivals!.teamInfo(v),
+        hallDowns: v.hallDowns, rebuilds: v.rebuilds, quietUntilDay: v.quietUntilDay,
+        safe: this.adv ? this.adv.inRivalSafeZone(v.cx, v.cy) : false,
       })));
     } else if (action === "rivalGrow") {
       // { action: "rivalGrow", key?, ms } — 숫자 성장 빨리 감기 (테스트)
@@ -2673,6 +2686,9 @@ export class GameRoom extends Room<GameState> {
         }
       }
       this.gear.changed(client.sessionId);
+    } else if (action === "gearLuck") {
+      // { action: "gearLuck", mul } — 장비 떨어질 확률 배율 (테스트)
+      this.gearLuck = Math.max(0, Number((msg as { mul?: unknown }).mul) || 1);
     } else if (action === "gearInfo") {
       // { action: "gearInfo" } — 내 장비 · 합계 · 떨어진 것
       const o = this.gear.of(client.sessionId);
@@ -3580,6 +3596,8 @@ export class GameRoom extends Room<GameState> {
       },
       onDown: (e: MoonEndingEvent) => {
         this.state.coins += e.coins;
+        // 27단계: 달님 = 확정 영웅 이상
+        if (this.moon) this.dropGearAll(this.moon.pos().x, this.moon.pos().y + 60, 14, GEAR_DROP.moonMinR);
         void this.saveGame("auto").catch(() => undefined);
       },
     };
@@ -3683,6 +3701,8 @@ export class GameRoom extends Room<GameState> {
       this.grantRebirth(`loot-${kind}-${this.lootSeq++}`, points, K.name);
     }
     this.broadcast("lootOpened", { kind, name: K.name, by: p?.name ?? "", x: Math.round(x), y: Math.round(y), xp, coins, items, res, points });
+    // 27단계: 저주가 풀린 상자는 가끔 장비
+    if (kind === "cursed") this.dropGearAll(x, y + 24, this.gearPowerAt(x, y) + 1, 1, GEAR_DROP.cursed);
   }
 
   /** 연속 처치 콤보: 빠르게 이어 잡으면 경험치 보너스, 큰 콤보는 코인(모험)·자원(생존) + 화면 연출 */
@@ -3798,6 +3818,8 @@ export class GameRoom extends Room<GameState> {
 
   /** 플레이어가 전초기지 깃발을 부숨: 땅을 되찾고 보상 (코인 · 모두 경험치 · 환생 포인트) */
   private onOutpostDown(v: RivalVillage, op: Outpost, by: string) {
+    // 27단계: 전초기지 깃발 = 보통 확률로 장비
+    this.dropGearAll(op.x, op.y + 30, v.mult, 0, GEAR_DROP.outpostFlag);
     const R = OUTPOST.reward;
     const m = v.mult;
     const coins = this.adv ? Math.round(R.coinsPerMult * m) : 0;
@@ -3840,6 +3862,8 @@ export class GameRoom extends Room<GameState> {
       const v = this.rivals.add(key, t.tx, t.ty, RIVALS[key].mult, prev.get(key));
       // 항복한 마을: 안전 구역 + 순간이동 돌 (저장에서 다시)
       if (v.surrendered) world.rivalSurrendered(v.key, v.cx, v.cy);
+      // 27단계: 옛 저장의 항복한 마을도 5일 뒤 재건
+      if (v.surrendered && !v.quietUntilDay) v.quietUntilDay = this.state.day + REBUILD.days;
     }
     this.syncRivalSites();
   }
@@ -3865,7 +3889,8 @@ export class GameRoom extends Room<GameState> {
       if (site.progress !== prog) site.progress = prog;
       const rel = enemy ? "enemy" : "rival";
       if (site.relation !== rel) site.relation = rel;
-      const revive = !this.adv && v.surrendered ? v.quietUntilDay : 0;
+      // 23단계 생존: 다시 살아나는 날 · 27단계 모험: 재건하는 날
+      const revive = v.surrendered ? v.quietUntilDay : 0;
       if (site.reviveDay !== revive) site.reviveDay = revive;
       if (site.territory !== v.fort.territory) site.territory = v.fort.territory;
       const tier = fortressTier(v.level, v.fortMult);
@@ -3973,8 +3998,51 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
+  /** 27단계 모험: 항복한 마을이 재건하는 날 아침 → 경고 + 다시 기지 (세기 한 단계 위) · 하루 전 미리 알림 */
+  private rebuildWarned = new Set<string>();
+  private updateRivalRebuild() {
+    const adv = this.adv;
+    if (!adv || !this.rivals || this.state.phase !== "day" || this.state.gameOver) return;
+    const day = this.state.day;
+    for (const v of this.rivals.villages) {
+      if (!v.surrendered || !v.quietUntilDay) continue;
+      const soonKey = `${v.key}-${v.quietUntilDay}`;
+      if (day === v.quietUntilDay - 1 && !this.rebuildWarned.has(soonKey)) {
+        this.rebuildWarned.add(soonKey);
+        this.broadcast("rivalRebuild", { key: v.key, soon: true, mult: rebuiltMult(RIVALS[v.key].mult, v.rebuilds + 1) });
+      }
+      if (day < v.quietUntilDay) continue;
+      this.rivals.rebuild(v, RIVALS[v.key].mult);
+      adv.rivalRebuilt(v.cx, v.cy);
+      this.broadcast("rivalRebuild", { key: v.key, soon: false, mult: v.mult, times: v.rebuilds });
+      console.log(`[room ${this.roomId}] rival ${v.key} rebuilt x${v.mult} (${v.rebuilds})`);
+      this.syncRivalSites();
+    }
+  }
+
+  /** 디버그: 장비 떨어질 확률 배율 */
+  private gearLuck = 1;
+  /** 27단계: 모두에게 각자 한 개씩 장비 (각자 따로 보이고, 자기 것만 주움) */
+  private dropGearAll(x: number, y: number, power: number, minR = 0, chance = 1) {
+    this.state.players.forEach((p, sid) => {
+      if (p.picking || Math.random() >= chance * this.gearLuck) return;
+      const r = rollRarity(power, minR);
+      this.gear.drop(sid, x, y, r, p.cls);
+    });
+  }
+
+  /** 27단계: 몬스터 쪽 세기 (모험: 지역 위험도 · 생존: 날짜) */
+  private gearPowerAt(x: number, y: number) {
+    if (this.adv) return 1 + regionIndex(dangerAt(this.adv.geo, x, y)) * 1.6;
+    return 1 + this.state.day * 0.5;
+  }
+
   /** 생존 모드: 촌장 집을 부숨 → 큰 보상 + 이틀 조용 (그 뒤 처음부터 다시) */
   private onSurvivalHallDown(v: RivalVillage, by: string) {
+    // 27단계: 본부 확정 장비 — 부활할 때마다 한 단계씩 낮아짐 (첫 번째 영웅 이상 → 희귀 → 고급)
+    const mins = GEAR_DROP.survivalHallMinR;
+    this.dropGearAll(v.cx, v.cy + 40, v.mult, mins[Math.min(v.hallDowns, mins.length - 1)]);
+    v.hallDowns++;
     this.rivals!.surrender(v);
     v.quietUntilDay = this.state.day + SURVIVAL_RIVAL.quietDays;
     const reward = { ...SURVIVAL_RIVAL.reward } as Record<string, number>;
@@ -3991,7 +4059,15 @@ export class GameRoom extends Room<GameState> {
   private onRivalHallDown(v: RivalVillage, by: string) {
     if (!this.rivals) return;
     if (!this.adv) return this.onSurvivalHallDown(v, by);
+    // 27단계: 촌장 집 = 확정 장비 (센 마을일수록 높은 등급 · 꼬마용 금빛 요새 영웅 이상 · 재건한 마을은 더 높게)
+    const G = GEAR_DROP.hall;
+    let minR = v.key === "dragon" ? GEAR_DROP.dragonHallMinR : v.mult >= G.strongMult ? G.strongMinR : G.minR;
+    minR = Math.min(4, minR + v.rebuilds * GEAR_DROP.rebuildBonusR);
+    this.dropGearAll(v.cx, v.cy + 40, v.mult, minR);
+    v.hallDowns++;
     this.rivals.surrender(v);
+    // 27단계: 5일 뒤 아침에 재건 (그때까지 안전 구역)
+    v.quietUntilDay = this.state.day + REBUILD.days;
     const name = this.state.players.get(by)?.name ?? "";
     const m = v.mult;
     const coins = Math.round(RIVAL_SURRENDER.coinsPerMult * m);

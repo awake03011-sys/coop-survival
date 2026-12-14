@@ -27,6 +27,8 @@ import {
   isRivalKey,
   OUTPOST,
   GUARD,
+  REBUILD,
+  rebuiltMult,
   outpostLayout,
   outpostMax,
   planItemCost,
@@ -146,6 +148,9 @@ export interface RivalVillage {
   appliedMult: number;
   /** 26단계: 전초기지 · 다음 전초기지 시각 · 다음 번호 · 처음에 바로 지을 수 (센 마을) */
   outposts: Outpost[];
+  /** 27단계: 촌장 집이 무너진 횟수 (생존 악몽: 확정 장비 등급이 한 단계씩 낮아짐) · 재건한 횟수 (모험: 세기 +1씩) */
+  hallDowns: number;
+  rebuilds: number;
   outpostAt: number;
   outpostSeq: number;
   outpostHead: number;
@@ -189,7 +194,7 @@ export class RivalSystem {
       key, team: RIVAL_KEYS.indexOf(key) + 1, hx, hy, cx: hx * T, cy: hy * T, mult, fortMult, plan, fort: fortSpec(fortMult),
       points: RIVAL.startPoints, built: 1, level: 1, destroyed: new Map(), hallFrac: 1, surrendered: false,
       loaded: false, ids: new Map(), byId: new Map(), members: AI_CLASSES.map((cls) => ({ cls, level: 1, xp: 0, perks: emptyAiPerks(), deadUntil: 0, away: false })),
-      quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult,
+      quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult, hallDowns: 0, rebuilds: 0,
       outposts: [], outpostAt: now + this.outpostEvery(), outpostSeq: 0, outpostHead: 0,
     };
     if (saved) {
@@ -202,6 +207,9 @@ export class RivalSystem {
       v.hallFrac = Math.max(0.05, Math.min(1, Number(saved.hall) || 1));
       v.surrendered = saved.surrendered === true;
       v.quietUntilDay = saved.quietUntilDay ?? 0;
+      v.hallDowns = Math.max(0, saved.hallDowns ?? 0);
+      v.rebuilds = Math.max(0, Math.min(REBUILD.maxTimes, saved.rebuilds ?? 0));
+      if (v.rebuilds > 0) v.mult = rebuiltMult(mult, v.rebuilds);
       for (const t of saved.team ?? []) {
         if (!Array.isArray(t) || !isAiClass(t[0])) continue;
         const mb = v.members.find((q) => q.cls === t[0]);
@@ -238,6 +246,8 @@ export class RivalSystem {
         destroyed: [...v.destroyed].map(([i, at]) => [i, Math.max(0, Math.round(at - now))] as [number, number]),
         hall: Math.round(v.hallFrac * 1000) / 1000, surrendered: v.surrendered,
         quietUntilDay: v.quietUntilDay || undefined,
+        hallDowns: v.hallDowns || undefined,
+        rebuilds: v.rebuilds || undefined,
         team: v.members.map((mb) => [mb.cls, mb.level, Math.round(mb.xp), [...mb.perks]] as [string, number, number, number[]]),
         outposts: v.outposts.map((op) => [op.n, op.tx, op.ty, Math.round(this.coreOf(op) * 1000) / 1000] as [number, number, number, number]),
         outpostIn: Math.max(0, Math.round(v.outpostAt - now)),
@@ -911,6 +921,19 @@ export class RivalSystem {
     return v.members.filter((mb) => mb.away).length;
   }
 
+  /** 27단계: AI 기지 건물이면 어느 마을 · 무엇인지 (hall 촌장 집 · flag 전초기지 깃발 · part 그 밖) */
+  partOf(id: string): { v: RivalVillage; role: "hall" | "flag" | "part" } | undefined {
+    for (const v of this.villages) {
+      const i = v.byId.get(id);
+      if (i !== undefined) return { v, role: v.plan[i].role === "hall" ? "hall" : "part" };
+      for (const op of v.outposts) {
+        const j = op.byId.get(id);
+        if (j !== undefined) return { v, role: OUTPOST_PARTS[j].role === "flag" ? "flag" : "part" };
+      }
+    }
+    return undefined;
+  }
+
   /** 몬스터가 쓰러짐 → AI 마을 것이면 처리하고 true */
   onKilled(id: string, by: string): boolean {
     const e = this.memberById.get(id);
@@ -985,6 +1008,15 @@ export class RivalSystem {
       this.dropMember(mb);
       Object.assign(mb, { level: 1, xp: 0, perks: emptyAiPerks(), deadUntil: 0, away: false });
     }
+  }
+
+  /** 27단계 모험: 항복한 마을이 다시 일어남 — 세기 한 단계 위 (×2 → ×3), 레벨 1부터 */
+  rebuild(v: RivalVillage, baseMult: number) {
+    v.rebuilds = Math.min(REBUILD.maxTimes, v.rebuilds + 1);
+    v.mult = rebuiltMult(baseMult, v.rebuilds);
+    this.resetVillage(v);
+    v.quietUntilDay = 0;
+    if (v.loaded) this.applyStats(v);
   }
 
   /** 다른 곳에서 쓰는 이름 */

@@ -47,9 +47,19 @@ export function preloadAssets(scene: Phaser.Scene) {
   // 26단계: 포탈 (파랑 = 연 곳 · 주황 = 마을, 48x64 × 6칸) · 환생 나비 아이콘
   scene.load.spritesheet("portal_blue", "assets/portal/portal_blue.png", { frameWidth: 48, frameHeight: 64 });
   scene.load.spritesheet("portal_orange", "assets/portal/portal_orange.png", { frameWidth: 48, frameHeight: 64 });
+  // 27단계: 장비 아이콘 (24) · 떨어진 장비 가방 drop_<등급> (20) · 등급 테두리 frame_<등급> (28)
+  for (const k of EQUIP_KEYS) scene.load.image(k, `assets/equip/${k}.png`);
   // 19단계: 펫 마당 (펫 집 · 울타리 · 밥그릇 · 물그릇) — 텍스처 키 = 건물 종류
   for (const k of YARD_KEYS) scene.load.image(k, `assets/yard/${k}.png`);
 }
+
+/** 27단계: 장비 그림 */
+const RARITY_FILE_KEYS = ["common", "uncommon", "rare", "epic", "legendary"];
+export const EQUIP_KEYS = [
+  "weapon_sword", "weapon_bow", "weapon_hammer", "weapon_pickaxe", "weapon_wand", "armor_helm", "armor_body", "armor_boots", "acc_ring", "acc_amulet",
+  ...RARITY_FILE_KEYS.map((r) => `drop_${r}`),
+  ...RARITY_FILE_KEYS.map((r) => `frame_${r}`),
+];
 
 /** 19단계: 펫 마당 그림 */
 export const YARD_KEYS = ["pet_house", "fence_h", "fence_v", "fence_gate", "bowl_food", "bowl_water"];
@@ -60,7 +70,7 @@ const ADV_KEYS = ["portal_blue", "portal_orange", "adv_ground", "adv_props", "ad
 /** Scene.create 에서 호출: 파일로 불러오지 않은 텍스처를 코드로 그린다 */
 export function createTextures(scene: Phaser.Scene) {
   // 픽셀 그림은 확대해도 번지지 않게
-  for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS]) {
+  for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   createAnimations(scene);

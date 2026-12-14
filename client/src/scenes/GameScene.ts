@@ -122,6 +122,7 @@ import { resourcesOnTile, validatePlacement } from "../../../shared/src/placemen
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
+import { GearDropView } from "./GearDropView";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { ThrillView } from "../adventure/ThrillView";
@@ -345,6 +346,8 @@ export class GameScene extends Phaser.Scene {
     if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
     // 26단계: 더 몰아치게 (몰이 · 필드 이벤트 · 콤보 · 정예 특성) — 모험·생존 모두
     this.frenzy = new FrenzyView(this, this.room, this.effects);
+    // 27단계: 떨어진 장비 (내 것만) · 전설 효과 · AI 마을 재건 알림
+    this.gearDrops = new GearDropView(this, this.room);
     if (this.adv) this.portals = new PortalView(this, this.room, this.effects);
     if (this.adv) {
       this.moon = new MoonView(this, this.room, this.effects, () => this.monsters.get(this.room.state.moon?.body ?? ""), (ms, k) => this.shake(ms, k));
@@ -2206,6 +2209,7 @@ export class GameScene extends Phaser.Scene {
 
   /** plain: 게임 화면 글자(캔버스)용 — 자원 이모지 대신 이름 (윈도우에서 최신 이모지가 □ 로 나오지 않게) */
   private raidArrowTimer = 0;
+  gearDrops?: GearDropView;
   /** 27단계: 전초기지 지키기 알림 (자주 띄우지 않게) */
   private guardToastAt = -99999;
 

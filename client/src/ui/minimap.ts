@@ -574,7 +574,7 @@ export class Minimap {
     let k = "";
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.rivals?.forEach((r: any, key: string) => {
-      k += `${key}:${r.x},${r.y},${r.mult10},${r.surrendered ? 1 : 0},${r.relation},${r.progress};`;
+      k += `${key}:${r.x},${r.y},${r.mult10},${r.surrendered ? 1 : 0},${r.relation},${r.progress},${r.reviveDay},${this.room.state.day};`;
     });
     // 26단계: 전초기지 (영토 · 싸움)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -760,7 +760,10 @@ export class Minimap {
       g.fillText(r.surrendered ? "🏳️" : def.icon, x, y);
       g.globalAlpha = 1;
       // 세기 (×2 …) · 항복 · 적
-      const label = big ? `${def.name} ×${r.mult10 / 10}${r.surrendered ? " · 항복" : r.relation === "enemy" ? " · ⚔️적" : ""}` : r.surrendered ? "" : `×${r.mult10 / 10}`;
+      // 27단계 모험: 항복한 마을은 재건까지 N일
+      const left = r.surrendered && r.reviveDay > 0 ? Math.max(0, r.reviveDay - this.room.state.day) : -1;
+      const rebuild = left >= 0 ? (left === 0 ? "🏗️ 오늘 재건" : `🏗️ 재건까지 ${left}일`) : "";
+      const label = big ? `${def.name} ×${r.mult10 / 10}${r.surrendered ? (rebuild ? ` · ${rebuild}` : " · 항복") : r.relation === "enemy" ? " · ⚔️적" : ""}` : r.surrendered ? (left >= 0 ? `${left}일` : "") : `×${r.mult10 / 10}`;
       if (label) {
         g.font = `bold ${Math.round((big ? 12 : 8) * dpr)}px sans-serif`;
         g.lineWidth = 3 * dpr;

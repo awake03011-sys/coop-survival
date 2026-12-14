@@ -425,6 +425,22 @@ export const GUARD = {
   aggroPad: 8,
 };
 
+/**
+ * 27단계 모험: 항복한 AI 마을은 days 일 뒤 아침에 "재건" 경고와 함께 다시 기지를 세움 (레벨 1부터).
+ * 다시 일어날 때마다 세기가 한 단계 강해짐 (×2 → ×3 …, 최대 maxMult). 재건 전까지는 안전 구역 유지.
+ * 다시 정복하면 확정 장비 등급이 재건 횟수만큼 높아짐 (equipment.ts GEAR_DROP.rebuildBonusR).
+ */
+export const REBUILD = {
+  days: 5,
+  multStep: 1,
+  maxMult: 14,
+  maxTimes: 12,
+};
+
+export function rebuiltMult(baseMult: number, rebuilds: number): number {
+  return Math.min(REBUILD.maxMult, baseMult + rebuilds * REBUILD.multStep);
+}
+
 /** 끝판왕 경쟁: 우리 마을 진행도 (가 본 지역 · 정복한 진지 · 끝판왕) 0~100 */
 export function ourRaceProgress(regionsFound: number, regionsTotal: number, campsConquered: number, campsTotal: number, finalDown: boolean): number {
   if (finalDown) return 100;
