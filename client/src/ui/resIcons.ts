@@ -218,8 +218,14 @@ for (const id of RESOURCE_TYPE_IDS) {
   EMOJI_TO_ID.set(e, id);
   EMOJI_TO_ID.set(e.replace(/️/g, ""), id);
 }
+/** 26단계: 환생 포인트 = 환생 나비 그림 (문구의 🦋 → 그림) */
+export const BUTTERFLY = "🦋";
+export const BUTTERFLY_SRC = "assets/ui/rebirth_butterfly16.png";
+export function butterflyHtml(big = false) {
+  return `<img class="ri bfly" src="${big ? "assets/ui/rebirth_butterfly24.png" : BUTTERFLY_SRC}" alt="환생 포인트" title="환생 포인트" draggable="false">`;
+}
 const EMOJI_RE = new RegExp(
-  [...EMOJI_TO_ID.keys()]
+  [BUTTERFLY, ...EMOJI_TO_ID.keys()]
     .sort((a, b) => b.length - a.length)
     .map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|"),
@@ -233,7 +239,7 @@ function imgHtml(id: ResourceType) {
 
 /** 문구 안의 자원 이모지를 그림으로 바꾼 HTML (나머지 글자는 그대로, 안전하게 이스케이프) */
 export function richHtml(text: string): string {
-  return escapeHtml(text).replace(EMOJI_RE, (m) => imgHtml(EMOJI_TO_ID.get(m)!));
+  return escapeHtml(text).replace(EMOJI_RE, (m) => (m === BUTTERFLY ? butterflyHtml() : imgHtml(EMOJI_TO_ID.get(m)!)));
 }
 
 /** 요소의 글자를 자원 그림이 들어간 문구로 */

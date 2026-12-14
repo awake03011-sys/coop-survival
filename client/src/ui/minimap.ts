@@ -252,6 +252,7 @@ export class Minimap {
     }
     // 22단계: 악몽 꼬마용 마을
     this.drawRivalsCached(g, W, H, sx, sy, dpr, this.canvas.classList.contains("big"));
+    this.drawEvents(g, sx, sy, dpr, this.canvas.classList.contains("big"));
 
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;
@@ -365,6 +366,31 @@ export class Minimap {
         g.fillText("💰", x, y);
       });
     }
+    this.drawEvents(g, sx, sy, dpr, big);
+    // 26단계: 열린 포탈 (파랑 = 연 곳 · 주황 = 마을)
+    if (state.portals?.size > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      state.portals.forEach((p: any) => {
+        for (const [x, y, col] of [[p.bx, p.by, "#6ab8ff"], [p.ox, p.oy, "#ffa040"]] as [number, number, string][]) {
+          g.fillStyle = col;
+          g.strokeStyle = "rgba(255,255,255,0.9)";
+          g.lineWidth = 1.5 * dpr;
+          g.beginPath();
+          g.ellipse(x * sx, y * sy, (big ? 5 : 3) * dpr, (big ? 7 : 4.5) * dpr, 0, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+        }
+        if (big) {
+          g.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
+          g.textAlign = "center";
+          g.lineWidth = 3 * dpr;
+          g.strokeStyle = "rgba(20,14,8,0.9)";
+          g.strokeText(`🌀 ${p.name}`, p.bx * sx, p.by * sy - 14 * dpr);
+          g.fillStyle = "#cfe8ff";
+          g.fillText(`🌀 ${p.name}`, p.bx * sx, p.by * sy - 14 * dpr);
+        }
+      });
+    }
     // 앞으로 열릴 장소 (최종 보스 자리 등)
     g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
     g.textAlign = "center";
@@ -468,6 +494,29 @@ export class Minimap {
   }
 
   /** 17단계: 진지 (빨간 천막 / 정복: 분홍 천막 + 초록 안전 구역) */
+  /** 26단계: 필드 이벤트 (몰이 ⚠️ · 별똥별 🌠 · 저주받은 상자 ☠️ · 보물상자 🎁) */
+  private drawEvents(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const events = (this.room.state as any).events;
+    if (!events || events.size === 0) return;
+    const t = performance.now();
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    events.forEach((e: any) => {
+      const x = e.x * sx;
+      const y = e.y * sy;
+      const icon = e.type === "swarm" ? "⚠️" : e.type === "meteor" ? "🌠" : e.type === "cursed" ? "☠️" : e.loot === "meteor" ? "🌟" : "🎁";
+      const col = e.type === "swarm" || e.type === "meteor" ? "255,80,60" : e.type === "cursed" ? "170,90,255" : "255,214,74";
+      g.fillStyle = `rgba(${col},${0.3 + 0.25 * Math.sin(t / 200)})`;
+      g.beginPath();
+      g.arc(x, y, (big ? 12 : 7) * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.font = `${Math.round((big ? 17 : 11) * dpr)}px sans-serif`;
+      g.fillText(icon, x, y);
+    }, this);
+  }
+
   private drawSites(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
     const fog = this.adv!.fog;
     const s = big ? 1.6 : 1;
@@ -526,6 +575,11 @@ export class Minimap {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.rivals?.forEach((r: any, key: string) => {
       k += `${key}:${r.x},${r.y},${r.mult10},${r.surrendered ? 1 : 0},${r.relation},${r.progress};`;
+    });
+    // 26단계: 전초기지 (영토 · 싸움)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.outposts?.forEach((o: any, key: string) => {
+      k += `${key}:${o.war ? 1 : 0};`;
     });
     return k;
   }
@@ -627,6 +681,53 @@ export class Minimap {
 
   /** 22단계: AI 마을 (늘 보임) — 마을 색 원 + 동물 아이콘 + 세기, 항복하면 흰 깃발 + 초록 안전 구역 */
   private drawRivals(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
+    // 26단계: 전초기지 영토 (마을 색으로 칠함): 본진 → 전초기지를 굵은 띠로 이어서 넓어진 땅이 보이게 · 깃발 · 싸우는 곳 ⚔️
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ops: any[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.outposts?.forEach((o: any) => ops.push(o));
+    g.lineCap = "round";
+    for (const o of ops) {
+      const def = RIVALS[o.key as keyof typeof RIVALS];
+      const home = this.room.state.rivals?.get(o.key);
+      if (!def || !home) continue;
+      const col = `#${def.tint.toString(16).padStart(6, "0")}`;
+      const rad = Math.max(3 * dpr, o.r * 32 * sx);
+      // 이어진 곳: 본진 또는 본진에 더 가까운 같은 마을 전초기지 중 가장 가까운 것
+      const dh = Math.hypot(o.x - home.x, o.y - home.y);
+      let px = home.x;
+      let py = home.y;
+      let pd = dh;
+      for (const q of ops) {
+        if (q === o || q.key !== o.key || Math.hypot(q.x - home.x, q.y - home.y) >= dh) continue;
+        const d = Math.hypot(q.x - o.x, q.y - o.y);
+        if (d < pd) {
+          pd = d;
+          px = q.x;
+          py = q.y;
+        }
+      }
+      g.strokeStyle = col + "55";
+      g.lineWidth = rad * 1.6;
+      g.beginPath();
+      g.moveTo(px * sx, py * sy);
+      g.lineTo(o.x * sx, o.y * sy);
+      g.stroke();
+      g.fillStyle = col + "55";
+      g.strokeStyle = col + "cc";
+      g.lineWidth = 1 * dpr;
+      g.beginPath();
+      g.arc(o.x * sx, o.y * sy, rad, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    g.lineCap = "butt";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    for (const o of ops) {
+      g.font = `${Math.round((big ? 12 : 7) * dpr)}px sans-serif`;
+      g.fillText(o.war ? "⚔️" : "🚩", o.x * sx, o.y * sy);
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.rivals?.forEach((r: any, key: string) => {
       const def = RIVALS[key as keyof typeof RIVALS];

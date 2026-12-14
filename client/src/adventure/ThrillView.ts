@@ -59,9 +59,9 @@ export class ThrillView {
       showAnnounce("🎯 사냥꾼이 쫓아온다!", `${reg ? reg.name : ""}의 사냥꾼이 냄새를 맡았어요 · 마을까지 끝까지 쫓아와요 (안전 구역에 들어가면 포기)`);
     });
     room.onMessage("hunterGone", () => showToast("🎯 사냥꾼이 쫓기를 포기하고 돌아갔어요", 2400));
-    room.onMessage("hunterDown", (e: { region: number; by: string; coins: number; xp: number }) => {
+    room.onMessage("hunterDown", (e: { region: number; by: string; coins: number; xp: number; points?: number }) => {
       sfx.victory();
-      showAnnounce("🎯 사냥꾼 처치!", `${e.by ? `${e.by}님이 ` : ""}${REGIONS[e.region]?.name ?? ""}의 사냥꾼을 쓰러뜨렸어요 · 코인 +${e.coins} · 모두 경험치 +${e.xp}`);
+      showAnnounce("🎯 사냥꾼 처치!", `${e.by ? `${e.by}님이 ` : ""}${REGIONS[e.region]?.name ?? ""}의 사냥꾼을 쓰러뜨렸어요 · 코인 +${e.coins} · 모두 경험치 +${e.xp}${e.points ? ` · 🦋 환생 포인트 +${e.points}` : ""}`);
     });
   }
 

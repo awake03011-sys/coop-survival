@@ -129,13 +129,13 @@ export class AdventureView {
       const reg = REGIONS[e.region];
       const parts = Object.entries(e.reward).map(([k, v]) => `${RESOURCE_TYPES[k as keyof typeof RESOURCE_TYPES]?.label ?? k} +${v}`);
       const coins = e.coins ? ` · 별사탕 코인 +${e.coins}` : "";
-      showAnnounce("🌸 진지 정복!", `${reg ? regionTitle(reg) : ""} · ${parts.join(" · ")}${coins} · 경험치 +${e.xp} · 둘레는 이제 안전 구역`);
+      showAnnounce("🌸 진지 정복!", `${reg ? regionTitle(reg) : ""} · ${parts.join(" · ")}${coins} · 경험치 +${e.xp}${e.points ? ` · 🦋 환생 포인트 +${e.points}` : ""} · 둘레는 이제 안전 구역`);
     });
     // 17단계: 팀이 새 지역을 처음 발견하면 화면 가운데 크게 ("🌳 속삭이는 숲 ★")
     room.onMessage("regionFound", (e: RegionFoundEvent) => {
       const reg = REGIONS[e.region];
       if (!reg) return;
-      showAnnounce(regionTitle(reg), `새 지역 발견!${e.by ? ` (${e.by})` : ""} · ${reg.stars >= 3 ? "강한 몬스터가 많아요, 조심!" : "멀어질수록 강한 몬스터"}`);
+      showAnnounce(regionTitle(reg), `새 지역 발견!${e.by ? ` (${e.by})` : ""}${e.points ? ` · 🦋 +${e.points}` : ""} · ${reg.stars >= 3 ? "강한 몬스터가 많아요, 조심!" : "멀어질수록 강한 몬스터"}`);
     });
   }
 

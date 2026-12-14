@@ -292,6 +292,64 @@ export function rivalUpgradeCost(built: number, level: number, plan: RivalPlanIt
   return Math.ceil(sum * RIVAL.upgradeCostMul);
 }
 
+// ───────────────────────── 26단계: 영토 확장 (전초기지) ─────────────────────────
+
+/**
+ * AI 마을은 시간이 지나면 본진 밖에 전초기지(작은 성벽 · 모퉁이 포탑 · 가운데 깃발)를 지어 영토를 넓힘.
+ * 모험: 가장 가까운 이웃 마을 쪽으로 사슬처럼 뻗어 나감 → 영토가 맞닿으면 AI 끼리 싸움 (깃발 체력이 줄어 무너짐).
+ * 깃발을 부수면 전초기지가 무너지고 그 땅을 되찾음 (보상). 멀리 있으면 숫자로만 (위치 · 깃발 체력).
+ */
+export const OUTPOST = {
+  /** 영역 반지름 (칸) — 지도에 마을 색 · 지을 수 없음 */
+  territory: 16,
+  /** 사슬 간격 (칸): 앞 전초기지 · 본진에서 이만큼 */
+  step: 34,
+  /** 성벽 반지름 (칸): -R..R 사각형 둘레, 모퉁이 4곳 포탑, 각 변 가운데는 입구 */
+  wallR: 3,
+  /** 계획의 이만큼을 지어야 확장 시작 */
+  startBuiltFrac: 0.3,
+  /** 다음 전초기지까지 (게임 시각) */
+  everyMinMs: 5 * 60_000,
+  everyMaxMs: 8 * 60_000,
+  /** 최대 수 = maxBase + floor(세기 / 2) (×2 → 5, ×12 → 10) */
+  maxBase: 4,
+  /** 깃발 체력 = 촌장 집 체력 × coreHpMul */
+  coreHpMul: 0.5,
+  /** 생존 악몽 (작은 맵): 영역 · 간격 · 최대 수 · 간격 시간 · 우리 기지(맵 가운데)에서 이만큼 떨어져야 */
+  survival: { territory: 10, step: 22, max: 3, everyMs: 150_000, baseClearTiles: 40 },
+  /** 부순 보상 (× 세기): 코인 · 모두 경험치 · 환생 포인트 */
+  reward: { coinsPerMult: 60, xpPerMult: 25, rebirthBase: 2, rebirthPerMult: 0.5 },
+  /** AI 끼리 싸움: 맞닿은 전초기지 깃발이 초당 잃는 체력 비율 × (상대 세기 ÷ 내 세기) */
+  warPerSec: 0.004,
+  /** 25단계 요새처럼 센 마을은 이미 몇 개 지은 채로 (모험 새 세계): floor((세기 - 2) / 4) */
+  headStartPer: 4,
+};
+
+export type OutpostRole = "wall" | "turret" | "flag";
+export interface OutpostPart {
+  role: OutpostRole;
+  dx: number;
+  dy: number;
+}
+
+/** 전초기지 모양 (가운데 칸 기준): 둘레 벽 · 모퉁이 포탑 · 각 변 가운데 입구 · 가운데 깃발 */
+export function outpostLayout(R = OUTPOST.wallR): OutpostPart[] {
+  const out: OutpostPart[] = [{ role: "flag", dx: 0, dy: 0 }];
+  for (let dy = -R; dy <= R; dy++) {
+    for (let dx = -R; dx <= R; dx++) {
+      if (Math.abs(dx) !== R && Math.abs(dy) !== R) continue;
+      if (dx === 0 || dy === 0) continue; // 입구
+      out.push({ role: Math.abs(dx) === R && Math.abs(dy) === R ? "turret" : "wall", dx, dy });
+    }
+  }
+  return out;
+}
+
+/** 이 세기 마을의 최대 전초기지 수 */
+export function outpostMax(mult: number, survival = false): number {
+  return survival ? OUTPOST.survival.max : OUTPOST.maxBase + Math.floor(mult / 2);
+}
+
 /** 모험 모드: 마을 촌장 집 가운데 (칸 모서리 좌표) */
 export function rivalHallTile(key: RivalKey, mapTiles: number): { tx: number; ty: number } {
   const a = (RIVALS[key].clock / 12) * Math.PI * 2;
@@ -311,8 +369,11 @@ export const SURVIVAL_RIVAL = {
   rampDays: 7,
   /** 생존 맵은 하루가 짧아서 더 빨리 자람 (1분 포인트 배율) */
   incomeMul: 3,
-  /** 밤이 시작되고 이만큼 뒤 AI 팀 4명이 우리 마을로 출발 */
-  raid: { delayMs: 20_000 },
+  /**
+   * 26단계: AI 팀은 밤에 공격하지 않음 (밤은 몬스터만).
+   * 낮의 warnFrac 지점에 경고 → delayMs 뒤 AI 팀 4명이 우리 마을로 출발, 밤이 되면 걸어서 돌아감
+   */
+  raid: { delayMs: 20_000, warnFrac: 0.3 },
   /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 (무한 부활) */
   respawnMs: 15_000,
   /** 24단계: 생존 악몽 AI 팀 색 (빨강) */
@@ -374,6 +435,8 @@ export const RIVAL_RAID = {
   monsters: { base: 2, perMult: 0.5, minBuilt: 12 },
   /** 적: 경고 뒤 AI 팀 (살아 있는 4명)이 우리 마을 건물을 공격하러 옴 */
   squad: { minBuilt: 30, warnMs: 20_000 },
+  /** 26단계: 습격은 낮에만 — 낮이 이만큼 이상 남았을 때만 경고 (밤 직전에 오지 않게) */
+  minDayLeftMs: 50_000,
 };
 
 /** 끝판왕 경쟁: 우리 마을 진행도 (가 본 지역 · 정복한 진지 · 끝판왕) 0~100 */

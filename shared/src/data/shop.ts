@@ -63,7 +63,7 @@ export const ITEMS = {
   pet_jelly:       { name: "말랑 젤리",     icon: "🍮", kind: "pet",    price: 30,  desc: "펫 경험치 +25 (펫 레벨은 곧 열려요)" },
   gift_hat:        { name: "깜짝 선물",     icon: "🎁", kind: "gift",   price: 120, desc: "아직 없는 모자 하나가 랜덤으로 나와요" },
   deco_box:        { name: "꾸미기 상자",   icon: "📦", kind: "deco",   price: 40,  desc: "꾸미기 건물 하나를 공짜로 지을 수 있는 설치권 (랜덤)" },
-  teleport_scroll: { name: "귀환 두루마리", icon: "📜", kind: "scroll", price: 25,  desc: "어디서든 마을로 바로 돌아가요" },
+  teleport_scroll: { name: "포탈 두루마리", icon: "🌀", kind: "scroll", price: 25,  desc: "그 자리에 파란 포탈, 마을에 주황 포탈이 열려요 · 동료도 함께 오가요 · 마을에서 다시 들어가면 원래 자리로 (그 뒤 닫힘)" },
 } satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];

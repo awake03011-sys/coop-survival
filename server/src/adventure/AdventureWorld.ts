@@ -91,7 +91,10 @@ export class AdventureWorld {
   readonly rivalSpots: { x: number; y: number; clear: number }[];
 
   /** 22단계: AI 마을 둘레 (25단계: 요새 크기 + pad 칸) 안인가 */
+  /** 26단계: AI 전초기지 둘레 (방이 넣어 줌) */
+  extraRival?: (x: number, y: number, pad: number) => boolean;
   nearRival(x: number, y: number, pad = 0) {
+    if (this.extraRival?.(x, y, pad)) return true;
     for (const v of this.rivalSpots) {
       const r = (v.clear + pad) * TILE_SIZE;
       if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
@@ -156,7 +159,7 @@ export class AdventureWorld {
       const t = rivalHallTile(k, mapTiles);
       return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE, clear: fortSpec(RIVALS[k].mult).clear };
     });
-    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, 8));
+    this.sites = generateSites(seed, this.geo, (x, y) => this.nearRival(x, y, 10)).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, 8));
     ctx.state.sites.clear();
     for (const site of this.sites) {
       this.siteById.set(site.id, site);

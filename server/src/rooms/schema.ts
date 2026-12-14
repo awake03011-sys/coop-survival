@@ -110,6 +110,32 @@ export class LostBag extends Schema {
   @type("string") owner = "";
 }
 
+/** 26단계: 포탈 두루마리 — 연 자리(파랑) ↔ 마을(주황). 연 사람 sessionId 가 키 */
+export class PortalState extends Schema {
+  @type("string") name = "";
+  @type("uint16") bx = 0;
+  @type("uint16") by = 0;
+  @type("uint16") ox = 0;
+  @type("uint16") oy = 0;
+}
+
+/**
+ * 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자).
+ * type: swarm / meteor / cursed / loot · phase: warn(예고) / on(진행) / idle(잠김) · left: 남은 초 · n: 남은 몬스터
+ */
+export class FieldEvent extends Schema {
+  @type("string") type = "";
+  @type("string") phase = "";
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  @type("uint16") r = 0;
+  @type("uint16") left = 0;
+  @type("uint16") n = 0;
+  @type("uint8") region = 0;
+  /** loot: 상자 종류 (swarm / meteor / cursed) */
+  @type("string") loot = "";
+}
+
 /** 25단계: 최종 보스 잠꾸러기 달님 (진짜 체력 1억은 float64 로 — 몬스터 schema 의 hp 는 비율만) */
 export class MoonState extends Schema {
   @type("number") hp = 0;
@@ -156,6 +182,19 @@ export class RivalSite extends Schema {
   @type("uint8") turrets = 0;
 }
 
+/** 26단계: AI 전초기지 (지도 · 영토) */
+export class OutpostSite extends Schema {
+  @type("string") key = "";
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  /** 영역 반지름 (칸) */
+  @type("uint8") r = 16;
+  /** 깃발 체력 % */
+  @type("uint8") core = 100;
+  /** 맞닿아 싸우는 마을 ("" = 없음) */
+  @type("string") war = "";
+}
+
 export class Monster extends Schema {
   @type("string") kind = "zombie";
   /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수). 16단계: 모험 맵(최대 65535px)을 위해 부호 없는 16비트 */
@@ -181,6 +220,9 @@ export class Monster extends Schema {
   @type("uint8") team = 0;
   @type("uint8") lv = 0;
   @type("string") look = "";
+  /** 26단계: 정예 특성 ("fast,explode") · 보호막 켜짐 */
+  @type("string") affix = "";
+  @type("boolean") shield = false;
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */
@@ -280,6 +322,8 @@ export class GameState extends Schema {
   @type({ map: AdvSite }) sites = new MapSchema<AdvSite>();
   /** 22단계: AI 라이벌 마을 (키 = RivalKey) */
   @type({ map: RivalSite }) rivals = new MapSchema<RivalSite>();
+  /** 26단계: AI 전초기지 ("마을키:번호") */
+  @type({ map: OutpostSite }) outposts = new MapSchema<OutpostSite>();
   /** 17단계: 팀이 가 본 지역 id (쉼표로 구분) */
   @type("string") regionsFound = "";
   /** 18단계: 별사탕 코인 (팀 공용) · 땅에 떨어진 코인 · 오늘의 특가 (쉼표로 구분된 물건 id) */
@@ -287,6 +331,10 @@ export class GameState extends Schema {
   @type({ map: CoinDrop }) drops = new MapSchema<CoinDrop>();
   /** 25단계: 떨어뜨린 코인 가방 (플레이어 이름 → 가방, 한 사람당 하나) */
   @type({ map: LostBag }) bags = new MapSchema<LostBag>();
+  /** 26단계: 열린 포탈 */
+  @type({ map: PortalState }) portals = new MapSchema<PortalState>();
+  /** 26단계: 필드 이벤트 */
+  @type({ map: FieldEvent }) events = new MapSchema<FieldEvent>();
   /** 25단계: 모험 모드 최종 보스 */
   @type(MoonState) moon = new MoonState();
   @type("string") deals = "";
