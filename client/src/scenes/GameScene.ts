@@ -1780,7 +1780,7 @@ export class GameScene extends Phaser.Scene {
       if (e.coins) parts.push(`💲 ${e.coins}`);
       if (e.reward) parts.push(formatStock(e.reward as never, "+"));
       if (e.xp) parts.push(`경험치 +${e.xp}`);
-      if (e.points) parts.push(`환생 포인트 +${e.points}`);
+      if (e.points) parts.push(`🦋 환생 포인트 +${e.points}`);
       if (e.quietDays) parts.push(`🤖 AI 팀은 ${e.quietDays}일 동안 조용하다가 레벨 1부터 다시 시작해요`);
       else parts.push("⭐ 순간이동 돌이 켜졌어요");
       showAnnounce(e.quietDays ? `${def.icon} ${def.name} 촌장 집을 무너뜨렸어요!` : `${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
@@ -1804,7 +1804,7 @@ export class GameScene extends Phaser.Scene {
       const parts: string[] = [];
       if (e.coins) parts.push(`💲 ${e.coins}`);
       if (e.xp) parts.push(`경험치 +${e.xp}`);
-      if (e.points) parts.push(`환생 포인트 +${e.points}`);
+      if (e.points) parts.push(`🦋 환생 포인트 +${e.points}`);
       showAnnounce(`🚩 ${def.name} 전초기지를 무너뜨렸어요!`, `${e.by ? `${e.by} 님이 깃발을 부숴 ` : ""}땅을 되찾았어요${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
     });
     this.room.onMessage("outpostLost", (e: { key: string; winner: string; x: number; y: number }) => {

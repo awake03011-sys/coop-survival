@@ -703,20 +703,30 @@ body.touch .hp-bar {
   padding: 3px 8px;
   font: inherit;
   font-size: 13px;
-  background: rgba(255, 211, 77, 0.25);
-  color: #ffd34d;
+  /* 26단계: 환생 나비 (보라) — 상점 별사탕 코인(노랑)과 헷갈리지 않게 */
+  background: rgba(190, 150, 255, 0.25);
+  color: #e6d4ff;
   cursor: pointer;
 }
 
 #btn-rebirth.has-points {
-  background: #ffd34d;
-  color: #3a2a00;
+  background: #cfb1ff;
+  color: #2e1a4a;
   animation: rebirth-pulse 1.6s ease-in-out infinite;
+}
+
+/* 26단계: 환생 나비 그림 (픽셀 그림이라 번지지 않게) */
+img.bfly {
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: -0.28em;
+  image-rendering: pixelated;
+  pointer-events: none;
 }
 
 @keyframes rebirth-pulse {
   50% {
-    box-shadow: 0 0 0 4px rgba(255, 211, 77, 0.35);
+    box-shadow: 0 0 0 4px rgba(190, 150, 255, 0.4);
   }
 }
 

@@ -321,6 +321,8 @@ export interface CampConqueredEvent {
   xp: number;
   /** 18단계: 받은 별사탕 코인 */
   coins?: number;
+  /** 26단계: 받은 환생 포인트 */
+  points?: number;
 }
 
 /** 17단계: 순간이동 돌이 켜짐 */
@@ -334,6 +336,8 @@ export interface StoneLitEvent {
 export interface RegionFoundEvent {
   region: number;
   by: string;
+  /** 26단계: 받은 환생 포인트 */
+  points?: number;
 }
 
 /** 18단계: 코인 줍기 */

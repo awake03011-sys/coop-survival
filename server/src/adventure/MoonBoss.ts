@@ -5,6 +5,7 @@
 // - 숫자는 shared/src/data/moon.ts
 
 import {
+  ADV_REBIRTH,
   dangerAt,
   lairSpot,
   MOON,
@@ -34,6 +35,8 @@ export interface MoonContext {
   pushPlayer(id: string, dx: number, dy: number): void;
   /** 쓰러뜨림 → 보상 · 저장 (GameRoom) */
   onDown(e: MoonEndingEvent): void;
+  /** 26단계: 체력 1% 깎을 때마다 환생 포인트 */
+  onRebirth?(tag: string, points: number, label: string): void;
 }
 
 export interface MoonEndingEvent {
@@ -84,6 +87,8 @@ interface Beam {
 type Saved = NonNullable<SavedAdventure["moon"]>;
 
 export class MoonBoss {
+  /** 26단계: 환생 포인트를 준 데까지 (깎은 %) */
+  private paidPct = 0;
   readonly lairX: number;
   readonly lairY: number;
   hp = MOON.hp;
@@ -137,6 +142,7 @@ export class MoonBoss {
       downAt: this.downAt || undefined,
       day: this.downDay || undefined,
       team: this.team.size ? [...this.team].slice(0, 32) : undefined,
+      paid: this.paidPct || undefined,
     };
   }
 
@@ -147,6 +153,7 @@ export class MoonBoss {
     this.downAt = Number(s.downAt) || 0;
     this.downDay = Number(s.day) || 0;
     this.team = new Set((Array.isArray(s.team) ? s.team : []).filter((n): n is string => typeof n === "string").map((n) => n.slice(0, 24)));
+    this.paidPct = Math.max(0, Math.min(100, Number(s.paid) || 0));
     const hp = Number(s.hp);
     this.hp = this.down ? 0 : Math.max(1, Math.min(MOON.hp, Number.isFinite(hp) ? hp : MOON.hp));
     // 꺼 둔 동안 아주 천천히 회복
@@ -292,6 +299,13 @@ export class MoonBoss {
     if (!this.firstAt) this.firstAt = Date.now();
     this.hp = Math.max(0, this.hp - amount);
     this.ctx.state.moon.hp = Math.round(this.hp);
+    // 26단계: 체력 1% 깎을 때마다 환생 포인트 (회복돼도 같은 % 는 다시 안 줌)
+    const lost = Math.floor((1 - this.hp / MOON.hp) * 100 + 1e-9);
+    if (lost > this.paidPct) {
+      const n = lost - this.paidPct;
+      this.paidPct = lost;
+      this.ctx.onRebirth?.(`moon-${lost}`, n * ADV_REBIRTH.moonPerPct, `잠꾸러기 달님 체력 ${lost}% 깎음`);
+    }
     if (this.hp <= 0) {
       this.defeat();
       return { frac: 0, dead: true };
@@ -667,6 +681,7 @@ export class MoonBoss {
     this.team.clear();
     this.firstAt = 0;
     this.downAt = 0;
+    this.paidPct = 0;
     this.sync();
   }
 }

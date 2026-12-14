@@ -523,6 +523,19 @@ export function campHp(region: RegionDef, players: number): number {
   return Math.min(65000, Math.round(region.camp.hp * (1 + SITE.campHpPerPlayer * Math.max(0, players - 1))));
 }
 
+/**
+ * 26단계: 모험 모드 환생 포인트 (게임 오버 없이 그때그때, 같은 보상은 한 번만).
+ * 진지 정복 · 지역 첫 발견 · 사냥꾼 처치는 지역 번호(1~5)가 클수록 많이. 달님은 체력 1% 깎을 때마다.
+ * (AI 마을 항복 · 전초기지는 rivals.ts)
+ */
+export const ADV_REBIRTH = {
+  campPerRegion: 2,
+  campBase: 1,
+  regionFoundPerRegion: 3,
+  hunterPerRegion: 2,
+  moonPerPct: 1,
+};
+
 /** 26단계: 포탈 두루마리 (귀환 두루마리 대신) */
 export const PORTAL = {
   /** 이 거리 안으로 들어가면 반대쪽 포탈로 (px) */

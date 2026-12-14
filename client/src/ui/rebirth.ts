@@ -5,13 +5,14 @@ import { collection } from "../progress/collection";
 import { notifyHatChange } from "./collectionPanel";
 import { Progression } from "../progress/Progression";
 import { showToast } from "./hud";
+import { butterflyHtml } from "./resIcons";
 
 const $id = (id: string) => document.getElementById(id)!;
 
 /**
  * 환생 화면.
  * - 게임 오버 화면: 이번 판 보상 + 능력치 상점 + "바로 시작"
- * - ⭐ 버튼(체력바 옆): 언제든 상점 열기 (판 도중 변경은 다음 판부터 적용)
+ * - 🦋 환생 나비 버튼(체력바 옆): 언제든 상점 열기 (판 도중 변경은 다음 판부터 적용)
  */
 export function setupRebirth(room: Room, progression: Progression) {
   const state = room.state;
@@ -62,7 +63,7 @@ export function setupRebirth(room: Room, progression: Progression) {
     const added = progression.addReward(r);
     if (!added) return;
     // 22단계: 게임 중 보너스 (AI 마을 항복) — 알림만
-    if (r.bonus) return showToast(`⭐ 환생 포인트 +${r.total} (${r.bonus})`, 3200);
+    if (r.bonus) return showToast(`🦋 환생 포인트 +${r.total} (${r.bonus})`, 3200);
     rewardEl.hidden = false;
     rewardEl.innerHTML = "";
     const line = (html: string) => {
@@ -70,7 +71,7 @@ export function setupRebirth(room: Room, progression: Progression) {
       div.innerHTML = html;
       rewardEl.append(div);
     };
-    line(`⭐ 환생 포인트 <b>+${r.total}</b>`);
+    line(`${butterflyHtml(true)} 환생 포인트 <b>+${r.total}</b>`);
     line(`<small>참가 1 + 생존 ${r.survivedDays}일 × 3 + 처치 ${r.kills} ÷ 3 = ${r.base}</small>`);
     if (r.clearBonus) line(`<small>🏆 게임 클리어 보너스 +${r.clearBonus}</small>`);
     if (r.catchUp > 0) {
@@ -118,7 +119,7 @@ class RebirthPanel {
     const head = document.createElement("div");
     head.className = "rebirth-head";
     const starText = tier > 0 ? ` <span class="star-tier" data-tier="${tier}">✨ 별빛 ${tier}${tier >= STAR.maxTier ? " (최고)" : ""}</span>` : "";
-    head.innerHTML = `<span>🌟 환생 능력치${starText}</span><span>포인트 <b>${points}</b></span>`;
+    head.innerHTML = `<span>🌟 환생 능력치${starText}</span><span>${butterflyHtml(true)} 포인트 <b>${points}</b></span>`;
     const note = document.createElement("p");
     note.className = "rebirth-note";
     note.textContent = this.note();
@@ -206,7 +207,7 @@ class RebirthPanel {
     btn.type = "button";
     btn.className = "stat-buy";
     if (!owned) {
-      btn.textContent = `⭐${item.cost}`;
+      btn.innerHTML = `${butterflyHtml()}${item.cost}`;
       btn.disabled = item.cost > points;
       btn.addEventListener("click", () => {
         if (this.progression.buyCosmetic(item.id)) showToast(`${item.icon} ${item.name} 을(를) 얻었어요!`);
@@ -272,7 +273,8 @@ class RebirthPanel {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "stat-buy";
-    btn.textContent = cost === null ? "다 찍음" : `+ ⭐${cost}`;
+    if (cost === null) btn.textContent = "다 찍음";
+    else btn.innerHTML = `+ ${butterflyHtml()}${cost}`;
     if (cost === null) {
       btn.classList.add("maxed");
       row.classList.add("maxed");

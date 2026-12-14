@@ -154,6 +154,7 @@ import {
   OUTPOST,
   inLair,
   PORTAL,
+  ADV_REBIRTH,
   regionFor,
   rollMonster,
 } from "../../../shared/src/constants";
@@ -974,7 +975,10 @@ export class GameRoom extends Room<GameState> {
       const xp = THRILL.hunter.xpPerRegion * hunterRegion;
       this.state.coins += coins;
       this.state.players.forEach((_p, pid) => this.addXp(pid, xp));
-      this.broadcast("hunterDown", { region: hunterRegion, by: this.state.players.get(by)?.name ?? "", coins, xp });
+      // 26단계: 환생 포인트
+      const points = ADV_REBIRTH.hunterPerRegion * hunterRegion;
+      this.grantRebirth(`hunter-${id}-${Math.round(this.gameTime)}`, points, `${REGIONS[hunterRegion]?.name ?? ""} 사냥꾼 처치`);
+      this.broadcast("hunterDown", { region: hunterRegion, by: this.state.players.get(by)?.name ?? "", coins, xp, points });
     }
     // 17단계: 몬스터 진지를 부숨 → 정복 (처치 수·경험치는 정복 보상으로)
     if (kind === "camp") {
@@ -1011,7 +1015,10 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((_p, id) => this.addXp(id, reg.camp.xp));
     const coins = COIN.camp[site.region] ?? 0;
     this.state.coins += coins;
-    const e: CampConqueredEvent = { id: site.id, region: site.region, x: Math.round(site.x), y: Math.round(site.y), by: this.state.players.get(by)?.name ?? "", reward: reg.camp.reward as Record<string, number>, xp: reg.camp.xp, coins };
+    // 26단계: 환생 포인트 (진지마다 한 번)
+    const points = ADV_REBIRTH.campBase + ADV_REBIRTH.campPerRegion * site.region;
+    this.grantRebirth(`camp-${site.id}`, points, `${reg.name} 진지 정복`);
+    const e: CampConqueredEvent = { id: site.id, region: site.region, x: Math.round(site.x), y: Math.round(site.y), by: this.state.players.get(by)?.name ?? "", reward: reg.camp.reward as Record<string, number>, xp: reg.camp.xp, coins, points };
     this.broadcast("campConquered", e);
     this.floatAt(site.x, site.y - 70, "🌸 진지 정복!", "#ffb0d8");
     console.log(`[room ${this.roomId}] camp ${site.id} conquered`);
@@ -3333,7 +3340,10 @@ export class GameRoom extends Room<GameState> {
         void this.saveGame("auto").catch(() => undefined);
       },
       onRegionFound: (region: number, by: string) => {
-        const e: RegionFoundEvent = { region, by: this.state.players.get(by)?.name ?? "" };
+        // 26단계: 지역 첫 발견 환생 포인트 (팀이 처음 찾았을 때 한 번)
+        const points = ADV_REBIRTH.regionFoundPerRegion * region;
+        this.grantRebirth(`region-${region}`, points, `${REGIONS[region]?.name ?? ""} 첫 발견`);
+        const e: RegionFoundEvent = { region, by: this.state.players.get(by)?.name ?? "", points };
         this.broadcast("regionFound", e);
       },
     };
@@ -3346,6 +3356,7 @@ export class GameRoom extends Room<GameState> {
       monsters: this.monsters,
       now: () => this.gameTime,
       broadcast: (type: string, message: unknown) => this.broadcast(type, message),
+      onRebirth: (tag: string, points: number, label: string) => this.grantRebirth(tag, points, label),
       damagePlayer: (id: string, amount: number) => this.damagePlayer(id, amount),
       chillPlayer: (id: string, ms: number) => {
         const p = this.state.players.get(id);
