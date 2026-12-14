@@ -156,7 +156,7 @@ export interface SavedRival {
   /** 촌장 집 남은 체력 비율 */
   hall: number;
   surrendered: boolean;
-  /** 다음 습격·몬스터 보내기까지 남은 ms */
+  /** (27단계에서 습격이 없어짐 — 옛 저장에만 있음, 읽지 않음) */
   raidIn?: number;
   /** 생존 모드: 조용한 날이 끝나는 날짜 */
   quietUntilDay?: number;
