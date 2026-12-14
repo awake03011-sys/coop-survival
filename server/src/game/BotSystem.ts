@@ -13,7 +13,18 @@ import {
   botLevel,
   botMaxHp,
   botRolesFor,
+  botUpgradeLabel,
+  botUpgradeRank,
+  canMerge,
+  canUpgrade,
   isBlueprintId,
+  isBotDefense,
+  isBotRole,
+  MERGE,
+  pickBotRoles,
+  teamBotCount,
+  UPGRADE_MAX_LEVEL,
+  upgradeCost,
   BLUEPRINT_QUEUE_MAX,
   type BlueprintId,
   type BotRole,
@@ -40,7 +51,32 @@ export interface BotSave {
   queue: BlueprintJob[];
   pref: string;
   nextU: number;
+  /** 29-2단계: 도착했는가 · 고른 역할 · 설정 */
+  unlocked?: boolean;
+  roles?: string;
+  allowUp?: boolean;
+  allowMerge?: boolean;
+  reserve?: number;
   bots: { role: BotRole; x: number; y: number; hp: number; dead: boolean; respawnAt: number; carry?: Partial<Record<ResourceType, number>> }[];
+}
+
+/** 29-2단계: 건축봇이 살피는 건물 하나 */
+export interface CareInfo {
+  id: string;
+  kind: string;
+  category: string;
+  name: string;
+  x: number;
+  y: number;
+  /** 건물 한 변 (칸) */
+  size: number;
+  hp: number;
+  maxHp: number;
+  level: number;
+  merged: number;
+  locked: boolean;
+  /** 마지막으로 맞은 시각 (0 = 없음) */
+  hitAt: number;
 }
 
 export type BuildResult = { ok: true } | { wait: Partial<Record<ResourceType, number>> } | { blocked: string };
@@ -74,8 +110,19 @@ export interface BotContext {
   /** 봇이 짓기 (재료는 팀 창고에서) */
   tryBuild(kind: BuildingKind, tx: number, ty: number, bot: { x: number; y: number }): BuildResult;
   /** 고칠 건물 (본진 근처, 다 지은 것 중 체력이 낮은 것) */
-  repairTarget(x: number, y: number): { id: string; x: number; y: number } | null;
   repair(id: string, amount: number, woodCost: number): boolean;
+  /** 29-2단계: 본진 근처 다 지은 건물들 */
+  care(range: number): CareInfo[];
+  /** 업그레이드 (재료는 팀 창고에서, 성공하면 true) */
+  upgrade(id: string): boolean;
+  /** 합치기 (잠근 건물은 빼고, 성공하면 true) */
+  merge(id: string): boolean;
+  /** 사람들이 산 봇 수의 합 */
+  ownedTotal(): number;
+  /** 봇이 도착할 때가 됐나 */
+  arrivalReady(): boolean;
+  /** 생존 모드 낮: 밤까지 남은 시간 (ms), 아니면 Infinity */
+  nightIn(): number;
   /** 살아 있는 사람들 */
   humans(): { id: string; x: number; y: number; cls: string; lv: number }[];
   float(x: number, y: number, text: string, color: string): void;
@@ -111,6 +158,8 @@ interface Runtime {
   lastX: number;
   lastY: number;
   stuckMs: number;
+  /** 건축봇: 지금 하는 일 (업그레이드·합치기·수리 대상) */
+  job?: { kind: "up" | "merge" | "fix"; id: string };
 }
 
 /** 봇 길찾기: 맵 일부(창)만 계산하는 플로우 필드 (기존 FlowField 재사용) */
@@ -162,13 +211,20 @@ export class BotSystem {
       }
       return;
     }
+    const t = this.ctx.state.bots;
     const humans: string[] = [];
     this.ctx.state.players.forEach((p) => humans.push(p.cls || ""));
-    const want = botRolesFor(humans);
+    // 아무도 없으면 그대로 (이어하기: 첫 사람이 들어오기 전에 저장된 봇을 지우지 않게)
+    if (humans.length === 0) return;
+    // 29-2단계: 봇 수 = min(산 봇 수의 합, 4 - 사람 수) · 도착 전이거나 환생 끄고 시작한 방이면 0
+    const owned = this.ctx.state.noRebirth ? 0 : Math.min(255, this.ctx.ownedTotal());
+    if (t.owned !== owned) t.owned = owned;
+    const n = t.unlocked && !this.ctx.state.noRebirth ? teamBotCount(owned, humans.length) : 0;
+    const want = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n), n);
     const key = want.join(",");
     if (key === this.lastRolesKey && this.list.size === want.length) return;
     this.lastRolesKey = key;
-    // 이미 있는 봇 중 원하는 역할은 그대로, 남는 봇은 없앰, 모자라면 새로
+    // 이미 있는 봇 중 원하는 역할은 그대로, 남는 봇은 역할만 바꾸거나 없앰, 모자라면 새로
     const need = [...want];
     const keep = new Set<string>();
     this.list.forEach((b, id) => {
@@ -180,10 +236,65 @@ export class BotSystem {
     });
     for (const id of [...this.list.keys()]) {
       if (keep.has(id)) continue;
+      const role = need.shift();
+      if (role) {
+        this.changeRole(id, role);
+        continue;
+      }
       this.list.delete(id);
       this.rt.delete(id);
     }
     for (const role of need) this.addBot(role);
+  }
+
+  /** 고른 역할 (앞에서부터) */
+  private chosenRoles(): BotRole[] {
+    const raw = this.ctx.state.bots.roles;
+    return raw ? raw.split(",").filter(isBotRole) : [];
+  }
+
+  /** 29-2단계: 역할 고르기 (도착 알림 창 · 봇 설정 창) */
+  setRoles(roles: unknown) {
+    if (!Array.isArray(roles)) return;
+    const ok = roles.filter(isBotRole).slice(0, BOTS.teamSize - 1);
+    this.ctx.state.bots.roles = ok.join(",");
+    this.syncTeam();
+  }
+
+  /** 29-2단계: 봇 설정 (업그레이드 허용 · 합치기 허용 · 자원 보존 %) */
+  setSettings(msg: unknown) {
+    const m = (msg ?? {}) as { allowUp?: unknown; allowMerge?: unknown; reserve?: unknown };
+    const t = this.ctx.state.bots;
+    if (typeof m.allowUp === "boolean") t.allowUp = m.allowUp;
+    if (typeof m.allowMerge === "boolean") t.allowMerge = m.allowMerge;
+    if (typeof m.reserve === "number" && Number.isFinite(m.reserve)) t.reserve = Math.max(0, Math.min(BOTS.reserveMax, Math.round(m.reserve)));
+  }
+
+  /** 29-2단계: 봇 도착 (생존 6일 아침 / 모험 본진 3단계·레벨 10) */
+  unlock(on = true) {
+    const t = this.ctx.state.bots;
+    if (t.unlocked === on) return;
+    t.unlocked = on;
+    this.syncTeam();
+    if (on) this.ctx.broadcast("botsArrived", { n: this.list.size, owned: t.owned, roles: [...this.list.values()].map((b) => b.role) });
+  }
+
+  private changeRole(id: string, role: BotRole) {
+    const b = this.list.get(id);
+    const r = this.rt.get(id);
+    if (!b || !r) return;
+    const def = BOT_ROLES[role];
+    b.role = role;
+    b.name = def.name;
+    b.cls = def.cls;
+    b.say = "";
+    b.task = "";
+    b.carry = 0;
+    r.role = role;
+    r.goal = undefined;
+    r.node = undefined;
+    r.job = undefined;
+    r.carry = {};
   }
 
   private addBot(role: BotRole, at?: { x: number; y: number }) {
@@ -222,6 +333,7 @@ export class BotSystem {
 
   /** 새 판: 봇을 모두 본진에서 다시 (배치도 대기열은 지움) */
   reset() {
+    this.ctx.state.bots.unlocked = false;
     this.queue = [];
     this.retryAt.clear();
     this.blockedCount.clear();
@@ -276,7 +388,8 @@ export class BotSystem {
       const r = this.rt.get(id);
       bots.push({ id, role: b.role, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal, follow: r?.follow });
     });
-    return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base() };
+    const t = this.ctx.state.bots;
+    return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base(), owned: t.owned, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve };
   }
 
   private startFlee(r: Runtime, from: { x: number; y: number } | null) {
@@ -418,6 +531,7 @@ export class BotSystem {
     const t = this.ctx.state.bots;
     if (t.bx !== bx) t.bx = bx;
     if (t.by !== by) t.by = by;
+    if (!t.unlocked && this.ctx.arrivalReady()) this.unlock(true);
     this.syncTeam();
     this.publishQueue();
     const lv = this.teamLevel();
@@ -475,85 +589,210 @@ export class BotSystem {
   }
 
   // ── 건축봇 ──
+  /**
+   * 29-2단계 우선순위
+   * 1. 공격받거나 체력 30% 이하인 방어 건물 긴급 수리
+   * 2. 생존 밤 1분 전부터: 방어 건물 수리·업그레이드
+   * 3. 배치도 짓기
+   * 4. 업그레이드 (포탑·성벽 → 본진 → 생산 → 나머지, 같은 종류는 낮은 레벨부터)
+   * 5. 합치기 (같은 단계 10개)
+   * 6. 일반 수리
+   * 업그레이드·합치기·일반 수리는 자원을 보존 비율만큼 남김 (긴급 수리·배치도는 그대로)
+   */
   private thinkBuilder(id: string, b: Bot, r: Runtime, now: number) {
-    const part = this.nextPart(now);
-    if (part) {
-      const cx = (part.tx + 0.5) * TILE_SIZE;
-      const cy = (part.ty + 0.5) * TILE_SIZE;
-      const def = BUILDINGS[part.kind];
-      const label = `건축 중 ${part.done}/${part.total}`;
-      const d = Math.hypot(cx - r.x, cy - r.y);
-      // 재료 확인 (모자라면 그 자리에서 기다림 + 말풍선)
-      const stock = this.ctx.stock();
-      const missing: Partial<Record<ResourceType, number>> = {};
-      for (const [res, n] of Object.entries(def.cost) as [ResourceType, number][]) if ((stock[res] ?? 0) < n) missing[res] = n - (stock[res] ?? 0);
-      const miss = Object.entries(missing) as [ResourceType, number][];
-      if (d > BOTS.buildReach - 8) {
-        r.goal = { x: cx, y: cy, near: BOTS.buildReach - 16 };
-        b.task = `${label} · ${def.name}${euro(def.name)} 가는 중`;
-        b.say = miss.length ? this.missingText(miss) : "";
-        this.waitRes = miss.length ? miss[0][0] : "";
-        return;
+    const t = this.ctx.state.bots;
+    const list = this.ctx.care(BOTS.careRange).filter((c) => !c.locked);
+    const near = (c: CareInfo) => Math.hypot(c.x - r.x, c.y - r.y);
+    // 1. 긴급 수리
+    const urgent = list
+      .filter((c) => isBotDefense(c.category) && c.hp < c.maxHp && (c.hp <= c.maxHp * BOTS.urgentBelow || (c.hitAt > 0 && now - c.hitAt < BOTS.urgentHitMs)))
+      .sort((a, c) => a.hp / a.maxHp - c.hp / c.maxHp || near(a) - near(c))[0];
+    if (urgent) return this.doRepair(b, r, now, urgent, "긴급 수리", false);
+    // 2. 밤 대비 (생존 모드, 밤 1분 전부터)
+    if (this.ctx.nightIn() <= BOTS.nightPrepMs) {
+      const prep = list.filter((c) => isBotDefense(c.category) && c.hp < c.maxHp * BOTS.prepBelow).sort((a, c) => near(a) - near(c))[0];
+      if (prep) return this.doRepair(b, r, now, prep, "밤 대비 수리", false);
+      if (t.allowUp) {
+        const up = this.pickUpgrade(list.filter((c) => isBotDefense(c.category)), r);
+        if (up) return this.doUpgrade(b, r, now, up, "밤 대비 ");
       }
-      r.goal = undefined;
-      if (miss.length) {
-        b.task = `${label} · 재료 기다리는 중`;
-        b.say = this.missingText(miss);
-        this.waitRes = miss[0][0];
-        return;
-      }
-      if (now < r.actAt) return;
-      r.actAt = now + BOTS.attackMs;
-      const res = this.ctx.tryBuild(part.kind, part.tx, part.ty, { x: r.x, y: r.y });
-      if ("ok" in res) {
-        b.act = (b.act + 1) % 256;
-        b.say = "";
-        b.task = `${label} · ${def.name} 지음`;
-        this.waitRes = "";
-        this.publishQueue();
-      } else if ("wait" in res) {
-        const m = Object.entries(res.wait) as [ResourceType, number][];
-        b.say = this.missingText(m);
-        this.waitRes = m[0]?.[0] ?? "";
-      } else {
-        // 자리가 막힘 → 건너뛰고 나중에 다시 (3번 막히면 이번 배치도에서는 빼기)
-        const key = `${part.job.u}:${part.index}`;
-        const n = (this.blockedCount.get(key) ?? 0) + 1;
-        this.blockedCount.set(key, n);
-        this.retryAt.set(key, now + BOTS.retryMs);
-        if (n >= 3) part.job.sk.push(part.index);
-        b.say = `${def.name} 자리가 막혀서 나중에 (${res.blocked})`;
-        this.publishQueue();
-      }
-      return;
     }
+    // 3. 배치도
+    if (this.thinkBlueprint(b, r, now)) return;
     this.waitRes = "";
-    // 할 게 없으면 수리
-    const fix = this.ctx.repairTarget(r.x, r.y);
-    if (fix) {
-      const d = Math.hypot(fix.x - r.x, fix.y - r.y);
-      b.say = "";
-      if (d > TILE_SIZE * 1.6) {
-        r.goal = { x: fix.x, y: fix.y, near: TILE_SIZE * 1.2 };
-        b.task = "수리하러 가는 중";
-        return;
-      }
-      r.goal = undefined;
-      if (this.ctx.stock().wood < BOTS.repair.woodCost) {
-        b.task = "수리 · 재료 기다리는 중";
-        b.say = this.missingText([["wood", BOTS.repair.woodCost]]);
-        this.waitRes = "wood";
-        return;
-      }
-      b.task = "수리 중";
-      if (now < r.actAt) return;
-      r.actAt = now + BOTS.attackMs;
-      if (this.ctx.repair(fix.id, BOTS.repair.amount, BOTS.repair.woodCost)) b.act = (b.act + 1) % 256;
-      return;
+    // 4. 업그레이드
+    if (t.allowUp) {
+      const up = this.pickUpgrade(list, r);
+      if (up) return this.doUpgrade(b, r, now, up, "");
     }
+    // 5. 합치기
+    if (t.allowMerge) {
+      const m = this.pickMerge(list);
+      if (m) return this.doMerge(b, r, now, m);
+    }
+    // 6. 일반 수리
+    const fix = list.filter((c) => c.hp < c.maxHp * BOTS.repair.below).sort((a, c) => near(a) - near(c))[0];
+    if (fix && this.affordable({ wood: BOTS.repair.woodCost })) return this.doRepair(b, r, now, fix, "수리", true);
+    r.job = undefined;
     b.say = "";
     b.task = this.queue.length ? "배치도 기다리는 중 (멈춤·막힘)" : "할 일 없음 (배치도를 사 주세요)";
     this.idleNearBase(r, now);
+  }
+
+  /** 자원 보존: 쓰고 나서도 각 자원이 (지금 양 × 보존 비율) 이상 남으면 true */
+  private affordable(cost: Partial<Record<ResourceType, number>>): boolean {
+    const stock = this.ctx.stock();
+    const keep = this.ctx.state.bots.reserve / 100;
+    for (const [res, n] of Object.entries(cost) as [ResourceType, number][]) {
+      const have = stock[res] ?? 0;
+      if (have - n < Math.ceil(have * keep) || have < n) return false;
+    }
+    return true;
+  }
+
+  /** 업그레이드할 건물: 순서(포탑·성벽 → 본진 → 생산 → 나머지) · 낮은 레벨 · 가까운 것, 자원 보존을 지키며 살 수 있는 것 */
+  private pickUpgrade(list: CareInfo[], r: Runtime): CareInfo | null {
+    const cands = list
+      .filter((c) => canUpgrade(c.kind) && c.level < UPGRADE_MAX_LEVEL && c.hp >= c.maxHp * BOTS.urgentBelow)
+      .sort((a, c) => botUpgradeRank(a.kind, a.category) - botUpgradeRank(c.kind, c.category) || a.level - c.level || Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(c.x - r.x, c.y - r.y));
+    // 지금 하던 업그레이드가 아직 후보면 그대로 (왔다갔다 하지 않게)
+    const cur = r.job?.kind === "up" ? cands.find((c) => c.id === r.job!.id) : undefined;
+    if (cur && cur.level === cands[0]?.level && this.affordable(upgradeCost(cur.kind, cur.level) ?? {})) return cur;
+    for (const c of cands) {
+      const cost = upgradeCost(c.kind, c.level);
+      if (cost && this.affordable(cost)) return c;
+    }
+    return null;
+  }
+
+  /** 합칠 수 있는 건물이 같은 종류·같은 단계로 10개 모였으면 (본진에 가장 가까운 것으로) */
+  private pickMerge(list: CareInfo[]): CareInfo | null {
+    const groups = new Map<string, CareInfo[]>();
+    for (const c of list) {
+      if (!canMerge(c.kind) || c.merged >= MERGE.maxTier) continue;
+      const k = `${c.kind}:${c.merged}`;
+      const g = groups.get(k) ?? [];
+      g.push(c);
+      groups.set(k, g);
+    }
+    const base = this.ctx.base();
+    for (const g of groups.values()) {
+      if (g.length < MERGE.count) continue;
+      return g.sort((a, c) => Math.hypot(a.x - base.x, a.y - base.y) - Math.hypot(c.x - base.x, c.y - base.y))[0];
+    }
+    return null;
+  }
+
+  /** 건물 옆까지 가기 (도착했으면 true) */
+  private walkTo(r: Runtime, c: CareInfo): boolean {
+    const reach = TILE_SIZE * (c.size / 2 + 1.1);
+    if (Math.hypot(c.x - r.x, c.y - r.y) > reach) {
+      r.goal = { x: c.x, y: c.y, near: reach - 10 };
+      return false;
+    }
+    r.goal = undefined;
+    return true;
+  }
+
+  private doRepair(b: Bot, r: Runtime, now: number, c: CareInfo, what: string, keepReserve: boolean) {
+    r.job = { kind: "fix", id: c.id };
+    const label = `${what}: ${c.name}`;
+    b.task = label;
+    b.say = label;
+    if (!this.walkTo(r, c)) return;
+    const stock = this.ctx.stock();
+    if (stock.wood < BOTS.repair.woodCost || (keepReserve && !this.affordable({ wood: BOTS.repair.woodCost }))) {
+      b.task = `${what} · 재료 기다리는 중`;
+      b.say = this.missingText([["wood", BOTS.repair.woodCost]]);
+      this.waitRes = "wood";
+      return;
+    }
+    if (now < r.actAt) return;
+    r.actAt = now + BOTS.attackMs;
+    if (this.ctx.repair(c.id, BOTS.repair.amount, BOTS.repair.woodCost)) b.act = (b.act + 1) % 256;
+  }
+
+  private doUpgrade(b: Bot, r: Runtime, now: number, c: CareInfo, prefix: string) {
+    r.job = { kind: "up", id: c.id };
+    const label = `${prefix}${botUpgradeLabel(c.kind, c.category, c.name)} 업그레이드 ${c.level}→${c.level + 1}`;
+    b.task = label;
+    b.say = label;
+    if (!this.walkTo(r, c)) return;
+    if (now < r.actAt) return;
+    r.actAt = now + BOTS.attackMs;
+    if (this.ctx.upgrade(c.id)) {
+      b.act = (b.act + 1) % 256;
+      r.job = undefined;
+    }
+  }
+
+  private doMerge(b: Bot, r: Runtime, now: number, c: CareInfo) {
+    r.job = { kind: "merge", id: c.id };
+    const label = `${c.name} 합치기 (${MERGE.count}개)`;
+    b.task = label;
+    b.say = label;
+    if (!this.walkTo(r, c)) return;
+    if (now < r.actAt) return;
+    r.actAt = now + BOTS.attackMs;
+    if (this.ctx.merge(c.id)) {
+      b.act = (b.act + 1) % 256;
+      r.job = undefined;
+    }
+  }
+
+  /** 3. 배치도 짓기 (할 게 있으면 true) */
+  private thinkBlueprint(b: Bot, r: Runtime, now: number): boolean {
+    const part = this.nextPart(now);
+    if (!part) return false;
+    r.job = undefined;
+    const cx = (part.tx + 0.5) * TILE_SIZE;
+    const cy = (part.ty + 0.5) * TILE_SIZE;
+    const def = BUILDINGS[part.kind];
+    const label = `건축 중 ${part.done}/${part.total}`;
+    const d = Math.hypot(cx - r.x, cy - r.y);
+    // 재료 확인 (모자라면 그 자리에서 기다림 + 말풍선)
+    const stock = this.ctx.stock();
+    const missing: Partial<Record<ResourceType, number>> = {};
+    for (const [res, n] of Object.entries(def.cost) as [ResourceType, number][]) if ((stock[res] ?? 0) < n) missing[res] = n - (stock[res] ?? 0);
+    const miss = Object.entries(missing) as [ResourceType, number][];
+    if (d > BOTS.buildReach - 8) {
+      r.goal = { x: cx, y: cy, near: BOTS.buildReach - 16 };
+      b.task = `${label} · ${def.name}${euro(def.name)} 가는 중`;
+      b.say = miss.length ? this.missingText(miss) : `${def.name} 지으러 (${part.done}/${part.total})`;
+      this.waitRes = miss.length ? miss[0][0] : "";
+      return true;
+    }
+    r.goal = undefined;
+    if (miss.length) {
+      b.task = `${label} · 재료 기다리는 중`;
+      b.say = this.missingText(miss);
+      this.waitRes = miss[0][0];
+      return true;
+    }
+    b.say = `${def.name} 짓는 중 (${part.done}/${part.total})`;
+    if (now < r.actAt) return true;
+    r.actAt = now + BOTS.attackMs;
+    const res = this.ctx.tryBuild(part.kind, part.tx, part.ty, { x: r.x, y: r.y });
+    if ("ok" in res) {
+      b.act = (b.act + 1) % 256;
+      b.task = `${label} · ${def.name} 지음`;
+      this.waitRes = "";
+      this.publishQueue();
+    } else if ("wait" in res) {
+      const m = Object.entries(res.wait) as [ResourceType, number][];
+      b.say = this.missingText(m);
+      this.waitRes = m[0]?.[0] ?? "";
+    } else {
+      // 자리가 막힘 → 건너뛰고 나중에 다시 (3번 막히면 이번 배치도에서는 빼기)
+      const key = `${part.job.u}:${part.index}`;
+      const n = (this.blockedCount.get(key) ?? 0) + 1;
+      this.blockedCount.set(key, n);
+      this.retryAt.set(key, now + BOTS.retryMs);
+      if (n >= 3) part.job.sk.push(part.index);
+      b.say = `${def.name} 자리가 막혀서 나중에 (${res.blocked})`;
+      this.publishQueue();
+    }
+    return true;
   }
 
   private missingText(miss: [ResourceType, number][]) {
@@ -809,7 +1048,8 @@ export class BotSystem {
       const r = this.rt.get(id);
       bots.push({ role: b.role as BotRole, x: Math.round(r?.x ?? b.x), y: Math.round(r?.y ?? b.y), hp: b.hp, dead: b.dead, respawnAt: b.dead && r ? Math.max(0, r.respawnAt - now) : 0, carry: r?.carry });
     });
-    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: this.ctx.state.bots.pref, nextU: this.nextU, bots };
+    const t = this.ctx.state.bots;
+    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: t.pref, nextU: this.nextU, bots, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve };
   }
 
   load(s: Partial<BotSave> | undefined) {
@@ -817,6 +1057,10 @@ export class BotSystem {
     this.list.clear();
     this.rt.clear();
     if (!s) return;
+    const t = this.ctx.state.bots;
+    t.unlocked = !!s.unlocked;
+    t.roles = typeof s.roles === "string" ? s.roles.split(",").filter(isBotRole).join(",") : "";
+    this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve });
     for (const j of s.queue ?? []) if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk: Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [] });
     this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));
     this.setPref(s.pref ?? "");

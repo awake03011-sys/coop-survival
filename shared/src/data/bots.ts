@@ -1,6 +1,7 @@
 /**
- * 29단계: 도우미 봇
- * - 봇 수 = 4 - (접속한 사람 수), 최소 0
+ * 29단계: 도우미 봇 (29-2단계: 환생 상점에서 사야 나오고, 판 후반에 도착)
+ * - 봇 수 = min(사람들이 산 봇 수의 합, 4 - 접속한 사람 수)
+ * - "환생 능력 끄고 시작" 방에는 봇이 없음
  * - 역할은 사람이 맡지 않은 역할부터: 건축봇(건축가 없으면) → 채집봇(채집가 없으면) → 호위봇(전사·사냥꾼 없으면)
  * - 생존·모험 모두. 난이도 계산 인원수에는 넣지 않음
  * 수치는 여기서 조정합니다.
@@ -79,7 +80,74 @@ export const BOTS = {
   engage: 260,
   /** 밤에는 본진 이 거리 안에서 지킴 (px) */
   defendRadius: 32 * 10,
+
+  // ── 29-2단계: 건축봇 판단 ──
+  /** 이 체력 비율 이하인 방어 건물은 긴급 수리 */
+  urgentBelow: 0.3,
+  /** 이 시간 안에 맞은 방어 건물도 "공격받는 중" (ms) */
+  urgentHitMs: 5000,
+  /** 생존 모드: 밤이 이만큼 남으면 방어 건물 수리·업그레이드 (ms) */
+  nightPrepMs: 60_000,
+  /** 밤 대비 수리는 이 체력 비율 아래면 */
+  prepBelow: 0.95,
+  /** 자원 보존 비율 기본값 (%) · 최대 (%) */
+  reserveDefault: 30,
+  reserveMax: 80,
+  /** 업그레이드·합치기·수리를 살피는 범위 (본진에서, px) */
+  careRange: 32 * 22,
 } as const;
+
+/**
+ * 29-2단계: 환생 상점 "도우미 봇" — n번째 봇 가격 (환생 포인트).
+ * 한 판 보상이 보통 40~50 포인트라서: 첫 봇 ≈ 환생 3~4번, 세 번째 봇 ≈ 환생 10번쯤 모아야 살 수 있음.
+ */
+export const BOT_SHOP_PRICES = [150, 280, 450] as const;
+export const BOT_SHOP_MAX = BOT_SHOP_PRICES.length;
+
+/** 이미 owned 개를 가졌을 때 다음 봇 가격 (다 샀으면 null) */
+export function nextBotPrice(owned: number): number | null {
+  return owned >= 0 && owned < BOT_SHOP_MAX ? BOT_SHOP_PRICES[owned] : null;
+}
+
+/** 29-2단계: 봇이 도착하는 때 */
+export const BOT_ARRIVAL = {
+  /** 생존: 이 날 아침부터 */
+  survivalDay: 6,
+  /** 모험: 이 단계 건물이 열리면 (화로 = 3단계) */
+  advTierKind: "furnace",
+  advTierName: "본진 3단계 (화로 완성)",
+  /** 또는 팀 최고 레벨이 이만큼 */
+  advLevel: 10,
+} as const;
+
+/** 잠겨 있을 때 보여 줄 조건 글 */
+export function botArrivalText(mode: string): string {
+  return mode === "adventure"
+    ? `${BOT_ARRIVAL.advTierName} 또는 팀 최고 레벨 ${BOT_ARRIVAL.advLevel}이 되면 도착해요`
+    : `${BOT_ARRIVAL.survivalDay}일차 아침에 도착해요`;
+}
+
+/** 건축봇이 업그레이드할 순서: 0 포탑·성벽 → 1 본진(단계 건물) → 2 생산 → 3 나머지 */
+export const BOT_TURRETS = ["arrow_turret", "cannon_turret", "flame_turret", "frost_turret", "magic_turret"];
+export const BOT_CORE = ["workbench", "furnace", "blacksmith"];
+export function botUpgradeRank(kind: string, category: string): number {
+  if (BOT_TURRETS.includes(kind) || category === "defense") return 0;
+  if (BOT_CORE.includes(kind)) return 1;
+  if (category === "production") return 2;
+  return 3;
+}
+
+/** 방어 건물 (긴급 수리·밤 대비 대상): 벽·문 + 함정·포탑 */
+export function isBotDefense(category: string): boolean {
+  return category === "defense" || category === "trap";
+}
+
+/** 업그레이드 이름 ("포탑" / "성벽" / 건물 이름) */
+export function botUpgradeLabel(kind: string, category: string, name: string): string {
+  if (BOT_TURRETS.includes(kind)) return "포탑";
+  if (category === "defense") return "성벽";
+  return name;
+}
 
 /** 봇 레벨 = 팀(사람) 평균 레벨 (반올림, 최소 1) */
 export function botLevel(humanLevels: number[]): number {
@@ -99,8 +167,8 @@ export function botDamage(lv: number, role: BotRole): number {
  * 봇 역할 목록: 사람 직업들을 보고, 사람이 맡지 않은 역할부터.
  * 봇이 셋보다 많지 않으므로, 모자라면 나머지 역할을 차례로 (사람이 맡은 역할도) 채움.
  */
-export function botRolesFor(humanClasses: string[]): BotRole[] {
-  const n = Math.max(0, BOTS.teamSize - humanClasses.length);
+export function botRolesFor(humanClasses: string[], cap: number = BOTS.teamSize): BotRole[] {
+  const n = Math.max(0, Math.min(cap, BOTS.teamSize - humanClasses.length));
   const has = (c: string[]) => humanClasses.some((h) => c.includes(h));
   const missing: BotRole[] = [];
   if (!has(["builder"])) missing.push("builder");
@@ -111,4 +179,20 @@ export function botRolesFor(humanClasses: string[]): BotRole[] {
   const out: BotRole[] = [];
   for (let i = 0; i < n; i++) out.push(order[i % order.length]);
   return out;
+}
+
+/** 29-2단계: 팀 봇 수 = min(산 봇 수의 합, 4 - 사람 수) */
+export function teamBotCount(ownedSum: number, humans: number): number {
+  return Math.max(0, Math.min(ownedSum, BOTS.teamSize - humans));
+}
+
+/** 고른 역할 (앞에서부터) + 모자라면 자동 역할로 채움 */
+export function pickBotRoles(chosen: BotRole[], auto: BotRole[], n: number): BotRole[] {
+  const out: BotRole[] = [];
+  for (let i = 0; i < n; i++) out.push(chosen[i] ?? auto[i] ?? BOT_ROLE_ORDER[i % BOT_ROLE_ORDER.length]);
+  return out;
+}
+
+export function isBotRole(v: unknown): v is BotRole {
+  return v === "builder" || v === "gatherer" || v === "guard";
 }

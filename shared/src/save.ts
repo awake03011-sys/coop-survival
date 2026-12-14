@@ -56,6 +56,8 @@ export interface SavedBuilding {
   /** 21단계: 화로 광석 · 합친 단계 */
   ore?: string;
   merged?: number;
+  /** 29-2단계: 봇이 건드리지 않기 */
+  botLock?: boolean;
 }
 
 export interface SavedPlayer {

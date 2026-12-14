@@ -1,5 +1,5 @@
 import { emptyLevels, maxLevelAt, STAR, StatLevels, STAT_IDS } from "../../../shared/src/rebirth";
-import { cosmeticCost, isNameColorId, isPetDecoId } from "../../../shared/src/constants";
+import { BOT_SHOP_MAX, cosmeticCost, isNameColorId, isPetDecoId } from "../../../shared/src/constants";
 
 /** 영구 성장 진행 상황 (저장되는 내용 전부) */
 export interface Progress {
@@ -16,6 +16,8 @@ export interface Progress {
   /** 21단계: 쓰고 있는 이름표 색 / 펫 장식 ("" = 없음) */
   nameColor: string;
   petDeco: string;
+  /** 29-2단계: 환생 상점에서 산 도우미 봇 수 (0~3, 영구) */
+  bots: number;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface ProgressStore {
 }
 
 export function emptyProgress(): Progress {
-  return { version: 1, points: 0, levels: emptyLevels(), totalEarned: 0, claimed: [], cosmetics: [], nameColor: "", petDeco: "" };
+  return { version: 1, points: 0, levels: emptyLevels(), totalEarned: 0, claimed: [], cosmetics: [], nameColor: "", petDeco: "", bots: 0 };
 }
 
 /** 저장된 값이 깨졌거나 예전 형식이어도 안전하게 읽기 */
@@ -44,6 +46,7 @@ export function sanitizeProgress(raw: unknown): Progress {
   if (Array.isArray(r.cosmetics)) p.cosmetics = [...new Set(r.cosmetics.filter((c: unknown): c is string => typeof c === "string" && cosmeticCost(c) !== null))];
   p.nameColor = isNameColorId(r.nameColor) && p.cosmetics.includes(r.nameColor) ? r.nameColor : "";
   p.petDeco = isPetDecoId(r.petDeco) && p.cosmetics.includes(r.petDeco) ? r.petDeco : "";
+  p.bots = Math.min(BOT_SHOP_MAX, num(r.bots));
   if (Array.isArray(r.claimed)) p.claimed = r.claimed.filter((c: unknown) => typeof c === "string").slice(-50);
   return p;
 }

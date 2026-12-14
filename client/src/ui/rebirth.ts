@@ -1,6 +1,6 @@
 import { getStateCallbacks, Room } from "colyseus.js";
 import { maxLevelAt, nextCost, RebirthReward, STAR, STAT_CATEGORIES, STAT_IDS, StatCategory, STATS, StatId, statsIn, starTier } from "../../../shared/src/rebirth";
-import { cosmeticItems, HATS, isHatId, type CosmeticItem } from "../../../shared/src/constants";
+import { BOT_SHOP_MAX, BOT_SHOP_PRICES, botArrivalText, cosmeticItems, HATS, isHatId, nextBotPrice, type CosmeticItem } from "../../../shared/src/constants";
 import { collection } from "../progress/collection";
 import { notifyHatChange } from "./collectionPanel";
 import { Progression } from "../progress/Progression";
@@ -103,7 +103,7 @@ export function setupRebirth(room: Room, progression: Progression) {
 
 class RebirthPanel {
   /** 지금 보고 있는 카테고리 탭 (21단계: "shop" = 꾸미기 상점) */
-  private category: StatCategory | "shop" = "combat";
+  private category: StatCategory | "shop" | "bots" = "combat";
 
   constructor(
     private el: HTMLElement,
@@ -176,7 +176,28 @@ class RebirthPanel {
       this.render();
     });
     tabs.append(shopTab);
+    // 29-2단계: 도우미 봇 탭
+    const botTab = document.createElement("button");
+    botTab.type = "button";
+    botTab.dataset.cat = "bots";
+    botTab.className = this.category === "bots" ? "on" : "";
+    const nextBot = nextBotPrice(this.progression.bots);
+    botTab.innerHTML = `🤖 도우미 봇<small>${this.progression.bots}/${BOT_SHOP_MAX}</small>${nextBot !== null && nextBot <= points ? "<i></i>" : ""}`;
+    botTab.addEventListener("click", () => {
+      this.category = "bots";
+      this.render();
+    });
+    tabs.append(botTab);
     this.el.append(tabs);
+
+    if (this.category === "bots") {
+      const tip = document.createElement("p");
+      tip.className = "rebirth-note";
+      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판 후반(${botArrivalText("survival")} · 모험은 ${botArrivalText("adventure").replace(/ 도착해요$/, "")})에 도착해서 함께 일해요. 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 새로 산 봇은 다음에 방에 들어갈 때부터 와요.`;
+      this.el.append(tip);
+      for (let i = 0; i < BOT_SHOP_MAX; i++) this.el.append(this.botRow(i, points));
+      return;
+    }
 
     if (this.category === "shop") {
       const tip = document.createElement("p");
@@ -187,6 +208,43 @@ class RebirthPanel {
       return;
     }
     for (const id of statsIn(this.category)) this.el.append(this.row(id, levels[id], points, tier));
+  }
+
+  /** 29-2단계: 도우미 봇 i+1 번째 */
+  private botRow(i: number, points: number) {
+    const owned = this.progression.bots > i;
+    const price = BOT_SHOP_PRICES[i];
+    const row = document.createElement("div");
+    row.className = "stat-row shop-row bot-row";
+    row.dataset.bot = String(i + 1);
+    const info = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "stat-name";
+    name.textContent = `🤖 도우미 봇 ${i + 1}호`;
+    const kind = document.createElement("div");
+    kind.className = "stat-effect";
+    kind.textContent = i === 0 ? "건축·채집·호위 중 역할을 골라 함께 일해요" : `봇이 ${i + 1}대가 돼요`;
+    info.append(name, kind);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "stat-buy";
+    if (owned) {
+      btn.textContent = "보유";
+      btn.disabled = true;
+      row.classList.add("owned");
+    } else if (this.progression.bots < i) {
+      btn.innerHTML = `🔒 ${butterflyHtml()}${price}`;
+      btn.disabled = true;
+      btn.title = "앞 번호 봇을 먼저 사세요";
+    } else {
+      btn.innerHTML = `${butterflyHtml()}${price}`;
+      btn.disabled = price > points;
+      btn.addEventListener("click", () => {
+        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 다음 판 후반에 도착해요`);
+      });
+    }
+    row.append(info, btn);
+    return row;
   }
 
   /** 21단계: 꾸미기 상점 한 줄 */
