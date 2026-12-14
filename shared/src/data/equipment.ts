@@ -70,7 +70,7 @@ export const GEAR_STAT_DEFS: Record<GearStat, GearStatDef> = {
   atk: { name: "공격력", icon: "⚔️", base: 5, pct: true, prefix: "용맹의" },
   aspd: { name: "공격 속도", icon: "⚡", base: 4, pct: true, prefix: "번개의", cap: 60 },
   hp: { name: "체력", icon: "❤️", base: 10, pct: false, prefix: "곰의" },
-  def: { name: "방어력", icon: "🛡️", base: 3, pct: true, minus: true, prefix: "거북의", cap: 50 },
+  def: { name: "방어력", icon: "🛡️", base: 3, pct: true, prefix: "거북의", cap: 50 },
   spd: { name: "이동 속도", icon: "👟", base: 3, pct: true, prefix: "바람의", cap: 40 },
   dash: { name: "대시 충전", icon: "💨", base: 6, pct: true, minus: true, prefix: "질주의", cap: 50 },
   cd: { name: "스킬 쿨타임", icon: "⏳", base: 5, pct: true, minus: true, prefix: "지혜의", cap: 50 },

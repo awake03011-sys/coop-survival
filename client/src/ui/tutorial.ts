@@ -68,8 +68,8 @@ export function setupTutorial(room: Room) {
       done: () => usedSkill,
     },
     {
-      pc: "📋 Tab 으로 큰 메뉴를 열어 보세요 (가방·요리·펫·도감·모자·지도)",
-      touch: "📋 ☰ 메뉴 버튼을 눌러 보세요 (가방·요리·펫·도감·모자·지도)",
+      pc: "📋 Tab 으로 큰 메뉴를 열어 보세요 (가방·장비·요리·펫·도감·모자·지도)",
+      touch: "📋 ☰ 메뉴 버튼을 눌러 보세요 (가방·장비·요리·펫·도감·모자·지도)",
       done: () => openedMenu,
     },
     {
