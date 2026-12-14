@@ -24,6 +24,11 @@ const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, adva
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
+/** 30단계: UI 크기 범위 (0 = 자동) */
+export const UI_SCALE_MIN = 0.5;
+export const UI_SCALE_MAX = 1.2;
+export const UI_SCALE_NARROW = 0.7;
+// (위 상수는 load() 보다 먼저 있어야 함 — 아니면 저장된 설정을 못 읽고 기본값으로 돌아감)
 let current: Settings = load();
 
 function load(): Settings {
@@ -42,10 +47,6 @@ function load(): Settings {
   }
 }
 
-/** 30단계: UI 크기 범위 (0 = 자동) */
-export const UI_SCALE_MIN = 0.5;
-export const UI_SCALE_MAX = 1.2;
-export const UI_SCALE_NARROW = 0.7;
 export function clampScale(v: unknown): number {
   if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
   return Math.round(Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, v)) * 100) / 100;
