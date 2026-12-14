@@ -11,6 +11,7 @@ import {
   MERGE,
   Stock,
   TILE_SIZE,
+  TURRET_VS_BIG,
 } from "../../../shared/src/constants";
 import { distanceToTile } from "../../../shared/src/movement";
 import type { BlastEvent, FlameEvent, RepairBeamEvent, ShotEvent } from "../../../shared/src/messages";
@@ -78,6 +79,14 @@ export class Structures {
   constructor(private ctx: StructureContext) {}
 
   /** 새로 지은 건물 등록. buildSpeedMul: 짓는 사람 직업의 건설 속도 */
+  /** 28단계: 건물을 옮김 → 가운데 자리 다시 (포탑 사거리·회복 범위 등) */
+  moved(id: string, tx: number, ty: number) {
+    const s = this.list.get(id);
+    if (!s) return;
+    s.cx = (tx + 0.5) * TILE_SIZE;
+    s.cy = (ty + 0.5) * TILE_SIZE;
+  }
+
   add(id: string, schema: Building, buildSpeedMul: number, instant = false) {
     const def = BUILDINGS[schema.kind as BuildingKind];
     const s: Structure = {
@@ -459,13 +468,13 @@ export class Structures {
         const d = Math.hypot(m.x - t.x, m.y - t.y);
         if (d <= r + m.radius) hits.push({ id, dx: (m.x - s.cx) / (t.dist || 1), dy: (m.y - s.cy) / (t.dist || 1) });
       });
-      for (const h of hits) this.ctx.monsters.damage(h.id, damage, s.id, h.dx, h.dy);
+      for (const h of hits) this.ctx.monsters.damage(h.id, this.bigDamage(h.id, damage), s.id, h.dx, h.dy);
       const e: BlastEvent = { x: Math.round(t.x), y: Math.round(t.y), radius: r, kind: "cannon" };
       this.ctx.broadcast("blast", e);
       return;
     }
 
-    this.ctx.monsters.damage(t.id, damage, s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
+    this.ctx.monsters.damage(t.id, this.bigDamage(t.id, damage), s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
     // 얼음 포탑: 감속
     if (turret.slow) this.ctx.monsters.slow(t.id, turret.slow.mul, turret.slow.ms, now);
     if (turret.chain) {
@@ -488,16 +497,24 @@ export class Structures {
         hit.add(n.id);
         const seg: ShotEvent = { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(n.x), y2: Math.round(n.y), by: s.id, kind: "magic" };
         this.ctx.broadcast("shot", seg);
-        this.ctx.monsters.damage(n.id, damage, s.id, 0, 0);
+        this.ctx.monsters.damage(n.id, this.bigDamage(n.id, damage), s.id, 0, 0);
         from = n;
       }
     }
   }
 
+  /** 28단계: 보스·수호자·AI 플레이어에게는 더 세게 (TURRET_VS_BIG) */
+  private bigDamage(id: string, damage: number): number {
+    const i = this.ctx.monsters.info(id);
+    if (!i || (!i.boss && !i.ai)) return damage;
+    return Math.max(damage * TURRET_VS_BIG.damageMul, i.maxHp * TURRET_VS_BIG.maxHpFrac);
+  }
+
   private nearestMonster(x: number, y: number, range: number) {
     let target: { id: string; x: number; y: number; dist: number } | null = null;
-    this.ctx.monsters.forEachNear(x, y, range, (id, m) => {
-      const d = Math.hypot(m.x - x, m.y - y);
+    // 28단계: 몸 가장자리까지 거리 (큰 보스·수호자는 몸이 사거리에 닿으면 쏨)
+    this.ctx.monsters.forEachNear(x, y, range + 40, (id, m) => {
+      const d = Math.max(0, Math.hypot(m.x - x, m.y - y) - m.radius);
       if (d <= range && (!target || d < target.dist)) target = { id, x: m.x, y: m.y, dist: d };
     });
     return target as { id: string; x: number; y: number; dist: number } | null;

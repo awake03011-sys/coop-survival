@@ -166,6 +166,9 @@ export const DIFFICULTY = {
   maxSpawnIntervalMs: 1500,
   /** 플레이어로부터 이 거리(px) 사이의 화면 밖에서 나타남 */
   spawnDistance: { min: 720, max: 980 },
+  /** 28단계: 밤 웨이브는 이만큼씩 한 방향에서 무리로 (무리 안 퍼짐 px) */
+  groupSize: 4,
+  groupSpread: 70,
 } as const;
 
 /** 인원수 보정 표에서 n명 값 (표보다 많으면 마지막 값) */

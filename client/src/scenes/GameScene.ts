@@ -1,3 +1,4 @@
+import { extrudedTileset, EXTRUDE_MARGIN, EXTRUDE_SPACING } from "../assets/extrude";
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import {
@@ -83,6 +84,8 @@ import {
   FORT_TIER_NAMES,
   FORT_WARN,
   type RivalKey,
+  SPAWN_SAFE,
+  DARKNESS,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -392,7 +395,17 @@ export class GameScene extends Phaser.Scene {
     this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
     const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
-    this.monsters.forEach((m) => m.update(now, darkness));
+    // 28단계: 화면 안 몬스터가 많으면(몰이·밤 웨이브) 그림자를 빼서 가볍게 (CROWD.liteOn ↑ 켜짐, liteOff ↓ 꺼짐)
+    let onScreen = 0;
+    this.monsters.forEach((m) => {
+      m.update(now, darkness);
+      if (m.onScreen) onScreen++;
+    });
+    const lite = this.crowdLite ? onScreen > CROWD.liteOff : onScreen > CROWD.liteOn;
+    if (lite !== this.crowdLite) {
+      this.crowdLite = lite;
+      this.monsters.forEach((m) => m.setLite(lite));
+    }
     this.pets.forEach((p) => p.update());
     this.updateBatArrow();
     this.updateFortWarn(time);
@@ -639,6 +652,8 @@ export class GameScene extends Phaser.Scene {
     this.setBuildMode(true);
     this.mouseActive = false;
     this.touchTarget = { tx, ty };
+    // 28단계: 창을 연 건물에 고정 — 버튼을 누르려고 마우스를 옮겨도 창이 다른 건물로 바뀌거나 닫히지 않게
+    this.pinnedTile = { tx, ty };
   }
 
   /** 18단계: 상점 창 (상점 근처에서 V / 🏪) */
@@ -1054,6 +1069,8 @@ export class GameScene extends Phaser.Scene {
       if (!p.leftButtonDown()) return;
       if (this.buildMode) {
         this.mouseTile = this.worldToTile(p.worldX, p.worldY);
+        // 28단계: 건물을 누르면 그 건물 창에 고정 · 빈칸을 누르면 고정 풀기
+        this.pinnedTile = !this.moving && this.tileBuildings.has(`${this.mouseTile.tx},${this.mouseTile.ty}`) ? this.mouseTile : undefined;
         this.tryPlace();
       } else if (this.myPetAt(p.worldX, p.worldY)) {
         // 19단계: 내 펫을 누르면 펫 창 (이름 짓기 · 쓰다듬기)
@@ -1183,7 +1200,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -1226,6 +1243,11 @@ export class GameScene extends Phaser.Scene {
       if (isLocal) $(player).listen("lv", (lv: number) => collection.max("bestLevel", lv));
       $(player).listen("shield", (shield: number) => view.setShield(shield));
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
+      // 28단계: 새로 들어옴·부활 무적
+      $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
+        view.setSafe(safe);
+        if (isLocal && safe && !prev) showToast(`✨ ${Math.round(SPAWN_SAFE.ms / 1000)}초 동안 무적이에요`);
+      });
       $(player).listen("poisoned", (poisoned: boolean, prev: boolean | undefined) => {
         view.setPoisoned(poisoned);
         if (isLocal && poisoned && !prev) showToast("☠️ 독 장판! 빨리 벗어나세요 (회복 토템 근처는 독 면역)");
@@ -1242,6 +1264,13 @@ export class GameScene extends Phaser.Scene {
         };
         $(player).listen("speedSec", potions);
         $(player).listen("powerSec", potions);
+        // 28단계: 생존 밤 — 빛 밖이면 화면에 표시
+        $(player).listen("dark", (dark: boolean, prev: boolean | undefined) => {
+          const row = document.getElementById("dark-row")!;
+          row.hidden = !dark;
+          row.textContent = `🌑 어둠 속: 능력치 -${Math.round((1 - DARKNESS.attackMul) * 100)}%`;
+          if (dark && !prev) showToast("🌑 어둠 속이에요! 모닥불·조명탑 빛 안으로 들어가면 원래대로");
+        });
         listenBag(this.room);
       }
       $(player).listen("chilled", (chilled: boolean, prev: boolean | undefined) => {
@@ -1365,6 +1394,7 @@ export class GameScene extends Phaser.Scene {
       const mdef = MONSTERS[m.kind as MonsterKind];
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1, color: this.rivalTeamColor(m.team ?? 0) } : undefined);
       this.monsters.set(id, view);
+      if (this.crowdLite) view.setLite(true);
       if (m.kind === "rv_ai") $(m).listen("lv", (lv: number) => view.setAiLevel(lv));
       if (mdef?.rival && mdef.structure) {
         this.addRivalTiles(id, m.kind, m.x, m.y);
@@ -2151,15 +2181,25 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────────────────── 밤 ─────────────────────────
 
+  private safeLightGfx?: Phaser.GameObjects.Graphics;
   private updateNight(time: number, darkness: number) {
     if (darkness <= 0.01) {
+      this.safeLightGfx?.clear();
       this.night.update(0, [], time);
       return;
     }
     const lights: Light[] = [];
+    // 28단계: 생존 밤 — 능력치가 그대로인 빛(모닥불·조명탑) 범위를 은은한 원으로
+    const rings = !this.adv && this.room.state.phase === "night";
+    const g = (this.safeLightGfx ??= this.add.graphics().setDepth(3));
+    g.clear();
     this.buildings.forEach((b) => {
       const light = BUILDINGS[b.kind]?.light;
       if (light && b.complete) lights.push({ x: b.cx, y: b.cy, radius: light, flicker: true, solid: true });
+      if (rings && light && b.complete && DARKNESS.sources.includes(b.kind)) {
+        g.lineStyle(2, 0xffd070, 0.35 * Math.min(1, darkness * 1.5));
+        g.strokeCircle(b.cx, b.cy, light * DARKNESS.lightMul);
+      }
     });
     this.players.forEach((p) => {
       const c = p.container;
@@ -2240,10 +2280,12 @@ export class GameScene extends Phaser.Scene {
     const key = `${tile.tx},${tile.ty}`;
     if (!this.tileBuildings.has(key)) {
       this.touchTarget = tile;
+      this.pinnedTile = undefined;
       this.pendingDemolish = undefined;
       return;
     }
     this.touchTarget = tile; // 업그레이드 창이 이 건물을 가리키게
+    this.pinnedTile = tile;
     const p = this.pendingDemolish;
     if (p && p.tile.tx === tile.tx && p.tile.ty === tile.ty && performance.now() < p.until) {
       this.tryDemolish(tile);
@@ -2263,6 +2305,7 @@ export class GameScene extends Phaser.Scene {
     this.buildMode = on;
     this.joystick?.setBuildMode(on);
     this.touchTarget = undefined;
+    this.pinnedTile = undefined;
     if (!on) this.moving = undefined;
     this.pendingDemolish = undefined;
     this.controls.setBuildMode(on, this.selectedKind);
@@ -2317,7 +2360,7 @@ export class GameScene extends Phaser.Scene {
   private startMove() {
     const t = this.upgradeTile;
     const target = this.upgradeTarget(t);
-    if (!t || !target || BUILDINGS[target.kind].category !== "decor") return;
+    if (!t || !target) return;
     if (target.b.progress < 100) return showToast("다 지은 뒤에 옮길 수 있어요");
     this.moving = { fromX: target.b.tx, fromY: target.b.ty, kind: target.kind };
     showToast(`✥ ${BUILDINGS[target.kind].name}: 옮길 자리를 누르세요 (Esc 취소)`);
@@ -2450,6 +2493,23 @@ export class GameScene extends Phaser.Scene {
   private altarGlow?: Phaser.GameObjects.Arc;
   /** 업그레이드 창이 가리키는 칸 */
   private upgradeTile?: Tile;
+  /** 28단계: E·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
+  private pinnedTile?: Tile;
+  /** 28단계: 몬스터가 몰려 그림자를 뺀 상태 */
+  private crowdLite = false;
+
+  /** 건물 창이 보여 줄 칸: 고정된 건물(있고 가까우면) → 가리킨 칸 */
+  private panelTile(): Tile | undefined {
+    const pin = this.pinnedTile;
+    if (pin) {
+      const t = this.tileBuildings.get(`${pin.tx},${pin.ty}`);
+      const v = t ? this.buildings.get(t.id) : undefined;
+      const me = this.prediction?.position;
+      if (v && me && Math.hypot(v.cx - me.x, v.cy - me.y) <= PIN_KEEP_DIST) return pin;
+      this.pinnedTile = undefined;
+    }
+    return this.getTargetTile();
+  }
   private upgradeKey = "";
   private nestWarnKey = "";
 
@@ -2594,7 +2654,7 @@ export class GameScene extends Phaser.Scene {
   /** 건설 모드에서 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
   private updateUpgradePanel() {
     const panel = document.getElementById("upgrade-panel")!;
-    const tile = this.buildMode && this.canAct && !this.moving ? this.getTargetTile() : undefined;
+    const tile = this.buildMode && this.canAct && !this.moving ? this.panelTile() : undefined;
     const target = this.upgradeTarget(tile);
     this.upgradeTile = target ? tile : undefined;
     if (!target) {
@@ -2639,9 +2699,12 @@ export class GameScene extends Phaser.Scene {
     }
     // 19단계: 꾸미기는 돌리기 · 옮기기
     const decor = def.category === "decor";
+    // 28단계: 다 지은 건물은 모두 옮기기 (재료 없이, 체력·레벨 그대로)
+    const movable = b.progress >= 100;
     if (decor) lines.push(`<small>↻ 돌리기 · ✥ 옮기기 (다시 짓지 않아요)</small>`);
+    else if (movable) lines.push(`<small>✥ 옮기기 (재료 없이, 체력·레벨 그대로)</small>`);
     (document.getElementById("btn-rotate") as HTMLButtonElement).hidden = !decor;
-    (document.getElementById("btn-move") as HTMLButtonElement).hidden = !decor;
+    (document.getElementById("btn-move") as HTMLButtonElement).hidden = !movable;
     const mergeBtn = document.getElementById("btn-merge") as HTMLButtonElement;
     const tier = b.merged || 0;
     if (mergeable) {
@@ -3060,12 +3123,21 @@ export class GameScene extends Phaser.Scene {
     }
 
     const map = this.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-    const tileset = map.addTilesetImage("grass", "grass", TILE_SIZE, TILE_SIZE, 0, 0)!;
+    const tileset = map.addTilesetImage("grass", extrudedTileset(this, "grass", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
     map.createLayer(0, tileset, 0, 0)!.setDepth(0);
+    // 28단계: 확대·축소나 카메라 소수점 위치에서 타일 사이가 벌어져도 어두운 배경(검은 선) 대신 풀색이 보이게
+    // (맵 크기 사각형 밑판은 그리기가 무거워서, 카메라 바탕색으로 — 거의 공짜)
+    this.cameras.main.setBackgroundColor(0xacba39);
 
     this.add.rectangle(0, 0, mapWidth, mapHeight).setOrigin(0).setStrokeStyle(4, 0x2d5a27).setDepth(1);
   }
 }
+
+/** 28단계: 화면 안 몬스터가 이만큼 넘으면 몬스터 그림자를 뺌 (이만큼 아래로 내려오면 다시) */
+const CROWD = { liteOn: 60, liteOff: 45 };
+
+/** 28단계: 고정한 건물 창은 이만큼 멀어지면 풀림 (px) */
+const PIN_KEEP_DIST = TILE_SIZE * 6;
 
 function round2(v: number) {
   return Math.round(v * 100) / 100;

@@ -55,6 +55,17 @@ export function layout() {
     if (shown(hp) && overlaps(hp.getBoundingClientRect(), hudR)) setPx(hp, "top", hudR.bottom + 6);
   }
 
+  // 28단계: 물약 줄 · 어둠 표시는 체력 줄 바로 아래에 차례로 (겹치지 않게)
+  {
+    let top = shown(hp) ? hp.getBoundingClientRect().bottom + 6 : hudR.bottom + 6;
+    for (const id of ["potion-row", "dark-row"]) {
+      const el = document.getElementById(id);
+      if (!el || !shown(el)) continue;
+      setPx(el, "top", top);
+      top = el.getBoundingClientRect().bottom + 4;
+    }
+  }
+
   // 미니맵: 오른쪽 위 → 겹치면 HUD·체력 줄 아래
   if (shown(mm) && !mm.classList.contains("big")) {
     // 오른쪽 위 맨 위에 먼저 두어 보고, HUD·체력 줄과 겹치면 그 아래로 (폰 세로는 대개 아래로, 가로는 맨 위)
