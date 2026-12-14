@@ -1,0 +1,36 @@
+{
+ "boss": {
+  "moon_p1": {
+   "name": "1페이즈 쿨쿨 (잠든 채 탄막)",
+   "frame": 224,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "moon_p2": {
+   "name": "2페이즈 뒤척뒤척 (반쯤 깸)",
+   "frame": 224,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  },
+  "moon_p3": {
+   "name": "3페이즈 버럭 (완전히 깸)",
+   "frame": 224,
+   "walk": 4,
+   "attack": 3,
+   "hit": 2,
+   "facing": "left"
+  }
+ },
+ "proj": {
+  "proj_star": "별 탄막",
+  "proj_zzz": "졸음 방울 (맞으면 잠깐 느려짐)",
+  "proj_crescent": "초승달 칼날 (부메랑)",
+  "proj_pillow": "베개 폭탄 (터지면 넉백)",
+  "proj_meteor": "별똥별 (떨어지는 곳 예고)",
+  "proj_moonbeam": "달빛 광선 (가로로 이어 붙이는 32x16 조각)"
+ }
+}
