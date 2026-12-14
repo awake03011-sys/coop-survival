@@ -311,8 +311,11 @@ export const SURVIVAL_RIVAL = {
   rampDays: 7,
   /** 생존 맵은 하루가 짧아서 더 빨리 자람 (1분 포인트 배율) */
   incomeMul: 3,
-  /** 밤이 시작되고 이만큼 뒤 AI 팀 4명이 우리 마을로 출발 */
-  raid: { delayMs: 20_000 },
+  /**
+   * 26단계: AI 팀은 밤에 공격하지 않음 (밤은 몬스터만).
+   * 낮의 warnFrac 지점에 경고 → delayMs 뒤 AI 팀 4명이 우리 마을로 출발, 밤이 되면 걸어서 돌아감
+   */
+  raid: { delayMs: 20_000, warnFrac: 0.3 },
   /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 (무한 부활) */
   respawnMs: 15_000,
   /** 24단계: 생존 악몽 AI 팀 색 (빨강) */
@@ -374,6 +377,8 @@ export const RIVAL_RAID = {
   monsters: { base: 2, perMult: 0.5, minBuilt: 12 },
   /** 적: 경고 뒤 AI 팀 (살아 있는 4명)이 우리 마을 건물을 공격하러 옴 */
   squad: { minBuilt: 30, warnMs: 20_000 },
+  /** 26단계: 습격은 낮에만 — 낮이 이만큼 이상 남았을 때만 경고 (밤 직전에 오지 않게) */
+  minDayLeftMs: 50_000,
 };
 
 /** 끝판왕 경쟁: 우리 마을 진행도 (가 본 지역 · 정복한 진지 · 끝판왕) 0~100 */

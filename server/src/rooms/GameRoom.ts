@@ -744,7 +744,8 @@ export class GameRoom extends Room<GameState> {
     this.state.phaseDuration = config.nightMs;
     this.state.phaseLeft = config.nightMs;
     this.resetNightReady();
-    this.survivalRivalNight();
+    // 26단계: AI 팀은 밤에 공격하지 않음 — 밤이 되면 습격 부대는 걸어서 집으로 (밤은 몬스터만)
+    this.rivalsNightfall();
     // 환생 "밤의 보호막"
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
@@ -779,8 +780,8 @@ export class GameRoom extends Room<GameState> {
     // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
     this.state.dawnVote = false;
     if (!this.adv) this.monsters.clearAll(true);
-    // 22단계: 밤에 쳐들어온 AI 팀은 아침에 걸어서 돌아감
-    if (!this.adv && this.rivals) for (const v of this.rivals.villages) this.rivals.recallRaid(v);
+    // 26단계: 생존 악몽 — 낮에 경고 뒤 AI 팀 습격
+    this.survivalRivalDay();
     this.state.players.forEach((p, id) => {
       p.shield = 0; // 밤의 보호막은 그 밤만
       if (!p.dead || this.adv) return; // 모험 모드: 부활은 따로 (몇 초 뒤 마을에서)
@@ -2291,7 +2292,11 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "rivalRaid") {
       // { action: "rivalRaid", key } — 그 마을 습격/몬스터 보내기 바로 (테스트)
       const v = this.rivals?.villages.find((q) => q.key === (msg as { key?: unknown }).key);
-      if (v) v.raidAt = 0;
+      if (v) {
+        v.raidAt = 0;
+        // 생존: 낮이면 바로 경고 (경고 뒤 delayMs 를 0 으로 당김)
+        if (!this.adv && this.state.phase === "day" && !this.survRaidOn) { this.survivalRivalWarn(); v.raidAt = 0; }
+      }
     } else if (action === "advInfo") {
       // { action: "advInfo" } — 16단계 모험 모드 상태 (측정·테스트)
       const t = this.tickTimes;
@@ -3444,6 +3449,8 @@ export class GameRoom extends Room<GameState> {
   /** 밤 습격 부대: 다음 하나 다시 나오는 시각 */
   private survRaidRefillAt = 0;
   private survRaidOn = false;
+  /** 26단계: 오늘 낮 경고를 한 날 */
+  private survRaidWarnDay = 0;
   private survMultDay = 0;
 
   /** 새 판 · 이어하기: 악몽이면 꼬마용 마을 (아니면 없음) */
@@ -3491,9 +3498,16 @@ export class GameRoom extends Room<GameState> {
       }
       return;
     }
-    // 밤: AI 팀 4명이 습격 (쓰러지면 본부에서 부활해 또 옴)
-    if (this.state.phase !== "night" || !this.survRaidOn) return;
+    // 26단계: 낮에만 AI 팀 4명이 습격 (경고 → delayMs 뒤 출발, 쓰러지면 본부에서 부활해 또 옴)
+    if (this.state.phase !== "day") return;
     const now = this.gameTime;
+    const sr = SURVIVAL_RIVAL.raid;
+    if (!this.survRaidOn) {
+      // 낮의 warnFrac 지점에 경고
+      const elapsed = this.state.phaseDuration - this.state.phaseLeft;
+      if (this.survRaidWarnDay !== day && elapsed >= this.state.phaseDuration * sr.warnFrac && this.state.phaseLeft > sr.delayMs + 10_000) this.survivalRivalWarn();
+      return;
+    }
     if (now < v.raidAt || now < this.survRaidRefillAt) return;
     this.survRaidRefillAt = now + 1000;
     // 남쪽 문 바로 밖에서 출발 (문 두 칸에 한꺼번에 몰려 막히지 않게)
@@ -3507,10 +3521,29 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
-  /** 밤이 시작됨: 경고 → delayMs 뒤 부대 출발 */
-  private survivalRivalNight() {
+  /** 새 낮: 오늘 경고는 아직 (낮의 warnFrac 지점에 경고) */
+  private survivalRivalDay() {
+    this.survRaidOn = false;
+  }
+
+  /** 밤이 시작됨: AI 습격 부대는 집으로 (생존·모험 모두), 경고만 하고 아직 안 온 습격은 취소 */
+  private rivalsNightfall() {
+    if (!this.rivals) return;
+    this.survRaidOn = false;
+    for (const v of this.rivals.villages) {
+      this.rivals.recallRaid(v);
+      if (v.raidWarned) {
+        v.raidWarned = false;
+        if (this.adv) v.raidAt = this.gameTime + RIVAL_RAID.retryMs;
+      }
+    }
+  }
+
+  /** 낮 경고 → delayMs 뒤 부대 출발 */
+  private survivalRivalWarn() {
     const v = this.rivals?.villages[0];
     if (this.adv || !v || v.surrendered) return;
+    this.survRaidWarnDay = this.state.day;
     v.raidAt = this.gameTime + SURVIVAL_RIVAL.raid.delayMs;
     v.raidWarned = false;
     this.survRaidOn = true;
@@ -3580,8 +3613,14 @@ export class GameRoom extends Room<GameState> {
     const now = this.gameTime;
     const enemy = this.state.difficulty === "hard" || this.state.difficulty === "nightmare";
     const home = { x: adv.geo.villageX, y: adv.geo.villageY };
+    // 26단계: AI 는 밤에 공격하지 않음 (밤은 몬스터만) — 낮이 넉넉히 남았을 때만 경고·습격
+    const dayOk = this.state.phase === "day" && this.state.phaseLeft > RIVAL_RAID.minDayLeftMs;
     for (const v of rivals.villages) {
       if (v.surrendered || now < v.raidAt) continue;
+      if (!dayOk && !(v.raidWarned && this.state.phase === "day")) {
+        if (!v.raidWarned) v.raidAt = now + RIVAL_RAID.retryMs / 4;
+        continue;
+      }
       const need = enemy ? RIVAL_RAID.squad.minBuilt : RIVAL_RAID.monsters.minBuilt;
       let near = false;
       this.state.players.forEach((p) => {

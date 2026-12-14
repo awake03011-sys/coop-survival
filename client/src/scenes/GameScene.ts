@@ -1758,7 +1758,7 @@ export class GameScene extends Phaser.Scene {
         sfx.warning();
         this.time.delayedCall(450, () => sfx.warning(0.8));
         this.shake(500, 0.006);
-        showAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 레벨 1부터 다시 자라고, 오늘 밤부터 또 쳐들어와요!`);
+        showAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 레벨 1부터 다시 자라고, 낮마다 경고 뒤 또 쳐들어와요!`);
         showToast(`⚠️ 🤖 ${def.name} AI 팀이 다시 시작했어요!`, 5000);
       });
     });
