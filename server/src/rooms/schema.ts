@@ -65,6 +65,8 @@ export class Player extends Schema {
   @type("uint8") dashFill = 100;
   /** 28단계: 새로 들어옴·부활 직후 무적 (몸이 반짝임) */
   @type("boolean") safe = false;
+  /** 28단계: 생존 밤에 빛(모닥불·조명탑) 밖 → 능력치 하락 */
+  @type("boolean") dark = false;
 }
 
 export class ResourceNode extends Schema {

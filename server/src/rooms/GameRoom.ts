@@ -197,7 +197,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { SPAWN_SAFE } from "../../../shared/src/constants";
+import { DARKNESS, SPAWN_SAFE } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -668,6 +668,7 @@ export class GameRoom extends Room<GameState> {
     this.gameTime += TICK_MS;
     const now = this.gameTime;
     this.updateSafe();
+    this.updateDark(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     this.state.players.forEach((player, sessionId) => {
@@ -676,7 +677,7 @@ export class GameRoom extends Room<GameState> {
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
         const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
-        const haste = player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1;
+        const haste = (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1);
         // 21단계: 대시 (입력에 실려 와서 클라이언트 예측과 같은 틱에 같은 만큼 움직임)
         if (input.d) this.startDash(sessionId, player, rt, input.d);
         let boost: { x: number; y: number } | undefined;
@@ -1243,6 +1244,28 @@ export class GameRoom extends Room<GameState> {
     });
   }
 
+  /** 28단계: 생존 밤 — 모닥불·조명탑 빛 밖이면 dark (공격력·이동 속도 하락, 수치는 data/night.ts) */
+  private nextDarkCheck = 0;
+  private updateDark(now: number) {
+    if (now < this.nextDarkCheck) return;
+    this.nextDarkCheck = now + DARKNESS.checkMs;
+    const active = (!DARKNESS.survivalOnly || !this.adv) && this.state.phase === "night" && !this.state.gameOver;
+    const lights: { x: number; y: number; r: number }[] = [];
+    if (active) {
+      this.state.buildings.forEach((b) => {
+        if (b.progress < 100 || !DARKNESS.sources.includes(b.kind)) return;
+        const r = (BUILDINGS[b.kind as BuildingKind]?.light ?? 0) * DARKNESS.lightMul;
+        if (r <= 0) return;
+        const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+        lights.push({ x: c.x, y: c.y, r });
+      });
+    }
+    this.state.players.forEach((p) => {
+      const dark = active && !p.dead && !lights.some((l) => Math.hypot(p.x - l.x, p.y - l.y) <= l.r);
+      if (p.dark !== dark) p.dark = dark;
+    });
+  }
+
   private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
     const dbgKill = !!opts.debug;
     // 21단계: 대시 직후 아주 짧은 무적
@@ -1661,6 +1684,8 @@ export class GameRoom extends Room<GameState> {
     if (info && info.hpFrac <= SPECIAL.execute.threshold) mul *= 1 + rt.levels.execute * SPECIAL.execute.perLv;
     // 27단계: 장비 공격력
     mul *= 1 + rt.gear.atk / 100;
+    // 28단계: 생존 밤 빛 밖
+    if (this.state.players.get(sessionId)?.dark) mul *= DARKNESS.attackMul;
     base *= mul;
     const { dealt } = this.monsters.damage(id, crit ? base * 2 : base, sessionId, kx, ky, crit);
     // 27단계 전설 "천둥": 가끔 가까운 적에게 번개

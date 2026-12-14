@@ -85,6 +85,7 @@ import {
   FORT_WARN,
   type RivalKey,
   SPAWN_SAFE,
+  DARKNESS,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -1199,7 +1200,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -1263,6 +1264,13 @@ export class GameScene extends Phaser.Scene {
         };
         $(player).listen("speedSec", potions);
         $(player).listen("powerSec", potions);
+        // 28단계: 생존 밤 — 빛 밖이면 화면에 표시
+        $(player).listen("dark", (dark: boolean, prev: boolean | undefined) => {
+          const row = document.getElementById("dark-row")!;
+          row.hidden = !dark;
+          row.textContent = `🌑 어둠 속: 능력치 -${Math.round((1 - DARKNESS.attackMul) * 100)}%`;
+          if (dark && !prev) showToast("🌑 어둠 속이에요! 모닥불·조명탑 빛 안으로 들어가면 원래대로");
+        });
         listenBag(this.room);
       }
       $(player).listen("chilled", (chilled: boolean, prev: boolean | undefined) => {
@@ -2173,15 +2181,25 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────────────────── 밤 ─────────────────────────
 
+  private safeLightGfx?: Phaser.GameObjects.Graphics;
   private updateNight(time: number, darkness: number) {
     if (darkness <= 0.01) {
+      this.safeLightGfx?.clear();
       this.night.update(0, [], time);
       return;
     }
     const lights: Light[] = [];
+    // 28단계: 생존 밤 — 능력치가 그대로인 빛(모닥불·조명탑) 범위를 은은한 원으로
+    const rings = !this.adv && this.room.state.phase === "night";
+    const g = (this.safeLightGfx ??= this.add.graphics().setDepth(3));
+    g.clear();
     this.buildings.forEach((b) => {
       const light = BUILDINGS[b.kind]?.light;
       if (light && b.complete) lights.push({ x: b.cx, y: b.cy, radius: light, flicker: true, solid: true });
+      if (rings && light && b.complete && DARKNESS.sources.includes(b.kind)) {
+        g.lineStyle(2, 0xffd070, 0.35 * Math.min(1, darkness * 1.5));
+        g.strokeCircle(b.cx, b.cy, light * DARKNESS.lightMul);
+      }
     });
     this.players.forEach((p) => {
       const c = p.container;
