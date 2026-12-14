@@ -77,6 +77,8 @@ import {
   mergeMul,
   canMerge,
   RIVALS,
+  RIVAL_KEYS,
+  SURVIVAL_RIVAL,
   RIVAL,
 } from "../../../shared/src/constants";
 import type {
@@ -1330,8 +1332,9 @@ export class GameScene extends Phaser.Scene {
 
     $(state).monsters.onAdd((m: any, id: string) => {
       const mdef = MONSTERS[m.kind as MonsterKind];
-      const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1 } : undefined);
+      const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1, color: this.rivalTeamColor(m.team ?? 0) } : undefined);
       this.monsters.set(id, view);
+      if (m.kind === "rv_ai") $(m).listen("lv", (lv: number) => view.setAiLevel(lv));
       if (mdef?.rival && mdef.structure) {
         this.addRivalTiles(id, m.kind, m.x, m.y);
         $(m).listen("look", (look: string) => view.setRivalLook(look, m.lv ?? 1));
@@ -1545,6 +1548,8 @@ export class GameScene extends Phaser.Scene {
         angle: [200, 340],
       });
       if (mine && e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
+      // 24단계: AI 채집가가 캔 것 (우리 창고에 안 들어옴) → 숫자 없이 조각만
+      if (e.amount <= 0 && !e.full && !mine) return;
       const text = e.full ? `창고 가득! (${label})` : `${e.cleared ? "⛏️ " : ""}+${e.amount} ${label}`;
       this.floatText(view.x, view.y - 30, text, mine, e.full ? "#ffb347" : undefined);
     });
@@ -1639,7 +1644,8 @@ export class GameScene extends Phaser.Scene {
         this.skillReadyAt = performance.now() + e.cooldownMs;
         this.skillTotalMs = e.cooldownMs;
       }
-      const cls = classOf(this.room.state.players.get(e.id)?.cls);
+      // 24단계: AI 플레이어 스킬 (id = 몬스터 id, cls 같이 옴)
+      const cls = classOf(e.cls ?? this.room.state.players.get(e.id)?.cls);
       this.effects.skill(e.skill, e.x, e.y, cls.skill.radius ?? 0);
       sfx.skill(this.hearVolume(e.x, e.y));
       if (mine) {
@@ -1648,6 +1654,10 @@ export class GameScene extends Phaser.Scene {
       }
       const p = this.players.get(e.id);
       if (p) this.floatText(p.container.x, p.container.y - 40, `${cls.skill.icon} ${cls.skill.name}!`, mine, "#9ad0ff");
+      else {
+        const ai = this.monsters.get(e.id);
+        if (ai) this.floatText(ai.x, ai.y - 52, `${cls.skill.icon} ${cls.skill.name}!`, false, "#ffb0b0");
+      }
     });
 
     this.room.onMessage("skillError", (e: BuildErrorEvent) => showToast(e.reason));
@@ -1725,8 +1735,8 @@ export class GameScene extends Phaser.Scene {
         sfx.warning();
         this.time.delayedCall(450, () => sfx.warning(0.8));
         this.shake(500, 0.006);
-        showAnnounce(`⚠️ ${def.icon} ${def.name} 부활!`, "촌장 집이 다시 섰어요 — 처음부터 다시 기지를 짓고, 오늘 밤부터 또 쳐들어와요!");
-        showToast(`⚠️ ${def.icon} ${def.name}이 다시 살아났어요!`, 5000);
+        showAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 레벨 1부터 다시 자라고, 오늘 밤부터 또 쳐들어와요!`);
+        showToast(`⚠️ 🤖 ${def.name} AI 팀이 다시 시작했어요!`, 5000);
       });
     });
     this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
@@ -1745,7 +1755,7 @@ export class GameScene extends Phaser.Scene {
       if (e.reward) parts.push(formatStock(e.reward as never, "+"));
       if (e.xp) parts.push(`경험치 +${e.xp}`);
       if (e.points) parts.push(`환생 포인트 +${e.points}`);
-      if (e.quietDays) parts.push(`${e.quietDays}일 동안 조용해요`);
+      if (e.quietDays) parts.push(`🤖 AI 팀은 ${e.quietDays}일 동안 조용하다가 레벨 1부터 다시 시작해요`);
       else parts.push("⭐ 순간이동 돌이 켜졌어요");
       showAnnounce(e.quietDays ? `${def.icon} ${def.name} 촌장 집을 무너뜨렸어요!` : `${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
     });
@@ -2818,6 +2828,13 @@ export class GameScene extends Phaser.Scene {
   private introQueue = 0;
 
   /** 22단계: AI 마을 — 라이벌은 몬스터 무리를 보냄, 적은 경고 뒤 주민 부대가 쳐들어옴 */
+  /** 24단계: AI 팀 색 — 모험은 마을 색, 생존 악몽은 빨강 */
+  private rivalTeamColor(team: number): number {
+    if (this.room.state.mode !== "adventure") return SURVIVAL_RIVAL.tint;
+    const key = RIVAL_KEYS[team - 1];
+    return key ? RIVALS[key].tint : 0xffffff;
+  }
+
   private onRivalRaid(e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) {
     const def = RIVALS[e.key as keyof typeof RIVALS];
     if (!def) return;
@@ -2836,13 +2853,13 @@ export class GameScene extends Phaser.Scene {
     if (e.warn) {
       sfx.warning();
       this.time.delayedCall(450, () => sfx.warning(0.8));
-      showAnnounce(`⚔️ ${def.name} 부대가 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 ${def.resident} ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
+      showAnnounce(`⚔️ ${def.name} AI 팀이 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 🤖 AI 플레이어 ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
       arrow.classList.remove("started");
       this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), e.inMs + 8000);
     } else {
       sfx.bossRoar();
       this.shake(500, 0.006);
-      showToast(`⚔️ ${def.name} 부대 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
+      showToast(`⚔️ ${def.name} 🤖 AI 팀 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
       arrow.classList.add("started");
       this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
     }

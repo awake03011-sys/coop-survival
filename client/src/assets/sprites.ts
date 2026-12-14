@@ -55,11 +55,7 @@ for (const kind of Object.keys(MONSTERS)) {
   if (!boss && !(MONSTER_ART as readonly string[]).includes(base)) continue;
   MONSTER_SPRITES[kind] = boss ? make(base, 112, (r * 2.9) / 95) : make(base, 56, (r * 2.6) / 45);
 }
-/** 22단계: AI 마을 주민 (assets/rival/<마을>_walk.png …, 텍스처 키 rv_<마을>_walk) */
-for (const key of RIVAL_KEYS) {
-  const kind = `rv_${key}` as keyof typeof MONSTERS;
-  MONSTER_SPRITES[kind] = make(kind, 56, (MONSTERS[kind].radius * 2.6) / 45);
-}
+// 24단계: AI 마을 주민 그림은 없어지고, AI 플레이어는 직업 그림 (playerSprite) 을 씀
 
 /** 15단계: 펫 6종 (56x56 칸, 플레이어보다 작게 그려져 있음 → 같은 배율) */
 export const PET_ART = ["pet_jelly", "pet_squirrel", "pet_bat", "pet_shroom", "pet_cloud", "pet_yarn"] as const;
@@ -114,7 +110,6 @@ const ART: { base: string; dir: string; frame: number; file?: string }[] = [
   ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: 56 })),
   ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
   ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),
-  ...RIVAL_KEYS.map((k) => ({ base: `rv_${k}`, dir: "", frame: 56, file: `assets/rival/${k}` })),
 ];
 
 /** 22단계: AI 마을 촌장 집(64x64) · 무너진 촌장 집 · 영역 깃발(24x32) 텍스처 키 */

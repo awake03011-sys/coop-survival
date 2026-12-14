@@ -9,6 +9,8 @@
 // 수치는 모두 여기서 조정한다.
 
 import { BuildingKind, BUILDINGS } from "./buildings";
+import { CLASSES } from "./classes";
+import { PERK_IDS, PERKS, PerkId, perkStats, rollPerks } from "./perks";
 import { UPGRADE_COST, UPGRADE_MAX_LEVEL } from "./upgrades";
 
 export type RivalKey = "penguin" | "redpanda" | "otter" | "sheep" | "hippo" | "dragon";
@@ -21,20 +23,18 @@ export interface RivalDef {
   clock: number;
   /** 세기 배수: 주민 체력·공격, 건물 체력·방어, 최고 업그레이드 단계 */
   mult: number;
-  /** 마을 색 (건물 tint · 지도) */
+  /** 마을 색 (건물 tint · 지도 · 24단계 AI 플레이어 테두리) */
   tint: number;
-  /** 주민 이름 */
-  resident: string;
 }
 
 // prettier-ignore
 export const RIVALS: Record<RivalKey, RivalDef> = {
-  penguin:  { name: "펭귄 마을",     icon: "🐧", clock: 6,  mult: 2,  tint: 0x78beff, resident: "펭귄 주민" },
-  redpanda: { name: "레서판다 마을", icon: "🦊", clock: 3,  mult: 4,  tint: 0xdc5a46, resident: "레서판다 주민" },
-  otter:    { name: "수달 마을",     icon: "🌊", clock: 7,  mult: 6,  tint: 0x5ab4aa, resident: "수달 주민" },
-  sheep:    { name: "양 마을",       icon: "🐑", clock: 1,  mult: 8,  tint: 0xf5e196, resident: "양 주민" },
-  hippo:    { name: "하마 마을",     icon: "🦛", clock: 9,  mult: 10, tint: 0xaa78dc, resident: "하마 주민" },
-  dragon:   { name: "꼬마용 마을",   icon: "🐲", clock: 12, mult: 12, tint: 0xffc83c, resident: "꼬마용 주민" },
+  penguin:  { name: "펭귄 마을",     icon: "🐧", clock: 6,  mult: 2,  tint: 0x78beff },
+  redpanda: { name: "레서판다 마을", icon: "🦊", clock: 3,  mult: 4,  tint: 0xdc5a46 },
+  otter:    { name: "수달 마을",     icon: "🌊", clock: 7,  mult: 6,  tint: 0x5ab4aa },
+  sheep:    { name: "양 마을",       icon: "🐑", clock: 1,  mult: 8,  tint: 0xf5e196 },
+  hippo:    { name: "하마 마을",     icon: "🦛", clock: 9,  mult: 10, tint: 0xaa78dc },
+  dragon:   { name: "꼬마용 마을",   icon: "🐲", clock: 12, mult: 12, tint: 0xffc83c },
 };
 
 export function isRivalKey(v: unknown): v is RivalKey {
@@ -51,15 +51,12 @@ export const RIVAL = {
   /** 실제로 나타나는 거리 / 사라지는 거리 (px) */
   loadDist: 1500,
   unloadDist: 2200,
-  /** 한 마을에서 동시에 움직이는 주민 수 상한 */
-  maxActive: 20,
-  /** 주민 수 = minResidents + 지은 건물 수 / buildingsPerResident (상한 maxActive) */
-  minResidents: 3,
-  buildingsPerResident: 4,
-  /** 주민: 집을 지키는 범위 / 더 따라가지 않는 범위 (px) */
+  /** 한 마을에서 동시에 움직이는 AI 플레이어 수 상한 (24단계: 팀은 4명) */
+  maxActive: 4,
+  /** AI 플레이어: 집을 지키는 범위 / 더 따라가지 않는 범위 (px) */
   aggro: 360,
   leash: 440,
-  /** 쓰러진 주민이 다시 나오는 시간 (ms) */
+  /** 쓰러진 AI 플레이어가 본부(촌장 집)에서 다시 나오는 시간 (ms) */
   residentRespawnMs: 25_000,
 
   // ── 숫자 성장 (자원 포인트) ──
@@ -78,9 +75,7 @@ export const RIVAL = {
   repairPerSec: 0.02,
   repairDelayMs: 8000,
 
-  // ── 전투 수치 (×mult 가 곱해짐) ──
-  residentHp: 45,
-  residentDamage: 5,
+  // ── 전투 수치 (×mult 가 곱해짐) ── AI 플레이어 수치는 AI_TEAM
   /** 건물 체력 = BUILDINGS 체력 × 레벨 배율 × mult × buildingHpMul (촌장 집은 hallHp 기준) */
   buildingHpMul: 0.5,
   hallHp: 400,
@@ -213,11 +208,13 @@ export const SURVIVAL_RIVAL = {
   rampDays: 7,
   /** 생존 맵은 하루가 짧아서 더 빨리 자람 (1분 포인트 배율) */
   incomeMul: 3,
-  /** 밤마다 습격 부대 (주민) 수: base + 하루에 perDay (상한 max) */
-  raid: { base: 3, perDay: 1, max: 12, delayMs: 20_000 },
-  /** 주민 다시 나오는 시간 (무한 부활) */
+  /** 밤이 시작되고 이만큼 뒤 AI 팀 4명이 우리 마을로 출발 */
+  raid: { delayMs: 20_000 },
+  /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 (무한 부활) */
   respawnMs: 15_000,
-  /** 촌장 집을 부수면 이 날 수 동안 조용함 (그 뒤 처음부터 다시) */
+  /** 24단계: 생존 악몽 AI 팀 색 (빨강) */
+  tint: 0xe84a4a,
+  /** 촌장 집을 부수면 이 날 수 동안 조용함 (그 뒤 레벨 1부터 다시) */
   quietDays: 2,
   /** 촌장 집을 부순 보상 (팀 창고 · 모두에게 경험치) */
   reward: { wood: 200, stone: 200, iron: 40, gold: 15, food: 80 },
@@ -238,8 +235,8 @@ export function rivalProgress(built: number, level: number, mult: number): numbe
   return Math.max(0, Math.min(100, Math.round((b * 0.6 + l * 0.4) * (0.55 + (mult / 12) * 0.45) * 100)));
 }
 
-/** AI 마을 주민·건물을 쓰러뜨린 경험치 (주민은 × 마을 세기) */
-export const RIVAL_XP = { resident: 3, building: 2 };
+/** AI 플레이어·건물을 쓰러뜨린 경험치 (AI 플레이어는 × 마을 세기 + 그 AI 레벨) */
+export const RIVAL_XP = { resident: 3, perAiLevel: 2, building: 2 };
 
 /** 항복 보상 (× 마을 세기). 자원은 팀 창고 (보관 한도 무시), 경험치·환생 포인트는 모두에게 */
 export const RIVAL_SURRENDER = {
@@ -272,8 +269,8 @@ export const RIVAL_RAID = {
   spawnDist: 640,
   /** 라이벌: 몬스터 무리 크기 = base + 세기 × perMult */
   monsters: { base: 2, perMult: 0.5, minBuilt: 12 },
-  /** 적: 경고 뒤 부대 (마을 레벨 · 세기만큼, 상한) */
-  squad: { base: 3, perLevel: 2, max: 12, minBuilt: 30, warnMs: 20_000 },
+  /** 적: 경고 뒤 AI 팀 (살아 있는 4명)이 우리 마을 건물을 공격하러 옴 */
+  squad: { minBuilt: 30, warnMs: 20_000 },
 };
 
 /** 끝판왕 경쟁: 우리 마을 진행도 (가 본 지역 · 정복한 진지 · 끝판왕) 0~100 */
@@ -283,3 +280,135 @@ export function ourRaceProgress(regionsFound: number, regionsTotal: number, camp
   const c = campsTotal > 0 ? campsConquered / campsTotal : 0;
   return Math.max(0, Math.min(99, Math.round((r * 0.5 + c * 0.5) * 100)));
 }
+
+// ───────────────────────── 24단계: AI 플레이어 팀 ─────────────────────────
+// 마을 주민(동물) 대신 우리처럼 직업을 가진 AI 플레이어 4명 (전사·사냥꾼·건축가·채집가).
+// - 경험치로 레벨업, 레벨업마다 능력 하나 (직업에 맞는 것 먼저), 직업 스킬·대시를 씀
+// - 멀리 있을 때는 숫자로만 성장 (분당 경험치), 가까이 가면 실제로 나타나 채집·사냥·건설·업그레이드
+// - 쓰러지면 respawnMs 뒤 본부(촌장 집)에서 부활
+// - 세기 배수(마을 mult)는 그대로 체력·피해에 곱해짐
+
+export type AiClass = "warrior" | "hunter" | "builder" | "gatherer";
+export const AI_CLASSES: AiClass[] = ["warrior", "hunter", "builder", "gatherer"];
+
+export function isAiClass(v: unknown): v is AiClass {
+  return typeof v === "string" && (AI_CLASSES as string[]).includes(v);
+}
+
+export const AI_TEAM = {
+  /** 최고 레벨 (우리와 같음) */
+  maxLevel: 40,
+  /** 숫자 성장: 1분마다 경험치 = xpPerMin + 세기 × xpPerMult (생존은 × incomeMul) */
+  xpPerMin: 10,
+  xpPerMult: 2,
+  /** 실제로 나타나 있을 때: 채집 한 번 · 몬스터 처치 (× 몬스터 경험치) · 건물 수리/짓기 */
+  gatherXp: 1,
+  killXpMul: 1,
+  buildXp: 2,
+  /** 체력 = (baseHp + 직업 체력 + 능력 + 레벨당) × 세기 × hpMul */
+  baseHp: 60,
+  hpPerLevel: 4,
+  hpMul: 0.75,
+  /** 피해 = (baseDamage + 능력 피해 × 0.5) × (1 + 레벨당 비율) × 직업 근접 배율 × 세기 */
+  baseDamage: 5,
+  damagePerLevel: 0.025,
+  /** 공격 간격 (우리보다 느리게 · 능력 "빠른 손놀림"으로 빨라짐) */
+  attackCooldownMs: 900,
+  /** 걷는 속도 (우리 180) */
+  speed: 150,
+  /** 사냥꾼 활 */
+  bowRange: 260,
+  arrowSpeed: 430,
+  /** 스킬 쿨타임 배율 (우리보다 조금 느리게) */
+  skillCdMul: 1.3,
+  /** 스킬 피해·회복 배율 (× 세기) */
+  skillDamageMul: 0.35,
+  skillHealMul: 0.5,
+  /** 대시: 거리 · 쿨타임 · 이보다 멀면 붙으러 · 체력이 이 비율 아래면 피하기 */
+  dash: { distance: 110, cooldownMs: 3500, far: 200, fleeHp: 0.35 },
+  /** 아무도 없을 때 일하러 가는 범위 (촌장 집에서 px) */
+  workRange: 560,
+  /** 건축가: 한 번 두드릴 때 수리 (최대 체력 비율) */
+  hammerFrac: 0.06,
+  /** 새로 지은 건물은 이 체력 비율로 시작 → 건축가가 두드려 완성 */
+  newBuildingFrac: 0.35,
+  /** 직업별로 먼저 고르는 능력 (앞일수록 먼저, 없으면 랜덤) */
+  perkPref: {
+    warrior: ["whirl_master", "sharp_blade", "tough_body", "iron_skin", "swift_strikes", "vampire", "critical_eye"],
+    hunter: ["eagle_eye", "sharp_blade", "critical_eye", "swift_strikes", "light_feet", "lucky_dodge"],
+    builder: ["fix_master", "tough_body", "iron_skin", "focus", "sharp_blade", "second_wind"],
+    gatherer: ["healer_heart", "second_wind", "tough_body", "focus", "lucky_dodge", "light_feet"],
+  } as Record<AiClass, PerkId[]>,
+};
+
+/** AI 플레이어 한 명 (숫자 상태 · 저장) */
+export interface AiMemberData {
+  cls: AiClass;
+  level: number;
+  xp: number;
+  /** 고른 능력 횟수 (PERK_IDS 순서) */
+  perks: number[];
+}
+
+/** 이름표: "AI 사냥꾼 Lv12" */
+export function aiName(cls: string, level: number): string {
+  const name = CLASSES[cls as AiClass]?.name ?? "플레이어";
+  return `AI ${name} Lv${level}`;
+}
+
+/** AI 레벨업 경험치 (우리와 같음: leveling.ts xpToNext) */
+export function aiXpToNext(level: number): number {
+  return 30 + 20 * (Math.max(1, level) - 1);
+}
+
+/** 레벨업 능력 고르기: 3개 중 직업에 맞는 것 (없으면 첫째) */
+export function aiPickPerk(cls: AiClass, stacks: number[], rnd: () => number = Math.random): PerkId | null {
+  const choices = rollPerks(stacks, cls, 3, rnd);
+  if (choices.length === 0) return null;
+  for (const id of AI_TEAM.perkPref[cls]) if (choices.includes(id)) return id;
+  return choices[0];
+}
+
+export function emptyAiPerks(): number[] {
+  return PERK_IDS.map(() => 0);
+}
+
+/** 능력 이름 (레벨업 알림) */
+export function perkLabel(id: PerkId): string {
+  return `${PERKS[id].icon} ${PERKS[id].name}`;
+}
+
+/** AI 플레이어 능력치 (세기 mult 포함) */
+export function aiStats(cls: AiClass, level: number, perks: number[], mult: number) {
+  const c = CLASSES[cls];
+  const ps = perkStats(perks);
+  const t = AI_TEAM;
+  const lv = Math.max(1, level);
+  const hp = Math.min(RIVAL.hpCap, Math.round((t.baseHp + c.hpBonus + ps.maxHp + t.hpPerLevel * (lv - 1)) * mult * t.hpMul));
+  const dmgBase = (t.baseDamage + ps.damage * 0.5) * (1 + t.damagePerLevel * (lv - 1)) * mult;
+  const skill = c.skill;
+  return {
+    hp,
+    /** 근접 (전사 ×1.5) */
+    damage: Math.max(1, Math.round(dmgBase * c.meleeMul)),
+    /** 활 (사냥꾼) */
+    bowDamage: Math.max(1, Math.round(dmgBase * ((c.bow?.damage ?? 10) / 10))),
+    bowRange: Math.round(t.bowRange * (1 + ps.bowRange)),
+    attackCooldownMs: Math.round(t.attackCooldownMs / (1 + ps.attackSpeed)),
+    speed: Math.round(t.speed * (1 + ps.moveSpeed)),
+    /** 받는 피해 ÷ armor (마을 세기 방어 + 능력 강철 피부) */
+    armor: (1 + (mult - 1) * RIVAL.armorPerMult) / Math.max(0.5, 1 - ps.armor),
+    dodge: ps.dodge,
+    crit: ps.crit,
+    lifesteal: ps.lifesteal,
+    /** 초당 회복 */
+    regen: ps.regen * mult * 0.5,
+    skillCooldownMs: Math.round(skill.cooldownMs * t.skillCdMul * (1 - ps.skillCooldown)),
+    skillDamage: Math.round((skill.damage ?? 0) * (1 + ps.skillPower) * mult * t.skillDamageMul * (1 + 0.02 * (lv - 1))),
+    skillHeal: Math.round(((skill.heal ?? 0) + ps.skillHeal) * mult * t.skillHealMul),
+    repairMul: 1 + ps.repairPower,
+    dashCooldownMs: Math.round(t.dash.cooldownMs * (1 - ps.dashCd)),
+  };
+}
+
+export type AiStats = ReturnType<typeof aiStats>;

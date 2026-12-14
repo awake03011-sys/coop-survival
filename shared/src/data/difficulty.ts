@@ -15,7 +15,7 @@ export type MonsterKind =
   // 17단계 모험 모드: 몬스터 진지 (움직이지 않는 건물 — 부수면 정복)
   | "camp"
   // 22단계: AI 라이벌 마을 주민 (마을마다 그림) · 기지 건물 (움직이지 않음, 기존 건물 그림에 마을 색)
-  | "rv_penguin" | "rv_redpanda" | "rv_otter" | "rv_sheep" | "rv_hippo" | "rv_dragon"
+  | "rv_ai"
   | "rv_hall" | "rv_wall" | "rv_door" | "rv_turret" | "rv_trap" | "rv_hut";
 export type BossKind = "golem" | "lich" | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
 
@@ -103,12 +103,8 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   // ── 9단계: 끝판왕 (제단에서 소환, 3페이즈) ──
   camp: { name: "몬스터 진지", radius: 46, speed: 0, hp: 1000, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true },
   // 22단계 AI 라이벌 마을 (체력·피해는 RivalSystem 이 마을 세기로 다시 정함 — data/rivals.ts)
-  rv_penguin:  { name: "펭귄 주민",     radius: 13, speed: 74, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 1000, food: 0, knockback: 5, rival: true },
-  rv_redpanda: { name: "레서판다 주민", radius: 13, speed: 80, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 950, food: 0, knockback: 5, rival: true },
-  rv_otter:    { name: "수달 주민",     radius: 13, speed: 84, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 950, food: 0, knockback: 5, rival: true },
-  rv_sheep:    { name: "양 주민",       radius: 14, speed: 70, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 1000, food: 0, knockback: 4, rival: true },
-  rv_hippo:    { name: "하마 주민",     radius: 15, speed: 64, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 1100, food: 0, knockback: 3, rival: true },
-  rv_dragon:   { name: "꼬마용 주민",   radius: 14, speed: 78, hp: 45, damage: 5, buildingDamage: 8, attackCooldownMs: 950, food: 0, knockback: 4, rival: true },
+  // 24단계: AI 플레이어 (그림은 직업 = schema.look, 능력치는 data/rivals.ts aiStats)
+  rv_ai:       { name: "AI 플레이어",   radius: 13, speed: 150, hp: 60, damage: 5, buildingDamage: 8, attackCooldownMs: 900, food: 0, knockback: 4, rival: true },
   rv_hall:   { name: "촌장 집", radius: 30, speed: 0, hp: 400, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
   rv_wall:   { name: "마을 벽", radius: 15, speed: 0, hp: 75, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
   rv_door:   { name: "마을 문", radius: 15, speed: 0, hp: 75, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },

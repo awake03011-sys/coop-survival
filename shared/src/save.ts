@@ -155,6 +155,8 @@ export interface SavedRival {
   raidIn?: number;
   /** 생존 모드: 조용한 날이 끝나는 날짜 */
   quietUntilDay?: number;
+  /** 24단계: AI 플레이어 4명 [직업, 레벨, 경험치, 능력 횟수] */
+  team?: [string, number, number, number[]][];
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

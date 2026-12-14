@@ -57,6 +57,7 @@ import {
   LEVEL,
   xpToNext,
   killXp,
+  AI_TEAM,
   buildXpFor,
   levelBonus,
   LevelBonus,
@@ -327,6 +328,22 @@ export class GameRoom extends Room<GameState> {
       rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
       p.chilled = true;
     },
+    // 24단계: AI 채집가
+    aiFindNode: (x, y, cx, cy, range, skip) => {
+      let best: ResourceEntry | null = null;
+      let bd = Infinity;
+      this.resourceGrid.query(cx, cy, range, (e) => {
+        if (!e.node.alive || e.id === skip || Math.hypot(e.x - cx, e.y - cy) > range) return;
+        const d = Math.hypot(e.x - x, e.y - y);
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      });
+      const b = best as ResourceEntry | null;
+      return b ? { id: b.id, x: b.x, y: b.y, r: b.r } : null;
+    },
+    aiHitNode: (id, by) => this.aiHitNode(id, by),
   });
 
   /** 15단계: 펫 */
@@ -753,8 +770,8 @@ export class GameRoom extends Room<GameState> {
     // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
     this.state.dawnVote = false;
     if (!this.adv) this.monsters.clearAll(true);
-    // 22단계: 밤에 쳐들어온 꼬마용 부대는 아침에 돌아감
-    if (!this.adv && this.rivals) for (const v of this.rivals.villages) this.monsters.removeRival(v.team, "raid");
+    // 22단계: 밤에 쳐들어온 AI 팀은 아침에 걸어서 돌아감
+    if (!this.adv && this.rivals) for (const v of this.rivals.villages) this.rivals.recallRaid(v);
     this.state.players.forEach((p, id) => {
       p.shield = 0; // 밤의 보호막은 그 밤만
       if (!p.dead || this.adv) return; // 모험 모드: 부활은 따로 (몇 초 뒤 마을에서)
@@ -919,13 +936,21 @@ export class GameRoom extends Room<GameState> {
   private onMonsterKilled(kind: MonsterKind, by: string, x: number, y: number, elite: boolean, id?: string) {
     // 22단계: AI 마을 건물·주민
     if (MONSTERS[kind]?.rival) {
+      // 24단계: AI 플레이어 = 세기 + 그 AI 레벨만큼 경험치
+      const who = id && kind === "rv_ai" ? this.rivals?.memberOf(id) : undefined;
+      const lv = who?.mb.level ?? 1;
+      const mult = who?.v.mult ?? 2;
       if (id && this.rivals) this.rivals.onKilled(id, by);
       const p = this.state.players.get(by);
       if (p && !MONSTERS[kind].structure) {
         p.kills++;
-        const v = this.rivals?.villages.find((q) => `rv_${q.key}` === kind);
-        this.addXp(by, Math.round(RIVAL_XP.resident * (v?.mult ?? 2)));
+        this.addXp(by, Math.round(RIVAL_XP.resident * mult + RIVAL_XP.perAiLevel * (lv - 1)));
       } else if (p) this.addXp(by, RIVAL_XP.building);
+      return;
+    }
+    // 24단계: AI 플레이어가 잡은 몬스터 → 그 AI 경험치 (우리 팀 식량·처치 수 아님)
+    if (this.rivals && this.monsters.isAi(by)) {
+      this.rivals.giveXpTo(by, killXp(kind, elite) * AI_TEAM.killXpMul);
       return;
     }
     // 17단계: 몬스터 진지를 부숨 → 정복 (처치 수·경험치는 정복 보상으로)
@@ -1609,6 +1634,23 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
+  /** 24단계: AI 채집가가 자원을 한 번 캠 (우리 창고에는 안 들어감, 노드는 똑같이 줄어듦) */
+  private aiHitNode(id: string, by: string): boolean {
+    const entry = this.resourceById.get(id);
+    if (!entry || !entry.node.alive) return false;
+    const { node } = entry;
+    const def = RESOURCES[node.kind as ResourceKind];
+    node.hp = Math.max(0, node.hp - 1);
+    const event: HarvestEvent = { nodeId: id, by, resource: def.gives, amount: 0 };
+    this.broadcast("harvest", event);
+    if (node.hp === 0) {
+      node.alive = false;
+      this.respawnAt.set(id, this.gameTime + def.respawnMs);
+      this.monsters.markDirty();
+    }
+    return true;
+  }
+
   private floatAt(x: number, y: number, text: string, color: string, by?: string) {
     const e: FloatEvent = { x: Math.round(x), y: Math.round(y), text, color, by };
     this.broadcast("float", e);
@@ -2182,6 +2224,7 @@ export class GameRoom extends Room<GameState> {
         key: v.key, team: v.team, cx: v.cx, cy: v.cy, mult: v.mult, points: Math.round(v.points), built: v.built, level: v.level,
         loaded: v.loaded, surrendered: v.surrendered, destroyed: v.destroyed.size, ids: v.ids.size,
         residents: this.monsters.countRival(v.team, "res"), raiders: this.monsters.countRival(v.team, "raid"),
+        members: this.rivals!.teamInfo(v),
       })));
     } else if (action === "rivalGrow") {
       // { action: "rivalGrow", key?, ms } — 숫자 성장 빨리 감기 (테스트)
@@ -3287,7 +3330,7 @@ export class GameRoom extends Room<GameState> {
     const sr = SURVIVAL_RIVAL;
     this.rivals = new RivalSystem(this.rivalContext());
     this.rivals.alwaysLoaded = true;
-    this.rivals.refillMs = sr.respawnMs;
+    this.rivals.respawnMs = sr.respawnMs;
     const hx = Math.floor(this.mapTiles / 2);
     const v = this.rivals.add(sr.key, hx, sr.tyFromTop, survivalRivalMult(this.state.day), saved && saved.key === sr.key ? saved : undefined);
     this.survMultDay = this.state.day;
@@ -3317,24 +3360,17 @@ export class GameRoom extends Room<GameState> {
       }
       return;
     }
-    // 밤: 습격 부대 (쓰러지면 촌장 집에서 다시 나와 또 옴)
+    // 밤: AI 팀 4명이 습격 (쓰러지면 본부에서 부활해 또 옴)
     if (this.state.phase !== "night" || !this.survRaidOn) return;
     const now = this.gameTime;
     if (now < v.raidAt || now < this.survRaidRefillAt) return;
-    const sr = SURVIVAL_RIVAL.raid;
-    const want = Math.min(sr.max, sr.base + sr.perDay * (day - 1));
-    const have = this.monsters.countRival(v.team, "raid");
-    if (have >= want) return;
-    const first = !v.raidWarned;
-    const n = first ? want - have : 1;
-    for (let i = 0; i < n; i++) {
-      // 남쪽 문 바로 밖에서 나옴 (문 두 칸에 한꺼번에 몰려 막히지 않게)
+    this.survRaidRefillAt = now + 1000;
+    // 남쪽 문 바로 밖에서 출발 (문 두 칸에 한꺼번에 몰려 막히지 않게)
+    const n = this.rivals!.sendRaid(v, () => {
       const gy = v.cy + 8 * TILE_SIZE + Math.random() * 40;
-      const spot = findFreeSpot(v.cx + (Math.random() - 0.5) * 120, gy, 14, this.world, "monster") ?? { x: v.cx, y: gy };
-      this.rivals!.spawnResident(v, "raid", spot);
-    }
-    this.survRaidRefillAt = now + SURVIVAL_RIVAL.respawnMs;
-    if (first) {
+      return findFreeSpot(v.cx + (Math.random() - 0.5) * 120, gy, 14, this.world, "monster") ?? { x: v.cx, y: gy };
+    });
+    if (n > 0 && !v.raidWarned) {
       v.raidWarned = true;
       this.broadcast("rivalRaid", { key: v.key, warn: false, count: n, squad: true, inMs: 0, dirX: 0, dirY: -1 });
     }
@@ -3349,7 +3385,7 @@ export class GameRoom extends Room<GameState> {
     this.survRaidOn = true;
     this.survRaidRefillAt = 0;
     const sr = SURVIVAL_RIVAL.raid;
-    const count = Math.min(sr.max, sr.base + sr.perDay * (this.state.day - 1));
+    const count = this.rivals!.aliveCount(v);
     this.broadcast("rivalRaid", { key: v.key, warn: true, inMs: sr.delayMs, count, squad: true, dirX: 0, dirY: -1 });
   }
 
@@ -3429,10 +3465,14 @@ export class GameRoom extends Room<GameState> {
       const a = Math.atan2(v.cy - home.y, v.cx - home.x);
       const sx = home.x + Math.cos(a) * RIVAL_RAID.spawnDist;
       const sy = home.y + Math.sin(a) * RIVAL_RAID.spawnDist;
+      if (enemy && rivals.aliveCount(v) === 0) {
+        v.raidAt = now + RIVAL_RAID.retryMs;
+        continue;
+      }
       if (enemy && !v.raidWarned) {
         v.raidWarned = true;
         v.raidAt = now + RIVAL_RAID.squad.warnMs;
-        const count = Math.min(RIVAL_RAID.squad.max, RIVAL_RAID.squad.base + v.level * RIVAL_RAID.squad.perLevel);
+        const count = rivals.aliveCount(v);
         this.broadcast("rivalRaid", { key: v.key, warn: true, inMs: RIVAL_RAID.squad.warnMs, count, squad: true, dirX: Math.cos(a), dirY: Math.sin(a) });
         continue;
       }
@@ -3440,12 +3480,8 @@ export class GameRoom extends Room<GameState> {
       v.raidAt = now + RIVAL_RAID.everyMinMs + Math.random() * (RIVAL_RAID.everyMaxMs - RIVAL_RAID.everyMinMs);
       let n = 0;
       if (enemy) {
-        const cap = RIVAL_RAID.squad.max - this.monsters.countRival(v.team, "raid");
-        n = Math.max(0, Math.min(cap, RIVAL_RAID.squad.base + v.level * RIVAL_RAID.squad.perLevel));
-        for (let i = 0; i < n; i++) {
-          const spot = findFreeSpot(sx + (Math.random() - 0.5) * 120, sy + (Math.random() - 0.5) * 120, 14, this.world, "monster") ?? { x: sx, y: sy };
-          rivals.spawnResident(v, "raid", spot);
-        }
+        // AI 팀 (살아 있는 만큼)이 우리 마을 쪽에 나타남
+        n = rivals.sendRaid(v, () => findFreeSpot(sx + (Math.random() - 0.5) * 120, sy + (Math.random() - 0.5) * 120, 14, this.world, "monster") ?? { x: sx, y: sy });
       } else {
         const reg = regionFor(dangerAt(adv.geo, v.cx, v.cy));
         const here = regionFor(dangerAt(adv.geo, sx, sy));
