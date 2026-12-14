@@ -129,6 +129,8 @@ export class BotSystem {
   private flow = new FlowField(WIN, WIN * 1.6);
   private queueKey = "";
   private lastRolesKey = "";
+  /** 디버그: 봇 끄기 (옛 테스트가 자원 수를 정확히 셀 때) */
+  enabled = true;
 
   constructor(private ctx: BotContext) {}
 
@@ -153,6 +155,13 @@ export class BotSystem {
 
   /** 사람 수·직업이 바뀌면 봇 수·역할 맞추기 (매 판단마다 불러도 됨) */
   syncTeam() {
+    if (!this.enabled) {
+      if (this.list.size) {
+        this.list.clear();
+        this.rt.clear();
+      }
+      return;
+    }
     const humans: string[] = [];
     this.ctx.state.players.forEach((p) => humans.push(p.cls || ""));
     const want = botRolesFor(humans);

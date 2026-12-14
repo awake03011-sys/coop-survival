@@ -2705,6 +2705,11 @@ export class GameRoom extends Room<GameState> {
       client.send("botInfo", this.bots.debugInfo());
       return;
     }
+    if (action === "bots") {
+      // { action: "bots", on: false } — 29단계: 봇 끄기/켜기
+      this.bots.enabled = (msg as { on?: unknown }).on !== false;
+      return;
+    }
     if (action === "botKill") {
       // { action: "botKill", role?, respawnMs? } — 29단계
       const m = msg as { role?: unknown; respawnMs?: unknown };
