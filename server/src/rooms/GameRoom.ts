@@ -1424,9 +1424,22 @@ export class GameRoom extends Room<GameState> {
     return lit;
   }
 
+  /** 30단계: 내 배치도 — 무료, 봇이 도착한 뒤 대기열에 */
+  private handleCustomBlueprint(client: Client, bp: unknown) {
+    if (!this.state.bots.unlocked) return client.send("buildError", { reason: `배치도는 도우미 봇이 도착하면 열려요 (${botArrivalText(this.state.mode)})` });
+    if (this.state.bots.list.size === 0) {
+      return client.send("buildError", { reason: this.state.bots.owned > 0 ? "사람이 4명이라 봇 자리가 없어요" : "환생 상점에서 도우미 봇을 구입하세요" });
+    }
+    const err = this.bots.buyCustom(bp, this.adv ? "adventure" : "survival");
+    if (err) return client.send("buildError", { reason: err });
+    const name = (bp as { name?: unknown })?.name;
+    client.send("bpQueued", { name: typeof name === "string" ? name : "" });
+  }
+
   private handleBlueprintBuy(client: Client, msg: unknown) {
     if (!this.state.players.has(client.sessionId) || this.state.gameOver) return;
     const id = (msg as { id?: unknown } | null)?.id;
+    if (id === "custom") return this.handleCustomBlueprint(client, (msg as { bp?: unknown }).bp);
     if (!isBlueprintId(id)) return;
     const def = BLUEPRINTS[id];
     // 29-2단계: 배치도는 봇이 도착한 뒤에 (봇이 없으면 지을 사람이 없음)

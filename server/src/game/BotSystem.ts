@@ -35,12 +35,16 @@ import {
 import { CollisionWorld, findFreeSpot, moveStep } from "../../../shared/src/movement";
 import { Bot, GameState } from "../rooms/schema";
 import { FlowField } from "./FlowField";
+import { encodeCustom, validateCustom, type CustomBlueprint, type CustomMode } from "../../../shared/src/data/customBlueprints";
 
 /** 배치도 한 장 (대기열) */
 export interface BlueprintJob {
   /** 대기열 안 번호 (순서 바꾸기·취소용) */
   u: number;
-  id: BlueprintId;
+  /** 추천 배치도 id · 30단계: 내 배치도는 "custom" (+ c) */
+  id: BlueprintId | "custom";
+  /** 30단계: 내 배치도 (검사한 것) */
+  c?: CustomBlueprint;
   /** 멈춤 */
   p: boolean;
   /** 여러 번 막혀서 건너뛴 부분 (번호) */
@@ -413,6 +417,25 @@ export class BotSystem {
 
   // ───────────────────────── 배치도 ─────────────────────────
 
+  /** 30단계: 내 배치도 (무료) — 검사는 validateCustom, 모드가 맞아야 함 */
+  buyCustom(raw: unknown, mode: CustomMode): string | null {
+    const c = validateCustom(raw);
+    if (!c) return "배치도가 올바르지 않아요";
+    if (c.mode !== mode) return c.mode === "adventure" ? "모험용 배치도는 모험 모드에서만 쓸 수 있어요" : "생존용 배치도는 생존 모드에서만 쓸 수 있어요";
+    if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
+    this.queue.push({ u: this.nextU++, id: "custom", c, p: false, sk: [] });
+    this.publishQueue();
+    return null;
+  }
+
+  /** 배치도 한 장의 건물 목록 · 이름 */
+  private jobParts(j: BlueprintJob): readonly { kind: BuildingKind; dx: number; dy: number }[] {
+    return j.id === "custom" ? (j.c?.parts ?? []) : BLUEPRINTS[j.id].parts;
+  }
+  private jobName(j: BlueprintJob): string {
+    return j.id === "custom" ? (j.c?.name ?? "내 배치도") : BLUEPRINTS[j.id].name;
+  }
+
   buy(id: unknown): string | null {
     if (!isBlueprintId(id)) return "없는 배치도예요";
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
@@ -452,7 +475,7 @@ export class BotSystem {
   }
 
   private jobProgress(j: BlueprintJob) {
-    const parts = BLUEPRINTS[j.id].parts;
+    const parts = this.jobParts(j);
     let done = 0;
     const bits = parts.map((p, i) => {
       if (this.partDone(p)) {
@@ -466,16 +489,17 @@ export class BotSystem {
 
   /** 대기열을 화면용 JSON 으로 (바뀌었을 때만) + 다 지은 배치도는 빼기 */
   private publishQueue(force = false) {
-    const out: { u: number; id: BlueprintId; d: string; p: boolean }[] = [];
+    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string }[] = [];
     for (const j of [...this.queue]) {
       const pr = this.jobProgress(j);
       if (!pr.bits.includes("0")) {
         // 다 지음 (건너뛴 것 빼고)
         this.queue = this.queue.filter((x) => x !== j);
-        this.ctx.broadcast("blueprintDone", { id: j.id, name: BLUEPRINTS[j.id].name, skipped: j.sk.length });
+        this.ctx.broadcast("blueprintDone", { id: j.id, name: this.jobName(j), skipped: j.sk.length });
         continue;
       }
-      out.push({ u: j.u, id: j.id, d: pr.bits, p: j.p });
+      // 30단계: 내 배치도는 공유 코드로 (화면에서 유령 건물·이름을 그리게)
+      out.push(j.c ? { u: j.u, id: j.id, d: pr.bits, p: j.p, c: encodeCustom(j.c) } : { u: j.u, id: j.id, d: pr.bits, p: j.p });
     }
     const key = JSON.stringify(out);
     if (!force && key === this.queueKey) return;
@@ -487,7 +511,7 @@ export class BotSystem {
   private nextPart(now: number): { job: BlueprintJob; index: number; kind: BuildingKind; tx: number; ty: number; done: number; total: number } | null {
     for (const j of this.queue) {
       if (j.p) continue;
-      const parts = BLUEPRINTS[j.id].parts;
+      const parts = this.jobParts(j);
       let done = 0;
       for (const p of parts) if (this.partDone(p)) done++;
       for (let i = 0; i < parts.length; i++) {
@@ -757,7 +781,7 @@ export class BotSystem {
   /** 이 칸·종류가 대기열 배치도의 한 부분인가 (그런 건물은 철거하지 않음) */
   private inPlan(kind: string, tx: number, ty: number): boolean {
     for (const j of this.queue) {
-      for (const p of BLUEPRINTS[j.id].parts) {
+      for (const p of this.jobParts(j)) {
         const t = this.partTile(p);
         if (p.kind === kind && t.tx === tx && t.ty === ty) return true;
       }
@@ -1146,7 +1170,14 @@ export class BotSystem {
     t.unlocked = !!s.unlocked;
     t.roles = typeof s.roles === "string" ? s.roles.split(",").filter(isBotRole).join(",") : "";
     this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true });
-    for (const j of s.queue ?? []) if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk: Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [] });
+    for (const j of s.queue ?? []) {
+      const sk = Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [];
+      if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk });
+      else if (j.id === "custom") {
+        const c = validateCustom(j.c);
+        if (c) this.queue.push({ u: Number(j.u) || this.nextU++, id: "custom", c, p: !!j.p, sk });
+      }
+    }
     this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));
     this.setPref(s.pref ?? "");
     const now = this.ctx.now();

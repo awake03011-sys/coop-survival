@@ -2531,7 +2531,7 @@ export class GameScene extends Phaser.Scene {
     this.bpGhostKey = key;
     let n = 0;
     for (const e of parseQueue(t.queue)) {
-      const parts = BLUEPRINTS[e.id].parts;
+      const parts = e.parts;
       parts.forEach((p, i) => {
         const bit = e.d[i];
         if (bit === "1") return;

@@ -4855,7 +4855,8 @@ body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#col
 .bp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8fd16a, #e3f59a); }
 .bp-row small { white-space: nowrap; color: #e5d2b8; }
 .bp-empty { margin: 2px 0; font-size: 12px; color: #d9c4a8; }
-.bp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.bp-cards, .bp-mine { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.bp-cards[hidden], .bp-mine[hidden] { display: none; }
 .shop-list[data-tab="bp"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
 .bp-card { display: flex; gap: 8px; padding: 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 210, 160, 0.35); }
 .shop-list .bp-card { background: #fff; border-color: #e7c7a8; color: #4a3520; }
@@ -5039,3 +5040,14 @@ body.narrow #shop-modal .shop-card { pointer-events: auto; transform-origin: top
 @media (max-height: 500px) and (orientation: landscape) {
   .bpe-body { grid-template-columns: 150px 1fr 220px; }
 }
+
+/* 30단계 4부: K 창 🛒 추천 / 📁 내 배치도 탭 */
+.bp-tabs { display: flex; gap: 6px; }
+.bp-tabs button {
+  flex: 1; padding: 6px; border-radius: 10px; border: 2px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06); color: inherit; font: inherit; font-weight: 800; cursor: pointer;
+}
+.bp-tabs button.on { border-color: #ffd24a; background: rgba(255, 210, 74, 0.2); }
+.bp-tabnote { margin: 4px 0; opacity: 0.8; }
+.bp-mine .bp-empty { opacity: 0.8; font-size: 13px; }
+.bp-wrong { color: #ffb37a; }

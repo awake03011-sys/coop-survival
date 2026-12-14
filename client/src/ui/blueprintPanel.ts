@@ -16,6 +16,10 @@ import {
 } from "../../../shared/src/constants";
 import { sfx } from "../audio/sfx";
 import { stockHtml } from "./resIcons";
+import { customCost, decodeCustom } from "../../../shared/src/data/customBlueprints";
+import type { BlueprintPart } from "../../../shared/src/data/blueprints";
+import { loadMyBlueprints, type MyBlueprint } from "./myBlueprints";
+import { showToast } from "./hud";
 
 /**
  * 29단계: 📐 배치도 · 🤖 봇
@@ -60,7 +64,11 @@ function lockBanner(lock: { title: string; hint: string }) {
 
 export interface QueueEntry {
   u: number;
-  id: BlueprintId;
+  id: BlueprintId | "custom";
+  /** 30단계: 이름 · 아이콘 · 건물 목록 (추천 배치도는 데이터에서, 내 배치도는 공유 코드에서) */
+  name: string;
+  icon: string;
+  parts: readonly BlueprintPart[];
   /** 부분마다 0 = 아직 · 1 = 지음 · 2 = 막혀서 건너뜀 */
   d: string;
   p: boolean;
@@ -69,7 +77,19 @@ export interface QueueEntry {
 export function parseQueue(raw: string | undefined): QueueEntry[] {
   try {
     const q = JSON.parse(raw || "[]");
-    return Array.isArray(q) ? q.filter((e) => isBlueprintId(e?.id)) : [];
+    if (!Array.isArray(q)) return [];
+    const out: QueueEntry[] = [];
+    for (const e of q) {
+      const id: unknown = e?.id;
+      if (isBlueprintId(id)) {
+        const def = BLUEPRINTS[id];
+        out.push({ ...e, name: def.name, icon: def.icon, parts: def.parts });
+      } else if (e?.id === "custom") {
+        const c = decodeCustom(e.c);
+        if (c) out.push({ ...e, name: c.name, icon: "📁", parts: c.parts });
+      }
+    }
+    return out;
   } catch {
     return [];
   }
@@ -88,10 +108,14 @@ const previewCache = new Map<string, string>();
 
 /** 배치도 미리보기: 건물 아이콘을 작게 줄여 격자에 (본진 자리는 분홍 점). data URL 로 캐시 */
 export function blueprintPreview(id: BlueprintId, size = 120): HTMLImageElement {
-  const key = `${id}:${size}`;
+  return partsPreview(id, BLUEPRINTS[id].parts, size, BLUEPRINTS[id].name);
+}
+
+/** 30단계: 건물 목록으로 미리보기 (내 배치도도) */
+export function partsPreview(cacheKey: string, parts: readonly BlueprintPart[], size: number, alt: string): HTMLImageElement {
+  const key = `${cacheKey}:${size}`;
   let url = previewCache.get(key);
   if (!url) {
-    const parts = BLUEPRINTS[id].parts;
     let x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     for (const p of parts) {
       const s = BUILDINGS[p.kind].size ?? 1;
@@ -149,7 +173,7 @@ export function blueprintPreview(id: BlueprintId, size = 120): HTMLImageElement 
   img.src = url;
   img.width = size;
   img.height = size;
-  img.alt = BLUEPRINTS[id].name;
+  img.alt = alt;
   return img;
 }
 
@@ -196,6 +220,10 @@ let panel: HTMLDivElement | undefined;
 let room: Room | undefined;
 let timer = 0;
 let key = "";
+/** 30단계: 아래쪽 탭 · 내 배치도 (창을 열 때 브라우저 저장에서 읽음) */
+let tab: "shop" | "mine" = "shop";
+let mine: MyBlueprint[] = [];
+const heard = new WeakSet<Room>();
 
 export function isBlueprintsOpen() {
   return !!panel && !panel.hidden;
@@ -211,9 +239,15 @@ export function toggleBlueprints(r: Room) {
   else openBlueprints(r);
 }
 
-export function openBlueprints(r: Room) {
+export function openBlueprints(r: Room, which?: "shop" | "mine") {
   room = r;
   if (!panel) build();
+  if (which) tab = which;
+  mine = loadMyBlueprints();
+  if (!heard.has(r)) {
+    heard.add(r);
+    r.onMessage("bpQueued", (e: { name?: string }) => showToast(`📁 "${e?.name ?? ""}" 배치도를 대기열에 넣었어요 (무료)`));
+  }
   panel!.hidden = false;
   key = "";
   render();
@@ -237,11 +271,23 @@ function build() {
     </div></div>
     <div class="bp-sec"><h4>🌿 채집봇이 먼저 캘 자원</h4><div class="bp-pref"></div></div>
     <div class="bp-sec"><h4>📋 짓는 순서 (대기열)</h4><div class="bp-queue"></div></div>
-    <div class="bp-sec"><h4>🛒 배치도 사기 <small>건축봇이 본진 둘레에 차례로 지어요 · 자원은 팀 창고에서</small></h4><div class="bp-cards"></div></div>`;
+    <div class="bp-sec"><div class="bp-tabs"><button type="button" data-tab="shop" class="on">🛒 추천 배치도</button><button type="button" data-tab="mine">📁 내 배치도</button></div>
+      <p class="bp-tabnote"><small>건축봇이 본진 둘레에 차례로 지어요 · 자원은 팀 창고에서</small></p>
+      <div class="bp-cards"></div><div class="bp-mine" hidden></div></div>`;
   panel.addEventListener("pointerdown", (e) => e.stopPropagation());
   panel.addEventListener("wheel", (e) => e.stopPropagation());
   document.body.append(panel);
   panel.querySelector(".bag-close")!.addEventListener("click", () => closeBlueprints());
+  // 30단계: 🛒 추천 배치도 / 📁 내 배치도
+  panel.querySelectorAll<HTMLButtonElement>(".bp-tabs button").forEach((b) =>
+    b.addEventListener("click", () => {
+      sfx.click();
+      tab = b.dataset.tab === "mine" ? "mine" : "shop";
+      if (tab === "mine") mine = loadMyBlueprints();
+      key = "";
+      render();
+    }),
+  );
   panel.querySelector(".bp-roles-btn")!.addEventListener("click", () => {
     sfx.click();
     if (room) openRolePicker(room, false);
@@ -276,7 +322,7 @@ function render() {
   const players: string[] = [];
   s.players.forEach((p: any) => players.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   const t = s.bots;
-  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.reserve, bots.join(";"), players.join(";")].join("#");
+  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.reserve, tab, mine.length, s.mode, bots.join(";"), players.join(";")].join("#");
   if (k === key) return;
   key = k;
   const coins = panel.querySelector(".bp-coins")!;
@@ -293,7 +339,63 @@ function render() {
   if (document.activeElement !== rv) rv.value = String(t?.reserve ?? BOTS.reserveDefault);
   panel.querySelector(".bp-reserve-v")!.textContent = `${rv.value}%`;
   (panel.querySelector(".bp-roles-btn") as HTMLButtonElement).disabled = !(t?.list?.size > 0);
-  renderBlueprintCards(panel.querySelector(".bp-cards")!, room);
+  panel.querySelectorAll<HTMLButtonElement>(".bp-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  const cards = panel.querySelector<HTMLElement>(".bp-cards")!;
+  const mineEl = panel.querySelector<HTMLElement>(".bp-mine")!;
+  cards.hidden = tab !== "shop";
+  mineEl.hidden = tab !== "mine";
+  if (tab === "shop") renderBlueprintCards(cards, room);
+  else renderMine(mineEl, room);
+}
+
+/** 30단계: 📁 내 배치도 — 무료, 봇이 도착한 뒤 대기열에 */
+function renderMine(list: HTMLElement, r: Room) {
+  list.textContent = "";
+  const lock = blueprintLock(r);
+  if (lock) list.append(lockBanner(lock));
+  const roomMode = r.state.mode === "adventure" ? "adventure" : "survival";
+  const qn = parseQueue(r.state.bots?.queue).length;
+  if (!mine.length) {
+    const p = document.createElement("p");
+    p.className = "bp-empty";
+    p.textContent = "아직 내 배치도가 없어요. 타이틀 화면의 📐 배치도 만들기에서 만들 수 있어요 (최대 10개)";
+    list.append(p);
+    return;
+  }
+  for (const e of mine) {
+    const bp = e.bp;
+    const card = document.createElement("div");
+    card.className = "bp-card mine";
+    card.dataset.my = e.id;
+    card.append(partsPreview(`my:${e.id}:${e.at}`, bp.parts, 120, bp.name));
+    const info = document.createElement("div");
+    info.className = "bp-info";
+    const counts = new Map<string, number>();
+    for (const p of bp.parts) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1);
+    const what = [...counts].map(([k, n]) => `${BUILDINGS[k as keyof typeof BUILDINGS].icon}×${n}`).join(" ");
+    info.innerHTML = `<b class="bp-myname"></b><small>${bp.mode === "adventure" ? "🗺️ 모험용" : "🔥 생존용"} · 무료</small><small class="bp-what">${what} (건물 ${bp.parts.length}개)</small><small class="bp-cost">필요한 자원: ${stockHtml(customCost(bp.parts))}</small>`;
+    info.querySelector(".bp-myname")!.textContent = `📁 ${bp.name}`;
+    const wrong = bp.mode !== roomMode;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "bp-buy";
+    add.textContent = `${lock ? "🔒 " : ""}무료 · 대기열에 넣기`;
+    add.disabled = !!lock || wrong || qn >= BLUEPRINT_QUEUE_MAX;
+    add.title = lock ? lock.title : wrong ? (bp.mode === "adventure" ? "모험용 배치도예요" : "생존용 배치도예요") : qn >= BLUEPRINT_QUEUE_MAX ? `대기열은 ${BLUEPRINT_QUEUE_MAX}장까지` : "대기열에 넣기";
+    add.addEventListener("click", () => {
+      sfx.click();
+      r.send("bpBuy", { id: "custom", bp });
+    });
+    if (wrong) {
+      const w = document.createElement("small");
+      w.className = "bp-wrong";
+      w.textContent = bp.mode === "adventure" ? "모험 모드에서 쓸 수 있어요" : "생존 모드에서 쓸 수 있어요";
+      info.append(w);
+    }
+    info.append(add);
+    card.append(info);
+    list.append(card);
+  }
 }
 
 function renderQueue(el: HTMLElement, r: Room) {
@@ -304,7 +406,6 @@ function renderQueue(el: HTMLElement, r: Room) {
     return;
   }
   q.forEach((e, i) => {
-    const def = BLUEPRINTS[e.id];
     const done = [...e.d].filter((c) => c === "1").length;
     const skip = [...e.d].filter((c) => c === "2").length;
     const total = e.d.length;
@@ -312,9 +413,10 @@ function renderQueue(el: HTMLElement, r: Room) {
     row.className = "bp-row" + (e.p ? " paused" : "");
     row.dataset.u = String(e.u);
     const pct = Math.round((done / Math.max(1, total)) * 100);
-    row.innerHTML = `<span class="bp-n">${i + 1}</span><b>${def.icon} ${def.name}</b>
+    row.innerHTML = `<span class="bp-n">${i + 1}</span><b class="bp-qname"></b>
       <span class="bp-bar"><i style="width:${pct}%"></i></span>
       <small>${done}/${total}${skip ? ` · 건너뜀 ${skip}` : ""}${e.p ? " · ⏸ 멈춤" : ""}</small>`;
+    row.querySelector(".bp-qname")!.textContent = `${e.icon} ${e.name}`;
     const btn = (label: string, title: string, op: string, dir?: number, dis = false) => {
       const b = document.createElement("button");
       b.type = "button";
