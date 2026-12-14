@@ -99,9 +99,9 @@ export const BOTS = {
 
 /**
  * 29-2단계: 환생 상점 "도우미 봇" — n번째 봇 가격 (환생 포인트).
- * 한 판 보상이 보통 40~50 포인트라서: 첫 봇 ≈ 환생 3~4번, 세 번째 봇 ≈ 환생 10번쯤 모아야 살 수 있음.
+ * 한 판 보상이 보통 40~50 포인트라서: 첫 봇 ≈ 환생 2~3번, 세 대 합계(450) ≈ 환생 10번쯤.
  */
-export const BOT_SHOP_PRICES = [150, 280, 450] as const;
+export const BOT_SHOP_PRICES = [100, 150, 200] as const;
 export const BOT_SHOP_MAX = BOT_SHOP_PRICES.length;
 
 /** 이미 owned 개를 가졌을 때 다음 봇 가격 (다 샀으면 null) */
