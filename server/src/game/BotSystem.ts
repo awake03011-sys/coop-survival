@@ -14,6 +14,7 @@ import {
   botMaxHp,
   botRolesFor,
   botUpgradeLabel,
+  BOT_NO_CLEAR,
   botUpgradeRank,
   canMerge,
   canUpgrade,
@@ -57,6 +58,7 @@ export interface BotSave {
   allowUp?: boolean;
   allowMerge?: boolean;
   reserve?: number;
+  allowClear?: boolean;
   bots: { role: BotRole; x: number; y: number; hp: number; dead: boolean; respawnAt: number; carry?: Partial<Record<ResourceType, number>> }[];
 }
 
@@ -123,6 +125,13 @@ export interface BotContext {
   arrivalReady(): boolean;
   /** 생존 모드 낮: 밤까지 남은 시간 (ms), 아니면 Infinity */
   nightIn(): number;
+  /** 30단계: 그 자리(건물 크기만큼)를 막고 있는 자원·건물 */
+  blockers(kind: BuildingKind, tx: number, ty: number): {
+    nodes: { id: string; x: number; y: number; name: string }[];
+    blds: { id: string; kind: string; category: string; name: string; tx: number; ty: number; x: number; y: number; locked: boolean; merged: number; inUse: boolean }[];
+  };
+  /** 30단계: 봇이 철거 (재료 100% 돌려받음) */
+  demolish(id: string): boolean;
   /** 살아 있는 사람들 */
   humans(): { id: string; x: number; y: number; cls: string; lv: number }[];
   float(x: number, y: number, text: string, color: string): void;
@@ -160,6 +169,9 @@ interface Runtime {
   stuckMs: number;
   /** 건축봇: 지금 하는 일 (업그레이드·합치기·수리 대상) */
   job?: { kind: "up" | "merge" | "fix"; id: string };
+  /** 30단계: 철거할 건물 · 철거해도 되는 시각 (말풍선을 먼저 보여 줌) */
+  clearId?: string;
+  clearAt?: number;
 }
 
 /** 봇 길찾기: 맵 일부(창)만 계산하는 플로우 필드 (기존 FlowField 재사용) */
@@ -263,8 +275,9 @@ export class BotSystem {
 
   /** 29-2단계: 봇 설정 (업그레이드 허용 · 합치기 허용 · 자원 보존 %) */
   setSettings(msg: unknown) {
-    const m = (msg ?? {}) as { allowUp?: unknown; allowMerge?: unknown; reserve?: unknown };
+    const m = (msg ?? {}) as { allowUp?: unknown; allowMerge?: unknown; reserve?: unknown; allowClear?: unknown };
     const t = this.ctx.state.bots;
+    if (typeof m.allowClear === "boolean") t.allowClear = m.allowClear;
     if (typeof m.allowUp === "boolean") t.allowUp = m.allowUp;
     if (typeof m.allowMerge === "boolean") t.allowMerge = m.allowMerge;
     if (typeof m.reserve === "number" && Number.isFinite(m.reserve)) t.reserve = Math.max(0, Math.min(BOTS.reserveMax, Math.round(m.reserve)));
@@ -389,7 +402,7 @@ export class BotSystem {
       bots.push({ id, role: b.role, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal, follow: r?.follow });
     });
     const t = this.ctx.state.bots;
-    return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base(), owned: t.owned, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve };
+    return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base(), owned: t.owned, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve, allowClear: t.allowClear };
   }
 
   private startFlee(r: Runtime, from: { x: number; y: number } | null) {
@@ -741,6 +754,80 @@ export class BotSystem {
     }
   }
 
+  /** 이 칸·종류가 대기열 배치도의 한 부분인가 (그런 건물은 철거하지 않음) */
+  private inPlan(kind: string, tx: number, ty: number): boolean {
+    for (const j of this.queue) {
+      for (const p of BLUEPRINTS[j.id].parts) {
+        const t = this.partTile(p);
+        if (p.kind === kind && t.tx === tx && t.ty === ty) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 30단계: 지을 자리 정리. 할 일이 있었으면 true (이번 판단은 여기까지)
+   * - 나무·돌·광석: 캐서 치움 (자원은 창고로)
+   * - 배치도에 없는 우리 건물: "자리 정리 중: 성벽 철거" 말풍선 → 철거 (재료 100% 돌려받음)
+   * - 🔒 잠긴 건물 · 본진 핵심(작업대·화로·대장간) · 합친 건물 · 사람이 창을 연 건물 · 배치도에 있는 건물: 건너뜀
+   */
+  private clearSpot(b: Bot, r: Runtime, now: number, part: { job: BlueprintJob; index: number; kind: BuildingKind; tx: number; ty: number }, label: string): boolean {
+    const blk = this.ctx.blockers(part.kind, part.tx, part.ty);
+    if (blk.nodes.length) {
+      const n = blk.nodes[0];
+      const say = `자리 정리 중: ${n.name} 캐기`;
+      b.task = `${label} · ${say}`;
+      b.say = say;
+      if (Math.hypot(n.x - r.x, n.y - r.y) > BOTS.buildReach) {
+        r.goal = { x: n.x, y: n.y, near: BOTS.buildReach - 24 };
+        return true;
+      }
+      if (now < r.actAt) return true;
+      r.actAt = now + BOTS.attackMs;
+      const got = this.ctx.hitNode(n.id, "bot");
+      if (got) {
+        b.act = (b.act + 1) % 256;
+        if (got.amount > 0) this.ctx.deposit(got.gives, got.amount);
+      }
+      return true;
+    }
+    if (!blk.blds.length || !this.ctx.state.bots.allowClear) {
+      r.clearId = undefined;
+      return false;
+    }
+    const o = blk.blds[0];
+    const why = o.locked ? "잠긴 건물" : BOT_NO_CLEAR.includes(o.kind) ? "본진 핵심 건물" : o.merged > 0 ? "합친 건물" : o.inUse ? "사람이 쓰는 중" : this.inPlan(o.kind, o.tx, o.ty) ? "배치도 건물" : "";
+    if (why) {
+      // 건너뛰기 (막힌 자리와 같게: 나중에 다시, 3번이면 이번 배치도에서 빼기)
+      r.clearId = undefined;
+      this.markBlocked(part, now);
+      b.say = `${o.name} 자리라 건너뜀 (${why})`;
+      return true;
+    }
+    const what = botUpgradeLabel(o.kind, o.category, o.name);
+    const say = `자리 정리 중: ${what} 철거`;
+    b.task = `${label} · ${say}`;
+    b.say = say;
+    if (r.clearId !== o.id) {
+      r.clearId = o.id;
+      r.clearAt = now + BOTS.clearWarnMs;
+      return true;
+    }
+    if (now < (r.clearAt ?? 0)) return true;
+    if (this.ctx.demolish(o.id)) b.act = (b.act + 1) % 256;
+    r.clearId = undefined;
+    return true;
+  }
+
+  private markBlocked(part: { job: BlueprintJob; index: number }, now: number) {
+    const key = `${part.job.u}:${part.index}`;
+    const n = (this.blockedCount.get(key) ?? 0) + 1;
+    this.blockedCount.set(key, n);
+    this.retryAt.set(key, now + BOTS.retryMs);
+    if (n >= 3) part.job.sk.push(part.index);
+    this.publishQueue();
+  }
+
   /** 3. 배치도 짓기 (할 게 있으면 true) */
   private thinkBlueprint(b: Bot, r: Runtime, now: number): boolean {
     const part = this.nextPart(now);
@@ -764,6 +851,8 @@ export class BotSystem {
       return true;
     }
     r.goal = undefined;
+    // 30단계: 자리를 막은 나무·돌·광석은 캐서 치우고, 배치도에 없는 우리 건물은 철거 (설정에서 허용하면)
+    if (this.clearSpot(b, r, now, part, label)) return true;
     if (miss.length) {
       b.task = `${label} · 재료 기다리는 중`;
       b.say = this.missingText(miss);
@@ -785,13 +874,8 @@ export class BotSystem {
       this.waitRes = m[0]?.[0] ?? "";
     } else {
       // 자리가 막힘 → 건너뛰고 나중에 다시 (3번 막히면 이번 배치도에서는 빼기)
-      const key = `${part.job.u}:${part.index}`;
-      const n = (this.blockedCount.get(key) ?? 0) + 1;
-      this.blockedCount.set(key, n);
-      this.retryAt.set(key, now + BOTS.retryMs);
-      if (n >= 3) part.job.sk.push(part.index);
+      this.markBlocked(part, now);
       b.say = `${def.name} 자리가 막혀서 나중에 (${res.blocked})`;
-      this.publishQueue();
     }
     return true;
   }
@@ -1050,7 +1134,7 @@ export class BotSystem {
       bots.push({ role: b.role as BotRole, x: Math.round(r?.x ?? b.x), y: Math.round(r?.y ?? b.y), hp: b.hp, dead: b.dead, respawnAt: b.dead && r ? Math.max(0, r.respawnAt - now) : 0, carry: r?.carry });
     });
     const t = this.ctx.state.bots;
-    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: t.pref, nextU: this.nextU, bots, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve };
+    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: t.pref, nextU: this.nextU, bots, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve, allowClear: t.allowClear };
   }
 
   load(s: Partial<BotSave> | undefined) {
@@ -1061,7 +1145,7 @@ export class BotSystem {
     const t = this.ctx.state.bots;
     t.unlocked = !!s.unlocked;
     t.roles = typeof s.roles === "string" ? s.roles.split(",").filter(isBotRole).join(",") : "";
-    this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve });
+    this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true });
     for (const j of s.queue ?? []) if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk: Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [] });
     this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));
     this.setPref(s.pref ?? "");

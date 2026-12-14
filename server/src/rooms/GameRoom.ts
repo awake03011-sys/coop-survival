@@ -507,6 +507,8 @@ export class GameRoom extends Room<GameState> {
     stock: () => this.stock(),
     buildingAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.kind,
     tryBuild: (kind, tx, ty, bot) => this.botBuild(kind, tx, ty, bot),
+    blockers: (kind, tx, ty) => this.botBlockers(kind, tx, ty),
+    demolish: (id) => this.botDemolish(id),
     care: (range) => {
       const base = this.botBase();
       const out: CareInfo[] = [];
@@ -685,6 +687,12 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("botSet", (client, msg: unknown) => {
       if (this.state.players.has(client.sessionId)) this.bots.setSettings(msg);
     });
+    // 30단계: 지금 창을 열어 쓰고 있는 건물 (봇이 철거하지 않게)
+    this.onMessage("usingBld", (client, msg: unknown) => {
+      const id = (msg as { id?: unknown } | null)?.id;
+      if (typeof id === "string" && id && this.state.buildings.has(id)) this.usingBld.set(client.sessionId, id);
+      else this.usingBld.delete(client.sessionId);
+    });
     this.onMessage("botLock", (client, msg: unknown) => {
       if (!this.state.players.has(client.sessionId)) return;
       const id = (msg as { id?: unknown } | null)?.id;
@@ -787,6 +795,7 @@ export class GameRoom extends Room<GameState> {
         if (b.owner === client.sessionId) b.owner = lrt.pid;
       });
     }
+    this.usingBld.delete(client.sessionId);
     this.pets.remove(client.sessionId); // 다시 들어오면 저장해 둔 펫으로 되살림
     this.gear.remove(client.sessionId);
     this.adv?.forgetPlayer(client.sessionId);
@@ -2364,6 +2373,57 @@ export class GameRoom extends Room<GameState> {
   private buildXpAwards = new Map<string, { owner: string; xp: number }>();
   /** 29-2단계: 건물이 마지막으로 맞은 시각 (건축봇 긴급 수리) */
   private buildingHitAt = new Map<string, number>();
+  /** 30단계: 플레이어 → 창을 열어 쓰고 있는 건물 id */
+  private usingBld = new Map<string, string>();
+
+  /** 30단계: 건물 자리(크기만큼)를 막고 있는 자원·건물 */
+  private botBlockers(kind: BuildingKind, tx: number, ty: number) {
+    const nodes: { id: string; x: number; y: number; name: string }[] = [];
+    const blds: { id: string; kind: string; category: string; name: string; tx: number; ty: number; x: number; y: number; locked: boolean; merged: number; inUse: boolean }[] = [];
+    const seenN = new Set<string>();
+    const seenB = new Set<string>();
+    const using = new Set(this.usingBld.values());
+    for (const t of buildingTiles(kind, tx, ty)) {
+      const occ = this.occupancy.get(`${t.tx},${t.ty}`);
+      if (occ && !seenB.has(occ.id)) {
+        seenB.add(occ.id);
+        const b = this.state.buildings.get(occ.id);
+        const def = b && BUILDINGS[b.kind as BuildingKind];
+        if (b && def) {
+          const c = buildingCenter(b.kind as BuildingKind, b.tx, b.ty, TILE_SIZE);
+          blds.push({ id: occ.id, kind: b.kind, category: def.category, name: def.name, tx: b.tx, ty: b.ty, x: c.x, y: c.y, locked: b.botLock, merged: b.merged, inUse: using.has(occ.id) });
+        }
+      }
+      const cand: (ResourceEntry & { kind: string })[] = [];
+      this.resourceGrid.query((t.tx + 0.5) * TILE_SIZE, (t.ty + 0.5) * TILE_SIZE, TILE_SIZE * 2, (e) => {
+        if (e.node.alive) cand.push({ ...e, kind: e.node.kind });
+      });
+      for (const c of resourcesOnTile(t.tx, t.ty, cand)) {
+        if (seenN.has(c.id)) continue;
+        seenN.add(c.id);
+        nodes.push({ id: c.id, x: c.x, y: c.y, name: RESOURCES[c.kind as ResourceKind]?.name ?? c.kind });
+      }
+    }
+    return { nodes, blds };
+  }
+
+  /** 30단계: 봇 철거 — 재료 100% (업그레이드에 쓴 재료까지) 돌려받음 */
+  private botDemolish(id: string): boolean {
+    const b = this.state.buildings.get(id);
+    if (!b || !isBuildingKind(b.kind)) return false;
+    const back: Partial<Record<ResourceType, number>> = { ...BUILDINGS[b.kind].cost };
+    for (let lv = 1; lv < b.level; lv++) {
+      const c = upgradeCost(b.kind, lv);
+      if (c) for (const [r, n] of Object.entries(c) as [ResourceType, number][]) back[r] = (back[r] ?? 0) + n;
+    }
+    this.gain(back);
+    const award = this.buildXpAwards.get(id);
+    if (award) this.takeBackXp(award.owner, award.xp);
+    const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+    this.floatAt(c.x, c.y - 10, `철거: ${BUILDINGS[b.kind].name} (재료 돌려받음)`, "#ffd27a", "bot");
+    this.removeBuilding(id);
+    return true;
+  }
   private recentDemolish = new Map<string, number>();
   private handleEmote(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
@@ -2941,7 +3001,27 @@ export class GameRoom extends Room<GameState> {
       }
       this.adv.revealAround(pts);
     }
-    else if (action === "tp") {
+    else if (action === "nodeAt") {
+      // 30단계 테스트: 그 칸 가운데에 자원(나무·돌·광석) 하나 놓기
+      const m = msg as Record<string, unknown>;
+      const tx = Number(m.tx), ty = Number(m.ty);
+      const kind = (typeof m.kind === "string" && m.kind in RESOURCES ? m.kind : "tree") as ResourceKind;
+      if (Number.isFinite(tx) && Number.isFinite(ty)) {
+        const node = new ResourceNode();
+        node.kind = kind;
+        node.x = (tx + 0.5) * TILE_SIZE;
+        node.y = (ty + 0.5) * TILE_SIZE;
+        node.hp = RESOURCES[kind].hp;
+        const id = `r${this.nextResourceId++}`;
+        this.state.resources.set(id, node);
+        const entry: ResourceEntry = { id, node, x: node.x, y: node.y, r: RESOURCES[kind].radius };
+        this.resourceEntries.push(entry);
+        this.resourceById.set(id, entry);
+        this.resourceGrid.insert(entry);
+        this.monsters.markDirty();
+        client.send("nodeAt", { id });
+      }
+    } else if (action === "tp") {
       // { action: "tp", x, y } — 순간이동 (테스트: 멀리 있는 칸에 짓기)
       const p = this.state.players.get(client.sessionId);
       const x = Number((msg as { x?: unknown }).x);

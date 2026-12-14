@@ -231,6 +231,7 @@ function build() {
     <div class="bp-sec"><h4>⚙️ 봇 설정 <button type="button" class="bp-roles-btn">🤖 역할 바꾸기</button></h4><div class="bp-set">
       <label><input type="checkbox" data-set="allowUp"> 업그레이드 허용 <small>포탑·성벽부터, 낮은 레벨부터 고르게</small></label>
       <label><input type="checkbox" data-set="allowMerge"> 합치기 허용 <small>같은 단계 10개가 모이면</small></label>
+      <label><input type="checkbox" data-set="allowClear"> 막힌 건물 철거 허용 <small>배치도 자리를 막은 우리 건물을 철거하고 재료를 모두 돌려받아요 (🔒·작업대·화로·대장간·쓰는 중인 건물은 건너뜀)</small></label>
       <label class="bp-reserve">자원 보존 <input type="range" min="0" max="${BOTS.reserveMax}" step="10" data-set="reserve"> <b class="bp-reserve-v"></b> <small>업그레이드·합치기·수리 때 각 자원을 이만큼 남겨요</small></label>
       <p class="bp-tip">🔒 건물을 우클릭(폰: 길게 누르기)하면 봇이 그 건물을 건드리지 않아요</p>
     </div></div>
@@ -275,7 +276,7 @@ function render() {
   const players: string[] = [];
   s.players.forEach((p: any) => players.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   const t = s.bots;
-  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.reserve, bots.join(";"), players.join(";")].join("#");
+  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.reserve, bots.join(";"), players.join(";")].join("#");
   if (k === key) return;
   key = k;
   const coins = panel.querySelector(".bp-coins")!;
@@ -287,6 +288,7 @@ function render() {
   const set = (name: string) => panel!.querySelector<HTMLInputElement>(`.bp-set input[data-set="${name}"]`)!;
   set("allowUp").checked = t?.allowUp !== false;
   set("allowMerge").checked = t?.allowMerge !== false;
+  set("allowClear").checked = t?.allowClear !== false;
   const rv = set("reserve");
   if (document.activeElement !== rv) rv.value = String(t?.reserve ?? BOTS.reserveDefault);
   panel.querySelector(".bp-reserve-v")!.textContent = `${rv.value}%`;
