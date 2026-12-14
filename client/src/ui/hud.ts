@@ -398,12 +398,28 @@ function flash(btn: HTMLButtonElement, text: string) {
 }
 
 let toastTimer: number | undefined;
+/** 30단계: 알림은 3초 뒤 저절로 사라지고 (짧은 건 원래대로), 누르면 바로 닫힘 */
+export const TOAST_MAX_MS = 3000;
+let toastTapReady = false;
 export function showToast(message: string, ms = 1500) {
   const el = $id("toast");
+  if (!toastTapReady) {
+    toastTapReady = true;
+    const close = (e: Event) => {
+      e.stopPropagation();
+      el.hidden = true;
+      window.clearTimeout(toastTimer);
+    };
+    el.addEventListener("pointerdown", close);
+    $id("tame-pop").addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      $id("tame-pop").hidden = true;
+    });
+  }
   setRich(el, message);
   el.hidden = false;
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (el.hidden = true), ms);
+  toastTimer = window.setTimeout(() => (el.hidden = true), Math.min(ms, TOAST_MAX_MS));
 }
 
 let tameTimer = 0;
@@ -427,5 +443,5 @@ export function showCelebrate(title: string, sub = "", ms = 3500) {
   void el.offsetWidth;
   el.style.animation = "";
   window.clearTimeout(tameTimer);
-  tameTimer = window.setTimeout(() => (el.hidden = true), ms);
+  tameTimer = window.setTimeout(() => (el.hidden = true), Math.min(ms, TOAST_MAX_MS));
 }

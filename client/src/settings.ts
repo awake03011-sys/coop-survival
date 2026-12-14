@@ -12,16 +12,23 @@ export interface Settings {
   advancedKeys: boolean;
   /** 21단계: 고급 단축키를 켰을 때 Space 를 예전처럼 공격으로 (대시는 Shift) */
   spaceAttack: boolean;
+  /** 30단계: UI 크기 (0.5~1.2, 0 = 자동: 폰처럼 좁은 화면은 0.7, 나머지 1) */
+  uiScale: number;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0 };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
+/** 30단계: UI 크기 범위 (0 = 자동) */
+export const UI_SCALE_MIN = 0.5;
+export const UI_SCALE_MAX = 1.2;
+export const UI_SCALE_NARROW = 0.7;
+// (위 상수는 load() 보다 먼저 있어야 함 — 아니면 저장된 설정을 못 읽고 기본값으로 돌아감)
 let current: Settings = load();
 
 function load(): Settings {
@@ -33,10 +40,16 @@ function load(): Settings {
       shake: typeof raw.shake === "boolean" ? raw.shake : DEFAULTS.shake,
       advancedKeys: typeof raw.advancedKeys === "boolean" ? raw.advancedKeys : DEFAULTS.advancedKeys,
       spaceAttack: typeof raw.spaceAttack === "boolean" ? raw.spaceAttack : DEFAULTS.spaceAttack,
+      uiScale: clampScale(raw.uiScale),
     };
   } catch {
     return { ...DEFAULTS };
   }
+}
+
+export function clampScale(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return 0;
+  return Math.round(Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, v)) * 100) / 100;
 }
 
 function clamp01(v: unknown, fallback: number) {

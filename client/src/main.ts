@@ -18,6 +18,7 @@ import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
+import { setupBpEditor } from "./ui/bpEditor";
 import { collection, setShopHatCheck } from "./progress/collection";
 import { loadCarriedPets, watchCarriedPets } from "./progress/petStore";
 import { loadCarriedGear, watchGear } from "./progress/gearStore";
@@ -25,6 +26,7 @@ import { lastDifficulty, normalizeRoomCode, showTitle, TitleChoice } from "./ui/
 import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
 import { setOwnedBots } from "./ui/blueprintPanel";
+import { startUiScale } from "./ui/uiScale";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -100,7 +102,9 @@ async function start() {
   setShopHatCheck((hat) => progression.owns(hat));
 
   setupSettingsPanel();
+  startUiScale();
   setupCollectionPanel();
+  setupBpEditor();
 
   // 타이틀 → 접속. 실패하면 이유를 보여주며 타이틀로 돌아간다
   // (?quick=1 이면 타이틀 없이 바로: 개발/자동 테스트용)

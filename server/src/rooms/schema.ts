@@ -297,6 +297,8 @@ export class BotTeam extends Schema {
   @type("boolean") allowUp = true;
   @type("boolean") allowMerge = true;
   @type("uint8") reserve = 30;
+  /** 30단계: 막힌 자리의 건물 철거 허용 */
+  @type("boolean") allowClear = true;
 }
 
 export class GameState extends Schema {

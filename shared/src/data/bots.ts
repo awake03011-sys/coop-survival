@@ -95,7 +95,14 @@ export const BOTS = {
   reserveMax: 80,
   /** 업그레이드·합치기·수리를 살피는 범위 (본진에서, px) */
   careRange: 32 * 22,
+
+  // ── 30단계: 막힌 자리 정리 ──
+  /** 철거 전에 말풍선을 보여 주는 시간 (ms) */
+  clearWarnMs: 900,
 } as const;
+
+/** 30단계: 건축봇이 절대 철거하지 않는 본진 핵심 건물 */
+export const BOT_NO_CLEAR = ["workbench", "furnace", "blacksmith"];
 
 /**
  * 29-2단계: 환생 상점 "도우미 봇" — n번째 봇 가격 (환생 포인트).

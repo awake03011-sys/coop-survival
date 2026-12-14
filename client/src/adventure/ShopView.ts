@@ -155,6 +155,14 @@ export class ShopView {
   }
 
   /** 상점 창을 열 수 있는 완성된 상점 (내 위치 기준) */
+  /** 30단계: 가까운 상점 건물 id (없으면 "") */
+  shopIdNear(pos: { x: number; y: number }): string {
+    for (const [id, v] of this.shops) {
+      if (Math.hypot(pos.x - v.cx, pos.y - v.cy) <= SHOP.range) return id;
+    }
+    return "";
+  }
+
   shopNear(pos: { x: number; y: number }): boolean {
     for (const [id, v] of this.shops) {
       if (!this.merchants.get(id)?.ready) continue;

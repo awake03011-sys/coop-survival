@@ -372,6 +372,7 @@ export class GameScene extends Phaser.Scene {
 
   update(time: number, delta: number) {
     this.updateUnicornAura(time);
+    this.sendUsingBld(time);
     this.shop?.update(time, delta);
     this.updateSwings();
     // ── 고정 틱(20Hz)마다 입력 전송 + 예측 이동 ──
@@ -659,6 +660,20 @@ export class GameScene extends Phaser.Scene {
     this.touchTarget = { tx, ty };
     // 28단계: 창을 연 건물에 고정 — 버튼을 누르려고 마우스를 옮겨도 창이 다른 건물로 바뀌거나 닫히지 않게
     this.pinnedTile = { tx, ty };
+  }
+
+  /** 30단계: 지금 창을 열어 쓰는 건물을 서버에 알림 (건축봇이 그 건물은 철거하지 않음) */
+  private usingAt = 0;
+  private usingId = "";
+  private sendUsingBld(time: number) {
+    if (time < this.usingAt || !this.room) return;
+    this.usingAt = time + 300;
+    let id = openFurnaceId();
+    if (!id && this.pinnedTile) id = this.tileBuildings.get(`${this.pinnedTile.tx},${this.pinnedTile.ty}`)?.id ?? "";
+    if (!id && isShopOpen() && this.shop && this.prediction) id = this.shop.shopIdNear(this.prediction.position);
+    if (id === this.usingId) return;
+    this.usingId = id;
+    this.room.send("usingBld", { id });
   }
 
   /** 18단계: 상점 창 (상점 근처에서 V / 🏪) */
@@ -2516,7 +2531,7 @@ export class GameScene extends Phaser.Scene {
     this.bpGhostKey = key;
     let n = 0;
     for (const e of parseQueue(t.queue)) {
-      const parts = BLUEPRINTS[e.id].parts;
+      const parts = e.parts;
       parts.forEach((p, i) => {
         const bit = e.d[i];
         if (bit === "1") return;
