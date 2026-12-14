@@ -55,6 +55,10 @@ for (const kind of Object.keys(MONSTERS)) {
   if (!boss && !(MONSTER_ART as readonly string[]).includes(base)) continue;
   MONSTER_SPRITES[kind] = boss ? make(base, 112, (r * 2.9) / 95) : make(base, 56, (r * 2.6) / 45);
 }
+// 25단계: 최종 보스 잠꾸러기 달님 (224x224 칸, 페이즈마다 moon_p1~p3)
+MONSTER_SPRITES.moon = make("moon_p1", 224, 0.95);
+/** 달님 기술 그림 (24x24, 광선은 32x16 조각) */
+export const MOON_PROJ = ["proj_star", "proj_zzz", "proj_crescent", "proj_pillow", "proj_meteor", "proj_moonbeam"] as const;
 // 24단계: AI 마을 주민 그림은 없어지고, AI 플레이어는 직업 그림 (playerSprite) 을 씀
 
 /** 15단계: 펫 6종 (56x56 칸, 플레이어보다 작게 그려져 있음 → 같은 배율) */
@@ -68,7 +72,7 @@ export const petSprite = (kind: string, stage = "baby", scale = 1): SpriteSpec =
 };
 
 /** 15단계: 모자(32x24) · 이모티콘(24x24) · 꾸미기 건물(48x48 2칸) */
-export const HAT_ART = ["hat_flower", "hat_party", "hat_crown", "hat_ribbon", "hat_witch", "hat_chef", "hat_sunglasses", "hat_bear_ears"] as const;
+export const HAT_ART = ["hat_flower", "hat_party", "hat_crown", "hat_ribbon", "hat_witch", "hat_chef", "hat_sunglasses", "hat_bear_ears", "hat_nightcap"] as const;
 export const EMOTE_ART = ["emote_heart", "emote_help", "emote_gather", "emote_good", "emote_laugh", "emote_sleepy"] as const;
 export const DECOR_ART = [
   "deco_flowerbed", "deco_fountain", "deco_flag", "deco_lanterns",
@@ -110,6 +114,7 @@ const ART: { base: string; dir: string; frame: number; file?: string }[] = [
   ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: 56 })),
   ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
   ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),
+  ...[1, 2, 3].map((n) => ({ base: `moon_p${n}`, dir: "moon", frame: 224, file: `assets/moon/moon_p${n}` })),
 ];
 
 /** 22단계: AI 마을 촌장 집(64x64) · 무너진 촌장 집 · 영역 깃발(24x32) 텍스처 키 */
@@ -170,6 +175,7 @@ export function preloadSprites(scene: Phaser.Scene) {
     scene.load.image(rivalHallKey(k, true), `assets/rival/${k}_hall_ruined.png`);
     scene.load.image(rivalFlagKey(k), `assets/rival/${k}_flag.png`);
   }
+  for (const k of MOON_PROJ) scene.load.image(k, `assets/moon/${k}.png`);
   for (let t = 1; t <= 4; t++) for (const p of FORT_SRC) scene.load.image(fortSrcKey(t, p), `assets/fortress/t${t}_${p}.png`);
   for (const a of ART) {
     for (const s of STATES) {

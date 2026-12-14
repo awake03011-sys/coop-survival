@@ -1,5 +1,5 @@
 import { Room } from "colyseus.js";
-import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS, RIVAL, RIVALS, RIVAL_SURRENDER, REGIONS, ourRaceProgress } from "../../../shared/src/constants";
+import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, moonPercent, MonsterKind, NEST, NESTS, RIVAL, RIVALS, RIVAL_SURRENDER, REGIONS, ourRaceProgress } from "../../../shared/src/constants";
 import type { FogStore } from "../adventure/fogStore";
 import { groundColor } from "../adventure/AdventureView";
 
@@ -370,9 +370,23 @@ export class Minimap {
     g.textAlign = "center";
     g.textBaseline = "middle";
     for (const l of LANDMARKS) {
-      g.globalAlpha = 0.85;
-      g.fillText(l.icon, l.fx * geo.mapPx * sx, l.fy * geo.mapPx * sy);
+      const lx = l.fx * geo.mapPx * sx;
+      const ly = l.fy * geo.mapPx * sy;
+      // 25단계: 최종 보스 둥지 — 쓰러뜨리면 해 (큰 지도에는 남은 체력 %)
+      const moon = l.id === "final_lair" ? state.moon : undefined;
+      g.globalAlpha = 0.9;
+      g.fillText(moon?.down ? "☀️" : l.icon, lx, ly);
       g.globalAlpha = 1;
+      if (big && moon && moon.max > 0) {
+        g.font = `bold ${Math.round(12 * dpr)}px sans-serif`;
+        g.lineWidth = 3 * dpr;
+        g.strokeStyle = "rgba(10,10,40,0.9)";
+        const label = moon.down ? `${l.name} · 잠듦` : `${l.name} ${moonPercent(moon.hp)}`;
+        g.strokeText(label, lx, ly + 18 * dpr);
+        g.fillStyle = "#fff2b0";
+        g.fillText(label, lx, ly + 18 * dpr);
+        g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
+      }
     }
     // 마을 표시 + 이름
     const vx = geo.villageX * sx;

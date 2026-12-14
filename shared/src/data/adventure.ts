@@ -7,7 +7,7 @@
 // 앞으로 넣기 쉬운 구조:
 // - 지역: REGIONS 에 한 줄 추가 (위험도 구간 · 몬스터 · 자원 · 땅 색)
 // - 상점·던전 같은 장소: LANDMARKS 에 한 줄 추가 (위험도 / 위치) → 지도에 표시, 서버에서 기능을 붙이면 됨
-// - 최종 보스: LANDMARKS 의 final_lair (11시 끝) 자리에 둔다 (아직 비어 있음)
+// - 최종 보스: LANDMARKS 의 final_lair (11시 끝) — 25단계 잠꾸러기 달님 (data/moon.ts)
 
 import type { MonsterKind } from "./difficulty";
 import type { ResourceKind, Stock } from "./resources";
@@ -161,8 +161,24 @@ export interface LandmarkDef {
 }
 
 export const LANDMARKS: LandmarkDef[] = [
-  { id: "final_lair", name: "???", icon: "❓", fx: 0.07, fy: 0.07, comingSoon: true },
+  // 25단계: 최종 보스 잠꾸러기 달님 (data/moon.ts)
+  { id: "final_lair", name: "잠꾸러기 달님", icon: "🌙", fx: 0.07, fy: 0.07 },
 ];
+
+/** 25단계: 달님 둥지 둘레 빈 터 (나무·진지·들판 몬스터·늪·화산 함정 없음) */
+export const LAIR = { arenaTiles: 22 };
+
+export function lairSpot(g: { mapPx: number }) {
+  const l = LANDMARKS.find((m) => m.id === "final_lair")!;
+  return { x: l.fx * g.mapPx, y: l.fy * g.mapPx };
+}
+
+/** (x, y) 가 달님 둥지 빈 터 (+ pad 칸) 안인가 */
+export function inLair(g: { mapPx: number }, x: number, y: number, padTiles = 0): boolean {
+  const l = lairSpot(g);
+  const r = (LAIR.arenaTiles + padTiles) * 32;
+  return Math.abs(l.x - x) < r && Math.abs(l.y - y) < r && Math.hypot(l.x - x, l.y - y) < r;
+}
 
 // ───────────────────────── 위치 계산 ─────────────────────────
 
@@ -435,7 +451,7 @@ export function generateSites(seed: number, g: AdvGeometry): AdvSiteDef[] {
     const type: SiteType | null = count[ri].camp < need[ri].camp ? "camp" : count[ri].stone < need[ri].stone ? "stone" : null;
     if (!type) continue;
     if (Math.hypot(x - g.villageX, y - g.villageY) < SITE.villageGapTiles * T) continue;
-    if (lair && Math.hypot(x - lair.fx * g.mapPx, y - lair.fy * g.mapPx) < SITE.campGapTiles * T) continue;
+    if (lair && (Math.hypot(x - lair.fx * g.mapPx, y - lair.fy * g.mapPx) < SITE.campGapTiles * T || inLair(g, x, y, 4))) continue;
     let ok = true;
     for (const o of out) {
       const gap = type === "camp" && o.type === "camp" ? SITE.campGapTiles : SITE.stoneGapTiles;

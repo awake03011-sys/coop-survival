@@ -430,7 +430,7 @@ export class MonsterView {
   private animate(t: number) {
     const sp = this.sprite!;
     if (t < this.actionUntil) return;
-    if (t < this.movingUntil || sp.base === "slime" || sp.frame === 112) {
+    if (t < this.movingUntil || sp.base === "slime" || sp.frame >= 112) {
       // 움직이는 중 (슬라임·보스는 가만히 있어도 꿈틀)
       this.body.anims.play(animKey(sp.base, "walk"), true);
     } else {
@@ -449,7 +449,7 @@ export class MonsterView {
 
   /** 엘리트·페이즈까지 곱한 지금 배율 */
   private currentScale() {
-    const phaseMul = this.phase > 0 ? PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].scale : 1;
+    const phaseMul = this.phase > 0 && this.kind !== "moon" ? PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].scale : 1;
     return this.baseScale * (this.elite ? ELITE.sizeMul : 1) * phaseMul;
   }
 
@@ -584,6 +584,15 @@ export class MonsterView {
   /** 끝판왕 페이즈: 커지고 색이 바뀌며 뒤에 붉은/보랏빛 후광 */
   setPhase(phase: number) {
     if (phase === this.phase) return;
+    // 25단계: 달님은 페이즈마다 그림이 바뀜 (쿨쿨 → 뒤척뒤척 → 버럭), 크기·색은 그대로
+    if (this.kind === "moon" && this.sprite) {
+      this.phase = phase;
+      this.sprite = { ...this.sprite, base: `moon_p${Math.min(3, phase + 1)}` };
+      this.actionUntil = 0;
+      this.body.anims.play(animKey(this.sprite.base, "walk"));
+      if (this.halo) this.halo.setTint(phase >= 2 ? 0xff7050 : phase === 1 ? 0xffd070 : 0xfff2b0);
+      return;
+    }
     this.phase = phase;
     const look = PHASE_LOOK[Math.min(phase, PHASE_LOOK.length - 1)];
     this.scene.tweens.killTweensOf(this.body);
@@ -616,7 +625,7 @@ export class MonsterView {
 
   private applyTint() {
     let tint = this.baseTint;
-    if (this.phase > 0) tint = PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].tint;
+    if (this.phase > 0 && this.kind !== "moon") tint = PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].tint;
     else if (this.slowed) tint = 0x8ab8ff;
     else if (this.elite) tint = 0xffe0a0;
     // 밤에는 포근한 남색으로 살짝 (무섭지 않게 최대 60%)

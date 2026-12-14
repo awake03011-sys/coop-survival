@@ -16,7 +16,9 @@ export type MonsterKind =
   | "camp"
   // 22단계: AI 라이벌 마을 주민 (마을마다 그림) · 기지 건물 (움직이지 않음, 기존 건물 그림에 마을 색)
   | "rv_ai"
-  | "rv_hall" | "rv_wall" | "rv_door" | "rv_turret" | "rv_trap" | "rv_hut";
+  | "rv_hall" | "rv_wall" | "rv_door" | "rv_turret" | "rv_trap" | "rv_hut"
+  // 25단계: 모험 모드 최종 보스 (체력·기술은 data/moon.ts, 움직임은 서버 MoonBoss)
+  | "moon";
 export type BossKind = "golem" | "lich" | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
 
 export interface MonsterDef {
@@ -111,6 +113,8 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   rv_turret: { name: "마을 포탑", radius: 15, speed: 0, hp: 125, damage: 0, buildingDamage: 0, attackCooldownMs: 1300, food: 0, knockback: 0, structure: true, rival: true },
   rv_trap:   { name: "마을 함정", radius: 13, speed: 0, hp: 60, damage: 0, buildingDamage: 0, attackCooldownMs: 900, food: 0, knockback: 0, structure: true, rival: true },
   rv_hut:    { name: "마을 건물", radius: 15, speed: 0, hp: 100, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
+  moon: { name: "잠꾸러기 달님", radius: 74, speed: 46, hp: 65000, damage: 40, buildingDamage: 0, attackCooldownMs: 700, food: 0, knockback: 0, boss: true,
+    description: "체력이 저장돼요 — 몇 주에 걸쳐 조금씩 깎아요. 기술 예고(빨간 표시)를 보고 피하세요" },
   overlord: { name: "천둥 먹구름 왕", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
 };
 

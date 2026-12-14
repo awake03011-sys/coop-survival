@@ -165,6 +165,9 @@ interface MonsterRuntime {
   /** 25단계 모험 스릴: 풀숲에 숨은 매복 무리 (무리 번호) · 끝까지 쫓아오는 사냥꾼 (지역 번호) */
   lurk?: number;
   hunter?: number;
+  /** 25단계 최종 보스 달님: 움직임·기술은 MoonBoss 가 직접 (여기선 생각하지 않음). 피해는 sink 로 넘김 (진짜 체력은 1억이라 schema 는 비율만) */
+  external?: boolean;
+  sink?: (amount: number, by: string) => { frac: number; dead: boolean };
   /** 그날 배율(공격·속도)과 엘리트 배율이 적용된 능력치 */
   def: MonsterDef;
   elite: boolean;
@@ -479,6 +482,46 @@ export class MonsterSystem {
     m.def = { ...m.def, speed: m.def.speed * speedMul };
     m.schema.look = "hunter";
     return id;
+  }
+
+  /** 25단계: 최종 보스 달님 몸 (맞는 판정만 여기 — 움직임·기술은 MoonBoss). hp 는 0~65000 비율 */
+  spawnExternal(kind: MonsterKind, x: number, y: number, frac: number, sink: NonNullable<MonsterRuntime["sink"]>): string {
+    const def = { ...MONSTERS[kind], boss: false };
+    const id = this.spawn({ kind, hp: 65000 }, { x, y }, def);
+    const m = this.monsters.get(id)!;
+    m.def = { ...def, boss: true }; // 감속·기절에 덜 걸림 (보스 패턴은 없음)
+    m.external = true;
+    m.persistent = true;
+    m.sink = sink;
+    m.schema.hp = Math.max(1, Math.round(frac * 65000));
+    return id;
+  }
+
+  /** 25단계: 바깥에서 움직이는 몬스터 (달님) 자리 · 페이즈 · 무적 · 체력 비율 */
+  setExternal(id: string, o: { x?: number; y?: number; phase?: number; invuln?: boolean; frac?: number; face?: number }) {
+    const m = this.monsters.get(id);
+    if (!m) return;
+    if (o.x !== undefined && o.y !== undefined) {
+      m.x = o.x;
+      m.y = o.y;
+      this.syncPosition(m);
+    }
+    if (o.phase !== undefined) m.schema.phase = o.phase;
+    if (o.invuln !== undefined) {
+      m.schema.invuln = o.invuln;
+      m.invulnUntil = o.invuln ? Number.MAX_SAFE_INTEGER : undefined;
+    }
+    if (o.frac !== undefined) m.schema.hp = Math.max(1, Math.round(o.frac * m.schema.maxHp));
+    if (o.face !== undefined) m.schema.face = o.face;
+  }
+
+  /** (x, y) 둘레 r 안의 몬스터 수 (달님 소환 상한) */
+  countNear(x: number, y: number, r: number): number {
+    let n = 0;
+    this.monsters.forEach((m) => {
+      if (!m.external && !m.def.structure && Math.hypot(m.x - x, m.y - y) <= r) n++;
+    });
+    return n;
   }
 
   /** 사냥꾼 위치 (없으면 null) */
@@ -877,7 +920,7 @@ export class MonsterSystem {
 
   /** 사냥감: 들판·밤 몬스터 (AI 마을 것·진지·보스·둥지·땅속 빼고) */
   private isPrey(o: MonsterRuntime) {
-    return !o.rival && !o.def.structure && !o.boss && !o.burrow && !o.home && !o.campSite && !o.taming;
+    return !o.rival && !o.external && !o.def.structure && !o.boss && !o.burrow && !o.home && !o.campSite && !o.taming;
   }
 
   /**
@@ -1581,6 +1624,18 @@ export class MonsterSystem {
       this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);
       return { dealt: 0, killed: false };
     }
+    // 25단계: 달님 — 진짜 체력은 MoonBoss 가 가짐 (schema.hp 는 0~65000 비율)
+    if (m.sink) {
+      const amt = Math.max(0, Math.round(amount));
+      const r = m.sink(amt, by);
+      m.schema.hp = r.dead ? 0 : Math.max(1, Math.round(r.frac * m.schema.maxHp));
+      this.ctx.broadcast("monsterHit", { id, by, damage: amt, killed: r.dead, crit: crit || undefined } satisfies MonsterHitEvent);
+      if (r.dead) {
+        this.remove(id);
+        this.updateHostiles();
+      }
+      return { dealt: amt, killed: r.dead };
+    }
     if (m.home) m.home.seenAt = this.ctx.now(); // 맞는 중엔 회복 안 함
     // 24단계: AI 플레이어 능력 "살랑 피하기"
     if (m.ai && m.ai.stats.dodge > 0 && Math.random() < m.ai.stats.dodge) {
@@ -1745,6 +1800,7 @@ export class MonsterSystem {
         m.schema.slowed = false;
       }
       if (!this.monsters.has(m.id)) return; // 이번 틱에 자폭함
+      if (m.external) return; // 25단계: 달님 (MoonBoss 가 움직임)
       if (m.def.structure) {
         // 22단계: AI 마을 포탑·함정 (움직이지 않고 플레이어를 공격)
         // 25단계: 아무도 둘레에 없는 요새의 포탑·함정은 건너뜀

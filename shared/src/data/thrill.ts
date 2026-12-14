@@ -3,7 +3,7 @@
 // 쓰러지면 팀 가방 코인 절반을 그 자리에 떨어뜨림 (다시 가서 주워야 함).
 // 난이도: 쉬움은 코인을 잃지 않고 피해 약하게, 악몽은 전부 최대로. 수치는 모두 여기서.
 
-import { AdvGeometry, lookRegionIndex, REGIONS, valueNoise } from "./adventure";
+import { AdvGeometry, inLair, lookRegionIndex, REGIONS, valueNoise } from "./adventure";
 
 type Diff = "easy" | "normal" | "hard" | "nightmare";
 const T = 32;
@@ -98,11 +98,13 @@ const SWAMP_INDEX = REGIONS.findIndex((r) => r.id === THRILL.swamp.region);
 /** 늪 진흙 칸인가 (서버·화면이 같은 계산) */
 export function isBog(g: AdvGeometry, tx: number, ty: number): boolean {
   if (lookRegionIndex(g, tx, ty) !== SWAMP_INDEX) return false;
+  if (inLair(g, (tx + 0.5) * T, (ty + 0.5) * T)) return false; // 25단계: 달님 둥지 빈 터
   return valueNoise(9137, tx / THRILL.swamp.scale, ty / THRILL.swamp.scale) > THRILL.swamp.noise;
 }
 
 /** 이 자리가 화산 지역인가 */
 export function isVolcano(g: AdvGeometry, x: number, y: number): boolean {
+  if (inLair(g, x, y)) return false;
   return REGIONS[lookRegionIndex(g, Math.floor(x / T), Math.floor(y / T))]?.id === THRILL.volcano.region;
 }
 

@@ -111,7 +111,8 @@ function render(tab: "dex" | "achv") {
     b.type = "button";
     b.className = "hat-btn" + (collection.hat === hat ? " on" : "") + (ok ? "" : " locked");
     b.dataset.hat = hat;
-    b.title = ok ? HATS[hat].name : `🔒 ${HATS[hat].name}`;
+    const special = (HATS[hat] as { special?: string }).special;
+    b.title = ok ? HATS[hat].name : `🔒 ${HATS[hat].name}${special ? ` (${special})` : ""}`;
     b.disabled = !ok;
     b.append(hatImage(hat));
     b.addEventListener("click", () => pickHat(hat));

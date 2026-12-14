@@ -142,6 +142,8 @@ import {
   fortressTier,
   RIVAL_XP,
   THRILL,
+  MOON,
+  type MoonSkill,
   thrillDamage,
   thrillDiff,
   RIVAL_RAID,
@@ -158,10 +160,11 @@ import type {
   BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
   CampConqueredEvent, StoneLitEvent, RegionFoundEvent, DashEvent,
 } from "../../../shared/src/messages";
-import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
+import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
+import { MoonBoss, MoonEndingEvent } from "../adventure/MoonBoss";
 import {
   buildCost,
   computeReward,
@@ -266,6 +269,8 @@ export class GameRoom extends Room<GameState> {
   private resourceById = new Map<string, ResourceEntry>();
   /** 16단계 모험 모드 세계 (생존 모드면 없음) */
   private adv?: AdventureWorld;
+  /** 25단계: 모험 모드 최종 보스 잠꾸러기 달님 */
+  private moon?: MoonBoss;
   /** 22단계: AI 라이벌 마을 (모험 모드 6곳 · 생존 악몽 1곳) */
   private rivals?: RivalSystem;
   /** 맵 한 변 (px / 타일). 모험 모드는 훨씬 큼 */
@@ -2257,6 +2262,22 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "thrillInfo" && this.adv) {
       // { action: "thrillInfo" } — 25단계: 매복·사냥꾼·화산 상태 (테스트)
       client.send("thrillInfo", { ...this.adv.thrillInfo(), bags: [...this.state.bags].map(([o, b]) => ({ owner: o, x: b.x, y: b.y, v: b.v })), coins: this.state.coins });
+    } else if (action === "moonInfo" && this.moon) {
+      // { action: "moonInfo" } — 25단계: 달님 상태 (테스트)
+      client.send("moonInfo", this.moon.info());
+    } else if (action === "moonSet" && this.moon) {
+      // { action: "moonSet", frac } — 달님 체력 비율 (페이즈·엔딩 테스트)
+      const f = Number((msg as { frac?: unknown }).frac);
+      if (Number.isFinite(f)) this.moon.setFrac(Math.max(0, Math.min(1, f)));
+    } else if (action === "moonCast" && this.moon) {
+      // { action: "moonCast", skill } — 이 기술을 바로
+      const sk = String((msg as { skill?: unknown }).skill) as MoonSkill;
+      if (sk in MOON && ["star", "zzz", "pillow", "crescent", "meteor", "beam", "summon"].includes(sk)) this.moon.forceCast(sk);
+    } else if (action === "moonHold" && this.moon) {
+      // { action: "moonHold", on } — 저절로 기술 쓰기 멈춤 (테스트)
+      this.moon.hold = (msg as { on?: unknown }).on !== false;
+    } else if (action === "moonReset" && this.moon) {
+      this.moon.reset();
     } else if (action === "thrillNow" && this.adv) {
       // { action: "thrillNow" } — 25단계: 다음 매복·사냥꾼·화산 바로 (테스트)
       this.adv.thrillNow();
@@ -3152,7 +3173,7 @@ export class GameRoom extends Room<GameState> {
       case "gift_hat": {
         const have = new Set(Array.isArray(owned) ? owned.filter((h): h is string => typeof h === "string") : []);
         // 21단계: 환생 꾸미기 상점 모자는 선물로 안 나옴
-        const left = HAT_IDS.filter((h) => !have.has(h) && (HATS[h] as { shop?: number }).shop === undefined);
+        const left = HAT_IDS.filter((h) => !have.has(h) && (HATS[h] as { shop?: number }).shop === undefined && !(HATS[h] as { special?: string }).special);
         if (left.length === 0) return "모자를 이미 다 가지고 있어요!";
         const hat = left[Math.floor(Math.random() * left.length)];
         client.send("gotHat", { hat });
@@ -3287,6 +3308,35 @@ export class GameRoom extends Room<GameState> {
     };
   }
 
+  /** 25단계: 달님이 쓰는 것 */
+  private moonContext() {
+    return {
+      state: this.state,
+      monsters: this.monsters,
+      now: () => this.gameTime,
+      broadcast: (type: string, message: unknown) => this.broadcast(type, message),
+      damagePlayer: (id: string, amount: number) => this.damagePlayer(id, amount),
+      chillPlayer: (id: string, ms: number) => {
+        const p = this.state.players.get(id);
+        const rt = this.runtime.get(id);
+        if (!p || !rt || p.dead) return;
+        rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
+        p.chilled = true;
+      },
+      pushPlayer: (id: string, dx: number, dy: number) => {
+        const p = this.state.players.get(id);
+        if (!p || p.dead) return;
+        const q = moveCircle(p.x, p.y, dx, dy, PLAYER_RADIUS, this.world);
+        p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.x));
+        p.y = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.y));
+      },
+      onDown: (e: MoonEndingEvent) => {
+        this.state.coins += e.coins;
+        void this.saveGame("auto").catch(() => undefined);
+      },
+    };
+  }
+
   private setupAdventure(world: AdventureWorld, savedRivals?: unknown) {
     this.adv = world;
     this.setupRivalsAdventure(world, savedRivals);
@@ -3298,6 +3348,8 @@ export class GameRoom extends Room<GameState> {
     this.state.mapHeight = this.mapPx;
     this.state.villageX = Math.round(world.geo.villageX);
     this.state.villageY = Math.round(world.geo.villageY);
+    // 25단계: 최종 보스 (새 세계는 가득 찬 체력, 불러오면 load 가 덮어씀)
+    this.moon = new MoonBoss(this.moonContext(), world.geo);
     // 길찾기: 플레이어 둘레 약 44칸까지만 (몬스터는 그보다 가까이에서 생김)
     this.monsters.configureMap(world.mapTiles, 44);
     this.autosaveAt = this.gameTime + ADV.saveIntervalMs;
@@ -3592,6 +3644,7 @@ export class GameRoom extends Room<GameState> {
 
   private updateAdventure(now: number) {
     this.adv!.update(TICK_MS);
+    this.moon?.update(TICK_MS);
     this.updateCoins(now);
     this.updateFarms();
     this.updatePotions();
@@ -3815,7 +3868,7 @@ export class GameRoom extends Room<GameState> {
       // 16단계 모험 모드: 자원은 씨앗으로 다시 만들 수 있어서 adventure 에 바뀐 것만
       resources: this.adv ? [] : [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
       adventure: this.adv
-        ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins, rivals: this.rivals?.toSave(), bags: [...this.state.bags].map(([o, b]) => [o, b.x, b.y, b.v] as [string, number, number, number]) }
+        ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins, rivals: this.rivals?.toSave(), bags: [...this.state.bags].map(([o, b]) => [o, b.x, b.y, b.v] as [string, number, number, number]), moon: this.moon?.toSave() }
         : undefined,
       survivalRival: !this.adv ? this.rivals?.toSave()[0] : undefined,
       buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
@@ -3907,6 +3960,7 @@ export class GameRoom extends Room<GameState> {
         b.v = Math.max(0, Math.min(4_000_000_000, Math.floor(Number(t[3]) || 0)));
         if (b.v > 0) this.state.bags.set(b.owner, b);
       }
+      this.moon?.load(data.adventure.moon);
     }
     // 자원 (맵)
     for (const r of data.adventure ? [] : data.resources) {

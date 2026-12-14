@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
-import { AdvGeometry, dangerAt, dangerStars, mistAt, REGIONS, TILE_SIZE } from "../../../shared/src/constants";
+import { AdvGeometry, dangerAt, dangerStars, inLair, mistAt, REGIONS, TILE_SIZE } from "../../../shared/src/constants";
 import { showAnnounce, showToast } from "../ui/hud";
 import { sfx } from "../audio/sfx";
 import type { Effects } from "../scenes/Effects";
@@ -142,7 +142,9 @@ export class ThrillView {
       badge.innerHTML = `위험도 <b>${"★".repeat(st)}</b><span class="off">${"★".repeat(5 - st)}</span>`;
     }
     // 안개 (시야 반지름 · 짙기가 조금 이상 바뀔 때만 다시 그림)
-    const m = mistAt(danger, String(this.room.state.difficulty ?? "normal"));
+    let m = mistAt(danger, String(this.room.state.difficulty ?? "normal"));
+    // 25단계: 달님 둥지 빈 터는 달빛이 밝혀 줌 (보스·예고가 안개에 가리지 않게)
+    if (inLair(this.geo, me.x, me.y, 4)) m = { tiles: Math.max(m.tiles, 15), alpha: Math.min(m.alpha, 0.45) };
     this.mist = m;
     const radius = m.tiles * TILE_SIZE * cam.zoom;
     const key = `${cam.width}x${cam.height}:${Math.round(radius / 8)}:${Math.round(m.alpha * 20)}`;

@@ -1,4 +1,5 @@
 import {
+  inLair,
   ADV,
   advGeometry,
   AdvGeometry,
@@ -393,7 +394,7 @@ export class AdventureWorld {
       const side = (Math.random() - 0.5) * 160;
       const cx = p.x + dx * A.ahead - dy * side;
       const cy = p.y + dy * A.ahead + dx * side;
-      if (this.nearRival(cx, cy, 2) || this.inCampSafeZone(cx, cy) || this.inRivalSafeZone(cx, cy) || inVillage(cx, cy)) continue;
+      if (inLair(this.geo, cx, cy, 6) || this.nearRival(cx, cy, 2) || this.inCampSafeZone(cx, cy) || this.inRivalSafeZone(cx, cy) || inVillage(cx, cy)) continue;
       const reg = regionFor(dangerAt(this.geo, cx, cy));
       const n = Math.max(2, Math.round((A.size + danger * A.perDanger) * A.countMul[d]));
       const spots: { kind: MonsterKind; x: number; y: number; elite: boolean }[] = [];
@@ -434,7 +435,7 @@ export class AdventureWorld {
         }
         continue;
       }
-      const here = alive.filter((p) => !inVillage(p.x, p.y) && regionIndex(dangerAt(this.geo, p.x, p.y)) === ri && !this.nearRival(p.x, p.y, 4));
+      const here = alive.filter((p) => !inVillage(p.x, p.y) && regionIndex(dangerAt(this.geo, p.x, p.y)) === ri && !this.nearRival(p.x, p.y, 4) && !inLair(this.geo, p.x, p.y, 8));
       if (here.length === 0) {
         h.enterAt = undefined;
         continue;
@@ -645,6 +646,7 @@ export class AdventureWorld {
       if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
       if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
       if (this.inCampSafeZone(x, y)) continue; // 17단계: 정복한 진지 둘레
+      if (inLair(this.geo, x, y, 6)) continue; // 25단계: 달님 둥지 둘레엔 들판 몬스터 없음
       if (this.nearRival(x, y, 3) || this.inRivalSafeZone(x, y)) continue; // 22단계: AI 마을 둘레 · 항복한 마을 안전 구역
       // 다른 플레이어 바로 옆에도 안 생기게
       let tooClose = false;
@@ -679,6 +681,7 @@ export class AdventureWorld {
   /** 자원이 생기면 안 되는 진지·돌 자리 */
   private nearSite(x: number, y: number) {
     if (this.nearRival(x, y)) return true;
+    if (inLair(this.geo, x, y)) return true; // 25단계: 달님 둥지 빈 터
     for (const s of this.sites) {
       const r = (s.type === "camp" ? SITE.campClearTiles : SITE.stoneClearTiles) * TILE_SIZE;
       if (Math.abs(s.x - x) < r && Math.abs(s.y - y) < r && Math.hypot(s.x - x, s.y - y) < r) return true;

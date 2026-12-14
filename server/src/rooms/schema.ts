@@ -110,6 +110,18 @@ export class LostBag extends Schema {
   @type("string") owner = "";
 }
 
+/** 25단계: 최종 보스 잠꾸러기 달님 (진짜 체력 1억은 float64 로 — 몬스터 schema 의 hp 는 비율만) */
+export class MoonState extends Schema {
+  @type("number") hp = 0;
+  @type("number") max = 0;
+  @type("uint8") phase = 0;
+  /** 깨어 있음 (둥지 근처에 플레이어) · 쓰러뜨림 */
+  @type("boolean") awake = false;
+  @type("boolean") down = false;
+  /** 몸 (몬스터 id, 깨어 있을 때만) */
+  @type("string") body = "";
+}
+
 /** 17단계 모험 모드: 몬스터 진지 · 순간이동 돌 (자리는 세계 씨앗으로 정해짐) */
 export class AdvSite extends Schema {
   /** "camp" | "stone" */
@@ -275,6 +287,8 @@ export class GameState extends Schema {
   @type({ map: CoinDrop }) drops = new MapSchema<CoinDrop>();
   /** 25단계: 떨어뜨린 코인 가방 (플레이어 이름 → 가방, 한 사람당 하나) */
   @type({ map: LostBag }) bags = new MapSchema<LostBag>();
+  /** 25단계: 모험 모드 최종 보스 */
+  @type(MoonState) moon = new MoonState();
   @type("string") deals = "";
   /** 19단계: 마을 예쁨 점수 (꾸미기 건물) */
   @type("uint16") beauty = 0;
