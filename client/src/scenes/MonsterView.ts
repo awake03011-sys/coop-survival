@@ -52,6 +52,9 @@ const PHASE_LOOK = [
 const FLY_HEIGHT = 10;
 
 /** 몬스터 하나의 화면 표시 (서버 위치 보간) */
+/** 28단계: 화면 밖 몬스터 갱신 간격 (ms) */
+const OFF_SCREEN_MS = 100;
+
 export class MonsterView {
   /** 11단계: Ninja Adventure 스프라이트 (걷기·공격·피격 애니메이션) */
   private body: Phaser.GameObjects.Sprite;
@@ -358,6 +361,19 @@ export class MonsterView {
   }
 
   /** darkness: 현재 밤 어둡기 (0~1). 어두울수록 실루엣이 진해진다 */
+  /** 28단계: 화면 밖일 때 마지막으로 자리를 갱신한 때 */
+  private offAt = 0;
+
+  /** 28단계: 화면 안에 그려지는 중 */
+  get onScreen() {
+    return !this.culled && this.container.visible;
+  }
+
+  /** 28단계: 몬스터가 몰리면 그림자 빼기 (가볍게) */
+  setLite(on: boolean) {
+    this.shadow?.setVisible(!on);
+  }
+
   update(now: number, darkness = 0) {
     // 25단계: AI 요새 건물은 움직이지 않음 → 효과가 없으면 화면 안/밖만 보고 끝 (벽·탑이 수백 개여도 가볍게)
     if (this.settled && this.flashUntil === 0 && !this.squashing && this.lungeT0 === 0 && Math.abs(darkness - this.darkness) <= 0.02 && !(darkness === 0 && this.darkness !== 0)) {
@@ -372,6 +388,9 @@ export class MonsterView {
       }
       return;
     }
+    // 28단계: 화면 밖 몬스터는 0.1초에 한 번만 (안 보이니 자리만 대강 따라가면 됨 · 몰이·밤 웨이브 렉 줄이기)
+    if (this.culled && now - this.offAt < OFF_SCREEN_MS) return;
+    this.offAt = now;
     const prevX = this.container.x;
     const prevY = this.container.y;
     const pos = this.interp.sample(now);

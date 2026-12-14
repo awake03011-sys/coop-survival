@@ -63,6 +63,8 @@ export class AdventureView {
   /** 청크 땅 (바닥 타일맵 + 작은 장식) */
   private chunks = new Map<number, { map: Phaser.Tilemaps.Tilemap; bog?: Phaser.Tilemaps.Tilemap; props: Phaser.GameObjects.GameObject[] }>();
   private chunkPx = ADV.chunkTiles * TILE_SIZE;
+  private bgAt = -Infinity;
+  private bgColor = -1;
   private fogTex?: Phaser.Textures.CanvasTexture;
   private fogImg?: Phaser.GameObjects.Image;
   private fogKey = "";
@@ -238,6 +240,13 @@ export class AdventureView {
 
   update(time: number, cam: Phaser.Cameras.Scene2D.Camera, me: { x: number; y: number } | undefined, buildMode: boolean) {
     this.updateChunks(cam.worldView);
+    // 28단계: 타일 틈이 벌어져도 어두운 배경 대신 지금 지역 땅 색이 보이게 카메라 바탕색 (0.5초마다)
+    if (time - this.bgAt > 500) {
+      this.bgAt = time;
+      const ri = lookRegionIndex(this.geo, Math.floor(cam.midPoint.x / TILE_SIZE), Math.floor(cam.midPoint.y / TILE_SIZE));
+      const c = GROUND_UNDER[ri] ?? GROUND_UNDER[0];
+      if (c !== this.bgColor) cam.setBackgroundColor((this.bgColor = c));
+    }
     this.updateFog(cam.worldView);
     this.zone.setVisible(buildMode);
     if (me) {
@@ -328,10 +337,6 @@ export class AdventureView {
       }
       data.push(row);
     }
-    // 28단계: 타일 틈이 생겨도 어두운 배경 대신 그 지역 땅 색이 보이게 밑판 (가운데 칸 지역 색)
-    const midRi = lookRegionIndex(this.geo, cx * T + (T >> 1), cy * T + (T >> 1));
-    const under = this.scene.add.rectangle(cx * this.chunkPx, cy * this.chunkPx, this.chunkPx, this.chunkPx, GROUND_UNDER[midRi] ?? GROUND_UNDER[0]).setOrigin(0).setDepth(-1);
-    props.push(under);
     const map = this.scene.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
     const tileset = map.addTilesetImage("adv_ground", extrudedTileset(this.scene, "adv_ground", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
     map.createLayer(0, tileset, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(0);

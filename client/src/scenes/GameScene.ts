@@ -393,7 +393,17 @@ export class GameScene extends Phaser.Scene {
     this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
     const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
-    this.monsters.forEach((m) => m.update(now, darkness));
+    // 28단계: 화면 안 몬스터가 많으면(몰이·밤 웨이브) 그림자를 빼서 가볍게 (CROWD.liteOn ↑ 켜짐, liteOff ↓ 꺼짐)
+    let onScreen = 0;
+    this.monsters.forEach((m) => {
+      m.update(now, darkness);
+      if (m.onScreen) onScreen++;
+    });
+    const lite = this.crowdLite ? onScreen > CROWD.liteOff : onScreen > CROWD.liteOn;
+    if (lite !== this.crowdLite) {
+      this.crowdLite = lite;
+      this.monsters.forEach((m) => m.setLite(lite));
+    }
     this.pets.forEach((p) => p.update());
     this.updateBatArrow();
     this.updateFortWarn(time);
@@ -1370,6 +1380,7 @@ export class GameScene extends Phaser.Scene {
       const mdef = MONSTERS[m.kind as MonsterKind];
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1, color: this.rivalTeamColor(m.team ?? 0) } : undefined);
       this.monsters.set(id, view);
+      if (this.crowdLite) view.setLite(true);
       if (m.kind === "rv_ai") $(m).listen("lv", (lv: number) => view.setAiLevel(lv));
       if (mdef?.rival && mdef.structure) {
         this.addRivalTiles(id, m.kind, m.x, m.y);
@@ -2460,6 +2471,8 @@ export class GameScene extends Phaser.Scene {
   private upgradeTile?: Tile;
   /** 28단계: E·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
   private pinnedTile?: Tile;
+  /** 28단계: 몬스터가 몰려 그림자를 뺀 상태 */
+  private crowdLite = false;
 
   /** 건물 창이 보여 줄 칸: 고정된 건물(있고 가까우면) → 가리킨 칸 */
   private panelTile(): Tile | undefined {
@@ -3085,12 +3098,16 @@ export class GameScene extends Phaser.Scene {
     const map = this.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
     const tileset = map.addTilesetImage("grass", extrudedTileset(this, "grass", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
     map.createLayer(0, tileset, 0, 0)!.setDepth(0);
-    // 28단계: 확대·축소나 카메라 소수점 위치에서 타일 사이가 벌어져도 어두운 배경(검은 선) 대신 풀색이 보이게 밑판
-    this.add.rectangle(0, 0, mapWidth, mapHeight, 0xacba39).setOrigin(0).setDepth(-1);
+    // 28단계: 확대·축소나 카메라 소수점 위치에서 타일 사이가 벌어져도 어두운 배경(검은 선) 대신 풀색이 보이게
+    // (맵 크기 사각형 밑판은 그리기가 무거워서, 카메라 바탕색으로 — 거의 공짜)
+    this.cameras.main.setBackgroundColor(0xacba39);
 
     this.add.rectangle(0, 0, mapWidth, mapHeight).setOrigin(0).setStrokeStyle(4, 0x2d5a27).setDepth(1);
   }
 }
+
+/** 28단계: 화면 안 몬스터가 이만큼 넘으면 몬스터 그림자를 뺌 (이만큼 아래로 내려오면 다시) */
+const CROWD = { liteOn: 60, liteOff: 45 };
 
 /** 28단계: 고정한 건물 창은 이만큼 멀어지면 풀림 (px) */
 const PIN_KEEP_DIST = TILE_SIZE * 6;
