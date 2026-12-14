@@ -481,7 +481,7 @@ export class BotSystem {
       const miss = Object.entries(missing) as [ResourceType, number][];
       if (d > BOTS.buildReach - 8) {
         r.goal = { x: cx, y: cy, near: BOTS.buildReach - 16 };
-        b.task = `${label} · ${def.name}로 가는 중`;
+        b.task = `${label} · ${def.name}${euro(def.name)} 가는 중`;
         b.say = miss.length ? this.missingText(miss) : "";
         this.waitRes = miss.length ? miss[0][0] : "";
         return;
@@ -827,4 +827,12 @@ export class BotSystem {
     }
     this.publishQueue(true);
   }
+}
+
+/** 받침에 맞는 "로/으로" (ㄹ 받침은 "로") */
+function euro(word: string): string {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  if (c < 0 || c > 11171) return "로";
+  const jong = c % 28;
+  return jong === 0 || jong === 8 ? "로" : "으로";
 }
