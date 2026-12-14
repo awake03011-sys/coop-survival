@@ -86,6 +86,8 @@ export interface SavedPlayer {
   petName?: string;
   petMood?: number;
   yard?: { kind: string; xp?: number; name?: string; mood?: number }[];
+  /** 27단계: 장비 (장착 · 가방) — 서버가 다시 검사해서 불러옴 */
+  gear?: { eq: unknown[]; bag: unknown[] };
 }
 
 export interface SaveData {

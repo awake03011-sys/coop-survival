@@ -121,6 +121,7 @@ import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
+import { myGear } from "../progress/gearStore";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { ThrillView } from "../adventure/ThrillView";
@@ -429,7 +430,7 @@ export class GameScene extends Phaser.Scene {
   /** 14단계: 내가 지을 때 건설 비용 배율 (직업 × 레벨업 보너스 × 능력) — 서버와 같은 계산 */
   private myCostMul() {
     const p = this.localPlayer;
-    return personalCostMul(classOf(p?.cls).buildCostMul, p?.cls ?? "warrior", p?.lv ?? 1, perkStats(p?.perks).buildCost);
+    return personalCostMul(classOf(p?.cls).buildCostMul, p?.cls ?? "warrior", p?.lv ?? 1, perkStats(p?.perks).buildCost) * (1 - myGear.totals.build / 100);
   }
 
   /** 건설 바 비용/잠금, 스킬 쿨타임, 회복식 버튼 */
@@ -1177,7 +1178,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (classOf(player.cls).speedMul ?? 1),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
