@@ -153,6 +153,7 @@ import {
   survivalRivalMult,
   OUTPOST,
   inLair,
+  PORTAL,
   regionFor,
   rollMonster,
 } from "../../../shared/src/constants";
@@ -189,7 +190,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
-import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, ResourceNode, RivalSite } from "./schema";
+import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
 import { Outpost, RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
 import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
@@ -585,6 +586,7 @@ export class GameRoom extends Room<GameState> {
     }
     this.pets.remove(client.sessionId); // 다시 들어오면 저장해 둔 펫으로 되살림
     this.adv?.forgetPlayer(client.sessionId);
+    this.closePortal(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
     this.monsters.markDirty();
@@ -2299,6 +2301,10 @@ export class GameRoom extends Room<GameState> {
         // 생존: 낮이면 바로 경고 (경고 뒤 delayMs 를 0 으로 당김)
         if (!this.adv && this.state.phase === "day" && !this.survRaidOn) { this.survivalRivalWarn(); v.raidAt = 0; }
       }
+    } else if (action === "portalInfo") {
+      const out: unknown[] = [];
+      this.state.portals.forEach((st, owner) => out.push({ owner, name: st.name, bx: st.bx, by: st.by, ox: st.ox, oy: st.oy }));
+      client.send("portalInfo", out);
     } else if (action === "outpostInfo") {
       // { action: "outpostInfo" } — 26단계 전초기지 (테스트)
       client.send("outpostInfo", (this.rivals?.villages ?? []).map((v) => ({
@@ -3212,23 +3218,16 @@ export class GameRoom extends Room<GameState> {
         return null;
       }
       case "deco_box": {
-        const kinds = buildingsIn("decor");
+        // 펫 마당 울타리·그릇은 빼고 진짜 꾸미기만
+        const kinds = buildingsIn("decor").filter((k) => k.startsWith("deco_"));
         const kind = kinds[Math.floor(Math.random() * kinds.length)];
         this.bagAdd(p, FREE_PREFIX + kind, 1);
         client.send("gotDeco", { kind });
         return null;
       }
-      case "teleport_scroll": {
-        const spot = this.adv!.villageSpot();
-        const e: TeleportEvent = { id: sid, x1: Math.round(p.x), y1: Math.round(p.y), x2: Math.round(spot.x), y2: Math.round(spot.y) };
-        p.x = spot.x;
-        p.y = spot.y;
-        this.unstick(p);
-        this.broadcast("teleport", e);
-        this.adv!.syncChunksNow();
-        client.send("warped", { id: "stone_village", region: 0 });
-        return null;
-      }
+      case "teleport_scroll":
+        // 26단계: 포탈 두루마리 (귀환 두루마리 대신) — 그 자리에 파란 포탈 + 마을에 주황 포탈
+        return this.openPortal(sid, p);
     }
     return "쓸 수 없는 물건이에요";
   }
@@ -3833,8 +3832,89 @@ export class GameRoom extends Room<GameState> {
     this.state.dawnVote = false;
   }
 
+  // ── 26단계: 포탈 두루마리 ──
+  /** 플레이어가 지금 들어가 있는 포탈 ("주인:b" / "주인:o") — 들어가는 순간에만 넘어감 */
+  private inPortal = new Map<string, string>();
+
+  /** 포탈 열기: 쓴 사람 앞에 파랑, 마을에 주황 (이미 열린 내 포탈은 닫고 새로) */
+  private openPortal(sid: string, p: Player): string | null {
+    const adv = this.adv!;
+    const g = adv.geo;
+    if (Math.hypot(p.x - g.villageX, p.y - g.villageY) < ADV.safeRadiusTiles * TILE_SIZE) return "마을 안에서는 포탈이 필요 없어요";
+    const blue = findFreeSpot(p.x, p.y - PORTAL.openOffset, 20, this.world, "player") ?? { x: p.x, y: p.y - PORTAL.openOffset };
+    this.closePortal(sid, true);
+    // 마을 주황 포탈: 마을 가운데 둘레에 사람마다 다른 자리
+    const used = new Set<number>();
+    this.state.portals.forEach((q) => used.add(Math.round(Math.atan2(q.oy - g.villageY, q.ox - g.villageX) * 10)));
+    let orange = { x: g.villageX, y: g.villageY + PORTAL.villageRing };
+    for (let i = 0; i < 12; i++) {
+      const a = Math.PI / 2 + (i % 2 === 0 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 6);
+      if (used.has(Math.round(a * 10))) continue;
+      const x = g.villageX + Math.cos(a) * PORTAL.villageRing;
+      const y = g.villageY + Math.sin(a) * PORTAL.villageRing;
+      orange = findFreeSpot(x, y, 20, this.world, "player") ?? { x, y };
+      break;
+    }
+    const st = new PortalState();
+    st.name = p.name;
+    st.bx = Math.round(blue.x);
+    st.by = Math.round(blue.y);
+    st.ox = Math.round(orange.x);
+    st.oy = Math.round(orange.y);
+    this.state.portals.set(sid, st);
+    this.broadcast("portalOpened", { owner: sid, name: p.name, bx: st.bx, by: st.by });
+    return null;
+  }
+
+  private closePortal(owner: string, quiet = false) {
+    const st = this.state.portals.get(owner);
+    if (!st) return;
+    this.state.portals.delete(owner);
+    for (const [id, k] of this.inPortal) if (k.startsWith(owner + ":")) this.inPortal.delete(id);
+    if (!quiet) this.broadcast("portalClosed", { owner, name: st.name, bx: st.bx, by: st.by, ox: st.ox, oy: st.oy });
+  }
+
+  /** 매 틱: 포탈에 들어간 사람은 반대쪽으로 (주인이 마을에서 돌아가면 닫힘) */
+  private updatePortals() {
+    if (this.state.portals.size === 0) {
+      if (this.inPortal.size > 0) this.inPortal.clear();
+      return;
+    }
+    const r = PORTAL.enterRadius;
+    this.state.players.forEach((p, id) => {
+      if (p.dead || p.picking) return;
+      let hit: { owner: string; side: "b" | "o"; st: PortalState } | null = null;
+      this.state.portals.forEach((st, owner) => {
+        if (hit) return;
+        if (Math.abs(p.x - st.bx) < r && Math.abs(p.y - st.by) < r && Math.hypot(p.x - st.bx, p.y - st.by) < r) hit = { owner, side: "b", st };
+        else if (Math.abs(p.x - st.ox) < r && Math.abs(p.y - st.oy) < r && Math.hypot(p.x - st.ox, p.y - st.oy) < r) hit = { owner, side: "o", st };
+      });
+      if (!hit) {
+        this.inPortal.delete(id);
+        return;
+      }
+      const h = hit as { owner: string; side: "b" | "o"; st: PortalState };
+      const key = `${h.owner}:${h.side}`;
+      if (this.inPortal.get(id) === key) return; // 이미 서 있던 포탈 (도착한 자리)
+      const to = h.side === "b" ? { x: h.st.ox, y: h.st.oy } : { x: h.st.bx, y: h.st.by };
+      const arrive = findFreeSpot(to.x, to.y + PORTAL.arriveOffset, 14, this.world, "player") ?? { x: to.x, y: to.y + PORTAL.arriveOffset };
+      const e: TeleportEvent = { id, x1: Math.round(p.x), y1: Math.round(p.y), x2: Math.round(arrive.x), y2: Math.round(arrive.y) };
+      p.x = arrive.x;
+      p.y = arrive.y;
+      this.unstick(p);
+      this.broadcast("teleport", e);
+      this.adv!.syncChunksNow();
+      this.monsters.markDirty();
+      this.inPortal.set(id, `${h.owner}:${h.side === "b" ? "o" : "b"}`);
+      this.clients.find((c) => c.sessionId === id)?.send("portalUsed", { toVillage: h.side === "b", owner: h.st.name });
+      // 연 사람이 마을에서 원래 자리로 돌아가면 닫힘
+      if (h.side === "o" && h.owner === id) this.closePortal(h.owner);
+    });
+  }
+
   private updateAdventure(now: number) {
     this.adv!.update(TICK_MS);
+    this.updatePortals();
     this.moon?.update(TICK_MS);
     this.updateCoins(now);
     this.updateFarms();

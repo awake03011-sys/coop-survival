@@ -365,6 +365,30 @@ export class Minimap {
         g.fillText("💰", x, y);
       });
     }
+    // 26단계: 열린 포탈 (파랑 = 연 곳 · 주황 = 마을)
+    if (state.portals?.size > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      state.portals.forEach((p: any) => {
+        for (const [x, y, col] of [[p.bx, p.by, "#6ab8ff"], [p.ox, p.oy, "#ffa040"]] as [number, number, string][]) {
+          g.fillStyle = col;
+          g.strokeStyle = "rgba(255,255,255,0.9)";
+          g.lineWidth = 1.5 * dpr;
+          g.beginPath();
+          g.ellipse(x * sx, y * sy, (big ? 5 : 3) * dpr, (big ? 7 : 4.5) * dpr, 0, 0, Math.PI * 2);
+          g.fill();
+          g.stroke();
+        }
+        if (big) {
+          g.font = `bold ${Math.round(11 * dpr)}px sans-serif`;
+          g.textAlign = "center";
+          g.lineWidth = 3 * dpr;
+          g.strokeStyle = "rgba(20,14,8,0.9)";
+          g.strokeText(`🌀 ${p.name}`, p.bx * sx, p.by * sy - 14 * dpr);
+          g.fillStyle = "#cfe8ff";
+          g.fillText(`🌀 ${p.name}`, p.bx * sx, p.by * sy - 14 * dpr);
+        }
+      });
+    }
     // 앞으로 열릴 장소 (최종 보스 자리 등)
     g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
     g.textAlign = "center";

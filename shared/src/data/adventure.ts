@@ -424,13 +424,16 @@ export const SITE = {
   /** 돌을 만지는 거리 / 순간이동 버튼이 뜨는 거리 (px) */
   touchDist: 56,
   useDist: 96,
+  /** 26단계: 지역마다 순간이동 돌을 더 (원래 수 × extraStoneMul, 가장 빈 곳부터 골고루) */
+  extraStoneMul: 1.5,
+  extraStoneGapTiles: 30,
 };
 
 /**
  * 세계의 진지·돌 자리. 씨앗으로 항상 똑같이 나옴 (저장에는 정복/켜짐 상태만).
  * 지역마다 region.camps / region.stones 개를 서로 떨어뜨려 놓는다 (마을·최종 보스 자리와도 떨어짐)
  */
-export function generateSites(seed: number, g: AdvGeometry): AdvSiteDef[] {
+export function generateSites(seed: number, g: AdvGeometry, avoid?: (x: number, y: number) => boolean): AdvSiteDef[] {
   const out: AdvSiteDef[] = [];
   const st = signTile(g);
   const vs = SITE.villageStone;
@@ -465,10 +468,69 @@ export function generateSites(seed: number, g: AdvGeometry): AdvSiteDef[] {
     left--;
     out.push({ id: `${type}_${REGIONS[ri].id}_${count[ri][type]}`, type, x, y, region: ri });
   }
+  addExtraStones(seed, g, out, avoid);
   return out;
+}
+
+/**
+ * 26단계: 순간이동 돌 더 (원래 자리 · id 는 그대로 두고 따로 씨앗으로).
+ * 지역마다 후보를 많이 뽑아 이미 있는 돌에서 가장 먼 곳부터 → 너무 먼 빈 곳이 없게 골고루
+ */
+function addExtraStones(seed: number, g: AdvGeometry, out: AdvSiteDef[], avoid?: (x: number, y: number) => boolean) {
+  const rnd = mulberry32(hash3(seed, 2605, 31));
+  const lair = LANDMARKS.find((l) => l.id === "final_lair");
+  const margin = 8;
+  const span = g.mapTiles - margin * 2;
+  // 지역별 후보 자리
+  const cands: { x: number; y: number }[][] = REGIONS.map(() => []);
+  for (let i = 0; i < 9000; i++) {
+    const x = (margin + Math.floor(rnd() * span) + 0.5) * T;
+    const y = (margin + Math.floor(rnd() * span) + 0.5) * T;
+    if (Math.hypot(x - g.villageX, y - g.villageY) < SITE.villageGapTiles * T) continue;
+    if (lair && (Math.hypot(x - lair.fx * g.mapPx, y - lair.fy * g.mapPx) < SITE.campGapTiles * T || inLair(g, x, y, 4))) continue;
+    if (avoid?.(x, y)) continue;
+    cands[regionIndex(dangerAt(g, x, y))].push({ x, y });
+  }
+  REGIONS.forEach((r, ri) => {
+    const n = Math.ceil(r.stones * SITE.extraStoneMul);
+    for (let k = 1; k <= n; k++) {
+      let best: { x: number; y: number } | null = null;
+      let bestD = 0;
+      for (const c of cands[ri]) {
+        let d = Infinity;
+        for (const o of out) {
+          const dd = Math.hypot(o.x - c.x, o.y - c.y);
+          // 진지 바로 옆은 피함
+          if (o.type === "camp" && dd < SITE.stoneGapTiles * T) {
+            d = -1;
+            break;
+          }
+          if (o.type === "stone" && dd < d) d = dd;
+        }
+        if (d > bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      if (!best || bestD < SITE.extraStoneGapTiles * T) break;
+      out.push({ id: `stone_${r.id}_x${k}`, type: "stone", x: best.x, y: best.y, region: ri });
+    }
+  });
 }
 
 /** 진지 체력 (인원 보정) */
 export function campHp(region: RegionDef, players: number): number {
   return Math.min(65000, Math.round(region.camp.hp * (1 + SITE.campHpPerPlayer * Math.max(0, players - 1))));
 }
+
+/** 26단계: 포탈 두루마리 (귀환 두루마리 대신) */
+export const PORTAL = {
+  /** 이 거리 안으로 들어가면 반대쪽 포탈로 (px) */
+  enterRadius: 24,
+  /** 도착: 반대쪽 포탈 아래로 이만큼 (다시 바로 들어가지 않게) */
+  arriveOffset: 48,
+  /** 파란 포탈은 쓴 사람 앞(위)에 이만큼 */
+  openOffset: 64,
+  /** 마을 주황 포탈: 마을 가운데에서 이 거리 둘레 */
+  villageRing: 110,
+};

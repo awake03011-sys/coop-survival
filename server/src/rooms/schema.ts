@@ -110,6 +110,15 @@ export class LostBag extends Schema {
   @type("string") owner = "";
 }
 
+/** 26단계: 포탈 두루마리 — 연 자리(파랑) ↔ 마을(주황). 연 사람 sessionId 가 키 */
+export class PortalState extends Schema {
+  @type("string") name = "";
+  @type("uint16") bx = 0;
+  @type("uint16") by = 0;
+  @type("uint16") ox = 0;
+  @type("uint16") oy = 0;
+}
+
 /** 25단계: 최종 보스 잠꾸러기 달님 (진짜 체력 1억은 float64 로 — 몬스터 schema 의 hp 는 비율만) */
 export class MoonState extends Schema {
   @type("number") hp = 0;
@@ -302,6 +311,8 @@ export class GameState extends Schema {
   @type({ map: CoinDrop }) drops = new MapSchema<CoinDrop>();
   /** 25단계: 떨어뜨린 코인 가방 (플레이어 이름 → 가방, 한 사람당 하나) */
   @type({ map: LostBag }) bags = new MapSchema<LostBag>();
+  /** 26단계: 열린 포탈 */
+  @type({ map: PortalState }) portals = new MapSchema<PortalState>();
   /** 25단계: 모험 모드 최종 보스 */
   @type(MoonState) moon = new MoonState();
   @type("string") deals = "";

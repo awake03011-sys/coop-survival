@@ -124,6 +124,7 @@ import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { ThrillView } from "../adventure/ThrillView";
+import { PortalView } from "../adventure/PortalView";
 import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
@@ -241,6 +242,7 @@ export class GameScene extends Phaser.Scene {
   private adv?: AdventureView;
   /** 25단계: 모험 스릴 (안개 · 위험도 · 떨어뜨린 가방 · 화산 · 매복 · 사냥꾼) */
   private thrill?: ThrillView;
+  private portals?: PortalView;
   /** 25단계: 최종 보스 잠꾸러기 달님 (기술 예고 · 탄 · 광선 · 엔딩) */
   private moon?: MoonView;
   /** 18단계 모험 모드: 상점 · 코인 */
@@ -338,6 +340,7 @@ export class GameScene extends Phaser.Scene {
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement, this.adv ? { geo: this.adv.geo, fog: fogStore } : undefined);
     this.effects = new Effects(this);
     if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
+    if (this.adv) this.portals = new PortalView(this, this.room, this.effects);
     if (this.adv) {
       this.moon = new MoonView(this, this.room, this.effects, () => this.monsters.get(this.room.state.moon?.body ?? ""), (ms, k) => this.shake(ms, k));
     }

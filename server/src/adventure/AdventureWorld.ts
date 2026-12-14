@@ -159,7 +159,7 @@ export class AdventureWorld {
       const t = rivalHallTile(k, mapTiles);
       return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE, clear: fortSpec(RIVALS[k].mult).clear };
     });
-    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, 8));
+    this.sites = generateSites(seed, this.geo, (x, y) => this.nearRival(x, y, 10)).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, 8));
     ctx.state.sites.clear();
     for (const site of this.sites) {
       this.siteById.set(site.id, site);
