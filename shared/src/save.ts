@@ -137,6 +137,10 @@ export interface SavedAdventure {
   coins?: number;
   /** 22단계: AI 라이벌 마을 (옛 저장에는 없음 → 처음부터) */
   rivals?: SavedRival[];
+  /** 25단계: 떨어뜨린 코인 가방 [주인, x, y, 코인] */
+  bags?: [string, number, number, number][];
+  /** 25단계: 최종 보스 남은 체력 비율 · 처치함 · 처치한 날 · 함께한 팀원 */
+  moon?: { hp: number; down?: boolean; day?: number; team?: string[] };
 }
 
 /** 22단계: AI 마을 하나의 숫자 상태 */

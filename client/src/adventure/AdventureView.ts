@@ -8,6 +8,7 @@ import {
   groundVariant,
   hasProp,
   inBuildZone,
+  isBog,
   lookRegionIndex,
   regionTitle,
   RegionDef,
@@ -21,6 +22,7 @@ import type { CampConqueredEvent, RegionFoundEvent, StoneLitEvent } from "../../
 import { RESOURCE_TYPES, SITE } from "../../../shared/src/constants";
 import { showAnnounce, showToast } from "../ui/hud";
 import { fogStore } from "./fogStore";
+import { makeBogTexture } from "./ThrillView";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -306,7 +308,11 @@ export class AdventureView {
         const ty = cy * T + r;
         const ri = lookRegionIndex(this.geo, tx, ty);
         row.push(ri * 4 + groundVariant(tx, ty));
-        if (hasProp(this.geo, tx, ty)) {
+        // 25단계: 늪 진흙 칸 (서 있으면 체력이 줄어듦)
+        if (isBog(this.geo, tx, ty)) {
+          makeBogTexture(this.scene);
+          props.push(this.scene.add.image((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE, "adv_bog").setDepth(1));
+        } else if (hasProp(this.geo, tx, ty)) {
           props.push(this.scene.add.image((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE, "adv_props", ri).setDepth(2));
         }
       }

@@ -193,6 +193,57 @@ export class MonsterView {
     this.container.add(this.aiLabel);
   }
 
+  // ───────────────────────── 25단계: 매복 (풀숲) · 사냥꾼 ─────────────────────────
+  private bush?: Phaser.GameObjects.Image;
+  private hunterTag?: Phaser.GameObjects.GameObject[];
+  private wildLook = "";
+
+  /** 들판 몬스터 겉모습: "lurk" = 풀숲에 숨음 (몸은 안 보이고 풀숲만 바스락), "hunter" = 끝까지 쫓아오는 사냥꾼 표시 */
+  setWildLook(look: string) {
+    if (this.rivalBuilding || this.aiCls || look === this.wildLook) return;
+    const was = this.wildLook;
+    this.wildLook = look;
+    if (look === "lurk") {
+      makeBushTexture(this.scene);
+      this.bush = this.scene.add.image(0, 8, "ambush_bush").setOrigin(0.5, 1);
+      this.container.add(this.bush);
+      this.container.each((o: Phaser.GameObjects.GameObject) => {
+        if (o !== this.bush) (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false);
+      });
+      this.scene.tweens.add({ targets: this.bush, angle: { from: -4, to: 4 }, duration: 380 + Math.random() * 200, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      return;
+    }
+    if (was === "lurk" && this.bush) {
+      // 튀어나옴: 풀숲이 흩어지고 몸이 보임
+      const b = this.bush;
+      this.bush = undefined;
+      this.scene.tweens.killTweensOf(b);
+      this.scene.tweens.add({ targets: b, scale: 1.6, alpha: 0, duration: 260, onComplete: () => b.destroy() });
+      this.container.each((o: Phaser.GameObjects.GameObject) => {
+        if (o !== b) (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(true);
+      });
+      this.showBar(true);
+      this.hpShown = true;
+    }
+    if (look === "hunter" && !this.hunterTag) {
+      const r = MONSTERS[this.kind].radius;
+      const ring = this.scene.add.graphics();
+      ring.lineStyle(3, 0xff3b30, 0.95).strokeEllipse(0, r * 0.55, r * 2.6, r * 1.1);
+      ring.fillStyle(0xff3b30, 0.22).fillEllipse(0, r * 0.55, r * 2.6, r * 1.1);
+      const label = this.scene.add
+        .text(0, this.topY - 6, `🎯 사냥꾼 ${MONSTERS[this.kind].name}`, { fontSize: "12px", fontStyle: "bold", color: "#ff6a5a", stroke: "#000000", strokeThickness: 4 })
+        .setOrigin(0.5, 1);
+      this.container.addAt(ring, 0);
+      this.container.add(label);
+      this.hunterTag = [ring, label];
+      this.scene.tweens.add({ targets: ring, alpha: { from: 1, to: 0.45 }, duration: 420, yoyo: true, repeat: -1 });
+    }
+  }
+
+  get lurking() {
+    return this.wildLook === "lurk";
+  }
+
   /** AI 플레이어 레벨업 → 이름표 */
   setAiLevel(lv: number) {
     if (this.aiCls) this.aiLabel?.setText(aiName(this.aiCls, lv));
@@ -575,6 +626,8 @@ export class MonsterView {
   }
 
   destroy() {
+    if (this.bush) this.scene.tweens.killTweensOf(this.bush);
+    if (this.hunterTag) this.scene.tweens.killTweensOf(this.hunterTag[0]);
     if (this.aura) this.scene.tweens.killTweensOf([this.aura, this.ring]);
     if (this.phaseAura) this.scene.tweens.killTweensOf(this.phaseAura);
     if (this.invulnFx) this.scene.tweens.killTweensOf(this.invulnFx);
@@ -595,4 +648,26 @@ function mixColor(a: number, b: number, t: number) {
   const ch = (c: number, sh: number) => (c >> sh) & 0xff;
   const m = (sh: number) => Math.round(ch(a, sh) + (ch(b, sh) - ch(a, sh)) * t);
   return (m(16) << 16) | (m(8) << 8) | m(0);
+}
+
+/** 25단계: 매복 풀숲 그림 (코드로) */
+function makeBushTexture(scene: Phaser.Scene) {
+  if (scene.textures.exists("ambush_bush")) return;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  const blobs: [number, number, number, number][] = [
+    [12, 24, 11, 0x2f7a3a], [30, 22, 12, 0x2f7a3a], [21, 15, 12, 0x3c9448], [10, 18, 8, 0x3c9448], [33, 16, 8, 0x3c9448],
+    [18, 10, 7, 0x58b35e], [27, 11, 6, 0x58b35e],
+  ];
+  for (const [x, y, r, c] of blobs) {
+    g.fillStyle(c, 1);
+    g.fillCircle(x, y, r);
+  }
+  g.fillStyle(0x1f5528, 1);
+  g.fillRect(4, 30, 34, 4);
+  // 반짝이는 눈 두 쌍 (자세히 보면 보임)
+  g.fillStyle(0xfff3a0, 0.85);
+  g.fillCircle(16, 20, 1.6);
+  g.fillCircle(21, 20, 1.6);
+  g.generateTexture("ambush_bush", 42, 34);
+  g.destroy();
 }

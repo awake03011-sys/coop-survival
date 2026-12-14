@@ -162,6 +162,9 @@ interface HomeInfo {
 interface MonsterRuntime {
   id: string;
   kind: MonsterKind;
+  /** 25단계 모험 스릴: 풀숲에 숨은 매복 무리 (무리 번호) · 끝까지 쫓아오는 사냥꾼 (지역 번호) */
+  lurk?: number;
+  hunter?: number;
   /** 그날 배율(공격·속도)과 엘리트 배율이 적용된 능력치 */
   def: MonsterDef;
   elite: boolean;
@@ -407,6 +410,81 @@ export class MonsterSystem {
   /** 17단계: 이 몬스터가 살아 있는지 */
   has(id: string) {
     return this.monsters.has(id);
+  }
+
+  // ───────────────────────── 25단계: 모험 스릴 (매복 · 사냥꾼) ─────────────────────────
+
+  /** 매복이 튀어나오는 거리 (px) */
+  ambushTrigger = 120;
+  private ambushSeq = 1;
+
+  /** 풀숲 매복 무리: 숨어서 가만히 있다가 (화면엔 흔들리는 풀숲) 가까이 오거나 맞으면 한꺼번에 튀어나옴 */
+  spawnAmbush(spots: { kind: MonsterKind; x: number; y: number; elite: boolean }[], mul: { hp: number; dmg: number }): number {
+    const group = this.ambushSeq++;
+    for (const s of spots) {
+      const id = this.spawnWild(s.kind, s.x, s.y, mul, s.elite);
+      const m = this.monsters.get(id)!;
+      if (m.burrow) {
+        m.burrow = undefined;
+        m.schema.burrowed = false;
+      }
+      m.lurk = group;
+      m.schema.look = "lurk";
+    }
+    return group;
+  }
+
+  revealAmbush(group: number) {
+    let n = 0;
+    let x = 0;
+    let y = 0;
+    this.monsters.forEach((m) => {
+      if (m.lurk !== group) return;
+      m.lurk = undefined;
+      m.schema.look = "";
+      x += m.x;
+      y += m.y;
+      n++;
+    });
+    if (n > 0) this.ctx.broadcast("ambush", { x: Math.round(x / n), y: Math.round(y / n), n });
+  }
+
+  /** 아직 숨어 있는 매복 무리 (무리 번호 → 몬스터 수) */
+  lurkingGroups(): Map<number, { n: number; x: number; y: number }> {
+    const out = new Map<number, { n: number; x: number; y: number }>();
+    this.monsters.forEach((m) => {
+      if (m.lurk === undefined) return;
+      const g = out.get(m.lurk) ?? { n: 0, x: m.x, y: m.y };
+      g.n++;
+      out.set(m.lurk, g);
+    });
+    return out;
+  }
+
+  removeAmbush(group: number) {
+    for (const [id, m] of [...this.monsters]) if (m.lurk === group) this.remove(id);
+  }
+
+  /** 사냥꾼: 들판 몬스터처럼 잠들거나 멀어져서 사라지지 않고 끝까지 쫓아옴 (더 빠르고 셈) */
+  spawnHunter(kind: MonsterKind, x: number, y: number, mul: { hp: number; dmg: number }, region: number, speedMul: number): string {
+    const id = this.spawnWild(kind, x, y, mul, true);
+    const m = this.monsters.get(id)!;
+    m.wild = false;
+    m.hunter = region;
+    m.persistent = true;
+    if (m.burrow) {
+      m.burrow = undefined;
+      m.schema.burrowed = false;
+    }
+    m.def = { ...m.def, speed: m.def.speed * speedMul };
+    m.schema.look = "hunter";
+    return id;
+  }
+
+  /** 사냥꾼 위치 (없으면 null) */
+  hunterPos(id: string): { x: number; y: number; region: number } | null {
+    const m = this.monsters.get(id);
+    return m && m.hunter !== undefined ? { x: m.x, y: m.y, region: m.hunter } : null;
   }
 
   /** 16단계: (x, y) 둘레 r 안의 들판 몬스터 수 */
@@ -1491,6 +1569,9 @@ export class MonsterSystem {
 
   /** 몬스터에게 피해. 실제로 깎인 체력과 사망 여부 */
   damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
+    // 25단계: 숨은 매복 몬스터를 때리면 무리가 튀어나옴
+    const lm = this.monsters.get(id);
+    if (lm?.lurk !== undefined) this.revealAmbush(lm.lurk);
     const m = this.monsters.get(id);
     if (!m || m.burrow) return { dealt: 0, killed: false };
     // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
@@ -1677,6 +1758,16 @@ export class MonsterSystem {
         m.schema.invuln = false;
       }
       if (m.stunUntil && now < m.stunUntil) return; // 기절: 가만히 서 있음
+      // 25단계: 풀숲 매복 — 가까이 오면 무리 전체가 튀어나옴, 그 전에는 가만히
+      if (m.lurk !== undefined) {
+        for (const t of targets) {
+          if (Math.abs(t.p.x - m.x) < this.ambushTrigger && Math.abs(t.p.y - m.y) < this.ambushTrigger && Math.hypot(t.p.x - m.x, t.p.y - m.y) <= this.ambushTrigger) {
+            this.revealAmbush(m.lurk);
+            break;
+          }
+        }
+        if (m.lurk !== undefined) return;
+      }
       if (m.wild && !this.wildAwake(m, targets)) return void this.move(m, 0, 0, dt, now, targets, false);
       if (m.ai) this.thinkAi(m, targets, dt, now);
       else if (m.home) this.thinkHome(m, targets, dt, now);

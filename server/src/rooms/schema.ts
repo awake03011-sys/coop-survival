@@ -102,6 +102,14 @@ export class CoinDrop extends Schema {
   @type("uint16") v = 1;
 }
 
+/** 25단계 모험 스릴: 쓰러지면서 떨어뜨린 코인 가방 (주인 이름 · 다시 가서 주워야 함) */
+export class LostBag extends Schema {
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  @type("uint32") v = 0;
+  @type("string") owner = "";
+}
+
 /** 17단계 모험 모드: 몬스터 진지 · 순간이동 돌 (자리는 세계 씨앗으로 정해짐) */
 export class AdvSite extends Schema {
   /** "camp" | "stone" */
@@ -265,6 +273,8 @@ export class GameState extends Schema {
   /** 18단계: 별사탕 코인 (팀 공용) · 땅에 떨어진 코인 · 오늘의 특가 (쉼표로 구분된 물건 id) */
   @type("uint32") coins = 0;
   @type({ map: CoinDrop }) drops = new MapSchema<CoinDrop>();
+  /** 25단계: 떨어뜨린 코인 가방 (플레이어 이름 → 가방, 한 사람당 하나) */
+  @type({ map: LostBag }) bags = new MapSchema<LostBag>();
   @type("string") deals = "";
   /** 19단계: 마을 예쁨 점수 (꾸미기 건물) */
   @type("uint16") beauty = 0;

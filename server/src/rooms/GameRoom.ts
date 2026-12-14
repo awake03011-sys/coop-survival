@@ -141,6 +141,9 @@ import {
   rivalProgress,
   fortressTier,
   RIVAL_XP,
+  THRILL,
+  thrillDamage,
+  thrillDiff,
   RIVAL_RAID,
   RIVAL_SURRENDER,
   RIVAL,
@@ -181,7 +184,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
-import { Building, CoinDrop, GameState, Player, ResourceNode, RivalSite } from "./schema";
+import { Building, CoinDrop, GameState, LostBag, Player, ResourceNode, RivalSite } from "./schema";
 import { RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
 import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
@@ -954,6 +957,15 @@ export class GameRoom extends Room<GameState> {
       this.rivals.giveXpTo(by, killXp(kind, elite) * AI_TEAM.killXpMul);
       return;
     }
+    // 25단계: 끝까지 쫓아오던 사냥꾼을 쓰러뜨림 → 모두에게 코인·경험치
+    const hunterRegion = id && this.adv ? this.adv.hunterKilled(id) : null;
+    if (hunterRegion !== null) {
+      const coins = THRILL.hunter.coinsPerRegion * hunterRegion;
+      const xp = THRILL.hunter.xpPerRegion * hunterRegion;
+      this.state.coins += coins;
+      this.state.players.forEach((_p, pid) => this.addXp(pid, xp));
+      this.broadcast("hunterDown", { region: hunterRegion, by: this.state.players.get(by)?.name ?? "", coins, xp });
+    }
     // 17단계: 몬스터 진지를 부숨 → 정복 (처치 수·경험치는 정복 보상으로)
     if (kind === "camp") {
       this.adv?.conquerAt(x, y, by);
@@ -1115,28 +1127,34 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
-  private damagePlayer(sessionId: string, amount: number) {
+  /** opts.debug: 디버그 자살 (무적·감소 무시) · opts.raw: 위험 지형 (25단계 거리 배율 없음) */
+  private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
+    const dbgKill = !!opts.debug;
     // 21단계: 대시 직후 아주 짧은 무적
     const drt = this.runtime.get(sessionId);
-    if (drt?.dashInvulnUntil && this.gameTime < drt.dashInvulnUntil && amount < 255) return;
+    if (drt?.dashInvulnUntil && this.gameTime < drt.dashInvulnUntil && !dbgKill) return;
     const p = this.state.players.get(sessionId);
     if (!p || p.dead || this.state.gameOver) return;
     const rt = this.runtime.get(sessionId);
-    if (rt?.god && amount < 255) return;
+    if (rt?.god && !dbgKill) return;
+    // 25단계 모험 스릴: 마을에서 멀수록 몬스터 피해가 크게 (먼 지역은 3~4대면 쓰러짐)
+    if (this.adv && !dbgKill && !opts.raw) amount = thrillDamage(amount, dangerAt(this.adv.geo, p.x, p.y), p.maxHp, this.state.difficulty);
+    // 위험 지형(늪·화산)은 방어·회피로 줄지 않음 (보호막은 그대로)
+    const plain = dbgKill || !!opts.raw;
     // 능력 "강철 피부" + 환생 "단단한 몸": 받는 피해 감소 (자살 디버그 255 는 그대로)
     const reduce = (rt?.perk.armor ?? 0) + (rt?.levels.tough ?? 0) * SPECIAL.toughPerLv;
-    if (amount < 255 && reduce > 0) amount = Math.max(1, Math.round(amount * (1 - Math.min(0.8, reduce))));
+    if (!plain && reduce > 0) amount = Math.max(1, Math.round(amount * (1 - Math.min(0.8, reduce))));
     // 13-B 무지개 유니콘: 받는 피해 50% 감소
     const classMul = classOf(p.cls).damageTakenMul;
-    if (amount < 255 && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
+    if (!plain && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
     // 14단계: 능력 "살랑 피하기" (통째로 피함) / 전사 레벨업 보너스 "방어력" (고정값, 최소 1)
-    if (amount < 255 && rt && rt.perk.dodge > 0 && Math.random() < rt.perk.dodge) {
+    if (!plain && rt && rt.perk.dodge > 0 && Math.random() < rt.perk.dodge) {
       this.floatAt(p.x, p.y - 30, "🍃 피함!", "#b8ffb0", sessionId);
       return;
     }
-    if (amount < 255 && rt && rt.lvBonus.flatArmor > 0) amount = Math.max(1, amount - rt.lvBonus.flatArmor);
+    if (!plain && rt && rt.lvBonus.flatArmor > 0) amount = Math.max(1, amount - rt.lvBonus.flatArmor);
     // 환생 "밤의 보호막": 먼저 흡수
-    if (amount < 255 && p.shield > 0) {
+    if (!dbgKill && p.shield > 0) {
       const absorbed = Math.min(p.shield, amount);
       p.shield -= absorbed;
       amount -= absorbed;
@@ -1144,7 +1162,7 @@ export class GameRoom extends Room<GameState> {
     }
     p.hp = Math.max(0, p.hp - amount);
     // 환생 "불굴": 쓰러질 피해를 받으면 한 판에 한 번 체력 50% 로 즉시 부활 (디버그 자살은 제외)
-    if (p.hp === 0 && p.secondLife && amount < 255) {
+    if (p.hp === 0 && p.secondLife && !dbgKill) {
       p.secondLife = false;
       p.hp = Math.max(1, Math.round(p.maxHp * SPECIAL.secondLife.hpFrac));
       this.floatAt(p.x, p.y - 34, "💫 불굴! 부활", "#ffe066");
@@ -1156,6 +1174,7 @@ export class GameRoom extends Room<GameState> {
       p.nightReady = false;
       // 16단계 모험 모드: 게임 오버 없음 → 잠시 뒤 마을(침대가 있으면 침대)에서 부활
       if (this.adv && rt) {
+        this.dropLostBag(p);
         rt.reviveAt = this.gameTime + ADV.reviveMs;
         this.clients.find((c) => c.sessionId === sessionId)?.send("advDown", { inMs: ADV.reviveMs });
       }
@@ -2218,7 +2237,7 @@ export class GameRoom extends Room<GameState> {
       const t = this.tickTimes;
       const avg = t.reduce((a, b) => a + b, 0) / Math.max(1, t.length);
       client.send("perf", { avgMs: Math.round(avg * 100) / 100, maxMs: Math.round(Math.max(0, ...t) * 100) / 100, monsters: this.monsters.count, resources: this.state.resources.size });
-    } else if (action === "suicide") this.damagePlayer(client.sessionId, 255);
+    } else if (action === "suicide") this.damagePlayer(client.sessionId, 9999, { debug: true });
     else if (action === "rivalInfo") {
       // { action: "rivalInfo" } — 22단계 AI 마을 상태 (테스트)
       client.send("rivalInfo", (this.rivals?.villages ?? []).map((v) => ({
@@ -2235,6 +2254,12 @@ export class GameRoom extends Room<GameState> {
         if (g.key && v.key !== g.key) continue;
         for (let t = 0; t < ms; t += 10_000) this.rivals!.simulate(v, Math.min(10_000, ms - t));
       }
+    } else if (action === "thrillInfo" && this.adv) {
+      // { action: "thrillInfo" } — 25단계: 매복·사냥꾼·화산 상태 (테스트)
+      client.send("thrillInfo", { ...this.adv.thrillInfo(), bags: [...this.state.bags].map(([o, b]) => ({ owner: o, x: b.x, y: b.y, v: b.v })), coins: this.state.coins });
+    } else if (action === "thrillNow" && this.adv) {
+      // { action: "thrillNow" } — 25단계: 다음 매복·사냥꾼·화산 바로 (테스트)
+      this.adv.thrillNow();
     } else if (action === "rivalLoadAll") {
       // { action: "rivalLoadAll", on } — 성능 측정: 6곳 모두 실제로 나타나게 (최악의 경우)
       if (this.rivals) this.rivals.alwaysLoaded = (msg as { on?: unknown }).on !== false || !this.adv;
@@ -2911,8 +2936,49 @@ export class GameRoom extends Room<GameState> {
     this.dropBorn.set(id, this.gameTime);
   }
 
+  /**
+   * 25단계: 쓰러지면 팀 가방 코인 일부(난이도별, 쉬움 0)를 그 자리에 떨어뜨림.
+   * 한 사람당 가방 하나 — 다시 쓰러지면 앞에 떨어뜨린 가방은 사라짐
+   */
+  private dropLostBag(p: Player) {
+    const frac = THRILL.dropFrac[thrillDiff(this.state.difficulty)];
+    const owner = p.name || "플레이어";
+    const old = this.state.bags.get(owner);
+    const lost = old ? old.v : 0;
+    if (old) this.state.bags.delete(owner);
+    const v = Math.floor(this.state.coins * frac);
+    if (v > 0) {
+      this.state.coins -= v;
+      const b = new LostBag();
+      b.x = Math.max(0, Math.min(65535, Math.round(p.x)));
+      b.y = Math.max(0, Math.min(65535, Math.round(p.y)));
+      b.v = v;
+      b.owner = owner;
+      this.state.bags.set(owner, b);
+    }
+    if (v > 0 || lost > 0) this.broadcast("bagDropped", { owner, v, lost, x: Math.round(p.x), y: Math.round(p.y) });
+  }
+
+  /** 25단계: 떨어뜨린 가방 줍기 (팀 누구나) */
+  private updateBags() {
+    if (this.state.bags.size === 0) return;
+    const got: string[] = [];
+    this.state.bags.forEach((b, owner) => {
+      let by = "";
+      this.state.players.forEach((p, pid) => {
+        if (!by && !p.dead && !p.picking && Math.hypot(p.x - b.x, p.y - b.y) <= THRILL.bagPickDist) by = pid;
+      });
+      if (!by) return;
+      this.state.coins = Math.min(4_000_000_000, this.state.coins + b.v);
+      this.broadcast("bagPicked", { owner, by: this.state.players.get(by)?.name ?? "", v: b.v, x: b.x, y: b.y });
+      got.push(owner);
+    });
+    for (const o of got) this.state.bags.delete(o);
+  }
+
   /** 가까이 가면 자동으로 줍기 (팀 공용) · 오래된 코인은 사라짐 */
   private updateCoins(now: number) {
+    if (this.adv) this.updateBags();
     if (this.state.drops.size === 0) return;
     const gone: string[] = [];
     this.state.drops.forEach((d, id) => {
@@ -3180,6 +3246,7 @@ export class GameRoom extends Room<GameState> {
       monsters: this.monsters,
       world: this.world,
       now: () => this.gameTime,
+      hurtPlayer: (id: string, amount: number) => this.damagePlayer(id, amount, { raw: true }),
       loadNode: (n: ChunkNode, alive: boolean, respawnAt?: number) => {
         if (this.resourceById.has(n.id)) return;
         // 건물이 있는 칸이면 (자원 위에 지었던 자리) 올리지 않음
@@ -3747,7 +3814,9 @@ export class GameRoom extends Room<GameState> {
       nextResourceId: this.nextResourceId,
       // 16단계 모험 모드: 자원은 씨앗으로 다시 만들 수 있어서 adventure 에 바뀐 것만
       resources: this.adv ? [] : [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
-      adventure: this.adv ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins, rivals: this.rivals?.toSave() } : undefined,
+      adventure: this.adv
+        ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins, rivals: this.rivals?.toSave(), bags: [...this.state.bags].map(([o, b]) => [o, b.x, b.y, b.v] as [string, number, number, number]) }
+        : undefined,
       survivalRival: !this.adv ? this.rivals?.toSave()[0] : undefined,
       buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
         id, kind: b.kind, tx: b.tx, ty: b.ty, hp: b.hp, maxHp: b.maxHp, level: b.level,
@@ -3828,6 +3897,16 @@ export class GameRoom extends Room<GameState> {
       this.state.villageName = sanitizeVillageName(data.adventure.villageName) || ADV.defaultVillageName;
       this.setupAdventure(AdventureWorld.fromSave(this.advContext(), data.adventure), data.adventure.rivals);
       this.state.coins = Math.max(0, Math.floor(Number(data.adventure.coins) || 0));
+      this.state.bags.clear();
+      for (const t of data.adventure.bags ?? []) {
+        if (!Array.isArray(t) || typeof t[0] !== "string") continue;
+        const b = new LostBag();
+        b.owner = t[0].slice(0, 24);
+        b.x = Math.max(0, Math.min(65535, t[1] | 0));
+        b.y = Math.max(0, Math.min(65535, t[2] | 0));
+        b.v = Math.max(0, Math.min(4_000_000_000, Math.floor(Number(t[3]) || 0)));
+        if (b.v > 0) this.state.bags.set(b.owner, b);
+      }
     }
     // 자원 (맵)
     for (const r of data.adventure ? [] : data.resources) {

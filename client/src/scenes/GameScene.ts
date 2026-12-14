@@ -123,6 +123,7 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
+import { ThrillView } from "../adventure/ThrillView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { getSettings, spaceIsAttack } from "../settings";
@@ -237,6 +238,8 @@ export class GameScene extends Phaser.Scene {
   private minimap!: Minimap;
   /** 16단계 모험 모드 화면 (생존 모드면 없음) */
   private adv?: AdventureView;
+  /** 25단계: 모험 스릴 (안개 · 위험도 · 떨어뜨린 가방 · 화산 · 매복 · 사냥꾼) */
+  private thrill?: ThrillView;
   /** 18단계 모험 모드: 상점 · 코인 */
   private shop?: ShopView;
   private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
@@ -331,6 +334,7 @@ export class GameScene extends Phaser.Scene {
     this.nightSky = new NightSky(this);
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement, this.adv ? { geo: this.adv.geo, fog: fogStore } : undefined);
     this.effects = new Effects(this);
+    if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
     this.dmgNumbers = new DamageNumbers(this);
 
     this.cameras.main.setBounds(0, 0, mapWidth, mapHeight);
@@ -404,6 +408,7 @@ export class GameScene extends Phaser.Scene {
     setQuickbarVisible(!this.buildMode && !!this.localPlayer);
     const me = this.localView?.container;
     this.adv?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined, this.buildMode);
+    this.thrill?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined);
     this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
   }
 
@@ -1344,6 +1349,8 @@ export class GameScene extends Phaser.Scene {
         $(m).listen("look", (look: string) => view.setRivalLook(look, m.lv ?? 1));
         $(m).listen("lv", (lv: number) => view.setRivalLv(lv));
       }
+      // 25단계: 매복(풀숲) · 사냥꾼
+      if (!mdef?.rival) $(m).listen("look", (look: string) => view.setWildLook(look ?? ""));
       $(m).listen("slowed", (slowed: boolean) => view.setSlowed(slowed));
       $(m).listen("elite", (elite: boolean) => view.setElite(elite));
       $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
@@ -1353,7 +1360,7 @@ export class GameScene extends Phaser.Scene {
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
-      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival) this.introduceMonster(m.kind as MonsterKind);
+      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival && m.look !== "lurk") this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);

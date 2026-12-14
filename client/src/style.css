@@ -2708,6 +2708,49 @@ body.touch .xp-bar {
 #region-badge[hidden] {
   display: none;
 }
+/* 25단계: 위험도 ★~★★★★★ */
+#danger-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-weight: bold;
+  font-size: 12px;
+  background: rgba(255, 216, 74, 0.18);
+  white-space: nowrap;
+}
+#danger-badge[hidden] {
+  display: none;
+}
+#danger-badge b {
+  color: #ffd84a;
+  margin-left: 3px;
+}
+#danger-badge .off {
+  color: rgba(255, 255, 255, 0.22);
+}
+#danger-badge.danger-3 {
+  background: rgba(255, 150, 60, 0.28);
+}
+#danger-badge.danger-3 b {
+  color: #ffa04a;
+}
+#danger-badge.danger-4 {
+  background: rgba(255, 80, 60, 0.32);
+}
+#danger-badge.danger-4 b {
+  color: #ff6a4a;
+}
+#danger-badge.danger-5 {
+  background: rgba(200, 30, 60, 0.45);
+  animation: danger-pulse 1.2s ease-in-out infinite;
+}
+#danger-badge.danger-5 b {
+  color: #ff4a6a;
+}
+@keyframes danger-pulse {
+  50% {
+    box-shadow: 0 0 10px rgba(255, 60, 90, 0.8);
+  }
+}
 #region-badge .stars {
   color: #ffd84a;
   margin-left: 4px;

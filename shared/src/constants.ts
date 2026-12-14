@@ -72,3 +72,4 @@ export * from "./data/guardians";
 export * from "./data/upgrades";
 export * from "./data/petgrow";
 export * from "./data/dash";
+export * from "./data/thrill";
