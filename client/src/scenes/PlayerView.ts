@@ -38,6 +38,9 @@ export class PlayerView {
   /** 밤의 보호막 (파란 방울) / 버프 깃발 (붉은 기운) / 독 (초록) */
   private bubble: Phaser.GameObjects.Arc;
   private buffAura: Phaser.GameObjects.Image;
+  /** 28단계: 새로 들어옴·부활 무적 반짝임 */
+  private safeAura: Phaser.GameObjects.Image;
+  private safeTween?: Phaser.Tweens.Tween;
   private poisoned = false;
 
   constructor(
@@ -82,12 +85,13 @@ export class PlayerView {
     this.buffAura = scene.add.image(0, 0, "glow").setTint(0xff5040).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(PLAYER_RADIUS * 4.4, PLAYER_RADIUS * 4.4).setVisible(false);
     this.bubble = scene.add.circle(0, 0, PLAYER_RADIUS + 6).setFillStyle(0x7fd0ff, 0.12).setStrokeStyle(2, 0x9ad8ff, 0.85).setVisible(false);
     scene.tweens.add({ targets: this.buffAura, alpha: { from: 0.55, to: 0.9 }, duration: 500, yoyo: true, repeat: -1 });
+    this.safeAura = scene.add.image(0, 0, "glow").setTint(0xfff2a0).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(PLAYER_RADIUS * 4, PLAYER_RADIUS * 4).setVisible(false);
     // 15단계: 꾸미기 모자 (직업마다 머리 위치) + 이모티콘 말풍선 (2초)
     this.hat = scene.add.image(0, 0, "hat_party").setScale(HAT_SCALE).setVisible(false);
     this.emote = scene.add.image(0, this.spec.top - 26, "emote_heart").setOrigin(0.5, 1).setScale(1.25).setVisible(false);
     this.gearFrame = scene.add.image(0, this.spec.top - 15, "frame_common").setScale(0.55).setVisible(false);
     this.gearIcon = scene.add.image(0, this.spec.top - 15, "weapon_sword").setScale(0.5).setVisible(false);
-    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.ring, this.body, this.hat, this.bubble, ...this.bar.objects, this.label, this.levelText, this.gearFrame, this.gearIcon, this.emote]);
+    this.container = scene.add.container(x, y, [this.buffAura, this.safeAura, shadow, this.ring, this.body, this.hat, this.bubble, ...this.bar.objects, this.label, this.levelText, this.gearFrame, this.gearIcon, this.emote]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -253,6 +257,17 @@ export class PlayerView {
     this.buffAura.setVisible(buffed && !this.ghost);
   }
 
+  /** 28단계: 무적인 동안 몸이 반짝반짝 (빛 + 깜빡임) */
+  setSafe(safe: boolean) {
+    this.safeAura.setVisible(safe && !this.ghost);
+    this.safeTween?.stop();
+    this.safeTween = undefined;
+    this.body.setAlpha(1);
+    this.safeAura.setAlpha(1);
+    if (!safe) return;
+    this.safeTween = this.body.scene.tweens.add({ targets: [this.body, this.safeAura], alpha: { from: 1, to: 0.45 }, duration: 160, yoyo: true, repeat: -1 });
+  }
+
   setPoisoned(poisoned: boolean) {
     this.poisoned = poisoned;
     this.refreshTint();
@@ -373,6 +388,7 @@ export class PlayerView {
 
   destroy() {
     this.speechTimer?.remove();
+    this.safeTween?.stop();
     this.container.destroy();
   }
 

@@ -79,6 +79,14 @@ export class Structures {
   constructor(private ctx: StructureContext) {}
 
   /** 새로 지은 건물 등록. buildSpeedMul: 짓는 사람 직업의 건설 속도 */
+  /** 28단계: 건물을 옮김 → 가운데 자리 다시 (포탑 사거리·회복 범위 등) */
+  moved(id: string, tx: number, ty: number) {
+    const s = this.list.get(id);
+    if (!s) return;
+    s.cx = (tx + 0.5) * TILE_SIZE;
+    s.cy = (ty + 0.5) * TILE_SIZE;
+  }
+
   add(id: string, schema: Building, buildSpeedMul: number, instant = false) {
     const def = BUILDINGS[schema.kind as BuildingKind];
     const s: Structure = {

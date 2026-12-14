@@ -84,6 +84,7 @@ import {
   FORT_TIER_NAMES,
   FORT_WARN,
   type RivalKey,
+  SPAWN_SAFE,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -1241,6 +1242,11 @@ export class GameScene extends Phaser.Scene {
       if (isLocal) $(player).listen("lv", (lv: number) => collection.max("bestLevel", lv));
       $(player).listen("shield", (shield: number) => view.setShield(shield));
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
+      // 28단계: 새로 들어옴·부활 무적
+      $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
+        view.setSafe(safe);
+        if (isLocal && safe && !prev) showToast(`✨ ${Math.round(SPAWN_SAFE.ms / 1000)}초 동안 무적이에요`);
+      });
       $(player).listen("poisoned", (poisoned: boolean, prev: boolean | undefined) => {
         view.setPoisoned(poisoned);
         if (isLocal && poisoned && !prev) showToast("☠️ 독 장판! 빨리 벗어나세요 (회복 토템 근처는 독 면역)");
@@ -2336,7 +2342,7 @@ export class GameScene extends Phaser.Scene {
   private startMove() {
     const t = this.upgradeTile;
     const target = this.upgradeTarget(t);
-    if (!t || !target || BUILDINGS[target.kind].category !== "decor") return;
+    if (!t || !target) return;
     if (target.b.progress < 100) return showToast("다 지은 뒤에 옮길 수 있어요");
     this.moving = { fromX: target.b.tx, fromY: target.b.ty, kind: target.kind };
     showToast(`✥ ${BUILDINGS[target.kind].name}: 옮길 자리를 누르세요 (Esc 취소)`);
@@ -2675,9 +2681,12 @@ export class GameScene extends Phaser.Scene {
     }
     // 19단계: 꾸미기는 돌리기 · 옮기기
     const decor = def.category === "decor";
+    // 28단계: 다 지은 건물은 모두 옮기기 (재료 없이, 체력·레벨 그대로)
+    const movable = b.progress >= 100;
     if (decor) lines.push(`<small>↻ 돌리기 · ✥ 옮기기 (다시 짓지 않아요)</small>`);
+    else if (movable) lines.push(`<small>✥ 옮기기 (재료 없이, 체력·레벨 그대로)</small>`);
     (document.getElementById("btn-rotate") as HTMLButtonElement).hidden = !decor;
-    (document.getElementById("btn-move") as HTMLButtonElement).hidden = !decor;
+    (document.getElementById("btn-move") as HTMLButtonElement).hidden = !movable;
     const mergeBtn = document.getElementById("btn-merge") as HTMLButtonElement;
     const tier = b.merged || 0;
     if (mergeable) {

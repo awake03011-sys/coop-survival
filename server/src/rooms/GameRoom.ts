@@ -197,6 +197,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
+import { SPAWN_SAFE } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -263,6 +264,8 @@ type PlayerRuntime = {
   dashDir?: { x: number; y: number };
   dashRefillAt?: number;
   dashInvulnUntil?: number;
+  /** 28단계: 새로 들어옴·부활 무적이 끝나는 게임 시각 */
+  safeUntil?: number;
   dashShoved?: Set<string>;
   /** 27단계: 장착한 장비 합계 (% 는 정수 %) */
   gear: GearTotals;
@@ -605,6 +608,7 @@ export class GameRoom extends Room<GameState> {
 
     this.state.players.set(client.sessionId, player);
     this.runtime.set(client.sessionId, rt);
+    this.grantSafe(client.sessionId);
     // 27단계: 장비 — 이어하기면 저장한 것, 생존 모드면 브라우저에 저장된 것 (환생 끄고 시작한 방은 장비도 끔)
     if (back?.gear) this.gear.load(client.sessionId, back.gear, player.cls);
     else if (!this.adv && !this.state.noRebirth) this.gear.load(client.sessionId, options?.gear, player.cls);
@@ -663,6 +667,7 @@ export class GameRoom extends Room<GameState> {
     if (this.state.paused) return;
     this.gameTime += TICK_MS;
     const now = this.gameTime;
+    this.updateSafe();
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     this.state.players.forEach((player, sessionId) => {
@@ -846,6 +851,7 @@ export class GameRoom extends Room<GameState> {
       p.shield = 0; // 밤의 보호막은 그 밤만
       if (!p.dead || this.adv) return; // 모험 모드: 부활은 따로 (몇 초 뒤 마을에서)
       p.dead = false;
+      this.grantSafe(id);
       p.hp = p.maxHp;
       // 침대가 있으면 침대에서 부활 (내 침대 우선)
       const bed = this.structures.spawnPointFor(id, p);
@@ -1220,11 +1226,30 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** opts.debug: 디버그 자살 (무적·감소 무시) · opts.raw: 위험 지형 (25단계 거리 배율 없음) */
+  /** 28단계: 새로 들어옴(중간 참가)·부활하면 잠깐 무적 — 시간은 data/night.ts */
+  private grantSafe(id: string) {
+    const p = this.state.players.get(id);
+    const rt = this.runtime.get(id);
+    if (!p || !rt) return;
+    rt.safeUntil = this.gameTime + SPAWN_SAFE.ms;
+    p.safe = true;
+  }
+
+  private updateSafe() {
+    this.state.players.forEach((p, id) => {
+      if (!p.safe) return;
+      const rt = this.runtime.get(id);
+      if (!rt?.safeUntil || this.gameTime >= rt.safeUntil || p.dead) p.safe = false;
+    });
+  }
+
   private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
     const dbgKill = !!opts.debug;
     // 21단계: 대시 직후 아주 짧은 무적
     const drt = this.runtime.get(sessionId);
     if (drt?.dashInvulnUntil && this.gameTime < drt.dashInvulnUntil && !dbgKill) return;
+    // 28단계: 새로 들어옴·부활 직후 무적
+    if (drt?.safeUntil && this.gameTime < drt.safeUntil && !dbgKill) return;
     const p = this.state.players.get(sessionId);
     if (!p || p.dead || this.state.gameOver) return;
     const rt = this.runtime.get(sessionId);
@@ -2281,12 +2306,13 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 내 건물(또는 나간 사람 건물)인지 + 꾸미기인지 */
-  private decorTarget(client: Client, tx: unknown, ty: unknown): { id: string; b: Building } | string {
+  /** decorOnly: 돌리기는 꾸미기만 · 28단계: 옮기기는 모든 건물 */
+  private decorTarget(client: Client, tx: unknown, ty: unknown, decorOnly = true): { id: string; b: Building } | string {
     if (typeof tx !== "number" || typeof ty !== "number") return "";
     const occ = this.occupancy.get(`${tx},${ty}`);
     const b = occ && this.state.buildings.get(occ.id);
-    if (!occ || !b) return "꾸미기 건물을 가리키세요";
-    if (BUILDINGS[b.kind as BuildingKind]?.category !== "decor") return "꾸미기 건물만 옮기거나 돌릴 수 있어요";
+    if (!occ || !b) return decorOnly ? "꾸미기 건물을 가리키세요" : "옮길 건물을 가리키세요";
+    if (decorOnly && BUILDINGS[b.kind as BuildingKind]?.category !== "decor") return "꾸미기 건물만 돌릴 수 있어요";
     if (b.progress < 100) return "다 지은 뒤에 옮길 수 있어요";
     return { id: occ.id, b };
   }
@@ -2305,13 +2331,13 @@ export class GameRoom extends Room<GameState> {
     } else t.b.rot = t.b.rot ? 0 : 1;
   }
 
-  /** 19단계: 꾸미기 옮기기 (다시 짓지 않고, 체력·편지·밥그릇 그대로) */
+  /** 19단계: 꾸미기 옮기기 (다시 짓지 않고, 체력·편지·밥그릇 그대로) · 28단계: 모든 건물 (재료 없이, 체력·레벨·합치기 그대로) */
   private handleMoveBuilding(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     const rt = this.runtime.get(client.sessionId);
     if (!p || !rt || p.dead || this.state.gameOver) return;
     const m = (msg ?? {}) as { fromX?: unknown; fromY?: unknown; tx?: unknown; ty?: unknown };
-    const t = this.decorTarget(client, m.fromX, m.fromY);
+    const t = this.decorTarget(client, m.fromX, m.fromY, false);
     if (typeof t === "string") return t && client.send("buildError", { reason: t });
     const { id, b } = t;
     if (typeof m.tx !== "number" || typeof m.ty !== "number" || !Number.isInteger(m.tx) || !Number.isInteger(m.ty)) return;
@@ -2341,6 +2367,7 @@ export class GameRoom extends Room<GameState> {
     b.tx = m.tx;
     b.ty = m.ty;
     for (const c of tiles) this.occupancy.set(`${c.tx},${c.ty}`, { id, kind });
+    this.structures.moved(id, m.tx, m.ty);
     this.monsters.markDirty();
     this.state.players.forEach((q) => {
       if (q.dead || !tiles.some((c) => circleIntersectsTile(q.x, q.y, PLAYER_RADIUS, c.tx, c.ty))) return;
@@ -2423,7 +2450,11 @@ export class GameRoom extends Room<GameState> {
       const ms = Number((msg as { ms?: unknown }).ms);
       this.state.phaseLeft = Number.isFinite(ms) && ms > 0 ? Math.min(ms, this.state.phaseDuration) : TICK_MS;
     }
-    else if (action === "god") {
+    else if (action === "safeOff") {
+      // 테스트용: 새로 들어옴·부활 무적 바로 끄기
+      const rt = this.runtime.get(client.sessionId);
+      if (rt) rt.safeUntil = 0;
+    } else if (action === "god") {
       // 테스트용: 피해 안 받기 켜기/끄기 (suicide 는 그대로 됨)
       const rt = this.runtime.get(client.sessionId);
       if (rt) rt.god = !rt.god;
@@ -4217,6 +4248,7 @@ export class GameRoom extends Room<GameState> {
       if (!p.dead || !rt || rt.reviveAt === undefined || now < rt.reviveAt) return;
       rt.reviveAt = undefined;
       p.dead = false;
+      this.grantSafe(id);
       p.hp = p.maxHp;
       p.poisoned = false;
       p.chilled = false;

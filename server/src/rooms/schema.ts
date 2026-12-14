@@ -63,6 +63,8 @@ export class Player extends Schema {
   @type("uint8") dashCharges = 1;
   @type("uint8") dashMax = 1;
   @type("uint8") dashFill = 100;
+  /** 28단계: 새로 들어옴·부활 직후 무적 (몸이 반짝임) */
+  @type("boolean") safe = false;
 }
 
 export class ResourceNode extends Schema {
