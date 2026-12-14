@@ -1,3 +1,4 @@
+import { extrudedTileset, EXTRUDE_MARGIN, EXTRUDE_SPACING } from "../assets/extrude";
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import {
@@ -54,10 +55,13 @@ export function groundColor(danger: number): number {
  * - 마을 표지판: 누르면 마을 이름 바꾸기
  * - 건설 구역 테두리 (건설 모드), 지역 이름 배지
  */
+/** 28단계: 지역 바닥 그림(ground.png 한 줄 = 한 지역)의 평균 색 — 타일 밑판 */
+const GROUND_UNDER = [0x7cc46a, 0x4f994a, 0xafa777, 0x5e7e69, 0x896959, 0x5a4f72];
+
 export class AdventureView {
   readonly geo: AdvGeometry;
   /** 청크 땅 (바닥 타일맵 + 작은 장식) */
-  private chunks = new Map<number, { map: Phaser.Tilemaps.Tilemap; bog?: Phaser.Tilemaps.Tilemap; props: Phaser.GameObjects.Image[] }>();
+  private chunks = new Map<number, { map: Phaser.Tilemaps.Tilemap; bog?: Phaser.Tilemaps.Tilemap; props: Phaser.GameObjects.GameObject[] }>();
   private chunkPx = ADV.chunkTiles * TILE_SIZE;
   private fogTex?: Phaser.Textures.CanvasTexture;
   private fogImg?: Phaser.GameObjects.Image;
@@ -301,7 +305,7 @@ export class AdventureView {
   private makeChunk(cx: number, cy: number) {
     const T = ADV.chunkTiles;
     const data: number[][] = [];
-    const props: Phaser.GameObjects.Image[] = [];
+    const props: Phaser.GameObjects.GameObject[] = [];
     // 25단계: 늪 진흙 칸은 그림 하나씩이 아니라 타일 층 하나로 (늪 지역은 칸이 수백 개라 그림을 따로 두면 무거움)
     const bogData: number[][] = [];
     let bogs = 0;
@@ -324,14 +328,18 @@ export class AdventureView {
       }
       data.push(row);
     }
+    // 28단계: 타일 틈이 생겨도 어두운 배경 대신 그 지역 땅 색이 보이게 밑판 (가운데 칸 지역 색)
+    const midRi = lookRegionIndex(this.geo, cx * T + (T >> 1), cy * T + (T >> 1));
+    const under = this.scene.add.rectangle(cx * this.chunkPx, cy * this.chunkPx, this.chunkPx, this.chunkPx, GROUND_UNDER[midRi] ?? GROUND_UNDER[0]).setOrigin(0).setDepth(-1);
+    props.push(under);
     const map = this.scene.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-    const tileset = map.addTilesetImage("adv_ground", "adv_ground", TILE_SIZE, TILE_SIZE, 0, 0)!;
+    const tileset = map.addTilesetImage("adv_ground", extrudedTileset(this.scene, "adv_ground", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
     map.createLayer(0, tileset, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(0);
     let bog: Phaser.Tilemaps.Tilemap | undefined;
     if (bogs > 0) {
       makeBogTexture(this.scene);
       bog = this.scene.make.tilemap({ data: bogData, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-      const bt = bog.addTilesetImage("adv_bog", "adv_bog", TILE_SIZE, TILE_SIZE, 0, 0)!;
+      const bt = bog.addTilesetImage("adv_bog", extrudedTileset(this.scene, "adv_bog", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
       bog.createLayer(0, bt, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(1);
     }
     return { map, bog, props };

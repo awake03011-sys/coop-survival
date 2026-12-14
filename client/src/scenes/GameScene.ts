@@ -1,3 +1,4 @@
+import { extrudedTileset, EXTRUDE_MARGIN, EXTRUDE_SPACING } from "../assets/extrude";
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import {
@@ -639,6 +640,8 @@ export class GameScene extends Phaser.Scene {
     this.setBuildMode(true);
     this.mouseActive = false;
     this.touchTarget = { tx, ty };
+    // 28단계: 창을 연 건물에 고정 — 버튼을 누르려고 마우스를 옮겨도 창이 다른 건물로 바뀌거나 닫히지 않게
+    this.pinnedTile = { tx, ty };
   }
 
   /** 18단계: 상점 창 (상점 근처에서 V / 🏪) */
@@ -1054,6 +1057,8 @@ export class GameScene extends Phaser.Scene {
       if (!p.leftButtonDown()) return;
       if (this.buildMode) {
         this.mouseTile = this.worldToTile(p.worldX, p.worldY);
+        // 28단계: 건물을 누르면 그 건물 창에 고정 · 빈칸을 누르면 고정 풀기
+        this.pinnedTile = !this.moving && this.tileBuildings.has(`${this.mouseTile.tx},${this.mouseTile.ty}`) ? this.mouseTile : undefined;
         this.tryPlace();
       } else if (this.myPetAt(p.worldX, p.worldY)) {
         // 19단계: 내 펫을 누르면 펫 창 (이름 짓기 · 쓰다듬기)
@@ -2240,10 +2245,12 @@ export class GameScene extends Phaser.Scene {
     const key = `${tile.tx},${tile.ty}`;
     if (!this.tileBuildings.has(key)) {
       this.touchTarget = tile;
+      this.pinnedTile = undefined;
       this.pendingDemolish = undefined;
       return;
     }
     this.touchTarget = tile; // 업그레이드 창이 이 건물을 가리키게
+    this.pinnedTile = tile;
     const p = this.pendingDemolish;
     if (p && p.tile.tx === tile.tx && p.tile.ty === tile.ty && performance.now() < p.until) {
       this.tryDemolish(tile);
@@ -2263,6 +2270,7 @@ export class GameScene extends Phaser.Scene {
     this.buildMode = on;
     this.joystick?.setBuildMode(on);
     this.touchTarget = undefined;
+    this.pinnedTile = undefined;
     if (!on) this.moving = undefined;
     this.pendingDemolish = undefined;
     this.controls.setBuildMode(on, this.selectedKind);
@@ -2450,6 +2458,21 @@ export class GameScene extends Phaser.Scene {
   private altarGlow?: Phaser.GameObjects.Arc;
   /** 업그레이드 창이 가리키는 칸 */
   private upgradeTile?: Tile;
+  /** 28단계: E·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
+  private pinnedTile?: Tile;
+
+  /** 건물 창이 보여 줄 칸: 고정된 건물(있고 가까우면) → 가리킨 칸 */
+  private panelTile(): Tile | undefined {
+    const pin = this.pinnedTile;
+    if (pin) {
+      const t = this.tileBuildings.get(`${pin.tx},${pin.ty}`);
+      const v = t ? this.buildings.get(t.id) : undefined;
+      const me = this.prediction?.position;
+      if (v && me && Math.hypot(v.cx - me.x, v.cy - me.y) <= PIN_KEEP_DIST) return pin;
+      this.pinnedTile = undefined;
+    }
+    return this.getTargetTile();
+  }
   private upgradeKey = "";
   private nestWarnKey = "";
 
@@ -2594,7 +2617,7 @@ export class GameScene extends Phaser.Scene {
   /** 건설 모드에서 건물을 가리키면: 레벨·비용·체력 변화 + 업그레이드/철거 버튼 */
   private updateUpgradePanel() {
     const panel = document.getElementById("upgrade-panel")!;
-    const tile = this.buildMode && this.canAct && !this.moving ? this.getTargetTile() : undefined;
+    const tile = this.buildMode && this.canAct && !this.moving ? this.panelTile() : undefined;
     const target = this.upgradeTarget(tile);
     this.upgradeTile = target ? tile : undefined;
     if (!target) {
@@ -3060,12 +3083,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     const map = this.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-    const tileset = map.addTilesetImage("grass", "grass", TILE_SIZE, TILE_SIZE, 0, 0)!;
+    const tileset = map.addTilesetImage("grass", extrudedTileset(this, "grass", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
     map.createLayer(0, tileset, 0, 0)!.setDepth(0);
+    // 28단계: 확대·축소나 카메라 소수점 위치에서 타일 사이가 벌어져도 어두운 배경(검은 선) 대신 풀색이 보이게 밑판
+    this.add.rectangle(0, 0, mapWidth, mapHeight, 0xacba39).setOrigin(0).setDepth(-1);
 
     this.add.rectangle(0, 0, mapWidth, mapHeight).setOrigin(0).setStrokeStyle(4, 0x2d5a27).setDepth(1);
   }
 }
+
+/** 28단계: 고정한 건물 창은 이만큼 멀어지면 풀림 (px) */
+const PIN_KEEP_DIST = TILE_SIZE * 6;
 
 function round2(v: number) {
   return Math.round(v * 100) / 100;

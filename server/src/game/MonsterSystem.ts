@@ -321,6 +321,9 @@ export class MonsterSystem {
   private flowStill = 0;
   private spawnQueue: SpawnSpec[] = [];
   private spawnTimer = 0;
+  /** 28단계: 밤 웨이브 무리 (같은 방향에서 groupSize 마리) */
+  private groupSpot?: { x: number; y: number };
+  private groupLeft = 0;
   private spawnInterval = 1000;
   private nextId = 1;
   private projectiles: Projectile[] = [];
@@ -588,6 +591,7 @@ export class MonsterSystem {
     for (let i = 0; i < wave.count; i++) this.spawnQueue.push(this.rollSpec());
     this.spawnInterval = Math.min(DIFFICULTY.maxSpawnIntervalMs, DIFFICULTY.spawnSpreadMs / Math.max(1, wave.count));
     this.spawnTimer = 0;
+    this.groupLeft = 0;
     this.nightElapsedMs = 0;
 
     const R = DIFFICULTY.raid;
@@ -1440,6 +1444,27 @@ export class MonsterSystem {
     return !!this.finalPending;
   }
 
+  /** 28단계: 밤 웨이브 몬스터 수 (둥지·AI 기지/주민·몰이/상자(tag)·들판 몬스터 빼고) */
+  waveAlive(): number {
+    let n = 0;
+    this.monsters.forEach((m) => {
+      if (!m.home && !m.rival && !m.tag && !m.wild && !m.external) n++;
+    });
+    return n;
+  }
+
+  /** 28단계 디버그: 몬스터 수 나눠 보기 (밤 웨이브 상한 점검) */
+  stats() {
+    const by: Record<string, number> = {};
+    let total = 0;
+    this.monsters.forEach((m) => {
+      total++;
+      const g = m.rival ? `rival_${m.rival.role}` : m.home ? (m.home.nest >= 0 ? "nest" : "home") : m.tag ? `tag_${m.tag}` : m.wild ? "wild" : m.def.structure ? "structure" : "hostile";
+      by[g] = (by[g] ?? 0) + 1;
+    });
+    return { total, queue: this.spawnQueue.length, by, hostiles: this.ctx.state.hostiles, cap: DIFFICULTY.maxAlive, wave: this.wave?.count ?? 0 };
+  }
+
   /** 밤이 정리됐는지: 남은 스폰·습격·보스 없음 + 둥지 밖 몬스터 0 */
   nightCleared(): boolean {
     return this.spawnQueue.length === 0 && !this.raid && !this.bossPending && !this.finalPending && this.ctx.state.hostiles === 0;
@@ -1581,10 +1606,10 @@ export class MonsterSystem {
   }
 
   /** 피해 계산용 정보 (보스 여부, 남은 체력 비율) */
-  info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind } | null {
+  info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind; maxHp: number; ai: boolean } | null {
     const m = this.monsters.get(id);
     if (!m) return null;
-    return { boss: !!m.def.boss, hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind };
+    return { boss: !!m.def.boss, hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind, maxHp: m.schema.maxHp, ai: !!m.ai };
   }
 
   /** 기절 (별똥별 비). 보스는 짧게(30%)만 */
@@ -1759,9 +1784,23 @@ export class MonsterSystem {
     // ── 스폰 ──
     if (this.spawnQueue.length > 0) {
       this.spawnTimer -= dtMs;
-      while (this.spawnTimer <= 0 && this.spawnQueue.length > 0 && this.monsters.size < DIFFICULTY.maxAlive) {
-        this.spawn(this.spawnQueue.shift()!);
-        this.spawnTimer += this.spawnInterval;
+      // 28단계: 상한은 밤 웨이브 몬스터만 셈 (둥지·AI 기지·몰이·상자 몬스터가 상한을 다 써서 밤 웨이브가 안 나오던 문제)
+      let alive = this.spawnTimer <= 0 ? this.waveAlive() : 0;
+      while (this.spawnTimer <= 0 && this.spawnQueue.length > 0 && alive < DIFFICULTY.maxAlive) {
+        alive++;
+        // 28단계: 한 방향에서 몇 마리씩 무리로 (한 마리씩 흩어져 나오면 포탑이 화면 밖에서 다 잡아 밤이 비어 보임)
+        if (this.groupLeft <= 0 || !this.groupSpot) {
+          this.groupSpot = this.pickSpawnPoint(24);
+          this.groupLeft = DIFFICULTY.groupSize;
+        }
+        this.groupLeft--;
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * DIFFICULTY.groupSpread;
+        const at = { x: Math.max(30, Math.min(this.mapPx - 30, this.groupSpot.x + Math.cos(a) * r)), y: Math.max(30, Math.min(this.mapPx - 30, this.groupSpot.y + Math.sin(a) * r)) };
+        this.spawn(this.spawnQueue.shift()!, at);
+        // 무리 안에서는 바로바로, 무리 사이는 그만큼 길게
+        if (this.groupLeft > 0) continue;
+        this.spawnTimer += this.spawnInterval * DIFFICULTY.groupSize;
       }
     }
     this.nightElapsedMs += dtMs;
@@ -2683,7 +2722,7 @@ export class MonsterSystem {
     const { min, max } = DIFFICULTY.spawnDistance;
     const spread = DIFFICULTY.raid.spread;
     // 서버 성능 보호: 최대 수보다 조금 더까지만
-    const count = Math.min(raid.count, Math.max(0, DIFFICULTY.maxAlive + 60 - this.monsters.size));
+    const count = Math.min(raid.count, Math.max(0, DIFFICULTY.maxAlive + 60 - this.waveAlive()));
     // 옆으로 벌려 세울 방향
     const sx = -raid.dirY;
     const sy = raid.dirX;

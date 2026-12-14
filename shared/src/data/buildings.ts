@@ -121,6 +121,12 @@ export interface BuildingDef {
   movable?: boolean;
 }
 
+/**
+ * 28단계: 포탑이 보스·수호자·AI 플레이어를 쏠 때 (체력이 수천~수만이라 그냥 쏘면 거의 안 닳아 보임)
+ * 한 발 피해 = max(포탑 피해 × damageMul, 상대 최대 체력 × maxHpFrac)
+ */
+export const TURRET_VS_BIG = { damageMul: 3, maxHpFrac: 0.002 } as const;
+
 export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   // ── 벽 ──
   wood_wall: {

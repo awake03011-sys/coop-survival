@@ -2414,6 +2414,10 @@ export class GameRoom extends Room<GameState> {
   /** 테스트용 (DEBUG_COMMANDS=1 일 때만) */
   private handleDebug(client: Client, msg: unknown) {
     const action = (msg as { action?: string } | null)?.action;
+    if (action === "monStats") {
+      client.send("monStats", { ...this.monsters.stats(), phase: this.state.phase, day: this.state.day });
+      return;
+    }
     if (action === "skipPhase") {
       // { action: "skipPhase", ms: 12000 } 이면 지금 단계를 그만큼만 남김 (밤 경고 테스트)
       const ms = Number((msg as { ms?: unknown }).ms);
