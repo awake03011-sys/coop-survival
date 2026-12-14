@@ -5,17 +5,20 @@ import { sfx } from "../audio/sfx";
 import { closeBag, isBagOpen, openBag } from "./bagPanel";
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "./petPanel";
 import { openCollection } from "./collectionPanel";
+import { closeGear, isGearOpen, openGear } from "./gearPanel";
 
 /**
  * 20단계: 큰 메뉴 하나 (PC Tab · 폰 ☰)
- * 위쪽 탭 줄: 🎒 가방(모험) · 🍳 요리 · 🐾 펫 · 📖 도감 · 👒 모자 · 🗺️ 지도
+ * 위쪽 탭 줄: 🎒 가방(모험) · ⚔️ 장비 · 🍳 요리 · 🐾 펫 · 📖 도감 · 👒 모자 · 🗺️ 지도
  * 탭을 누르면 그 창이 열리고, 창을 닫으면(Esc · ✕) 탭 줄도 사라진다.
  */
 
-export type MenuTab = "bag" | "cook" | "pet" | "dex" | "hat" | "map";
+export type MenuTab = "bag" | "gear" | "cook" | "pet" | "dex" | "hat" | "map";
 
 const TABS: { id: MenuTab; icon: string; name: string; advOnly?: boolean }[] = [
   { id: "bag", icon: "🎒", name: "가방", advOnly: true },
+  // 27단계: 장비 (생존·모험 모두)
+  { id: "gear", icon: "⚔️", name: "장비" },
   { id: "cook", icon: "🍳", name: "요리" },
   { id: "pet", icon: "🐾", name: "펫" },
   { id: "dex", icon: "📖", name: "도감" },
@@ -111,11 +114,12 @@ export function updateMainMenu() {
 
 function anyOpen() {
   const col = document.getElementById("collection-modal");
-  return isBagOpen() || isCookOpen() || isPetPanelOpen() || (!!col && !col.hidden) || !!hooks?.isMapBig();
+  return isBagOpen() || isGearOpen() || isCookOpen() || isPetPanelOpen() || (!!col && !col.hidden) || !!hooks?.isMapBig();
 }
 
 function closeAll() {
   if (isBagOpen()) closeBag();
+  if (isGearOpen()) closeGear();
   if (isPetPanelOpen()) closePetPanel();
   closeCook();
   const col = document.getElementById("collection-modal");
@@ -135,6 +139,9 @@ function showTab(tab: MenuTab) {
   switch (tab) {
     case "bag":
       openBag(room);
+      break;
+    case "gear":
+      openGear(room);
       break;
     case "cook":
       openCook();

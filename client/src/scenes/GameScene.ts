@@ -123,6 +123,8 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
+import { GEAR_BASE_DEFS, RARITY_KEYS } from "../../../shared/src/constants";
+import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { ThrillView } from "../adventure/ThrillView";
@@ -1210,6 +1212,8 @@ export class GameScene extends Phaser.Scene {
       // 15단계: 꾸미기 모자 (모두에게 보임)
       // 21단계: 이름표 색 · 펫 장식
       $(player).listen("nameColor", (c: string) => view.setNameColor(isNameColorId(c) ? NAME_COLORS[c].color : ""));
+      // 27단계: 장비 (이름 옆 아이콘)
+      $(player).listen("gear", (g: string) => view.setGear(g, (r) => `frame_${RARITY_KEYS[r] ?? "common"}`, (b) => GEAR_BASE_DEFS[b as GearBase]?.icon ?? "weapon_sword"));
       $(player).listen("petDeco", (d: string) => {
         this.room.state.pets.forEach((pet: any, key: string) => {
           if (pet.owner === sessionId) this.pets.get(key)?.setDeco(isPetDecoId(d) ? PET_DECOS[d].icon : "");
