@@ -1,5 +1,6 @@
 import { sfx } from "../audio/sfx";
 import { onSettingsChange, setTutorialDone, updateSettings } from "../settings";
+import { effectiveUiScale } from "./uiScale";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -16,6 +17,9 @@ export function setupSettingsPanel() {
   const spaceBox = $id("set-spaceattack") as HTMLInputElement;
   const spaceRow = $id("set-spaceattack-row");
   const guide = $id("controls-guide");
+  const uiRange = $id("set-uiscale") as HTMLInputElement;
+  const uiVal = $id("set-uiscale-val");
+  const uiAuto = $id("set-uiscale-auto") as HTMLButtonElement;
 
   onSettingsChange((s) => {
     sfxRange.value = String(Math.round(s.sfxVolume * 100));
@@ -26,6 +30,17 @@ export function setupSettingsPanel() {
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
     spaceRow.hidden = !s.advancedKeys;
+    // 30단계: UI 크기 (자동이면 지금 화면에 맞는 값을 보여 줌)
+    const pct = Math.round(effectiveUiScale() * 100);
+    if (document.activeElement !== uiRange) uiRange.value = String(pct);
+    uiVal.textContent = `${pct}%${s.uiScale > 0 ? "" : " (자동)"}`;
+    uiAuto.disabled = s.uiScale <= 0;
+  });
+  uiRange.addEventListener("input", () => updateSettings({ uiScale: Number(uiRange.value) / 100 }));
+  uiAuto.addEventListener("click", (e) => {
+    e.preventDefault();
+    sfx.click();
+    updateSettings({ uiScale: 0 });
   });
 
   sfxRange.addEventListener("input", () => updateSettings({ sfxVolume: Number(sfxRange.value) / 100 }));

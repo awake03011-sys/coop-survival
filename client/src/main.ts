@@ -25,6 +25,7 @@ import { lastDifficulty, normalizeRoomCode, showTitle, TitleChoice } from "./ui/
 import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
 import { setOwnedBots } from "./ui/blueprintPanel";
+import { startUiScale } from "./ui/uiScale";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -100,6 +101,7 @@ async function start() {
   setShopHatCheck((hat) => progression.owns(hat));
 
   setupSettingsPanel();
+  startUiScale();
   setupCollectionPanel();
 
   // 타이틀 → 접속. 실패하면 이유를 보여주며 타이틀로 돌아간다

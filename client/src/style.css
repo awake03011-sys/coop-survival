@@ -1170,7 +1170,7 @@ body.touch #gameover h1 {
 
 @keyframes tut-pop {
   40% {
-    transform: scale(1.06);
+    transform: scale(calc(var(--ui-scale, 1) * 1.06));
     border-color: #7dff8a;
   }
 }
@@ -4911,3 +4911,43 @@ body.at-title #party-list { display: none; }
 #bot-roles .br-slot button.on { background: #8fd16a; color: #23361a; border-color: #d4f5b8; font-weight: bold; }
 #bot-roles .br-foot { display: flex; justify-content: flex-end; margin-top: 8px; }
 #bot-roles .br-ok { border: none; border-radius: 10px; background: #ffb347; color: #3a2410; font-weight: bold; padding: 6px 18px; cursor: pointer; }
+
+/* ───────── 30단계: UI 크기 (--ui-scale: 폰 기본 0.7 · 설정 50~120%) ───────── */
+:root { --ui-scale: 1; }
+#toast { transform: translateX(-50%) scale(var(--ui-scale)); transform-origin: top center; cursor: pointer; pointer-events: auto; }
+#tame-pop { transform: translateX(-50%) scale(var(--ui-scale)); transform-origin: top center; pointer-events: auto; cursor: pointer; }
+@keyframes tame-in {
+  from { transform: translate(-50%, -16px) scale(calc(var(--ui-scale) * 0.5)); opacity: 0; }
+  to { transform: translate(-50%, 0) scale(var(--ui-scale)); opacity: 1; }
+}
+#tutorial { transform: scale(var(--ui-scale)); transform-origin: top left; }
+#bp-panel { transform: translate(-50%, -50%) scale(var(--ui-scale)); }
+#bot-roles .br-box { transform: scale(var(--ui-scale)); }
+#shop-modal .shop-card { transform: scale(var(--ui-scale)); }
+#bag-panel { transform: scale(var(--ui-scale)); transform-origin: bottom right; }
+.set-auto { margin-left: 6px; border: 1px solid #c98a5a; border-radius: 8px; background: #5a3f2a; color: #fff3dd; padding: 2px 8px; font-size: 12px; cursor: pointer; }
+.set-auto:disabled { opacity: 0.4; cursor: default; }
+
+/* 좁은 화면(폰): 창은 화면 가운데를 가리지 않게 위·옆으로 */
+body.narrow #toast, body.narrow #tame-pop { top: 64px; }
+body.narrow #bp-panel {
+  top: 6px; right: 6px; left: auto;
+  transform: scale(var(--ui-scale)); transform-origin: top right;
+}
+/* 세로 폰: 위쪽 44% 만 · 가로 폰: 오른쪽 46% 만 (가운데 캐릭터는 보이게) */
+@media (orientation: portrait) {
+  body.narrow #bp-panel, body.narrow #shop-modal .shop-card {
+    width: min(640px, calc((100vw - 12px) / var(--ui-scale)));
+    max-height: calc(44vh / var(--ui-scale));
+  }
+}
+@media (orientation: landscape) {
+  body.narrow #bp-panel, body.narrow #shop-modal .shop-card {
+    width: min(640px, calc(46vw / var(--ui-scale)));
+    max-height: calc((100vh - 12px) / var(--ui-scale));
+  }
+}
+body.narrow #bot-roles { align-items: flex-start; padding-top: 6px; background: transparent; pointer-events: none; }
+body.narrow #bot-roles .br-box { pointer-events: auto; transform-origin: top center; }
+body.narrow #shop-modal { align-items: flex-start; justify-content: flex-end; background: transparent; pointer-events: none; padding: 6px; }
+body.narrow #shop-modal .shop-card { pointer-events: auto; transform-origin: top right; }
