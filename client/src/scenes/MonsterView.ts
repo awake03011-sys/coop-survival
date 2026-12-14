@@ -319,6 +319,7 @@ export class MonsterView {
       if (off !== this.culled) {
         this.culled = off;
         this.container.setVisible(!off);
+        this.setListed(!off);
       }
       return;
     }
@@ -351,11 +352,17 @@ export class MonsterView {
       }
       this.container.setPosition(x, y);
       this.halo?.setPosition(x, y);
+      // 요새 건물: 처음부터 화면 밖이어도 나타나기가 끝나면 가벼운 길로 · 그리기 목록에서 빼 둠
+      if (this.rivalBuilding) {
+        this.setListed(false);
+        if (!this.settled && this.container.alpha >= 1) this.settled = true;
+      }
       return;
     }
     if (this.culled) {
       this.culled = false;
       this.container.setVisible(true);
+      this.setListed(true);
       this.halo?.setVisible(true);
       this.darkness = -1; // 어둠 색을 다시 입힘
     }
@@ -472,6 +479,14 @@ export class MonsterView {
   private lungeDir = { x: 0, y: 0 };
   private lungeT0 = 0;
   private culled = false;
+  /** 25단계: 화면 밖 요새 건물은 그리기 목록에서 아예 빼 둠 (벽·탑이 수백 개라 매 프레임 깊이 정렬·순회가 무거움) */
+  private listed = true;
+  private setListed(on: boolean) {
+    if (!this.rivalBuilding || on === this.listed) return;
+    this.listed = on;
+    if (on) this.container.addToDisplayList();
+    else this.container.removeFromDisplayList();
+  }
   private squashUntil = 0;
 
   private flashUntil = 0;
