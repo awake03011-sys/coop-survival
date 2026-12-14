@@ -2290,6 +2290,7 @@ body.touch .xp-bar {
 /* ───────── 15단계: 도감 · 업적 · 꾸미기 · 이모티콘 · 펫 ───────── */
 .title-row2 {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -4951,3 +4952,90 @@ body.narrow #bot-roles { align-items: flex-start; padding-top: 6px; background: 
 body.narrow #bot-roles .br-box { pointer-events: auto; transform-origin: top center; }
 body.narrow #shop-modal { align-items: flex-start; justify-content: flex-end; background: transparent; pointer-events: none; padding: 6px; }
 body.narrow #shop-modal .shop-card { pointer-events: auto; transform-origin: top right; }
+
+/* ───────── 30단계 3부: 📐 배치도 만들기 ───────── */
+#bp-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  background: #1d1830;
+  color: #f4efff;
+  font-size: 14px;
+}
+#bp-editor[hidden] { display: none; }
+#bp-editor button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  padding: 5px 8px;
+}
+#bp-editor button.on { border-color: #ffd24a; background: rgba(255, 210, 74, 0.22); }
+#bp-editor button.primary { background: #7a5cff; border-color: #a58dff; font-weight: 800; }
+#bp-editor input[type="text"] {
+  font: inherit;
+  color: #1d1830;
+  border-radius: 8px;
+  border: none;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.bpe-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: rgba(0, 0, 0, 0.25); flex-wrap: wrap; }
+.bpe-title { white-space: nowrap; }
+.bpe-name { flex: 1 1 140px; max-width: 220px; }
+.bpe-mode { display: flex; gap: 4px; }
+.bpe-close { margin-left: auto; }
+.bpe-body { flex: 1; display: grid; grid-template-columns: 180px 1fr 260px; min-height: 0; }
+.bpe-left, .bpe-side { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.bpe-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.bpe-tools button { display: flex; flex-direction: column; align-items: center; font-size: 18px; }
+.bpe-tools button span { font-size: 11px; }
+.bpe-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.bpe-palette button { display: flex; flex-direction: column; align-items: center; padding: 3px 2px !important; }
+.bpe-palette i { font-style: normal; font-size: 20px; line-height: 1.1; }
+.bpe-palette span { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.bpe-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.bpe-stage canvas { display: block; touch-action: none; }
+.bpe-msg {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.72);
+  opacity: 0; transition: opacity 0.25s; pointer-events: none; white-space: nowrap; max-width: 96%; overflow: hidden; text-overflow: ellipsis;
+}
+.bpe-msg.on { opacity: 1; }
+.bpe-cost p { margin: 2px 0; }
+.bpe-res { font-size: 15px; }
+.bpe-warn { color: #ffcf7a; font-size: 12px; }
+.bpe-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.bpe-share { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.bpe-share .bpe-code { grid-column: 1 / -1; font-size: 12px !important; }
+.bpe-side h4 { margin: 6px 0 0; font-size: 14px; }
+.bpe-side h4 small { opacity: 0.7; font-weight: 400; }
+.bpe-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+.bpe-item.on { outline: 2px solid #ffd24a; }
+.bpe-item .bpe-iname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpe-item.preset .bpe-iname { display: flex; flex-direction: column; }
+.bpe-item small { opacity: 0.7; }
+.bpe-item img { border-radius: 6px; }
+.bpe-empty { opacity: 0.7; font-size: 12px; margin: 0; }
+/* 좁은 화면 (폰): 위 → 격자 → 도구·건물 (가로로 밀기) → 나머지 */
+@media (max-width: 760px), (max-height: 500px) and (orientation: portrait) {
+  .bpe-body { display: flex; flex-direction: column; overflow-y: auto; }
+  .bpe-stage { flex: 0 0 auto; height: min(62vh, 100vw); }
+  .bpe-left { flex-direction: row; overflow-x: auto; overflow-y: hidden; flex: 0 0 auto; }
+  .bpe-tools { grid-template-columns: repeat(4, 52px); flex: 0 0 auto; }
+  .bpe-palette { display: flex; gap: 4px; }
+  .bpe-palette button { flex: 0 0 56px; }
+  .bpe-side { overflow: visible; }
+  .bpe-title { display: none; }
+  .bpe-top { flex-wrap: nowrap; gap: 5px; padding: 6px; }
+  .bpe-name { flex: 1 1 60px; }
+  .bpe-mode button { padding: 5px 6px !important; white-space: nowrap; }
+  .bpe-tools button { white-space: nowrap; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .bpe-body { grid-template-columns: 150px 1fr 220px; }
+}

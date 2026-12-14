@@ -18,6 +18,7 @@ import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
+import { setupBpEditor } from "./ui/bpEditor";
 import { collection, setShopHatCheck } from "./progress/collection";
 import { loadCarriedPets, watchCarriedPets } from "./progress/petStore";
 import { loadCarriedGear, watchGear } from "./progress/gearStore";
@@ -103,6 +104,7 @@ async function start() {
   setupSettingsPanel();
   startUiScale();
   setupCollectionPanel();
+  setupBpEditor();
 
   // 타이틀 → 접속. 실패하면 이유를 보여주며 타이틀로 돌아간다
   // (?quick=1 이면 타이틀 없이 바로: 개발/자동 테스트용)
