@@ -44,10 +44,10 @@ export function isRivalKey(v: unknown): v is RivalKey {
 export const RIVAL = {
   /** 모험 모드: 맵 가운데에서 촌장 집까지 거리 (맵 한 변 비율) */
   radiusFrac: 0.4,
-  /** 촌장 집 둘레: 자원·진지·돌이 생기지 않음 (칸) */
+  /** 촌장 집 둘레: 자원·진지·돌이 생기지 않음 (칸) — 25단계: 마을마다 요새 크기 (fortSpec().clear), 이건 가장 작은 요새 */
   clearTiles: 12,
-  /** 영역 (깃발 경계 · 안전 구역 · 진지 몬스터 안 생김) (칸) */
-  territoryTiles: 12,
+  /** 영역 (깃발 경계 · 안전 구역 · 진지 몬스터 안 생김) (칸) — 25단계: fortSpec().territory */
+  territoryTiles: 11,
   /** 실제로 나타나는 거리 / 사라지는 거리 (px) */
   loadDist: 1500,
   unloadDist: 2200,
@@ -95,12 +95,16 @@ export const RIVAL = {
 
 /** 기지 건물 하나 (촌장 집 칸 기준 상대 위치) */
 export type RivalRole = "hall" | "hut" | "wall" | "door" | "turret" | "trap";
+/** 25단계: 요새 그림 부분 (fortress/t{1..4}_{wall,tower,gate,hall}) — 문은 성문 그림 왼쪽/오른쪽 반 */
+export type FortPart = "wall" | "tower" | "gate_l" | "gate_r" | "hall";
 export interface RivalPlanItem {
   role: RivalRole;
   dx: number;
   dy: number;
-  /** 화면 그림 (기존 건물 그림 · 레벨마다 바뀌는 건 rivalLook) */
+  /** 체력·비용 기준 건물 (레벨마다 바뀌는 건 rivalBaseKind) */
   look: BuildingKind | "hall";
+  /** 25단계: 요새 그림 (없으면 기존 건물 그림 + 마을 색) */
+  part?: FortPart;
 }
 
 const HUTS: [number, number, BuildingKind][] = [
@@ -108,59 +112,156 @@ const HUTS: [number, number, BuildingKind][] = [
   [-4, 0, "campfire"], [3, 0, "farm"], [0, -4, "bed"], [0, 3, "storage"],
 ];
 const TURRETS: [number, number][] = [[-5, -5], [4, -5], [4, 4], [-5, 4], [-1, -6], [5, -1], [0, 5], [-6, 0]];
-const WALL_R = 7;
-const TRAPS: [number, number][] = [[-1, -9], [0, -9], [8, -1], [8, 0], [-1, 8], [0, 8], [-9, -1], [-9, 0]];
 
-/**
- * 짓는 순서대로 기지 계획. 촌장 집(2×2)은 (dx,dy) = (-1,-1)~(0,0) 칸, 가운데 = 칸 모서리 (hx, hy).
- * 벽은 -WALL_R ~ WALL_R-1 사각형 둘레, 가운데 두 칸은 문.
- */
-function makePlan(): RivalPlanItem[] {
-  const plan: RivalPlanItem[] = [{ role: "hall", dx: 0, dy: 0, look: "hall" }];
-  const hut = (i: number) => plan.push({ role: "hut", dx: HUTS[i][0], dy: HUTS[i][1], look: HUTS[i][2] });
-  const turret = (i: number) => plan.push({ role: "turret", dx: TURRETS[i][0], dy: TURRETS[i][1], look: "arrow_turret" });
-  for (let i = 0; i < 4; i++) hut(i);
-  turret(0);
-  turret(2);
-  // 벽: 문부터 양쪽으로 둘러침 (위·오른쪽·아래·왼쪽 차례로 조금씩)
-  const lo = -WALL_R;
-  const hi = WALL_R - 1;
-  const ring: { dx: number; dy: number; door: boolean; order: number }[] = [];
+// ───────────────────────── 25단계: AI 요새 ─────────────────────────
+// 세기가 높을수록: 성벽 겹 수 (×2~4 한 겹 · ×6~8 이중 · ×10~12 삼중) · 성벽 위 탑(포탑) 간격이 좁아짐 · 바깥 함정 띠
+// 성문은 위·아래 (2칸, 양옆에 성문 탑). 모퉁이마다 탑.
+
+export interface FortSpec {
+  rings: number;
+  /** 성벽 반지름 (칸): 벽은 -R ~ R-1 사각형 둘레 */
+  wallR: number[];
+  /** 성벽 위 탑 간격 (칸) */
+  spacing: number;
+  /** 바깥 함정 띠 반지름 (칸) */
+  trapR: number;
+  /** 영역 (깃발 · 지을 수 없음) · 자원·진지가 안 생기는 범위 (칸) */
+  territory: number;
+  clear: number;
+}
+
+export function fortSpec(mult: number): FortSpec {
+  const rings = mult <= 4 ? 1 : mult <= 8 ? 2 : 3;
+  const wallR = [7, 10, 13].slice(0, rings);
+  const spacing = mult <= 2 ? 6 : mult <= 4 ? 5 : mult <= 8 ? 4 : 3;
+  const trapR = wallR[rings - 1] + 2;
+  return { rings, wallR, spacing, trapR, territory: trapR + 2, clear: trapR + 3 };
+}
+
+/** 요새 단계 이름 */
+export const FORT_TIER_NAMES = ["", "나무 울타리", "돌 성벽", "탑 성벽", "금빛 요새"];
+/** 가까이 가면 경고 (영역 + 이 칸 안) · 다시 경고하려면 이만큼 멀어져야 */
+export const FORT_WARN = { nearTiles: 9, resetTiles: 18 };
+
+/** 요새 겉모습 단계 1~4 (나무 울타리 → 돌 성벽 → 탑 성벽 → 금빛 요새): 업그레이드 레벨, 세기가 높으면 더 높게 시작 */
+export function fortressTier(level: number, mult: number): number {
+  const floor = mult >= 12 ? 3 : mult >= 8 ? 2 : 1;
+  return Math.max(1, Math.min(4, Math.max(level, floor)));
+}
+
+/** 성벽 한 겹 (문에서 양쪽으로 둘러치는 순서). 탑: 모퉁이 · 성문 양옆 · spacing 칸마다 */
+function ringItems(R: number, spacing: number): RivalPlanItem[] {
+  const lo = -R;
+  const hi = R - 1;
+  const ring: { dx: number; dy: number; door: boolean; side: number; t: number; order: number }[] = [];
   for (let t = lo; t <= hi; t++) {
-    const door = t === -1 || t === 0;
-    const dist = door ? 0 : t < -1 ? -1 - t : t;
-    ring.push({ dx: t, dy: lo, door, order: dist * 4 + 0 });
-    ring.push({ dx: hi, dy: t, door, order: dist * 4 + 1 });
-    ring.push({ dx: t, dy: hi, door, order: dist * 4 + 2 });
-    ring.push({ dx: lo, dy: t, door, order: dist * 4 + 3 });
+    const mid = t === -1 || t === 0;
+    const dist = mid ? 0 : t < -1 ? -1 - t : t;
+    // 위(0)·아래(2)만 문
+    ring.push({ dx: t, dy: lo, door: mid, side: 0, t, order: dist * 4 + 0 });
+    ring.push({ dx: hi, dy: t, door: false, side: 1, t, order: dist * 4 + 1 });
+    ring.push({ dx: t, dy: hi, door: mid, side: 2, t, order: dist * 4 + 2 });
+    ring.push({ dx: lo, dy: t, door: false, side: 3, t, order: dist * 4 + 3 });
   }
-  // 모서리 중복 제거
   const seen = new Set<string>();
   ring.sort((a, b) => a.order - b.order);
-  const walls = ring.filter((w) => {
+  const out: RivalPlanItem[] = [];
+  for (const w of ring) {
     const k = `${w.dx},${w.dy}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (w.door) {
+      out.push({ role: "door", dx: w.dx, dy: w.dy, look: "door", part: w.t === -1 ? "gate_l" : "gate_r" });
+      continue;
+    }
+    const corner = (w.dx === lo || w.dx === hi) && (w.dy === lo || w.dy === hi);
+    const gateSide = (w.side === 0 || w.side === 2) && (w.t === -2 || w.t === 1);
+    // 모퉁이에서부터 spacing 칸마다
+    const fromCorner = Math.min(w.t - lo, hi - w.t);
+    const tower = corner || gateSide || (fromCorner > 1 && fromCorner % spacing === 0);
+    if (tower) out.push({ role: "turret", dx: w.dx, dy: w.dy, look: "arrow_turret", part: "tower" });
+    else out.push({ role: "wall", dx: w.dx, dy: w.dy, look: "wood_wall", part: "wall" });
+  }
+  return out;
+}
+
+/** 바깥 함정 띠: 한 칸 걸러 (성문 앞은 비움) */
+function trapBand(R: number): RivalPlanItem[] {
+  const out: RivalPlanItem[] = [];
+  const lo = -R;
+  const hi = R - 1;
+  for (let t = lo; t <= hi; t += 2) {
+    const gate = t >= -3 && t <= 2;
+    if (!gate) {
+      out.push({ role: "trap", dx: t, dy: lo, look: "spike_trap" });
+      out.push({ role: "trap", dx: t, dy: hi, look: "spike_trap" });
+    }
+    out.push({ role: "trap", dx: lo, dy: t, look: "spike_trap" });
+    out.push({ role: "trap", dx: hi, dy: t, look: "spike_trap" });
+  }
+  const seen = new Set<string>();
+  return out.filter((it) => {
+    const k = `${it.dx},${it.dy}`;
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
   });
-  walls.forEach((w, i) => {
-    plan.push({ role: w.door ? "door" : "wall", dx: w.dx, dy: w.dy, look: w.door ? "door" : "wood_wall" });
+}
+
+/**
+ * 짓는 순서대로 기지 계획. 촌장 집(2×2)은 (dx,dy) = (-1,-1)~(0,0) 칸, 가운데 = 칸 모서리 (hx, hy).
+ * 안쪽 성벽 → 집·포탑 → 바깥 성벽들 → 함정 띠
+ */
+function makePlan(f: FortSpec): RivalPlanItem[] {
+  const plan: RivalPlanItem[] = [{ role: "hall", dx: 0, dy: 0, look: "hall", part: "hall" }];
+  const hut = (i: number) => plan.push({ role: "hut", dx: HUTS[i][0], dy: HUTS[i][1], look: HUTS[i][2] });
+  const turret = (i: number) => plan.push({ role: "turret", dx: TURRETS[i][0], dy: TURRETS[i][1], look: "arrow_turret", part: "tower" });
+  for (let i = 0; i < 4; i++) hut(i);
+  turret(0);
+  turret(2);
+  ringItems(f.wallR[0], f.spacing).forEach((it, i) => {
+    plan.push(it);
     if (i === 20) turret(1);
     if (i === 34) turret(3);
   });
   for (let i = 4; i < 8; i++) hut(i);
   for (let i = 4; i < 8; i++) turret(i);
-  for (const [dx, dy] of TRAPS) plan.push({ role: "trap", dx, dy, look: "spike_trap" });
+  for (let r = 1; r < f.rings; r++) plan.push(...ringItems(f.wallR[r], f.spacing));
+  plan.push(...trapBand(f.trapR));
   return plan;
 }
 
-export const RIVAL_PLAN: RivalPlanItem[] = makePlan();
+const PLANS = new Map<string, RivalPlanItem[]>();
+/** 이 세기 마을의 기지 계획 (같은 모양은 함께 씀) */
+export function rivalPlan(mult: number): RivalPlanItem[] {
+  const f = fortSpec(mult);
+  const key = `${f.rings},${f.spacing}`;
+  let p = PLANS.get(key);
+  if (!p) PLANS.set(key, (p = makePlan(f)));
+  return p;
+}
 
-/** 레벨에 따라 바뀌는 그림 (벽: 나무 → 돌 → 철 → 금, 포탑: 화살 → 대포 → 마법) */
-export function rivalLook(item: RivalPlanItem, level: number): string {
+/** 22단계 기준 계획 (세기 ×2) — 숫자 성장 속도 기준 */
+export const RIVAL_PLAN: RivalPlanItem[] = rivalPlan(2);
+
+/** 체력·비용 기준 건물 (벽: 나무 → 돌 → 철 → 금, 포탑: 화살 → 대포 → 마법) */
+export function rivalBaseKind(item: RivalPlanItem, level: number): string {
   if (item.role === "wall") return level >= 5 ? "gold_wall" : level >= 4 ? "iron_wall" : level >= 2 ? "stone_wall" : "wood_wall";
   if (item.role === "turret") return level >= 5 ? "magic_turret" : level >= 3 ? "cannon_turret" : "arrow_turret";
   return item.look;
+}
+
+/** 화면 그림: 요새 부분이면 "fort:단계:부분" (클라이언트가 마을 색을 입힌 그림으로), 아니면 건물 그림 */
+export function rivalLook(item: RivalPlanItem, level: number, mult = 2): string {
+  if (item.part) return `fort:${fortressTier(level, mult)}:${item.part}`;
+  return rivalBaseKind(item, level);
+}
+
+/** "fort:3:tower" → { tier: 3, part: "tower" } */
+export function parseFortLook(look: string): { tier: number; part: FortPart } | null {
+  if (!look.startsWith("fort:")) return null;
+  const [, t, part] = look.split(":");
+  return { tier: Math.max(1, Math.min(4, Number(t) || 1)), part: part as FortPart };
 }
 
 /** 이 세기의 마을이 올릴 수 있는 최고 업그레이드 단계 (×2 → 2, ×12 → 5) */
@@ -176,13 +277,15 @@ export function planItemCost(item: RivalPlanItem): number {
 }
 
 /** 지금까지 지은 방어 건물(벽·문·포탑·함정)을 level → level+1 로 올리는 포인트 (우리 업그레이드 비용 × upgradeCostMul) */
-export function rivalUpgradeCost(built: number, level: number): number {
+export function rivalUpgradeCost(built: number, level: number, plan: RivalPlanItem[] = RIVAL_PLAN): number {
   if (level >= UPGRADE_MAX_LEVEL) return Infinity;
   const step = UPGRADE_COST[level - 1];
   const extra = Object.values(step.extra).reduce((a, b) => a + (b ?? 0), 0);
   let sum = 0;
-  for (let i = 0; i < Math.min(built, RIVAL_PLAN.length); i++) {
-    const it = RIVAL_PLAN[i];
+  // 25단계: 요새가 커져도 업그레이드가 너무 비싸지지 않게 22단계 기준 크기까지만 셈
+  const n = Math.min(built, plan.length, RIVAL_PLAN.length);
+  for (let i = 0; i < n; i++) {
+    const it = plan[i];
     if (it.role === "hall" || it.role === "hut") continue;
     sum += planItemCost(it) * step.costMul + extra * 0.25;
   }
@@ -230,7 +333,7 @@ export function survivalRivalMult(day: number): number {
 
 /** 끝판왕 경쟁 표시: AI 마을의 성장 정도 (0~100) — 지은 건물 · 업그레이드 · 세기 */
 export function rivalProgress(built: number, level: number, mult: number): number {
-  const b = Math.min(1, built / RIVAL_PLAN.length);
+  const b = Math.min(1, built / rivalPlan(mult).length);
   const l = (level - 1) / Math.max(1, UPGRADE_MAX_LEVEL - 1);
   return Math.max(0, Math.min(100, Math.round((b * 0.6 + l * 0.4) * (0.55 + (mult / 12) * 0.45) * 100)));
 }

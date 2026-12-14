@@ -609,7 +609,7 @@ export class Minimap {
         g.strokeStyle = col;
         g.lineWidth = 1.5 * dpr;
         g.beginPath();
-        g.arc(x, y, Math.max(5 * dpr, RIVAL.territoryTiles * 32 * sx), 0, Math.PI * 2);
+        g.arc(x, y, Math.max(5 * dpr, (r.territory || RIVAL.territoryTiles) * 32 * sx), 0, Math.PI * 2);
         g.fill();
         g.stroke();
       }

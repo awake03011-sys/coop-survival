@@ -29,6 +29,8 @@ import {
   RIVAL_KEYS,
   RIVAL_SURRENDER,
   rivalHallTile,
+  fortSpec,
+  RIVALS,
 } from "../../../shared/src/constants";
 import type { SavedAdventure } from "../../../shared/src/save";
 import type { FogEvent, FogInitEvent } from "../../../shared/src/messages";
@@ -79,12 +81,14 @@ export class AdventureWorld {
   private playMsBase = 0;
 
   /** 22단계: AI 마을 촌장 집 자리 */
-  readonly rivalSpots: { x: number; y: number }[];
+  readonly rivalSpots: { x: number; y: number; clear: number }[];
 
-  /** 22단계: AI 마을 둘레 (칸) 안인가 */
-  nearRival(x: number, y: number, tiles = RIVAL.clearTiles) {
-    const r = tiles * TILE_SIZE;
-    for (const v of this.rivalSpots) if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
+  /** 22단계: AI 마을 둘레 (25단계: 요새 크기 + pad 칸) 안인가 */
+  nearRival(x: number, y: number, pad = 0) {
+    for (const v of this.rivalSpots) {
+      const r = (v.clear + pad) * TILE_SIZE;
+      if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
+    }
     return false;
   }
 
@@ -143,9 +147,9 @@ export class AdventureWorld {
     // 22단계: AI 마을 자리 (자원·진지·돌이 생기지 않음 · 몬스터도 안 생김)
     this.rivalSpots = RIVAL_KEYS.map((k) => {
       const t = rivalHallTile(k, mapTiles);
-      return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE };
+      return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE, clear: fortSpec(RIVALS[k].mult).clear };
     });
-    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, RIVAL.clearTiles + 8));
+    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, 8));
     ctx.state.sites.clear();
     for (const site of this.sites) {
       this.siteById.set(site.id, site);
@@ -401,7 +405,7 @@ export class AdventureWorld {
       if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
       if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
       if (this.inCampSafeZone(x, y)) continue; // 17단계: 정복한 진지 둘레
-      if (this.nearRival(x, y, RIVAL.territoryTiles + 4) || this.inRivalSafeZone(x, y)) continue; // 22단계: AI 마을 둘레 · 항복한 마을 안전 구역
+      if (this.nearRival(x, y, 3) || this.inRivalSafeZone(x, y)) continue; // 22단계: AI 마을 둘레 · 항복한 마을 안전 구역
       // 다른 플레이어 바로 옆에도 안 생기게
       let tooClose = false;
       this.ctx.state.players.forEach((q) => {

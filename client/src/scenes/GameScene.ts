@@ -80,6 +80,9 @@ import {
   RIVAL_KEYS,
   SURVIVAL_RIVAL,
   RIVAL,
+  FORT_TIER_NAMES,
+  FORT_WARN,
+  type RivalKey,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -369,6 +372,7 @@ export class GameScene extends Phaser.Scene {
     this.monsters.forEach((m) => m.update(now, darkness));
     this.pets.forEach((p) => p.update());
     this.updateBatArrow();
+    this.updateFortWarn(time);
     this.updateDex(now);
     this.updateDoors();
     this.updateAuras(this.time.now);
@@ -1400,6 +1404,7 @@ export class GameScene extends Phaser.Scene {
     $(state).rivals?.onAdd((r: any, key: string) => {
       this.drawRivalDecor(key, r);
       $(r).listen("surrendered", () => this.drawRivalDecor(key, r));
+      $(r).listen("territory", () => this.drawRivalDecor(key, r));
     });
     $(state).rivals?.onRemove((_r: unknown, key: string) => {
       this.rivalDecor.get(key)?.forEach((o) => o.destroy());
@@ -1587,6 +1592,10 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("projectile", (e: ProjectileEvent) => {
       this.effects.projectile(e.id, e.kind, e.x1, e.y1, e.x2, e.y2, e.speed);
       sfx.enemyShoot(this.hearVolume(e.x1, e.y1) * (e.kind === "orb" ? 0.4 : 1));
+    });
+    // 25단계: 한 틱에 쏜 투사체 묶음 (AI 요새 포탑 등)
+    this.room.onMessage("projectiles", (list: ProjectileEvent[]) => {
+      for (const e of list) this.effects.projectile(e.id, e.kind, e.x1, e.y1, e.x2, e.y2, e.speed);
     });
     this.room.onMessage("projectileEnd", (e: ProjectileEndEvent) => this.effects.endProjectile(e.id, e.x, e.y));
 
@@ -2790,14 +2799,40 @@ export class GameScene extends Phaser.Scene {
     this.rivalTilesOf.set(id, keys);
   }
 
+  /** 25단계: AI 요새에 가까이 가면 경고 북소리 + "⚠️ 철벽 요새" (한 번, 멀어지면 다시) */
+  private fortWarned = new Set<string>();
+  private fortWarnAt = 0;
+  private updateFortWarn(time: number) {
+    if (time < this.fortWarnAt || !this.prediction) return;
+    this.fortWarnAt = time + 500;
+    const me = this.prediction.position;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.rivals?.forEach((r: any, key: string) => {
+      const d = Math.hypot(me.x - r.x, me.y - r.y) / TILE_SIZE;
+      const near = (r.territory || RIVAL.territoryTiles) + FORT_WARN.nearTiles;
+      if (this.fortWarned.has(key)) {
+        if (d > (r.territory || RIVAL.territoryTiles) + FORT_WARN.resetTiles) this.fortWarned.delete(key);
+        return;
+      }
+      if (r.surrendered || d > near || r.built < 2) return;
+      this.fortWarned.add(key);
+      sfx.drum();
+      const def = RIVALS[key as RivalKey];
+      const name = this.adv ? def.name : "AI 팀 마을";
+      showAnnounce("⚠️ 철벽 요새", `${name} · ${FORT_TIER_NAMES[r.tier] ?? ""} · 포탑 ${r.turrets}개 — 가까이 가면 사방에서 화살이 날아와요!`);
+    });
+  }
+
   /** 22단계: 영역 경계 깃발 8개 + 항복했으면 무너진 촌장 집 */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private drawRivalDecor(key: string, r: any) {
     this.rivalDecor.get(key)?.forEach((o) => o.destroy());
     const out: Phaser.GameObjects.Image[] = [];
-    const rad = RIVAL.territoryTiles * TILE_SIZE;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const rad = (r.territory || RIVAL.territoryTiles) * TILE_SIZE;
+    // 25단계: 요새가 크면 깃발도 더 많이
+    const nf = r.territory > 13 ? 12 : 8;
+    for (let i = 0; i < nf; i++) {
+      const a = (i / nf) * Math.PI * 2 + Math.PI / nf;
       const fx = r.x + Math.cos(a) * rad;
       const fy = r.y + Math.sin(a) * rad;
       const f = this.add.image(fx, fy, rivalFlagKey(key)).setOrigin(0.5, 1).setDepth(10 + fy / 10000);

@@ -116,6 +116,46 @@ const ART: { base: string; dir: string; frame: number; file?: string }[] = [
 export const rivalHallKey = (key: string, ruined = false) => `rv_${key}_${ruined ? "ruined" : "hall"}`;
 export const rivalFlagKey = (key: string) => `rv_${key}_flag`;
 
+/** 25단계: AI 요새 그림 (단계 1~4 × 성벽·탑·성문·촌장 집) — 흰 깃발·방패에 마을 색을 입혀 씀 */
+const FORT_SRC = ["wall", "tower", "gate", "hall"] as const;
+const fortSrcKey = (tier: number, src: string) => `fort_t${tier}_${src}`;
+
+/**
+ * 마을 색을 입힌 요새 그림 텍스처 키 (처음 한 번만 만들고 다시 씀).
+ * 흰색(밝은 회색 포함) 부분만 마을 색으로 (밝기 유지). 성문은 왼쪽/오른쪽 반 (문 두 칸에 하나씩)
+ */
+export function fortTexture(scene: Phaser.Scene, tier: number, part: string, color: number): string {
+  const src = part.startsWith("gate") ? "gate" : part;
+  const base = fortSrcKey(tier, src);
+  const key = `${base}_${part === src ? "" : part.slice(5)}_${color.toString(16)}`;
+  if (scene.textures.exists(key)) return key;
+  if (!scene.textures.exists(base)) return "building_default";
+  const img = scene.textures.get(base).getSourceImage() as HTMLImageElement;
+  const half = part === "gate_l" || part === "gate_r";
+  const w = half ? Math.floor(img.width / 2) : img.width;
+  const h = img.height;
+  const sx = part === "gate_r" ? w : 0;
+  const tex = scene.textures.createCanvas(key, w, h);
+  if (!tex) return base;
+  const ctx = tex.getContext();
+  ctx.drawImage(img, sx, 0, w, h, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h);
+  const d = data.data;
+  const cr = (color >> 16) & 255;
+  const cg = (color >> 8) & 255;
+  const cb = color & 255;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0 || d[i] <= 215 || d[i + 1] <= 215 || d[i + 2] <= 215) continue;
+    const k = (d[i] + d[i + 1] + d[i + 2]) / 765;
+    d[i] = Math.round(cr * k);
+    d[i + 1] = Math.round(cg * k);
+    d[i + 2] = Math.round(cb * k);
+  }
+  ctx.putImageData(data, 0, 0);
+  tex.refresh();
+  return key;
+}
+
 /** 모든 스프라이트 텍스처 키 (테스트·확인용) */
 export function spriteKeys(): string[] {
   return ART.flatMap((a) => STATES.map((s) => `${a.base}_${s.state}`));
@@ -130,6 +170,7 @@ export function preloadSprites(scene: Phaser.Scene) {
     scene.load.image(rivalHallKey(k, true), `assets/rival/${k}_hall_ruined.png`);
     scene.load.image(rivalFlagKey(k), `assets/rival/${k}_flag.png`);
   }
+  for (let t = 1; t <= 4; t++) for (const p of FORT_SRC) scene.load.image(fortSrcKey(t, p), `assets/fortress/t${t}_${p}.png`);
   for (const a of ART) {
     for (const s of STATES) {
       const url = a.file ? `${a.file}_${s.state}.png` : `assets/sprites/${a.dir}/${a.base}_${s.state}.png`;

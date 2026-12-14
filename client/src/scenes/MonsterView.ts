@@ -1,8 +1,8 @@
 import Phaser from "phaser";
-import { aiName, ELITE, MONSTERS, MonsterKind, PLAYER_RADIUS, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
+import { aiName, ELITE, MONSTERS, MonsterKind, parseFortLook, PLAYER_RADIUS, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
-import { animKey, MONSTER_SPRITES, playerSprite, rivalHallKey, SpriteSpec } from "../assets/sprites";
+import { animKey, fortTexture, MONSTER_SPRITES, playerSprite, rivalHallKey, SpriteSpec } from "../assets/sprites";
 
 /** 22단계: AI 마을 정보 (schema team 1~6 · 건물 그림 · 업그레이드 단계) */
 export interface RivalLook {
@@ -92,6 +92,10 @@ export class MonsterView {
   private rivalKey?: string;
   /** 마을 색 (건물 그림에 곱함) */
   private baseTint = 0xffffff;
+  /** 25단계: 움직이지 않는 요새 건물 — 가벼운 update */
+  private settled = false;
+  /** 25단계: 마을 색 (요새 깃발·방패 · 집 그림 tint) */
+  private teamColor = 0xffffff;
   private lvText?: Phaser.GameObjects.Text;
   private hpShown = true;
 
@@ -116,9 +120,8 @@ export class MonsterView {
     if (this.rivalBuilding) {
       // 22단계: AI 마을 건물 — 기존 건물 그림에 마을 색. 촌장 집은 마을 그림 (2x2 칸)
       this.body = scene.add.sprite(0, 0, "zombie");
+      this.teamColor = rival?.color ?? (this.rivalKey ? RIVALS[this.rivalKey as keyof typeof RIVALS].tint : 0xffffff);
       this.setRivalLook(rival?.look ?? "", rival?.lv ?? 1);
-      if (this.rivalKey && kind !== "rv_hall") this.baseTint = RIVALS[this.rivalKey as keyof typeof RIVALS].tint;
-      this.body.setTint(this.baseTint);
     } else if (this.structure) {
       // 17단계: 몬스터 진지 (움직이지 않음, 깃발만 펄럭)
       this.body = scene.add.sprite(0, 26, "adv_camp", 0).setOrigin(0.5, 0.78).setScale(1.5);
@@ -141,8 +144,8 @@ export class MonsterView {
     // 보스는 화면 위 큰 체력바로 표시
     if (this.boss) this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false));
     this.container = scene.add.container(x, y, [this.body, ...this.bar.objects]);
-    if (this.rivalBuilding && kind !== "rv_trap") {
-      // 업그레이드 단계 (작은 숫자)
+    if (kind === "rv_hall") {
+      // 업그레이드 단계 (작은 숫자) — 25단계: 벽·탑이 많아져서 촌장 집에만
       this.lvText = scene.add.text(kind === "rv_hall" ? 26 : 11, kind === "rv_hall" ? 22 : 9, "", { fontSize: "10px", fontStyle: "bold", color: "#ffffff", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5);
       this.container.add(this.lvText);
       this.setRivalLv(rival?.lv ?? 1);
@@ -220,6 +223,18 @@ export class MonsterView {
   /** 22단계: AI 마을 건물 그림 (업그레이드되면 바뀜: 나무 벽 → 돌 벽 …) */
   setRivalLook(look: string, lv = 1) {
     if (!this.rivalBuilding) return;
+    const fort = parseFortLook(look);
+    if (fort) {
+      // 25단계: 요새 그림 (마을 색을 입힌 깃발·방패). 아래 가운데가 칸 바닥 (촌장 집은 2x2 칸 바닥)
+      this.body.setTexture(fortTexture(this.scene, fort.tier, fort.part, this.teamColor)).setOrigin(0.5, 1).setScale(1);
+      this.body.setPosition(0, this.kind === "rv_hall" ? TILE_SIZE : TILE_SIZE / 2);
+      this.baseTint = 0xffffff;
+      this.baseScale = 1;
+      this.applyTint();
+      this.setRivalLv(lv);
+      return;
+    }
+    this.baseTint = this.kind === "rv_hall" ? 0xffffff : this.teamColor;
     if (this.kind === "rv_hall") {
       const key = this.rivalKey ?? "penguin";
       // 촌장 집: 64x64, 가운데가 칸 모서리 (2x2 칸을 덮음)
@@ -234,6 +249,7 @@ export class MonsterView {
       this.body.setScale(w > TILE_SIZE + 8 ? TILE_SIZE / w : 1);
     }
     this.baseScale = this.body.scaleX;
+    this.applyTint();
     this.setRivalLv(lv);
   }
 
@@ -243,6 +259,18 @@ export class MonsterView {
 
   /** darkness: 현재 밤 어둡기 (0~1). 어두울수록 실루엣이 진해진다 */
   update(now: number, darkness = 0) {
+    // 25단계: AI 요새 건물은 움직이지 않음 → 효과가 없으면 화면 안/밖만 보고 끝 (벽·탑이 수백 개여도 가볍게)
+    if (this.settled && this.flashUntil === 0 && !this.squashing && this.lungeT0 === 0 && Math.abs(darkness - this.darkness) <= 0.02 && !(darkness === 0 && this.darkness !== 0)) {
+      const v = this.scene.cameras.main.worldView;
+      const x = this.container.x;
+      const y = this.container.y;
+      const off = x < v.x - 80 || x > v.right + 80 || y < v.y - 100 || y > v.bottom + 80;
+      if (off !== this.culled) {
+        this.culled = off;
+        this.container.setVisible(!off);
+      }
+      return;
+    }
     const prevX = this.container.x;
     const prevY = this.container.y;
     const pos = this.interp.sample(now);
@@ -343,6 +371,8 @@ export class MonsterView {
       if (t >= this.flashUntil) this.applyTint();
     }
     if (this.halo) this.halo.setPosition(x, y + this.body.y - MONSTERS[this.kind].radius * 0.5).setAlpha((0.18 + darkness * 0.35) * this.container.alpha);
+    // 요새 건물: 처음 자리 잡고 나타나기가 끝나면 다음부터 가벼운 길로
+    if (this.rivalBuilding && !this.settled && this.container.alpha >= 1) this.settled = true;
   }
 
   /** 걷기 / 멈춤 (공격·피격 중에는 그대로) */

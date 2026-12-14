@@ -264,6 +264,15 @@ export const sfx = {
       tone({ type: "square", freq: 390, dur: 0.12, vol: 0.08, lowpass: 2000, delay: 0.14 }, v);
     });
   },
+  /** 25단계: 요새 경고 북소리 (둥 둥 둥-둥) */
+  drum(vol = 1) {
+    play("drum", 1500, vol, (v) => {
+      [0, 0.42, 0.84, 1.04].forEach((d, i) => {
+        tone({ type: "sine", freq: i === 3 ? 70 : 58, to: 38, dur: 0.38, vol: 0.5, attack: 0.005, delay: d }, v);
+        noise({ dur: 0.12, filter: "lowpass", freq: 260, to: 90, vol: 0.3, attack: 0.003, delay: d }, v);
+      });
+    });
+  },
   /** 보스 처치: 승리 팡파레 */
   victory() {
     play("victory", 1000, 1, (v) => {

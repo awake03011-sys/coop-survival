@@ -111,6 +111,9 @@ interface AiRuntime {
   pathAt: number;
   /** 못 가는 자원 (다음엔 다른 자원) */
   skipNode?: string;
+  /** 25단계: 일하는 범위 · 바깥 성벽 반지름 (요새 크기마다, px) */
+  work: number;
+  wallR: number;
 }
 
 /** AI 플레이어가 RivalSystem 에 알려 주는 일 (경험치) */
@@ -301,6 +304,11 @@ export class MonsterSystem {
   private nextId = 1;
   private projectiles: Projectile[] = [];
   private nextProjectileId = 1;
+  /** 25단계: 투사체 돌려 쓰기 · 이번 틱에 쏜 것 (한꺼번에 보냄) */
+  private freeProjectiles: Projectile[] = [];
+  private shotQueue: ProjectileEvent[] = [];
+  /** 25단계: 플레이어가 둘레에 있는 AI 요새 팀 */
+  private rivalAwake = new Set<number>();
   /** 오늘 밤 나올 보스 (밤 시작 후 BOSS_DELAY_MS 뒤) */
   private bossPending?: { kind: BossKind; hp: number; inMs: number };
   /** 오늘 밤 배율들 (보스 소환물에도 적용) */
@@ -490,7 +498,7 @@ export class MonsterSystem {
   spawnRival(o: {
     kind: MonsterKind; x: number; y: number; hp: number; maxHp?: number; damage?: number; info: Omit<RivalInfo, "hitAt">;
     look?: string; lv?: number; home?: { x: number; y: number; aggro: number; leash: number }; siege?: boolean;
-    ai?: { cls: AiClass; stats: AiStats };
+    ai?: { cls: AiClass; stats: AiStats; work?: number; wallR?: number };
   }): string {
     const base = MONSTERS[o.kind];
     const def: MonsterDef = { ...base };
@@ -517,7 +525,7 @@ export class MonsterSystem {
     if (o.home) m.home = { nest: -1, x: o.home.x, y: o.home.y, aggro: o.home.aggro, leash: o.home.leash, seenAt: 0, regenFrac: 0 };
     if (o.ai) {
       const now = this.ctx.now();
-      m.ai = { cls: o.ai.cls, stats: o.ai.stats, skillAt: now + 2500, dashAt: now + 1000, regenFrac: 0, jobAt: 0, preyAt: 0, stuckMs: 0, stuckCount: 0, pathAt: 0 };
+      m.ai = { cls: o.ai.cls, stats: o.ai.stats, skillAt: now + 2500, dashAt: now + 1000, regenFrac: 0, jobAt: 0, preyAt: 0, stuckMs: 0, stuckCount: 0, pathAt: 0, work: o.ai.work ?? AI_TEAM.workRange, wallR: o.ai.wallR ?? 7 * TILE_SIZE };
       this.applyAiStats(m, o.ai.stats);
     }
     return id;
@@ -609,7 +617,7 @@ export class MonsterSystem {
       }
       return;
     }
-    if (fromHome > AI_TEAM.workRange + 60) {
+    if (fromHome > ai.work + 60) {
       // 멀리 나왔음 (습격 끝) → 집으로
       ai.job = undefined;
       this.aiWalk(m, h, h.x, h.y, dt, now, all, 1.2);
@@ -915,15 +923,15 @@ export class MonsterSystem {
     const st = ai.stats;
     // 사냥감 (0.4초마다 다시 찾음)
     let prey = ai.prey ? this.monsters.get(ai.prey) : undefined;
-    if (prey && (!this.isPrey(prey) || Math.hypot(prey.x - h.x, prey.y - h.y) > AI_TEAM.workRange)) prey = undefined;
+    if (prey && (!this.isPrey(prey) || Math.hypot(prey.x - h.x, prey.y - h.y) > ai.work)) prey = undefined;
     if (now >= ai.preyAt) {
       ai.preyAt = now + 500;
       // 사냥꾼·전사: 마을 일하는 범위 전체를 지킴, 채집가·건축가: 바로 옆만
       const look = ai.cls === "hunter" || ai.cls === "warrior" ? Infinity : 200;
       let pd = Infinity;
       prey = undefined;
-      this.grid.query(h.x, h.y, AI_TEAM.workRange, (o) => {
-        if (!this.isPrey(o) || Math.hypot(o.x - h.x, o.y - h.y) > AI_TEAM.workRange) return;
+      this.grid.query(h.x, h.y, ai.work, (o) => {
+        if (!this.isPrey(o) || Math.hypot(o.x - h.x, o.y - h.y) > ai.work) return;
         const d = Math.hypot(o.x - m.x, o.y - m.y);
         if (d < pd && d <= look) {
           pd = d;
@@ -1014,7 +1022,7 @@ export class MonsterSystem {
     ai.jobAt = now + 5000 + Math.random() * 3000;
     if (ai.cls === "gatherer") {
       if (ai.job?.kind === "node") return; // 다 캘 때까지
-      const n = this.ctx.aiFindNode?.(m.x, m.y, h.x, h.y, AI_TEAM.workRange, ai.skipNode);
+      const n = this.ctx.aiFindNode?.(m.x, m.y, h.x, h.y, ai.work, ai.skipNode);
       if (n) return void (ai.job = { kind: "node", id: n.id, x: n.x, y: n.y, r: n.r });
     }
     if (ai.cls === "builder") {
@@ -1040,7 +1048,8 @@ export class MonsterSystem {
     // 순찰: 전사·채집가(자원 없음)는 벽 안, 사냥꾼은 벽 밖
     const a = Math.random() * Math.PI * 2;
     const out = ai.cls === "hunter";
-    const r = out ? 280 + Math.random() * 140 : 70 + Math.random() * 110;
+    // 25단계: 벽 밖 = 바깥 성벽 · 함정 띠 너머
+    const r = out ? ai.wallR + 110 + Math.random() * 140 : 70 + Math.random() * 110;
     ai.job = { kind: "walk", x: h.x + Math.cos(a) * r, y: h.y + Math.sin(a) * r, r: 0 };
   }
 
@@ -1100,8 +1109,8 @@ export class MonsterSystem {
     }
     if (!best) return;
     m.lastAttackAt = now;
-    this.fireProjectile(m.x, m.y - 10, best.p.x - m.x, best.p.y - (m.y - 10), 430, t.range + 30, t.damage, "bone", undefined, true);
-    this.emitAttack(m, best.p.x, best.p.y);
+    // 25단계: 탑 꼭대기에서 (공격 동작 메시지는 안 보냄 — 화살만)
+    this.fireProjectile(m.x, m.y - 22, best.p.x - m.x, best.p.y - (m.y - 22), 430, t.range + 30, t.damage, "bone", undefined, true);
   }
 
   /** 함정: 밟고 있는 플레이어에게 간격마다 피해 */
@@ -1542,6 +1551,26 @@ export class MonsterSystem {
   }
 
   update(dtMs: number, now: number) {
+    this.updateInner(dtMs, now);
+    this.flushShots();
+  }
+
+  /** 25단계: 이번 틱에 쏜 투사체를 한 메시지로 (포탑이 많아도 메시지 수가 늘지 않게) */
+  private flushShots() {
+    const n = this.shotQueue.length;
+    if (n === 0) return;
+    if (n === 1) this.ctx.broadcast("projectile", this.shotQueue[0]);
+    else this.ctx.broadcast("projectiles", this.shotQueue);
+    this.shotQueue = [];
+  }
+
+  /** 25단계: 이 팀(AI 요새) 둘레에 플레이어가 있음 → 포탑·함정 계산 (없으면 건너뜀) */
+  setRivalAwake(team: number, on: boolean) {
+    if (on) this.rivalAwake.add(team);
+    else this.rivalAwake.delete(team);
+  }
+
+  private updateInner(dtMs: number, now: number) {
     const { state } = this.ctx;
 
     // ── 스폰 ──
@@ -1637,6 +1666,8 @@ export class MonsterSystem {
       if (!this.monsters.has(m.id)) return; // 이번 틱에 자폭함
       if (m.def.structure) {
         // 22단계: AI 마을 포탑·함정 (움직이지 않고 플레이어를 공격)
+        // 25단계: 아무도 둘레에 없는 요새의 포탑·함정은 건너뜀
+        if (m.rival && !this.rivalAwake.has(m.rival.team)) return;
         if (m.rival?.turret) this.rivalTurret(m, m.rival.turret, targets, now);
         else if (m.rival?.trap) this.rivalTrap(m, m.rival.trap, targets, now);
         return; // 17단계: 진지는 가만히 (맞기만 함)
@@ -2069,7 +2100,8 @@ export class MonsterSystem {
     const d = Math.hypot(dx, dy) || 1;
     const vx = (dx / d) * speed;
     const vy = (dy / d) * speed;
-    const p: Projectile = { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass };
+    const p = this.freeProjectiles.pop() ?? ({} as Projectile);
+    Object.assign(p, { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass });
     this.projectiles.push(p);
     const e: ProjectileEvent = {
       id: p.id,
@@ -2080,7 +2112,7 @@ export class MonsterSystem {
       speed,
       kind,
     };
-    this.ctx.broadcast("projectile", e);
+    this.shotQueue.push(e);
   }
 
   private updateProjectiles(dt: number, _now: number) {
@@ -2089,7 +2121,8 @@ export class MonsterSystem {
     this.ctx.state.players.forEach((p, id) => {
       if (!p.dead) alive.push({ id, p });
     });
-    this.projectiles = this.projectiles.filter((pr) => {
+    // 25단계: 새 배열을 만들지 않고 제자리에서 (끝난 것은 돌려 쓰기)
+    const step = (pr: Projectile): boolean => {
       const speed = Math.hypot(pr.vx, pr.vy);
       let dist = Math.min(pr.left, speed * dt);
       pr.left -= dist;
@@ -2114,7 +2147,14 @@ export class MonsterSystem {
         }
       }
       return pr.left > 0;
-    });
+    };
+    let w = 0;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const pr = this.projectiles[i];
+      if (step(pr)) this.projectiles[w++] = pr;
+      else if (this.freeProjectiles.length < 200) this.freeProjectiles.push(pr);
+    }
+    this.projectiles.length = w;
   }
 
   private endProjectile(pr: Projectile) {

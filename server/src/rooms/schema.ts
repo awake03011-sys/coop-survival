@@ -122,7 +122,7 @@ export class RivalSite extends Schema {
   @type("uint8") mult10 = 0;
   @type("boolean") surrendered = false;
   /** 지은 건물 수 · 업그레이드 단계 */
-  @type("uint8") built = 0;
+  @type("uint16") built = 0;
   @type("uint8") level = 1;
   /** 끝판왕 경쟁: 성장 정도 0~100 */
   @type("uint8") progress = 0;
@@ -130,6 +130,10 @@ export class RivalSite extends Schema {
   @type("string") relation = "rival";
   /** 23단계: 생존 악몽 — 촌장 집이 부서진 동안 다시 살아나는 날 (0 = 없음) */
   @type("uint16") reviveDay = 0;
+  /** 25단계: 요새 영역 반지름 (칸) · 요새 겉모습 단계 1~4 · 포탑 수 */
+  @type("uint8") territory = 11;
+  @type("uint8") tier = 1;
+  @type("uint8") turrets = 0;
 }
 
 export class Monster extends Schema {

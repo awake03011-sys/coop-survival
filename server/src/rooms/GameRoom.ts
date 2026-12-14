@@ -139,6 +139,7 @@ import {
   RIVALS,
   rivalHallTile,
   rivalProgress,
+  fortressTier,
   RIVAL_XP,
   RIVAL_RAID,
   RIVAL_SURRENDER,
@@ -3257,6 +3258,7 @@ export class GameRoom extends Room<GameState> {
   /** 모험 모드: 6곳 (저장된 숫자 상태 그대로) */
   private setupRivalsAdventure(world: AdventureWorld, saved?: unknown) {
     this.rivals = new RivalSystem(this.rivalContext());
+    this.rivals.headStart = true;
     const prev = RivalSystem.readSaved(saved);
     this.state.rivals.clear();
     for (const key of RIVAL_KEYS) {
@@ -3291,6 +3293,11 @@ export class GameRoom extends Room<GameState> {
       if (site.relation !== rel) site.relation = rel;
       const revive = !this.adv && v.surrendered ? v.quietUntilDay : 0;
       if (site.reviveDay !== revive) site.reviveDay = revive;
+      if (site.territory !== v.fort.territory) site.territory = v.fort.territory;
+      const tier = fortressTier(v.level, v.fortMult);
+      if (site.tier !== tier) site.tier = tier;
+      const turrets = Math.min(255, this.rivals.turretCount(v));
+      if (site.turrets !== turrets) site.turrets = turrets;
     }
   }
 
@@ -3332,10 +3339,11 @@ export class GameRoom extends Room<GameState> {
     this.rivals.alwaysLoaded = true;
     this.rivals.respawnMs = sr.respawnMs;
     const hx = Math.floor(this.mapTiles / 2);
-    const v = this.rivals.add(sr.key, hx, sr.tyFromTop, survivalRivalMult(this.state.day), saved && saved.key === sr.key ? saved : undefined);
+    // 25단계: 요새 모양은 7일차 세기(이중 성벽)로 고정 — 세기가 날마다 올라도 계획이 바뀌지 않게
+    const v = this.rivals.add(sr.key, hx, sr.tyFromTop, survivalRivalMult(this.state.day), saved && saved.key === sr.key ? saved : undefined, sr.multEnd);
     this.survMultDay = this.state.day;
     // 마을 자리의 나무·돌은 치움
-    const r = RIVAL.clearTiles * TILE_SIZE;
+    const r = v.fort.clear * TILE_SIZE;
     for (const e of [...this.resourceEntries]) if (Math.abs(e.x - v.cx) < r && Math.abs(e.y - v.cy) < r) this.removeResource(e);
     this.syncRivalSites();
     console.log(`[room ${this.roomId}] nightmare: dragon village x${v.mult} (built ${v.built}, lv ${v.level}${v.surrendered ? `, quiet until day ${v.quietUntilDay}` : ""})`);
