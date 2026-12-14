@@ -259,6 +259,7 @@ export class Minimap {
     g.lineWidth = 1 * dpr;
     g.strokeRect(view.x * sx, view.y * sy, view.width * sx, view.height * sy);
 
+    this.drawBots(g, state, sx, sy, dpr);
     // 동료
     state.players.forEach((p: any, id: string) => {
       if (id === this.room.sessionId) return;
@@ -449,6 +450,7 @@ export class Minimap {
     g.strokeStyle = COLORS.view;
     g.lineWidth = 1 * dpr;
     g.strokeRect(view.x * sx, view.y * sy, Math.max(2, view.width * sx), Math.max(2, view.height * sy));
+    this.drawBots(g, state, sx, sy, dpr);
     // 동료 · 나
     state.players.forEach((p: any, id: string) => {
       if (id === this.room.sessionId) return;
@@ -495,6 +497,18 @@ export class Minimap {
 
   /** 17단계: 진지 (빨간 천막 / 정복: 분홍 천막 + 초록 안전 구역) */
   /** 26단계: 필드 이벤트 (몰이 ⚠️ · 별똥별 🌠 · 저주받은 상자 ☠️ · 보물상자 🎁) */
+  /** 29단계: 도우미 봇 = 작은 회색 점 */
+  private drawBots(g: CanvasRenderingContext2D, state: any, sx: number, sy: number, dpr: number) {
+    state.bots?.list?.forEach((b: any) => {
+      g.globalAlpha = b.dead ? 0.35 : 0.95;
+      g.fillStyle = "#b8c0c8";
+      g.beginPath();
+      g.arc(b.x * sx, b.y * sy, 2 * dpr, 0, Math.PI * 2);
+      g.fill();
+    });
+    g.globalAlpha = 1;
+  }
+
   private drawEvents(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const events = (this.room.state as any).events;

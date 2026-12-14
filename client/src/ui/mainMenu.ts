@@ -6,6 +6,7 @@ import { closeBag, isBagOpen, openBag } from "./bagPanel";
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "./petPanel";
 import { openCollection } from "./collectionPanel";
 import { closeGear, isGearOpen, openGear } from "./gearPanel";
+import { closeBlueprints, isBlueprintsOpen, openBlueprints } from "./blueprintPanel";
 
 /**
  * 20단계: 큰 메뉴 하나 (PC Tab · 폰 ☰)
@@ -13,7 +14,7 @@ import { closeGear, isGearOpen, openGear } from "./gearPanel";
  * 탭을 누르면 그 창이 열리고, 창을 닫으면(Esc · ✕) 탭 줄도 사라진다.
  */
 
-export type MenuTab = "bag" | "gear" | "cook" | "pet" | "dex" | "hat" | "map";
+export type MenuTab = "bag" | "gear" | "cook" | "pet" | "bp" | "dex" | "hat" | "map";
 
 const TABS: { id: MenuTab; icon: string; name: string; advOnly?: boolean }[] = [
   { id: "bag", icon: "🎒", name: "가방", advOnly: true },
@@ -21,6 +22,8 @@ const TABS: { id: MenuTab; icon: string; name: string; advOnly?: boolean }[] = [
   { id: "gear", icon: "⚔️", name: "장비" },
   { id: "cook", icon: "🍳", name: "요리" },
   { id: "pet", icon: "🐾", name: "펫" },
+  // 29단계: 배치도 · 봇 (K)
+  { id: "bp", icon: "📐", name: "배치도" },
   { id: "dex", icon: "📖", name: "도감" },
   { id: "hat", icon: "👒", name: "모자" },
   { id: "map", icon: "🗺️", name: "지도" },
@@ -114,12 +117,13 @@ export function updateMainMenu() {
 
 function anyOpen() {
   const col = document.getElementById("collection-modal");
-  return isBagOpen() || isGearOpen() || isCookOpen() || isPetPanelOpen() || (!!col && !col.hidden) || !!hooks?.isMapBig();
+  return isBagOpen() || isGearOpen() || isBlueprintsOpen() || isCookOpen() || isPetPanelOpen() || (!!col && !col.hidden) || !!hooks?.isMapBig();
 }
 
 function closeAll() {
   if (isBagOpen()) closeBag();
   if (isGearOpen()) closeGear();
+  if (isBlueprintsOpen()) closeBlueprints();
   if (isPetPanelOpen()) closePetPanel();
   closeCook();
   const col = document.getElementById("collection-modal");
@@ -148,6 +152,9 @@ function showTab(tab: MenuTab) {
       break;
     case "pet":
       openPetPanel(room, { nearHouse: () => !!hooks?.nearPetHouse() });
+      break;
+    case "bp":
+      openBlueprints(room);
       break;
     case "dex":
       openCollection("dex");

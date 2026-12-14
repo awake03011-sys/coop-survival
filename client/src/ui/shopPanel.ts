@@ -17,6 +17,7 @@ import {
 import type { ShopDoneEvent } from "../../../shared/src/messages";
 import { sfx } from "../audio/sfx";
 import { resIcon } from "./resIcons";
+import { renderBlueprintCards } from "./blueprintPanel";
 
 /**
  * 18단계: 알파카 상점 창 — [사기] [팔기]
@@ -27,7 +28,7 @@ import { resIcon } from "./resIcons";
 
 let modal: HTMLDivElement | undefined;
 let room: Room | undefined;
-let tab: "buy" | "sell" = "buy";
+let tab: "buy" | "sell" | "bp" = "buy";
 let renderKey = "";
 let timer = 0;
 let noteTimer = 0;
@@ -84,6 +85,7 @@ function build() {
       <div class="shop-tabs">
         <button type="button" data-tab="buy">🛒 사기</button>
         <button type="button" data-tab="sell">💰 팔기</button>
+        <button type="button" data-tab="bp">📐 배치도</button>
       </div>
       <p class="shop-sub"></p>
       <div class="shop-list"></div>
@@ -96,7 +98,7 @@ function build() {
   modal.querySelector(".shop-close")!.addEventListener("click", closeShop);
   for (const b of Array.from(modal.querySelectorAll<HTMLButtonElement>(".shop-tabs button"))) {
     b.addEventListener("click", () => {
-      tab = b.dataset.tab as "buy" | "sell";
+      tab = b.dataset.tab as "buy" | "sell" | "bp";
       renderKey = "";
       render();
     });
@@ -128,7 +130,7 @@ function render() {
   const bag: Record<string, number> = {};
   me?.bag?.forEach((v: number, k: string) => (bag[k] = v));
   const stock = RESOURCE_TYPE_IDS.map((id) => s[id] ?? 0).join(",");
-  const key = [tab, s.coins, deals.join(","), JSON.stringify(bag), stock, s.beauty, s.meal, s.storageCap].join("|");
+  const key = [tab, s.coins, s.bots?.queue, deals.join(","), JSON.stringify(bag), stock, s.beauty, s.meal, s.storageCap].join("|");
   if (key === renderKey) return;
   renderKey = key;
 
@@ -141,6 +143,12 @@ function render() {
   list.textContent = "";
   list.dataset.tab = tab;
 
+  if (tab === "bp") {
+    // 29단계: 배치도 — 건축봇이 본진 둘레에 지어 줌
+    sub.textContent = "📐 배치도를 사면 건축봇이 마을 둘레에 차례로 지어요 (자원은 팀 창고에서) · 진행은 K 키 창에서";
+    renderBlueprintCards(list, room);
+    return;
+  }
   if (tab === "buy") {
     const tier = beautyTier(s.beauty ?? 0);
     sub.textContent =

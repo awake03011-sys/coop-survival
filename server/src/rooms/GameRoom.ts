@@ -197,10 +197,11 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { DARKNESS, SPAWN_SAFE } from "../../../shared/src/constants";
+import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
+import { BotSystem, type BotSave } from "../game/BotSystem";
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
 import { Outpost, RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
@@ -367,6 +368,8 @@ export class GameRoom extends Room<GameState> {
     anyBuildingIdAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.id,
     damageBuilding: (id, amount) => this.damageBuilding(id, amount),
     damagePlayer: (id, amount) => this.damagePlayer(id, amount),
+    // 29단계: 도우미 봇도 몬스터가 노림
+    extraTargets: () => this.bots.targets(),
     poisonImmune: (id): boolean => {
       const p = this.state.players.get(id);
       return !!p && this.structures.cleanses(p.x, p.y);
@@ -433,6 +436,103 @@ export class GameRoom extends Room<GameState> {
     broadcast: (type, message) => this.broadcast(type, message),
     harvestNear: (x, y, radius, by, amount) => this.harvestNear(x, y, radius, by, amount),
     farmBoost: (x, y) => this.pets.farmBoost(x, y),
+  });
+
+  /** 29단계: 도우미 봇 · 배치도 */
+  private bots: BotSystem = new BotSystem({
+    state: this.state,
+    world: this.world,
+    now: () => this.gameTime,
+    mapPx: () => this.mapPx,
+    base: () => this.botBase(),
+    night: () => this.state.phase === "night",
+    isLit: (x, y) => this.litAt(x, y),
+    nearestEnemy: (x, y, range) => {
+      let best: { id: string; x: number; y: number; r: number; dist: number } | null = null;
+      this.monsters.forEachNear(x, y, range, (id, m) => {
+        const info = this.monsters.info(id);
+        if (!info || MONSTERS[info.kind]?.rival || info.kind === "camp") return;
+        // 사람이 먹이(회복식·펫 쿠키)를 들고 바로 옆에 있는 길들일 수 있는 몬스터는 양보 (길들이려는 걸 봇이 잡지 않게)
+        if (this.monsters.tameable(id) && this.someoneTaming(m.x, m.y)) return;
+        const d = Math.hypot(m.x - x, m.y - y);
+        if (d <= range + m.radius && (!best || d < best.dist)) best = { id, x: m.x, y: m.y, r: m.radius, dist: d };
+      });
+      return best as { id: string; x: number; y: number; r: number; dist: number } | null;
+    },
+    hitMonster: (id, damage, by, kx, ky) => {
+      this.monsters.damage(id, damage, by, kx, ky);
+    },
+    findNode: (x, y, cx, cy, range, prefer, ok, skip) => {
+      let best: ResourceEntry | null = null;
+      let bd = Infinity;
+      let bestPref: ResourceEntry | null = null;
+      let bdp = Infinity;
+      this.resourceGrid.query(cx, cy, range, (e) => {
+        if (!e.node.alive || skip.has(e.id) || Math.hypot(e.x - cx, e.y - cy) > range || !ok(e.x, e.y)) return;
+        const d = Math.hypot(e.x - x, e.y - y);
+        const gives = RESOURCES[e.node.kind as ResourceKind].gives;
+        if (prefer && gives === prefer && d < bdp) {
+          bdp = d;
+          bestPref = e;
+        }
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      });
+      const b = (bestPref ?? best) as ResourceEntry | null;
+      return b ? { id: b.id, x: b.x, y: b.y, r: b.r, gives: RESOURCES[b.node.kind as ResourceKind].gives } : null;
+    },
+    hitNode: (id, by) => this.botHitNode(id, by),
+    deposit: (res, amount) => this.gain({ [res]: amount })[res] ?? 0,
+    dropSpot: (x, y) => {
+      let best: { x: number; y: number } | null = null;
+      let bd = Infinity;
+      this.state.buildings.forEach((b) => {
+        if (b.kind !== "storage" || b.progress < 100) return;
+        const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+        const d = Math.hypot(c.x - x, c.y - y);
+        if (d < bd) {
+          bd = d;
+          best = c;
+        }
+      });
+      return best ?? this.botBase();
+    },
+    stock: () => this.stock(),
+    buildingAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.kind,
+    tryBuild: (kind, tx, ty, bot) => this.botBuild(kind, tx, ty, bot),
+    repairTarget: (x, y) => {
+      const base = this.botBase();
+      let best: { id: string; x: number; y: number } | null = null;
+      let bd = Infinity;
+      this.structures.forEachNear(base.x, base.y, BOTS.repairRange, (st) => {
+        if (st.progress < 1 || st.schema.hp >= st.schema.maxHp * BOTS.repair.below) return;
+        const d = Math.hypot(st.cx - x, st.cy - y);
+        if (d < bd) {
+          bd = d;
+          best = { id: st.id, x: st.cx, y: st.cy };
+        }
+      });
+      return best as { id: string; x: number; y: number } | null;
+    },
+    repair: (id, amount, woodCost) => {
+      if (this.state.wood < woodCost) return false;
+      if (!this.structures.repair(id, amount)) return false;
+      this.pay({ wood: woodCost });
+      const st = this.structures.get(id);
+      if (st) this.floatAt(st.cx, st.cy - 20, `🔧 +${amount}`, "#7ee0ff");
+      return true;
+    },
+    humans: () => {
+      const out: { id: string; x: number; y: number; cls: string; lv: number }[] = [];
+      this.state.players.forEach((p, id) => {
+        if (!p.dead) out.push({ id, x: p.x, y: p.y, cls: p.cls, lv: p.lv });
+      });
+      return out;
+    },
+    float: (x, y, text, color) => this.floatAt(x, y, text, color),
+    broadcast: (type, msg) => this.broadcast(type, msg),
   });
 
   async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown; rebirth?: unknown }) {
@@ -546,6 +646,15 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("gearSell", (client, msg: unknown) => this.handleGear(client, "sell", msg));
     this.onMessage("gearSalvage", (client, msg: unknown) => this.handleGear(client, "salvage", msg));
     this.onMessage("useItem", act((client, msg) => this.handleUseItem(client, msg)));
+    // 29단계: 배치도 · 봇
+    this.onMessage("bpBuy", (client, msg: unknown) => this.handleBlueprintBuy(client, msg));
+    this.onMessage("bpCtl", (client, msg: unknown) => {
+      const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown };
+      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir);
+    });
+    this.onMessage("botPref", (client, msg: unknown) => {
+      if (this.state.players.has(client.sessionId)) this.bots.setPref((msg as { res?: unknown } | null)?.res);
+    });
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
       console.log(`[room ${this.roomId}] ⚠️ DEBUG_COMMANDS 켜짐`);
@@ -752,6 +861,7 @@ export class GameRoom extends Room<GameState> {
     this.monsters.update(TICK_MS, now);
     this.fieldEvents.update(TICK_MS);
     this.pets.update(TICK_MS, this.state.phase === "night");
+    if (!this.state.gameOver) this.bots.update(TICK_MS);
     this.updateDecor();
     this.structures.update(TICK_MS, now);
     if (this.state.finalState === 1 && !this.monsters.finalSummoning) this.state.finalState = 2;
@@ -866,6 +976,12 @@ export class GameRoom extends Room<GameState> {
     // 14단계 하루 생존 보상: 밤을 버텼으면 모두에게 경험치 (레벨업하면 능력 선택) — 새 판 첫날 제외
     if (day > config.startDay && !this.state.gameOver && !this.restoring) {
       this.state.players.forEach((_p, id) => this.addXp(id, LEVEL.dayXp));
+      // 29단계: 생존 모드는 상점이 없어서 — 밤을 버티면 별사탕 코인 (배치도 사기)
+      if (!this.adv) {
+        const coins = SURVIVAL_COINS.dawnBase + SURVIVAL_COINS.perDay * day;
+        this.state.coins = Math.min(4_000_000_000, this.state.coins + coins);
+        this.broadcast("dawnCoins", { coins });
+      }
       // 10단계: 아침마다 자동 저장
       void this.saveGame("dawn").catch(() => undefined);
     }
@@ -912,6 +1028,7 @@ export class GameRoom extends Room<GameState> {
     this.state.restartIn = 0;
     this.startDay(config.startDay);
     this.setupSurvivalRival();
+    this.bots.reset();
 
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
@@ -1227,6 +1344,118 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** opts.debug: 디버그 자살 (무적·감소 무시) · opts.raw: 위험 지형 (25단계 거리 배율 없음) */
+  // ───────────────────────── 29단계: 봇 · 배치도 ─────────────────────────
+
+  /** 본진: 생존은 맵 가운데, 모험은 마을 가운데 */
+  /** 29단계: 길들일 먹이를 가진 사람이 (x,y) 가까이 있나 */
+  private someoneTaming(x: number, y: number): boolean {
+    let yes = false;
+    this.state.players.forEach((p) => {
+      if (yes || p.dead || Math.hypot(p.x - x, p.y - y) > BOTS.tameYield) return;
+      if ((this.state.meal ?? 0) > 0 || (p.bag?.get("pet_cookie") ?? 0) > 0) yes = true;
+    });
+    return yes;
+  }
+
+  private botBase(): { x: number; y: number } {
+    if (this.adv) return { x: this.adv.geo.villageX, y: this.adv.geo.villageY };
+    // 생존: 맵 가운데(시작 자리)에서 4칸 아래 — 바로 위의 제단과 배치도가 겹치지 않게
+    return { x: this.mapPx / 2, y: this.mapPx / 2 + 4 * TILE_SIZE };
+  }
+
+  /** 생존 밤 규칙: 빛(모닥불·조명탑·가로등) 안인가. 모험·낮이면 늘 true */
+  private litAt(x: number, y: number): boolean {
+    if ((DARKNESS.survivalOnly && this.adv) || this.state.phase !== "night") return true;
+    let lit = false;
+    this.state.buildings.forEach((b) => {
+      if (lit || b.progress < 100 || !DARKNESS.sources.includes(b.kind)) return;
+      const r = (BUILDINGS[b.kind as BuildingKind]?.light ?? 0) * DARKNESS.lightMul;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      if (Math.hypot(x - c.x, y - c.y) <= r) lit = true;
+    });
+    return lit;
+  }
+
+  private handleBlueprintBuy(client: Client, msg: unknown) {
+    if (!this.state.players.has(client.sessionId) || this.state.gameOver) return;
+    const id = (msg as { id?: unknown } | null)?.id;
+    if (!isBlueprintId(id)) return;
+    const def = BLUEPRINTS[id];
+    if (this.state.coins < def.price) return client.send("buildError", { reason: `별사탕 코인이 모자라요 (${def.price}개 필요)` });
+    const err = this.bots.buy(id);
+    if (err) return client.send("buildError", { reason: err });
+    this.state.coins -= def.price;
+    this.broadcast("blueprintBought", { id, name: def.name, by: this.state.players.get(client.sessionId)?.name ?? "" });
+  }
+
+  /** 봇이 자원을 한 번 캠 → 봇이 들고 다닐 양 (창고에는 아직 안 들어감) */
+  private botFrac = { gatherFrac: 0 };
+  private botHitNode(id: string, by: string): { gives: ResourceType; amount: number } | null {
+    const entry = this.resourceById.get(id);
+    if (!entry || !entry.node.alive) return null;
+    const { node } = entry;
+    const def = RESOURCES[node.kind as ResourceKind];
+    node.hp = Math.max(0, node.hp - 1);
+    this.botFrac.gatherFrac += def.perHit * classOf("gatherer").gatherMul;
+    const amount = Math.floor(this.botFrac.gatherFrac + 1e-9);
+    this.botFrac.gatherFrac -= amount;
+    const event: HarvestEvent = { nodeId: id, by, resource: def.gives, amount: 0 };
+    this.broadcast("harvest", event);
+    if (node.hp === 0) {
+      node.alive = false;
+      this.respawnAt.set(id, this.gameTime + def.respawnMs);
+      this.monsters.markDirty();
+    }
+    return { gives: def.gives, amount };
+  }
+
+  /** 봇이 짓기: 사람이 짓는 것과 같은 검사 · 팀 창고에서 재료 (경험치 없음) */
+  private botBuild(kind: BuildingKind, tx: number, ty: number, bot: { x: number; y: number }): import("../game/BotSystem").BuildResult {
+    const def = BUILDINGS[kind];
+    const cost = buildCost(kind, 0, classOf("builder").buildCostMul);
+    const stock = this.stock();
+    const missing: Partial<Record<ResourceType, number>> = {};
+    for (const [res, n] of Object.entries(cost) as [ResourceType, number][]) if ((stock[res] ?? 0) < n) missing[res] = n - (stock[res] ?? 0);
+    if (Object.keys(missing).length) return { wait: missing };
+    const error = validatePlacement(kind, tx, ty, {
+      isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
+      players: [...this.state.players.values()].filter((p) => !p.dead),
+      builder: bot,
+      stock,
+      discountLevel: 0,
+      classCostMul: classOf("builder").buildCostMul,
+      completed: this.structures.completed,
+      mapTiles: this.mapTiles,
+      zoneCheck: this.buildZoneCheck(),
+      adventure: !!this.adv,
+      hasKind: (k) => [...this.state.buildings.values()].some((b) => b.kind === k),
+      free: false,
+    });
+    if (error) return { blocked: error };
+    this.pay(cost);
+    const tiles = buildingTiles(kind, tx, ty);
+    for (const t of tiles) this.clearResourcesAt(t.tx, t.ty, "bot", this.botFrac, 1);
+    const building = new Building();
+    building.kind = kind;
+    building.tx = tx;
+    building.ty = ty;
+    building.maxHp = def.maxHp;
+    building.hp = building.maxHp;
+    building.owner = "bot";
+    const id = `b${this.nextBuildingId++}`;
+    this.structures.add(id, building, classOf("builder").buildSpeedMul);
+    this.state.buildings.set(id, building);
+    for (const t of tiles) this.occupancy.set(`${t.tx},${t.ty}`, { id, kind });
+    this.monsters.markDirty();
+    this.state.players.forEach((p) => {
+      if (p.dead || !tiles.some((t) => circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, t.tx, t.ty))) return;
+      const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
+      p.x = spot.x;
+      p.y = spot.y;
+    });
+    return { ok: true };
+  }
+
   /** 28단계: 새로 들어옴(중간 참가)·부활하면 잠깐 무적 — 시간은 data/night.ts */
   private grantSafe(id: string) {
     const p = this.state.players.get(id);
@@ -1267,6 +1496,8 @@ export class GameRoom extends Room<GameState> {
   }
 
   private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
+    // 29단계: 도우미 봇
+    if (this.bots.isBot(sessionId)) return this.bots.damage(sessionId, amount);
     const dbgKill = !!opts.debug;
     // 21단계: 대시 직후 아주 짧은 무적
     const drt = this.runtime.get(sessionId);
@@ -2387,7 +2618,7 @@ export class GameRoom extends Room<GameState> {
     });
     if (error) return client.send("buildError", { reason: error });
     const tiles = buildingTiles(kind, m.tx, m.ty);
-    for (const c of tiles) this.clearResourcesAt(c.tx, c.ty, client.sessionId, rt, classOf(p.cls));
+    for (const c of tiles) this.clearResourcesAt(c.tx, c.ty, client.sessionId, rt, this.playerGatherMul(rt, classOf(p.cls)));
     for (const c of oldTiles) this.occupancy.delete(`${c.tx},${c.ty}`);
     b.tx = m.tx;
     b.ty = m.ty;
@@ -2468,6 +2699,21 @@ export class GameRoom extends Room<GameState> {
     const action = (msg as { action?: string } | null)?.action;
     if (action === "monStats") {
       client.send("monStats", { ...this.monsters.stats(), phase: this.state.phase, day: this.state.day });
+      return;
+    }
+    if (action === "botInfo") {
+      client.send("botInfo", this.bots.debugInfo());
+      return;
+    }
+    if (action === "bots") {
+      // { action: "bots", on: false } — 29단계: 봇 끄기/켜기
+      this.bots.enabled = (msg as { on?: unknown }).on !== false;
+      return;
+    }
+    if (action === "botKill") {
+      // { action: "botKill", role?, respawnMs? } — 29단계
+      const m = msg as { role?: unknown; respawnMs?: unknown };
+      this.bots.debugKill(m.role, m.respawnMs === undefined ? undefined : Number(m.respawnMs) || 0);
       return;
     }
     if (action === "skipPhase") {
@@ -2579,7 +2825,7 @@ export class GameRoom extends Room<GameState> {
         saveBytes: this.adv ? this.packedSaveSize() : 0,
       });
     } else if (action === "saveNow") void this.saveGame("auto");
-    else if (action === "coins" && this.adv) {
+    else if (action === "coins") {
       // { action: "coins", n } — 18단계: 코인 정하기
       this.state.coins = Math.max(0, Math.floor(Number((msg as { n?: unknown }).n) || 0));
     } else if (action === "dropCoins" && this.adv) {
@@ -2880,7 +3126,7 @@ export class GameRoom extends Room<GameState> {
     else this.pay(buildCost(kind, rt.levels.discount, this.costMul(player, rt)));
     // 그 자리의 나무/돌/광석은 남은 만큼 캐서(재료 획득) 치운다
     const tiles = buildingTiles(kind, tx, ty);
-    for (const t of tiles) this.clearResourcesAt(t.tx, t.ty, client.sessionId, rt, cls);
+    for (const t of tiles) this.clearResourcesAt(t.tx, t.ty, client.sessionId, rt, this.playerGatherMul(rt, cls));
 
     const building = new Building();
     building.kind = kind;
@@ -2916,7 +3162,11 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 건설 자리의 자원을 한 번에 캐고 맵에서 없앤다 (다시 자라지 않음) */
-  private clearResourcesAt(tx: number, ty: number, by: string, rt: PlayerRuntime, cls: ClassDef) {
+  private playerGatherMul(rt: PlayerRuntime, cls: ClassDef) {
+    return gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather + rt.gear.gather / 100);
+  }
+
+  private clearResourcesAt(tx: number, ty: number, by: string, rt: { gatherFrac: number }, mul: number) {
     const candidates: (ResourceEntry & { kind: string })[] = [];
     this.resourceGrid.query((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE, TILE_SIZE * 2, (e) => {
       candidates.push({ ...e, kind: e.node.kind });
@@ -2927,7 +3177,7 @@ export class GameRoom extends Room<GameState> {
       const { node } = entry;
       if (node.alive && node.hp > 0) {
         const def = RESOURCES[node.kind as ResourceKind];
-        rt.gatherFrac += node.hp * def.perHit * gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather + rt.gear.gather / 100);
+        rt.gatherFrac += node.hp * def.perHit * mul;
         const amount = Math.floor(rt.gatherFrac + 1e-9);
         rt.gatherFrac -= amount;
         const got = this.gain({ [def.gives]: amount })[def.gives] ?? 0;
@@ -4491,6 +4741,8 @@ export class GameRoom extends Room<GameState> {
         ? { ...this.adv.toSave(this.state.villageName), coins: this.state.coins, rivals: this.rivals?.toSave(), bags: [...this.state.bags].map(([o, b]) => [o, b.x, b.y, b.v] as [string, number, number, number]), moon: this.moon?.toSave() }
         : undefined,
       survivalRival: !this.adv ? this.rivals?.toSave()[0] : undefined,
+      coins: !this.adv ? this.state.coins : undefined,
+      bots: this.bots.save(),
       buildings: [...this.state.buildings.entries()].map(([id, b]) => ({
         id, kind: b.kind, tx: b.tx, ty: b.ty, hp: b.hp, maxHp: b.maxHp, level: b.level,
         baseMaxHp: this.structures.baseMaxHpOf(id) ?? b.maxHp,
@@ -4649,6 +4901,9 @@ export class GameRoom extends Room<GameState> {
     this.updateStorageCap();
     this.startDay(Math.max(1, data.day | 0));
     if (!this.adv) this.setupSurvivalRival(data.survivalRival);
+    // 29단계: 생존 별사탕 코인 · 봇 · 배치도
+    if (!this.adv) this.state.coins = Math.max(0, Math.floor(Number(data.coins) || 0));
+    this.bots.load(data.bots as Partial<BotSave> | undefined);
     if (config.nests && !this.adv) this.monsters.spawnNests(this.state.guardiansDown);
     for (const p of data.players) if (typeof p.pid === "string" && p.pid) this.absent.set(p.pid, p);
     this.resetNightReady();

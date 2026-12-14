@@ -1,0 +1,847 @@
+import { MapSchema } from "@colyseus/schema";
+import {
+  BLUEPRINTS,
+  BOT_ROLES,
+  BOTS,
+  BUILDINGS,
+  PLAYER_RADIUS,
+  PLAYER_SPEED,
+  RESOURCE_TYPES,
+  TICK_DT,
+  TILE_SIZE,
+  botDamage,
+  botLevel,
+  botMaxHp,
+  botRolesFor,
+  isBlueprintId,
+  BLUEPRINT_QUEUE_MAX,
+  type BlueprintId,
+  type BotRole,
+  type BuildingKind,
+  type ResourceType,
+} from "../../../shared/src/constants";
+import { CollisionWorld, findFreeSpot, moveStep } from "../../../shared/src/movement";
+import { Bot, GameState } from "../rooms/schema";
+import { FlowField } from "./FlowField";
+
+/** 배치도 한 장 (대기열) */
+export interface BlueprintJob {
+  /** 대기열 안 번호 (순서 바꾸기·취소용) */
+  u: number;
+  id: BlueprintId;
+  /** 멈춤 */
+  p: boolean;
+  /** 여러 번 막혀서 건너뛴 부분 (번호) */
+  sk: number[];
+}
+
+/** 저장 형식 */
+export interface BotSave {
+  queue: BlueprintJob[];
+  pref: string;
+  nextU: number;
+  bots: { role: BotRole; x: number; y: number; hp: number; dead: boolean; respawnAt: number; carry?: Partial<Record<ResourceType, number>> }[];
+}
+
+export type BuildResult = { ok: true } | { wait: Partial<Record<ResourceType, number>> } | { blocked: string };
+
+/** GameRoom 이 봇에게 주는 기능 */
+export interface BotContext {
+  state: GameState;
+  world: CollisionWorld;
+  now(): number;
+  mapPx(): number;
+  /** 본진 (px) */
+  base(): { x: number; y: number };
+  /** 밤인가 */
+  night(): boolean;
+  /** 생존 밤 규칙: 빛 안인가 (모험·낮이면 항상 true) */
+  isLit(x: number, y: number): boolean;
+  /** 가장 가까운 움직이는 적 (AI 마을 건물 제외) */
+  nearestEnemy(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number } | null;
+  hitMonster(id: string, damage: number, by: string, kx: number, ky: number): void;
+  /** 채집할 자원: (cx, cy) 에서 range 안, (x, y) 에서 가까운 것. prefer 가 있으면 그 자원 먼저 */
+  findNode(x: number, y: number, cx: number, cy: number, range: number, prefer: ResourceType | "", ok: (x: number, y: number) => boolean, skip: Set<string>): { id: string; x: number; y: number; r: number; gives: ResourceType } | null;
+  /** 봇이 자원을 한 번 캠 → 들고 다닐 양 (창고에는 아직) */
+  hitNode(id: string, by: string): { gives: ResourceType; amount: number } | null;
+  /** 창고에 넣기 → 실제로 들어간 양 */
+  deposit(res: ResourceType, amount: number): number;
+  /** 창고 위치 (가장 가까운 창고, 없으면 본진) */
+  dropSpot(x: number, y: number): { x: number; y: number };
+  stock(): Record<ResourceType, number>;
+  /** 그 칸에 있는 건물 종류 */
+  buildingAt(tx: number, ty: number): string | undefined;
+  /** 봇이 짓기 (재료는 팀 창고에서) */
+  tryBuild(kind: BuildingKind, tx: number, ty: number, bot: { x: number; y: number }): BuildResult;
+  /** 고칠 건물 (본진 근처, 다 지은 것 중 체력이 낮은 것) */
+  repairTarget(x: number, y: number): { id: string; x: number; y: number } | null;
+  repair(id: string, amount: number, woodCost: number): boolean;
+  /** 살아 있는 사람들 */
+  humans(): { id: string; x: number; y: number; cls: string; lv: number }[];
+  float(x: number, y: number, text: string, color: string): void;
+  broadcast(type: string, msg: unknown): void;
+}
+
+interface Runtime {
+  role: BotRole;
+  /** 내부 좌표 (실수) */
+  x: number;
+  y: number;
+  thinkAt: number;
+  actAt: number;
+  respawnAt: number;
+  regenFrac: number;
+  /** 가는 곳 (없으면 멈춤) */
+  goal?: { x: number; y: number; near: number };
+  /** 호위봇이 따라다니는 사람 */
+  follow?: string;
+  /** 길찾기 경유 칸 */
+  step?: { x: number; y: number };
+  pathKey?: string;
+  pathAt: number;
+  /** 도망 끝나는 시각 */
+  fleeUntil: number;
+  fleeFrom?: { x: number; y: number };
+  /** 채집봇: 들고 있는 것 · 지금 캐는 자원 · 못 가는 자원 */
+  carry: Partial<Record<ResourceType, number>>;
+  node?: string;
+  skipNodes: Set<string>;
+  skipAt: number;
+  /** 막힘 감지 */
+  lastX: number;
+  lastY: number;
+  stuckMs: number;
+}
+
+/** 봇 길찾기: 맵 일부(창)만 계산하는 플로우 필드 (기존 FlowField 재사용) */
+const WIN = 80;
+
+export class BotSystem {
+  private rt = new Map<string, Runtime>();
+  private queue: BlueprintJob[] = [];
+  private nextU = 1;
+  /** 부분마다 다시 시도할 시각 · 막힌 횟수 (키: u:부분) */
+  private retryAt = new Map<string, number>();
+  private blockedCount = new Map<string, number>();
+  /** 건축봇이 기다리는 자원 (채집봇이 먼저 캠) */
+  private waitRes: ResourceType | "" = "";
+  private nextBotId = 1;
+  private flow = new FlowField(WIN, WIN * 1.6);
+  private queueKey = "";
+  private lastRolesKey = "";
+  /** 디버그: 봇 끄기 (옛 테스트가 자원 수를 정확히 셀 때) */
+  enabled = true;
+
+  constructor(private ctx: BotContext) {}
+
+  get list(): MapSchema<Bot> {
+    return this.ctx.state.bots.list;
+  }
+
+  /** 몬스터가 노리는 대상으로 (id 는 "bot:" 으로 시작) */
+  targets(): { id: string; p: { x: number; y: number } }[] {
+    const out: { id: string; p: { x: number; y: number } }[] = [];
+    this.list.forEach((b, id) => {
+      if (!b.dead) out.push({ id, p: b });
+    });
+    return out;
+  }
+
+  isBot(id: string) {
+    return id.startsWith("bot:");
+  }
+
+  // ───────────────────────── 팀 (수 · 역할) ─────────────────────────
+
+  /** 사람 수·직업이 바뀌면 봇 수·역할 맞추기 (매 판단마다 불러도 됨) */
+  syncTeam() {
+    if (!this.enabled) {
+      if (this.list.size) {
+        this.list.clear();
+        this.rt.clear();
+      }
+      return;
+    }
+    const humans: string[] = [];
+    this.ctx.state.players.forEach((p) => humans.push(p.cls || ""));
+    const want = botRolesFor(humans);
+    const key = want.join(",");
+    if (key === this.lastRolesKey && this.list.size === want.length) return;
+    this.lastRolesKey = key;
+    // 이미 있는 봇 중 원하는 역할은 그대로, 남는 봇은 없앰, 모자라면 새로
+    const need = [...want];
+    const keep = new Set<string>();
+    this.list.forEach((b, id) => {
+      const i = need.indexOf(b.role as BotRole);
+      if (i >= 0) {
+        need.splice(i, 1);
+        keep.add(id);
+      }
+    });
+    for (const id of [...this.list.keys()]) {
+      if (keep.has(id)) continue;
+      this.list.delete(id);
+      this.rt.delete(id);
+    }
+    for (const role of need) this.addBot(role);
+  }
+
+  private addBot(role: BotRole, at?: { x: number; y: number }) {
+    const id = `bot:${this.nextBotId++}`;
+    const b = new Bot();
+    const def = BOT_ROLES[role];
+    b.role = role;
+    b.name = def.name;
+    b.cls = def.cls;
+    b.lv = this.teamLevel();
+    b.maxHp = botMaxHp(b.lv);
+    b.hp = b.maxHp;
+    const spot = at ?? this.spawnSpot();
+    b.x = Math.round(spot.x);
+    b.y = Math.round(spot.y);
+    this.list.set(id, b);
+    this.rt.set(id, this.newRuntime(role, spot.x, spot.y));
+    return id;
+  }
+
+  private newRuntime(role: BotRole, x: number, y: number): Runtime {
+    return { role, x, y, thinkAt: 0, actAt: 0, respawnAt: 0, regenFrac: 0, pathAt: 0, fleeUntil: 0, carry: {}, skipNodes: new Set(), skipAt: 0, lastX: x, lastY: y, stuckMs: 0 };
+  }
+
+  private spawnSpot() {
+    const base = this.ctx.base();
+    const a = Math.random() * Math.PI * 2;
+    return findFreeSpot(base.x + Math.cos(a) * 60, base.y + Math.sin(a) * 60, PLAYER_RADIUS, this.ctx.world, "player");
+  }
+
+  private teamLevel() {
+    const lv: number[] = [];
+    this.ctx.state.players.forEach((p) => lv.push(p.lv));
+    return botLevel(lv);
+  }
+
+  /** 새 판: 봇을 모두 본진에서 다시 (배치도 대기열은 지움) */
+  reset() {
+    this.queue = [];
+    this.retryAt.clear();
+    this.blockedCount.clear();
+    this.list.clear();
+    this.rt.clear();
+    this.lastRolesKey = "";
+    this.waitRes = "";
+    this.ctx.state.bots.pref = "";
+    this.publishQueue(true);
+    this.syncTeam();
+  }
+
+  // ───────────────────────── 피해 · 부활 ─────────────────────────
+
+  damage(id: string, amount: number) {
+    const b = this.list.get(id);
+    const r = this.rt.get(id);
+    if (!b || !r || b.dead) return;
+    b.hp = Math.max(0, b.hp - Math.max(1, Math.round(amount)));
+    if (b.hp > 0) {
+      // 맞으면 (건축·채집봇) 도망
+      if (r.role !== "guard") this.startFlee(r, this.ctx.nearestEnemy(r.x, r.y, 200));
+      return;
+    }
+    b.dead = true;
+    b.say = "";
+    b.carry = 0;
+    r.carry = {};
+    r.goal = undefined;
+    r.respawnAt = this.ctx.now() + BOTS.respawnMs;
+    b.respawn = Math.ceil(BOTS.respawnMs / 1000);
+    b.task = `쓰러짐 — ${b.respawn}초 뒤 부활`;
+    this.ctx.broadcast("botDown", { id, name: b.name, x: b.x, y: b.y });
+  }
+
+  /** 디버그: 역할로 봇 쓰러뜨리기 (respawnMs 로 부활 시간 줄이기) */
+  debugKill(role: unknown, respawnMs?: number) {
+    for (const [id, b] of this.list) {
+      if (b.dead || (role && b.role !== role)) continue;
+      this.damage(id, b.hp + 1);
+      const r = this.rt.get(id);
+      if (r && respawnMs !== undefined) r.respawnAt = this.ctx.now() + Math.max(0, respawnMs);
+      return id;
+    }
+    return "";
+  }
+
+  /** 디버그: 봇 상태 한눈에 */
+  debugInfo() {
+    const bots: Record<string, unknown>[] = [];
+    this.list.forEach((b, id) => {
+      const r = this.rt.get(id);
+      bots.push({ id, role: b.role, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal, follow: r?.follow });
+    });
+    return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base() };
+  }
+
+  private startFlee(r: Runtime, from: { x: number; y: number } | null) {
+    if (!from) return;
+    r.fleeUntil = this.ctx.now() + BOTS.fleeMs;
+    r.fleeFrom = { x: from.x, y: from.y };
+  }
+
+  // ───────────────────────── 배치도 ─────────────────────────
+
+  buy(id: unknown): string | null {
+    if (!isBlueprintId(id)) return "없는 배치도예요";
+    if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
+    this.queue.push({ u: this.nextU++, id, p: false, sk: [] });
+    this.publishQueue();
+    return null;
+  }
+
+  control(op: unknown, u: unknown, dir?: unknown): void {
+    const i = this.queue.findIndex((j) => j.u === u);
+    if (i < 0) return;
+    const j = this.queue[i];
+    if (op === "pause") j.p = !j.p;
+    else if (op === "cancel") this.queue.splice(i, 1);
+    else if (op === "move") {
+      const to = i + (dir === -1 ? -1 : 1);
+      if (to < 0 || to >= this.queue.length) return;
+      [this.queue[i], this.queue[to]] = [this.queue[to], this.queue[i]];
+    }
+    this.publishQueue();
+  }
+
+  setPref(res: unknown) {
+    const ok = res === "" || res === "wood" || res === "stone" || res === "ore";
+    if (ok) this.ctx.state.bots.pref = res as string;
+  }
+
+  /** 본진 칸 기준 절대 칸 */
+  private partTile(p: { dx: number; dy: number }) {
+    return { tx: this.ctx.state.bots.bx + p.dx, ty: this.ctx.state.bots.by + p.dy };
+  }
+
+  /** 부분이 지어졌는지 (그 칸에 그 건물이 있으면) */
+  private partDone(p: { kind: string; dx: number; dy: number }) {
+    const t = this.partTile(p);
+    return this.ctx.buildingAt(t.tx, t.ty) === p.kind;
+  }
+
+  private jobProgress(j: BlueprintJob) {
+    const parts = BLUEPRINTS[j.id].parts;
+    let done = 0;
+    const bits = parts.map((p, i) => {
+      if (this.partDone(p)) {
+        done++;
+        return "1";
+      }
+      return j.sk.includes(i) ? "2" : "0";
+    });
+    return { done, total: parts.length, bits: bits.join("") };
+  }
+
+  /** 대기열을 화면용 JSON 으로 (바뀌었을 때만) + 다 지은 배치도는 빼기 */
+  private publishQueue(force = false) {
+    const out: { u: number; id: BlueprintId; d: string; p: boolean }[] = [];
+    for (const j of [...this.queue]) {
+      const pr = this.jobProgress(j);
+      if (!pr.bits.includes("0")) {
+        // 다 지음 (건너뛴 것 빼고)
+        this.queue = this.queue.filter((x) => x !== j);
+        this.ctx.broadcast("blueprintDone", { id: j.id, name: BLUEPRINTS[j.id].name, skipped: j.sk.length });
+        continue;
+      }
+      out.push({ u: j.u, id: j.id, d: pr.bits, p: j.p });
+    }
+    const key = JSON.stringify(out);
+    if (!force && key === this.queueKey) return;
+    this.queueKey = key;
+    this.ctx.state.bots.queue = key;
+  }
+
+  /** 건축봇이 지금 지을 것 */
+  private nextPart(now: number): { job: BlueprintJob; index: number; kind: BuildingKind; tx: number; ty: number; done: number; total: number } | null {
+    for (const j of this.queue) {
+      if (j.p) continue;
+      const parts = BLUEPRINTS[j.id].parts;
+      let done = 0;
+      for (const p of parts) if (this.partDone(p)) done++;
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if (j.sk.includes(i) || this.partDone(p)) continue;
+        if ((this.retryAt.get(`${j.u}:${i}`) ?? 0) > now) continue;
+        const t = this.partTile(p);
+        return { job: j, index: i, kind: p.kind, tx: t.tx, ty: t.ty, done, total: parts.length };
+      }
+    }
+    return null;
+  }
+
+  // ───────────────────────── 매 틱 ─────────────────────────
+
+  update(dtMs: number) {
+    const now = this.ctx.now();
+    this.syncAll(now);
+    this.list.forEach((b, id) => {
+      const r = this.rt.get(id);
+      if (!r) return;
+      if (b.dead) {
+        const left = Math.max(0, Math.ceil((r.respawnAt - now) / 1000));
+        if (left !== b.respawn) {
+          b.respawn = left;
+          b.task = `쓰러짐 — ${left}초 뒤 부활`;
+        }
+        if (now >= r.respawnAt) this.revive(id, b, r);
+        return;
+      }
+      if (now >= r.thinkAt) {
+        r.thinkAt = now + BOTS.thinkMs;
+        this.think(id, b, r, now);
+      }
+      this.move(b, r, dtMs);
+      // 체력 회복
+      r.regenFrac += b.maxHp * BOTS.regenFrac * (dtMs / 1000);
+      if (r.regenFrac >= 1) {
+        const n = Math.floor(r.regenFrac);
+        r.regenFrac -= n;
+        if (b.hp < b.maxHp) b.hp = Math.min(b.maxHp, b.hp + n);
+      }
+    });
+  }
+
+  /** 0.25초마다: 팀 수·역할 · 레벨 · 본진 칸 · 대기열 */
+  private syncAt = 0;
+  private syncAll(now: number) {
+    if (now < this.syncAt) return;
+    this.syncAt = now + BOTS.thinkMs;
+    const base = this.ctx.base();
+    const bx = Math.floor(base.x / TILE_SIZE);
+    const by = Math.floor(base.y / TILE_SIZE);
+    const t = this.ctx.state.bots;
+    if (t.bx !== bx) t.bx = bx;
+    if (t.by !== by) t.by = by;
+    this.syncTeam();
+    this.publishQueue();
+    const lv = this.teamLevel();
+    this.list.forEach((o) => {
+      if (o.lv === lv) return;
+      const frac = o.hp / Math.max(1, o.maxHp);
+      o.lv = lv;
+      o.maxHp = botMaxHp(lv);
+      o.hp = o.dead ? 0 : Math.max(1, Math.round(o.maxHp * frac));
+    });
+  }
+
+  /** 역할별 판단 (0.25초마다) */
+  private think(id: string, b: Bot, r: Runtime, now: number) {
+    // 도망 (건축·채집봇): 가까운 적이 있으면 본진 쪽 / 적 반대쪽으로
+    if (r.role !== "guard") {
+      const enemy = this.ctx.nearestEnemy(r.x, r.y, BOTS.fleeRadius);
+      if (enemy) this.startFlee(r, enemy);
+      if (now < r.fleeUntil && r.fleeFrom) {
+        const base = this.ctx.base();
+        let ax = r.x - r.fleeFrom.x;
+        let ay = r.y - r.fleeFrom.y;
+        const al = Math.hypot(ax, ay) || 1;
+        let bx = base.x - r.x;
+        let by = base.y - r.y;
+        const bl = Math.hypot(bx, by) || 1;
+        ax = ax / al + (bx / bl) * 0.7;
+        ay = ay / al + (by / bl) * 0.7;
+        const l = Math.hypot(ax, ay) || 1;
+        r.goal = { x: r.x + (ax / l) * 160, y: r.y + (ay / l) * 160, near: 10 };
+        b.task = "도망치는 중!";
+        b.say = "";
+        return;
+      }
+    }
+    if (r.role === "builder") this.thinkBuilder(id, b, r, now);
+    else if (r.role === "gatherer") this.thinkGatherer(id, b, r, now);
+    else this.thinkGuard(id, b, r, now);
+  }
+
+  private revive(id: string, b: Bot, r: Runtime) {
+    const spot = this.spawnSpot();
+    r.x = spot.x;
+    r.y = spot.y;
+    r.goal = undefined;
+    r.step = undefined;
+    r.fleeUntil = 0;
+    b.x = Math.round(spot.x);
+    b.y = Math.round(spot.y);
+    b.dead = false;
+    b.respawn = 0;
+    b.hp = b.maxHp;
+    b.task = "부활!";
+    this.ctx.float(spot.x, spot.y - 30, `⚙️ ${b.name} 부활`, "#d0e0ff");
+  }
+
+  // ── 건축봇 ──
+  private thinkBuilder(id: string, b: Bot, r: Runtime, now: number) {
+    const part = this.nextPart(now);
+    if (part) {
+      const cx = (part.tx + 0.5) * TILE_SIZE;
+      const cy = (part.ty + 0.5) * TILE_SIZE;
+      const def = BUILDINGS[part.kind];
+      const label = `건축 중 ${part.done}/${part.total}`;
+      const d = Math.hypot(cx - r.x, cy - r.y);
+      // 재료 확인 (모자라면 그 자리에서 기다림 + 말풍선)
+      const stock = this.ctx.stock();
+      const missing: Partial<Record<ResourceType, number>> = {};
+      for (const [res, n] of Object.entries(def.cost) as [ResourceType, number][]) if ((stock[res] ?? 0) < n) missing[res] = n - (stock[res] ?? 0);
+      const miss = Object.entries(missing) as [ResourceType, number][];
+      if (d > BOTS.buildReach - 8) {
+        r.goal = { x: cx, y: cy, near: BOTS.buildReach - 16 };
+        b.task = `${label} · ${def.name}${euro(def.name)} 가는 중`;
+        b.say = miss.length ? this.missingText(miss) : "";
+        this.waitRes = miss.length ? miss[0][0] : "";
+        return;
+      }
+      r.goal = undefined;
+      if (miss.length) {
+        b.task = `${label} · 재료 기다리는 중`;
+        b.say = this.missingText(miss);
+        this.waitRes = miss[0][0];
+        return;
+      }
+      if (now < r.actAt) return;
+      r.actAt = now + BOTS.attackMs;
+      const res = this.ctx.tryBuild(part.kind, part.tx, part.ty, { x: r.x, y: r.y });
+      if ("ok" in res) {
+        b.act = (b.act + 1) % 256;
+        b.say = "";
+        b.task = `${label} · ${def.name} 지음`;
+        this.waitRes = "";
+        this.publishQueue();
+      } else if ("wait" in res) {
+        const m = Object.entries(res.wait) as [ResourceType, number][];
+        b.say = this.missingText(m);
+        this.waitRes = m[0]?.[0] ?? "";
+      } else {
+        // 자리가 막힘 → 건너뛰고 나중에 다시 (3번 막히면 이번 배치도에서는 빼기)
+        const key = `${part.job.u}:${part.index}`;
+        const n = (this.blockedCount.get(key) ?? 0) + 1;
+        this.blockedCount.set(key, n);
+        this.retryAt.set(key, now + BOTS.retryMs);
+        if (n >= 3) part.job.sk.push(part.index);
+        b.say = `${def.name} 자리가 막혀서 나중에 (${res.blocked})`;
+        this.publishQueue();
+      }
+      return;
+    }
+    this.waitRes = "";
+    // 할 게 없으면 수리
+    const fix = this.ctx.repairTarget(r.x, r.y);
+    if (fix) {
+      const d = Math.hypot(fix.x - r.x, fix.y - r.y);
+      b.say = "";
+      if (d > TILE_SIZE * 1.6) {
+        r.goal = { x: fix.x, y: fix.y, near: TILE_SIZE * 1.2 };
+        b.task = "수리하러 가는 중";
+        return;
+      }
+      r.goal = undefined;
+      if (this.ctx.stock().wood < BOTS.repair.woodCost) {
+        b.task = "수리 · 재료 기다리는 중";
+        b.say = this.missingText([["wood", BOTS.repair.woodCost]]);
+        this.waitRes = "wood";
+        return;
+      }
+      b.task = "수리 중";
+      if (now < r.actAt) return;
+      r.actAt = now + BOTS.attackMs;
+      if (this.ctx.repair(fix.id, BOTS.repair.amount, BOTS.repair.woodCost)) b.act = (b.act + 1) % 256;
+      return;
+    }
+    b.say = "";
+    b.task = this.queue.length ? "배치도 기다리는 중 (멈춤·막힘)" : "할 일 없음 (배치도를 사 주세요)";
+    this.idleNearBase(r, now);
+  }
+
+  private missingText(miss: [ResourceType, number][]) {
+    return `자원 부족: ${miss.map(([res, n]) => `${RESOURCE_TYPES[res]?.label ?? res} ${n}`).join(" · ")}`;
+  }
+
+  private idleNearBase(r: Runtime, now: number) {
+    const base = this.ctx.base();
+    if (Math.hypot(base.x - r.x, base.y - r.y) > 140) {
+      r.goal = { x: base.x, y: base.y, near: 90 };
+      return;
+    }
+    if (!r.goal && Math.random() < 0.05) {
+      const a = Math.random() * Math.PI * 2;
+      r.goal = { x: base.x + Math.cos(a) * 80, y: base.y + Math.sin(a) * 80, near: 12 };
+    }
+    void now;
+  }
+
+  // ── 채집봇 ──
+  private thinkGatherer(id: string, b: Bot, r: Runtime, now: number) {
+    const carried = Object.values(r.carry).reduce((a, n) => a + (n ?? 0), 0);
+    b.carry = Math.min(255, carried);
+    const night = this.ctx.night();
+    // 가득 찼으면 (또는 밤에 빛 밖이면) 창고로
+    const lit = this.ctx.isLit(r.x, r.y);
+    if (carried >= BOTS.carryMax || (carried > 0 && night && !lit)) {
+      const drop = this.ctx.dropSpot(r.x, r.y);
+      const d = Math.hypot(drop.x - r.x, drop.y - r.y);
+      b.say = "";
+      if (d > 70) {
+        r.goal = { x: drop.x, y: drop.y, near: 50 };
+        b.task = `창고로 옮기는 중 (${carried})`;
+        return;
+      }
+      r.goal = undefined;
+      const parts: string[] = [];
+      for (const [res, n] of Object.entries(r.carry) as [ResourceType, number][]) {
+        if (!n) continue;
+        const got = this.ctx.deposit(res, n);
+        if (got > 0) parts.push(`${RESOURCE_TYPES[res].icon}+${got}`);
+      }
+      r.carry = {};
+      b.carry = 0;
+      if (parts.length) this.ctx.float(r.x, r.y - 34, parts.join(" "), "#c8ffb0");
+      b.task = "창고에 넣음";
+      return;
+    }
+    if (now > r.skipAt) {
+      r.skipNodes.clear();
+      r.skipAt = now + 30_000;
+    }
+    // 고를 자원: 팀이 정한 것 → 건축봇이 기다리는 것 → 가까운 것
+    const pref = (this.ctx.state.bots.pref || this.gatherable(this.waitRes)) as ResourceType | "";
+    const base = this.ctx.base();
+    const okSpot = (x: number, y: number) => !night || this.ctx.isLit(x, y);
+    const node = this.ctx.findNode(r.x, r.y, base.x, base.y, BOTS.gatherRange, pref, okSpot, r.skipNodes);
+    if (!node) {
+      b.task = night ? "어두워서 빛 안에서 쉬는 중" : "캘 자원이 없어요";
+      if (carried > 0) r.carry = { ...r.carry };
+      this.idleNearBase(r, now);
+      return;
+    }
+    r.node = node.id;
+    const d = Math.hypot(node.x - r.x, node.y - r.y);
+    const label = `${RESOURCE_TYPES[node.gives]?.label ?? node.gives} 캐는 중${pref && pref === node.gives ? " (우선)" : ""}`;
+    if (d > PLAYER_RADIUS + node.r + BOTS.reach) {
+      r.goal = { x: node.x, y: node.y, near: PLAYER_RADIUS + node.r + BOTS.reach - 6 };
+      b.task = label;
+      if (r.stuckMs > 3000) {
+        // 못 가는 자원은 잠깐 빼기
+        r.skipNodes.add(node.id);
+        r.stuckMs = 0;
+      }
+      return;
+    }
+    r.goal = undefined;
+    b.task = label;
+    b.say = "";
+    if (now < r.actAt) return;
+    r.actAt = now + BOTS.attackMs;
+    this.face(b, node.x - r.x, node.y - r.y);
+    const got = this.ctx.hitNode(node.id, id);
+    if (got) {
+      b.act = (b.act + 1) % 256;
+      r.carry[got.gives] = (r.carry[got.gives] ?? 0) + got.amount;
+    }
+  }
+
+  /** 노드에서 캘 수 있는 자원만 (철은 철광석으로) */
+  private gatherable(res: ResourceType | ""): ResourceType | "" {
+    if (res === "wood" || res === "stone" || res === "ore" || res === "copper_ore" || res === "gold_ore" || res === "crystal_ore") return res;
+    if (res === "iron") return "ore";
+    if (res === "copper") return "copper_ore";
+    if (res === "gold") return "gold_ore";
+    if (res === "crystal") return "crystal_ore";
+    return "";
+  }
+
+  // ── 호위봇 ──
+  private thinkGuard(id: string, b: Bot, r: Runtime, now: number) {
+    const base = this.ctx.base();
+    const night = this.ctx.night();
+    const humans = this.ctx.humans();
+    // 지킬 곳: 밤에는 본진, 낮에는 가장 가까운 사람
+    let anchor = base;
+    let anchorName = "본진";
+    if (!night && humans.length > 0) {
+      // 혼자 다니는 사람 먼저 (둘레 BOTS.loneRadius 안 다른 사람이 가장 적은 사람 → 그중 가까운 사람)
+      const others = (h: { x: number; y: number }) => humans.filter((o) => o !== h && Math.hypot(o.x - h.x, o.y - h.y) < BOTS.loneRadius).length;
+      let best = humans[0];
+      let bestN = others(best);
+      for (const h of humans) {
+        const n = others(h);
+        if (n < bestN || (n === bestN && Math.hypot(h.x - r.x, h.y - r.y) < Math.hypot(best.x - r.x, best.y - r.y))) {
+          best = h;
+          bestN = n;
+        }
+      }
+      anchor = best;
+      anchorName = "";
+      r.follow = best.id;
+    }
+    const range = night ? BOTS.defendRadius : BOTS.engage;
+    const enemy = this.ctx.nearestEnemy(anchor.x, anchor.y, range + 40);
+    b.say = "";
+    if (enemy) {
+      const d = Math.hypot(enemy.x - r.x, enemy.y - r.y);
+      b.task = night ? "본진을 지키며 싸우는 중" : "싸우는 중";
+      if (d > PLAYER_RADIUS + enemy.r + BOTS.reach) {
+        r.goal = { x: enemy.x, y: enemy.y, near: PLAYER_RADIUS + enemy.r + BOTS.reach - 8 };
+        return;
+      }
+      r.goal = undefined;
+      if (now < r.actAt) return;
+      r.actAt = now + BOTS.attackMs;
+      const kx = (enemy.x - r.x) / (d || 1);
+      const ky = (enemy.y - r.y) / (d || 1);
+      this.face(b, kx, ky);
+      b.act = (b.act + 1) % 256;
+      this.ctx.hitMonster(enemy.id, botDamage(b.lv, "guard"), id, kx, ky);
+      return;
+    }
+    b.task = night ? "밤: 본진 지키는 중" : anchorName ? "본진 지키는 중" : "따라다니는 중";
+    const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
+    const keep = night ? 120 : BOTS.followDist;
+    if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
+    else if (night) this.idleNearBase(r, now);
+    else r.goal = undefined;
+  }
+
+  private face(b: Bot, dx: number, dy: number) {
+    const a = Math.atan2(dy, dx);
+    b.face = Math.round(((a + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 255);
+  }
+
+  // ───────────────────────── 이동 · 길찾기 ─────────────────────────
+
+  private move(b: Bot, r: Runtime, dtMs: number) {
+    const g = r.goal;
+    if (!g) {
+      r.stuckMs = 0;
+      return;
+    }
+    const d = Math.hypot(g.x - r.x, g.y - r.y);
+    if (d <= g.near) {
+      r.goal = undefined;
+      r.step = undefined;
+      return;
+    }
+    const now = this.ctx.now();
+    // 길찾기: 목표 칸이 바뀌었거나 1.5초마다 / 막혔을 때
+    const gtx = Math.floor(g.x / TILE_SIZE);
+    const gty = Math.floor(g.y / TILE_SIZE);
+    const key = `${gtx},${gty}`;
+    if (key !== r.pathKey || now >= r.pathAt || r.stuckMs > 600) {
+      r.pathKey = key;
+      r.pathAt = now + 1500;
+      r.step = this.pathStep(r.x, r.y, g.x, g.y);
+    } else if (r.step && Math.hypot(r.step.x - r.x, r.step.y - r.y) < 10) {
+      r.step = this.pathStep(r.x, r.y, g.x, g.y, true);
+    }
+    const tgt = r.step && d > TILE_SIZE * 1.4 ? r.step : g;
+    let ix = tgt.x - r.x;
+    let iy = tgt.y - r.y;
+    const l = Math.hypot(ix, iy) || 1;
+    ix /= l;
+    iy /= l;
+    const next = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, this.ctx.world, false, BOTS.speed);
+    const moved = Math.hypot(next.x - r.x, next.y - r.y);
+    r.stuckMs = moved < BOTS.speed * (dtMs / 1000) * 0.2 ? r.stuckMs + dtMs : Math.max(0, r.stuckMs - dtMs);
+    r.x = next.x;
+    r.y = next.y;
+    b.x = Math.round(next.x);
+    b.y = Math.round(next.y);
+    if (moved > 0.5) this.face(b, ix, iy);
+    void PLAYER_SPEED;
+  }
+
+  /** 길찾기 창 (WIN × WIN 칸) 안에서 플로우 필드로 다음 칸. 창 밖 목표면 창 가장자리 쪽으로 */
+  private stepCache?: { ox: number; oy: number; key: string };
+  private pathStep(x: number, y: number, gx: number, gy: number, reuse = false): { x: number; y: number } | undefined {
+    const tx = Math.floor(x / TILE_SIZE);
+    const ty = Math.floor(y / TILE_SIZE);
+    let gtx = Math.floor(gx / TILE_SIZE);
+    let gty = Math.floor(gy / TILE_SIZE);
+    // 목표가 멀면 창 안쪽 가장자리로 잘라서
+    const half = WIN / 2 - 2;
+    const ddx = gtx - tx;
+    const ddy = gty - ty;
+    const far = Math.max(Math.abs(ddx), Math.abs(ddy));
+    if (far > half) {
+      gtx = tx + Math.round((ddx / far) * half);
+      gty = ty + Math.round((ddy / far) * half);
+    }
+    const ox = Math.floor((tx + gtx) / 2) - WIN / 2;
+    const oy = Math.floor((ty + gty) / 2) - WIN / 2;
+    const key = `${ox},${oy},${gtx},${gty}`;
+    if (!reuse || this.stepCache?.key !== key) {
+      const blocked: number[] = [];
+      const W = WIN;
+      const tiles = Math.floor(this.ctx.mapPx() / TILE_SIZE);
+      for (let j = 0; j < W; j++) {
+        for (let i = 0; i < W; i++) {
+          const ax = ox + i;
+          const ay = oy + j;
+          if (ax < 0 || ay < 0 || ax >= tiles || ay >= tiles || this.ctx.world.isSolidTile(ax, ay, "player")) blocked.push(j * W + i);
+        }
+      }
+      // 나무·돌 (원형 장애물): 가운데 칸을 막힘으로
+      const cxp = (ox + W / 2) * TILE_SIZE;
+      const cyp = (oy + W / 2) * TILE_SIZE;
+      this.ctx.world.forEachObstacleNear(cxp, cyp, (W / 2) * TILE_SIZE * 1.42, (oxp, oyp) => {
+        const i = Math.floor(oxp / TILE_SIZE) - ox;
+        const j = Math.floor(oyp / TILE_SIZE) - oy;
+        if (i >= 0 && j >= 0 && i < W && j < W) blocked.push(j * W + i);
+      });
+      this.flow.setCells(blocked, []);
+      this.flow.compute([{ x: (gtx - ox + 0.5) * TILE_SIZE, y: (gty - oy + 0.5) * TILE_SIZE }]);
+      this.stepCache = { ox, oy, key };
+    }
+    const s = this.flow.nextStep(tx - ox, ty - oy);
+    if (!s) return undefined;
+    return { x: (s.tx + ox + 0.5) * TILE_SIZE, y: (s.ty + oy + 0.5) * TILE_SIZE };
+  }
+
+  // ───────────────────────── 저장 ─────────────────────────
+
+  save(): BotSave {
+    const now = this.ctx.now();
+    const bots: BotSave["bots"] = [];
+    this.list.forEach((b, id) => {
+      const r = this.rt.get(id);
+      bots.push({ role: b.role as BotRole, x: Math.round(r?.x ?? b.x), y: Math.round(r?.y ?? b.y), hp: b.hp, dead: b.dead, respawnAt: b.dead && r ? Math.max(0, r.respawnAt - now) : 0, carry: r?.carry });
+    });
+    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: this.ctx.state.bots.pref, nextU: this.nextU, bots };
+  }
+
+  load(s: Partial<BotSave> | undefined) {
+    this.queue = [];
+    this.list.clear();
+    this.rt.clear();
+    if (!s) return;
+    for (const j of s.queue ?? []) if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk: Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [] });
+    this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));
+    this.setPref(s.pref ?? "");
+    const now = this.ctx.now();
+    for (const sb of s.bots ?? []) {
+      if (!BOT_ROLES[sb.role]) continue;
+      const id = this.addBot(sb.role, { x: Number(sb.x) || this.ctx.base().x, y: Number(sb.y) || this.ctx.base().y });
+      const b = this.list.get(id)!;
+      const r = this.rt.get(id)!;
+      b.hp = Math.max(1, Math.min(b.maxHp, Number(sb.hp) || b.maxHp));
+      if (sb.carry) r.carry = { ...sb.carry };
+      if (sb.dead) {
+        b.dead = true;
+        b.hp = 0;
+        r.respawnAt = now + Math.max(1000, Number(sb.respawnAt) || BOTS.respawnMs);
+      }
+    }
+    this.publishQueue(true);
+  }
+}
+
+/** 받침에 맞는 "로/으로" (ㄹ 받침은 "로") */
+function euro(word: string): string {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  if (c < 0 || c > 11171) return "로";
+  const jong = c % 28;
+  return jong === 0 || jong === 8 ? "로" : "으로";
+}
