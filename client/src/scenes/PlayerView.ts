@@ -138,6 +138,13 @@ export class PlayerView {
   private emoteTimer?: Phaser.Time.TimerEvent;
 
   /** 21단계: 환생 꾸미기 이름표 색 ("" = 흰색) */
+  /** 29-2단계: 이름 바꾸기 (봇 역할이 바뀌면) */
+  setName(name: string) {
+    if (!name || name === this.name) return;
+    this.name = name;
+    if (!this.ghost) this.label.setText(this.labelText());
+  }
+
   setNameColor(color: string) {
     this.label.setColor(color || "#ffffff");
   }

@@ -24,6 +24,7 @@ import { loadCarriedGear, watchGear } from "./progress/gearStore";
 import { lastDifficulty, normalizeRoomCode, showTitle, TitleChoice } from "./ui/title";
 import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
+import { setOwnedBots } from "./ui/blueprintPanel";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -46,7 +47,7 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
   // pid: 저장된 판에 다시 들어올 때 내 직업·능력을 찾는 id (브라우저에 저장)
-  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco, pets: loadCarriedPets(), gear: loadCarriedGear() };
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco, pets: loadCarriedPets(), gear: loadCarriedGear(), bots: progression.bots };
   const params = new URLSearchParams(window.location.search);
 
   if (choice.mode === "join") {
@@ -92,6 +93,9 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
 async function start() {
   // 진행 상황 저장소: 나중에 계정/스팀 저장으로 바꿀 때는 이 줄만 바꾸면 된다
   const progression = await Progression.load(new LocalStorageProgressStore());
+  // 29-2단계: 배치도 잠금 안내에 쓰는 "내가 산 봇 수"
+  setOwnedBots(progression.bots);
+  progression.onChange(() => setOwnedBots(progression.bots));
   // 21단계: 환생 꾸미기 상점에서 산 모자도 "가진 모자"
   setShopHatCheck((hat) => progression.owns(hat));
 

@@ -1,5 +1,5 @@
 import { allMaxed, nextCost, RebirthReward, starTier, StatId, StatLevels } from "../../../shared/src/rebirth";
-import { cosmeticCost, isNameColorId, isPetDecoId } from "../../../shared/src/constants";
+import { cosmeticCost, isNameColorId, isPetDecoId, nextBotPrice } from "../../../shared/src/constants";
 import { Progress, ProgressStore } from "./ProgressStore";
 
 /** 진행 상황을 들고 있으면서 포인트 획득/능력치 구매를 처리하고 저장소에 저장한다. */
@@ -62,6 +62,21 @@ export class Progression {
     // 사면 바로 씀 (모자는 모자 창에서)
     if (isNameColorId(id)) this.data.nameColor = id;
     if (isPetDecoId(id)) this.data.petDeco = id;
+    this.commit();
+    return true;
+  }
+
+  /** 29-2단계: 산 도우미 봇 수 */
+  get bots(): number {
+    return this.data.bots;
+  }
+
+  /** 29-2단계: 다음 도우미 봇 사기. 성공하면 true */
+  buyBot(): boolean {
+    const cost = nextBotPrice(this.data.bots);
+    if (cost === null || cost > this.data.points) return false;
+    this.data.points -= cost;
+    this.data.bots++;
     this.commit();
     return true;
   }

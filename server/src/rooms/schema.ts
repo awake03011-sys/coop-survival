@@ -101,6 +101,8 @@ export class Building extends Schema {
   /** 21단계: 화로가 녹일 광석 ("" = 있는 것 번갈아) · 합친 단계 (0 = 안 합침, 1 = ×10 …) */
   @type("string") ore = "";
   @type("uint8") merged = 0;
+  /** 29-2단계: "봇이 건드리지 않기" (수리·업그레이드·합치기에서 빼기) */
+  @type("boolean") botLock = false;
 }
 
 /** 18단계: 땅에 떨어진 별사탕 코인 */
@@ -286,6 +288,15 @@ export class BotTeam extends Schema {
   @type("string") queue = "[]";
   /** 채집봇 우선 자원 ("" = 자동) */
   @type("string") pref = "";
+  /** 29-2단계: 접속한 사람들이 산 봇 수의 합 · 도착했는가 (생존 6일 아침 / 모험 본진 3단계·레벨 10) */
+  @type("uint8") owned = 0;
+  @type("boolean") unlocked = false;
+  /** 고른 역할 ("builder,gatherer,guard" 앞에서부터, "" = 자동) */
+  @type("string") roles = "";
+  /** 봇 설정: 업그레이드 허용 · 합치기 허용 · 자원 보존 비율 (%) */
+  @type("boolean") allowUp = true;
+  @type("boolean") allowMerge = true;
+  @type("uint8") reserve = 30;
 }
 
 export class GameState extends Schema {

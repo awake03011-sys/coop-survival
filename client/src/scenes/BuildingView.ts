@@ -268,6 +268,22 @@ export class BuildingView {
     (this.main as Phaser.GameObjects.Image).setFlipX(rot % 2 === 1);
   }
 
+  /** 29-2단계: "봇이 건드리지 않기" 자물쇠 */
+  private lockFx?: Phaser.GameObjects.Text;
+  botLock = false;
+  setBotLock(on: boolean) {
+    this.botLock = on;
+    this.lockFx?.destroy();
+    this.lockFx = undefined;
+    if (!on) return;
+    const n = BUILDINGS[this.kind as keyof typeof BUILDINGS]?.size ?? 1;
+    this.lockFx = this.scene.add
+      .text(this.cx - (n * TILE_SIZE) / 2 + 7, this.cy - (n * TILE_SIZE) / 2 + 7, "🔒", { fontSize: "12px" })
+      .setOrigin(0.5)
+      .setDepth(this.depth + 0.003)
+      .setResolution(2);
+  }
+
   /** 21단계: 합친 단계 — 단계별 색 + "×10" 표시 */
   private mergeFx: Phaser.GameObjects.GameObject[] = [];
   merged = 0;
@@ -397,6 +413,7 @@ export class BuildingView {
       this.scene.tweens.killTweensOf(o);
       o.destroy();
     });
+    this.lockFx?.destroy();
     this.bar.destroy();
     this.progressBar.destroy();
   }

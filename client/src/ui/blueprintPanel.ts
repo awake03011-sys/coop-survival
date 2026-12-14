@@ -3,8 +3,11 @@ import {
   BLUEPRINT_IDS,
   BLUEPRINT_QUEUE_MAX,
   BLUEPRINTS,
+  BOT_ROLE_ORDER,
   BOT_ROLES,
+  BOTS,
   BUILDINGS,
+  botArrivalText,
   blueprintCost,
   classOf,
   isBlueprintId,
@@ -21,6 +24,39 @@ import { stockHtml } from "./resIcons";
  * - 채집봇 우선 자원 · 파티 목록(사람 + 봇 + 지금 하는 일)
  * 창 열기: K 키 · Tab 메뉴 "📐 배치도" · 오른쪽 위 파티 목록의 📐 버튼 · 모험 상점 "📐 배치도" 탭
  */
+
+// ───────── 29-2단계: 내가 산 봇 수 · 잠금 ─────────
+
+let ownedBots = 0;
+/** main.ts 가 환생 진행에서 알려 줌 (잠금 안내 글에 씀) */
+export function setOwnedBots(n: number) {
+  ownedBots = n;
+}
+export function myOwnedBots() {
+  return ownedBots;
+}
+
+/** 배치도가 잠겨 있으면 그 이유 (열려 있으면 null) */
+export function blueprintLock(r: Room): { title: string; hint: string } | null {
+  const t = r.state.bots;
+  if (!t) return null;
+  const buyHint = ownedBots > 0 ? "" : "환생 상점에서 도우미 봇을 구입하세요";
+  if (!t.unlocked) return { title: `🔒 도우미 봇이 도착하면 열려요 — ${botArrivalText(r.state.mode)}`, hint: buyHint };
+  if ((t.list?.size ?? 0) === 0) {
+    if (t.owned > 0) return { title: "🔒 사람이 4명이라 봇 자리가 없어요", hint: "" };
+    return { title: "🔒 우리 팀에 도우미 봇이 없어요", hint: "환생 상점에서 도우미 봇을 구입하세요" };
+  }
+  return null;
+}
+
+function lockBanner(lock: { title: string; hint: string }) {
+  const el = document.createElement("div");
+  el.className = "bp-lock";
+  el.innerHTML = `<b></b>${lock.hint ? "<small></small>" : ""}`;
+  el.querySelector("b")!.textContent = lock.title;
+  if (lock.hint) el.querySelector("small")!.textContent = lock.hint;
+  return el;
+}
 
 export interface QueueEntry {
   u: number;
@@ -123,6 +159,9 @@ export function renderBlueprintCards(list: HTMLElement, room: Room) {
   const coins = s.coins ?? 0;
   const qn = parseQueue(s.bots?.queue).length;
   list.textContent = "";
+  // 29-2단계: 봇이 오기 전에는 자물쇠 + 조건
+  const lock = blueprintLock(room);
+  if (lock) list.append(lockBanner(lock));
   for (const id of BLUEPRINT_IDS) {
     const def = BLUEPRINTS[id];
     const card = document.createElement("div");
@@ -138,9 +177,9 @@ export function renderBlueprintCards(list: HTMLElement, room: Room) {
     const buy = document.createElement("button");
     buy.type = "button";
     buy.className = "bp-buy";
-    buy.innerHTML = `<i class="coin-ic"></i>${def.price}`;
-    buy.disabled = coins < def.price || qn >= BLUEPRINT_QUEUE_MAX;
-    buy.title = qn >= BLUEPRINT_QUEUE_MAX ? `대기열은 ${BLUEPRINT_QUEUE_MAX}장까지` : coins < def.price ? "별사탕 코인이 모자라요" : "사서 대기열에 넣기";
+    buy.innerHTML = `${lock ? "🔒 " : ""}<i class="coin-ic"></i>${def.price}`;
+    buy.disabled = !!lock || coins < def.price || qn >= BLUEPRINT_QUEUE_MAX;
+    buy.title = lock ? lock.title : qn >= BLUEPRINT_QUEUE_MAX ? `대기열은 ${BLUEPRINT_QUEUE_MAX}장까지` : coins < def.price ? "별사탕 코인이 모자라요" : "사서 대기열에 넣기";
     buy.addEventListener("click", () => {
       sfx.click();
       room.send("bpBuy", { id });
@@ -189,6 +228,12 @@ function build() {
   panel.innerHTML = `
     <div class="bag-head"><b>📐 배치도 · 🤖 봇</b><span class="shop-coins bp-coins"></span><button type="button" class="bag-close" aria-label="닫기">✕</button></div>
     <div class="bp-sec"><h4>🤖 파티</h4><div class="bp-party"></div></div>
+    <div class="bp-sec"><h4>⚙️ 봇 설정 <button type="button" class="bp-roles-btn">🤖 역할 바꾸기</button></h4><div class="bp-set">
+      <label><input type="checkbox" data-set="allowUp"> 업그레이드 허용 <small>포탑·성벽부터, 낮은 레벨부터 고르게</small></label>
+      <label><input type="checkbox" data-set="allowMerge"> 합치기 허용 <small>같은 단계 10개가 모이면</small></label>
+      <label class="bp-reserve">자원 보존 <input type="range" min="0" max="${BOTS.reserveMax}" step="10" data-set="reserve"> <b class="bp-reserve-v"></b> <small>업그레이드·합치기·수리 때 각 자원을 이만큼 남겨요</small></label>
+      <p class="bp-tip">🔒 건물을 우클릭(폰: 길게 누르기)하면 봇이 그 건물을 건드리지 않아요</p>
+    </div></div>
     <div class="bp-sec"><h4>🌿 채집봇이 먼저 캘 자원</h4><div class="bp-pref"></div></div>
     <div class="bp-sec"><h4>📋 짓는 순서 (대기열)</h4><div class="bp-queue"></div></div>
     <div class="bp-sec"><h4>🛒 배치도 사기 <small>건축봇이 본진 둘레에 차례로 지어요 · 자원은 팀 창고에서</small></h4><div class="bp-cards"></div></div>`;
@@ -196,6 +241,18 @@ function build() {
   panel.addEventListener("wheel", (e) => e.stopPropagation());
   document.body.append(panel);
   panel.querySelector(".bag-close")!.addEventListener("click", () => closeBlueprints());
+  panel.querySelector(".bp-roles-btn")!.addEventListener("click", () => {
+    sfx.click();
+    if (room) openRolePicker(room, false);
+  });
+  panel.querySelectorAll<HTMLInputElement>(".bp-set input").forEach((inp) => {
+    const send = () => {
+      const k = inp.dataset.set!;
+      room?.send("botSet", { [k]: inp.type === "checkbox" ? inp.checked : Number(inp.value) });
+    };
+    inp.addEventListener(inp.type === "range" ? "change" : "input", send);
+    if (inp.type === "range") inp.addEventListener("input", () => (panel!.querySelector(".bp-reserve-v")!.textContent = `${inp.value}%`));
+  });
   const pref = panel.querySelector(".bp-pref")!;
   for (const o of PREF_OPTS) {
     const b = document.createElement("button");
@@ -217,7 +274,8 @@ function render() {
   s.bots?.list?.forEach((b: any) => bots.push(`${b.role}|${b.lv}|${b.dead}|${b.task}`));
   const players: string[] = [];
   s.players.forEach((p: any) => players.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
-  const k = [s.coins, s.bots?.queue, s.bots?.pref, bots.join(";"), players.join(";")].join("#");
+  const t = s.bots;
+  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.reserve, bots.join(";"), players.join(";")].join("#");
   if (k === key) return;
   key = k;
   const coins = panel.querySelector(".bp-coins")!;
@@ -225,6 +283,14 @@ function render() {
   renderParty(panel.querySelector(".bp-party")!, room, false);
   panel.querySelectorAll<HTMLButtonElement>(".bp-pref button").forEach((b) => b.classList.toggle("on", b.dataset.pref === (s.bots?.pref ?? "")));
   renderQueue(panel.querySelector(".bp-queue")!, room);
+  // 29-2단계: 봇 설정
+  const set = (name: string) => panel!.querySelector<HTMLInputElement>(`.bp-set input[data-set="${name}"]`)!;
+  set("allowUp").checked = t?.allowUp !== false;
+  set("allowMerge").checked = t?.allowMerge !== false;
+  const rv = set("reserve");
+  if (document.activeElement !== rv) rv.value = String(t?.reserve ?? BOTS.reserveDefault);
+  panel.querySelector(".bp-reserve-v")!.textContent = `${rv.value}%`;
+  (panel.querySelector(".bp-roles-btn") as HTMLButtonElement).disabled = !(t?.list?.size > 0);
   renderBlueprintCards(panel.querySelector(".bp-cards")!, room);
 }
 
@@ -323,8 +389,78 @@ export function updatePartyList() {
   const parts: string[] = [];
   s.players.forEach((p: any) => parts.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   s.bots?.list?.forEach((b: any) => parts.push(`${b.role}|${b.lv}|${b.dead}|${b.task}`));
+  const lock = blueprintLock(room);
+  parts.push(lock ? "L" : "U");
   const k = parts.join(";");
   if (k === partyKey) return;
   partyKey = k;
+  const btn = party.querySelector<HTMLButtonElement>(".party-bp")!;
+  btn.innerHTML = `${lock ? "🔒" : "📐"} 배치도 <kbd>K</kbd>`;
+  btn.title = lock ? `${lock.title}${lock.hint ? ` · ${lock.hint}` : ""}` : "배치도 · 봇 창 (K)";
   renderParty(party.querySelector(".party-rows")!, room, true);
+}
+
+// ───────── 29-2단계: 🤖 역할 고르기 창 (봇 도착 때 · 봇 설정의 "역할 바꾸기") ─────────
+
+let picker: HTMLDivElement | undefined;
+
+export function isRolePickerOpen() {
+  return !!picker && !picker.hidden;
+}
+
+export function closeRolePicker() {
+  if (picker) picker.hidden = true;
+}
+
+export function openRolePicker(r: Room, arrived: boolean, roles?: string[]) {
+  const t = r.state.bots;
+  let cur: string[] = [];
+  t?.list?.forEach((b: any) => cur.push(b.role));
+  // 도착 알림이 봇 목록보다 먼저 올 수 있어서 알림에 든 역할을 씀
+  if (roles && roles.length > cur.length) cur = roles.slice();
+  const n = cur.length;
+  if (n === 0) return;
+  const chosen = cur.slice();
+  if (!picker) {
+    picker = document.createElement("div");
+    picker.id = "bot-roles";
+    picker.addEventListener("pointerdown", (e) => e.stopPropagation());
+    document.body.append(picker);
+  }
+  picker.hidden = false;
+  picker.innerHTML = `<div class="br-box"><h3>${arrived ? "🤖 도우미 봇이 도착했어요!" : "🤖 봇 역할 바꾸기"}</h3><p>봇 ${n}대에게 일을 정해 주세요</p><div class="br-slots"></div><div class="br-foot"><button type="button" class="br-ok">좋아요</button></div></div>`;
+  const slots = picker.querySelector(".br-slots")!;
+  const draw = () => {
+    slots.textContent = "";
+    for (let i = 0; i < n; i++) {
+      const row = document.createElement("div");
+      row.className = "br-slot";
+      row.dataset.slot = String(i);
+      const lab = document.createElement("span");
+      lab.textContent = `봇 ${i + 1}`;
+      row.append(lab);
+      for (const role of BOT_ROLE_ORDER) {
+        const def = BOT_ROLES[role];
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.role = role;
+        b.className = chosen[i] === role ? "on" : "";
+        b.innerHTML = `${def.icon} ${role === "builder" ? "건축" : role === "gatherer" ? "채집" : "호위"}`;
+        b.title = def.name;
+        b.addEventListener("click", () => {
+          sfx.click();
+          chosen[i] = role;
+          draw();
+        });
+        row.append(b);
+      }
+      slots.append(row);
+    }
+  };
+  draw();
+  picker.querySelector(".br-ok")!.addEventListener("click", () => {
+    sfx.click();
+    r.send("botRoles", { roles: chosen });
+    closeRolePicker();
+  });
 }
