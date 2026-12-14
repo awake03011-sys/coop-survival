@@ -77,3 +77,5 @@ export * from "./data/moon";
 export * from "./data/frenzy";
 export * from "./data/equipment";
 export * from "./data/night";
+export * from "./data/bots";
+export * from "./data/blueprints";

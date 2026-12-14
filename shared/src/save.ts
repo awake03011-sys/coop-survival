@@ -113,6 +113,9 @@ export interface SaveData {
   adventure?: SavedAdventure;
   /** 22단계: 생존 모드 악몽 — 꼬마용 마을 */
   survivalRival?: SavedRival;
+  /** 29단계: 생존 모드 별사탕 코인 (모험은 adventure.coins) · 도우미 봇 · 배치도 대기열 */
+  coins?: number;
+  bots?: unknown;
 }
 
 /**

@@ -381,6 +381,31 @@ export class PlayerView {
     this.speechTimer = this.scene.time.delayedCall(4000, () => this.speech?.setVisible(false));
   }
 
+  /** 29단계: 도우미 봇 — 작게(×0.8) · 회색 발밑 고리 · ⚙️ 이름표 */
+  isBot = false;
+  markBot(scale: number) {
+    this.isBot = true;
+    this.body.setScale(this.spec.scale * scale);
+    const ry = PLAYER_RADIUS - 3;
+    this.ring.clear();
+    this.ring.fillStyle(0x9aa4b0, 0.35).fillEllipse(0, ry, PLAYER_RADIUS * 1.9, PLAYER_RADIUS * 0.8);
+    this.ring.lineStyle(2, 0xc8d0da, 0.9).strokeEllipse(0, ry, PLAYER_RADIUS * 1.9, PLAYER_RADIUS * 0.8);
+    this.label.setColor("#d8e4f0");
+    this.setClass("⚙️");
+  }
+
+  /** 29단계: 봇 말풍선 (글이 있는 동안 계속, "" 이면 숨김) */
+  setBubble(text: string) {
+    if (!text) {
+      this.speech?.setVisible(false);
+      return;
+    }
+    this.say(text);
+    this.speechTimer?.remove();
+    this.speechTimer = undefined;
+    this.speech?.setStyle({ backgroundColor: "#fff4c8ee" });
+  }
+
   /** 지금 말풍선 글 (테스트·확인용) */
   get speechText() {
     return this.speech?.visible ? this.speech.text : "";

@@ -126,7 +126,7 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
-import { GEAR_BASE_DEFS, RARITY_KEYS } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -226,6 +226,7 @@ const HARVEST_COLORS: Record<string, number[]> = {
 
 export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
+  private botViews = new Map<string, PlayerView>();
   private resources = new Map<string, ResourceView>();
   private buildings = new Map<string, BuildingView>();
   private monsters = new Map<string, MonsterView>();
@@ -390,6 +391,7 @@ export class GameScene extends Phaser.Scene {
     this.players.forEach((view) => {
       if (!view.isLocal) view.updateRemote();
     });
+    this.botViews.forEach((view) => view.updateRemote());
     const now = performance.now();
     this.effects.update(this.time.now);
     this.dmgNumbers.update(this.time.now);
@@ -1295,6 +1297,33 @@ export class GameScene extends Phaser.Scene {
     $(state).players.onRemove((_player: any, sessionId: string) => {
       this.players.get(sessionId)?.destroy();
       this.players.delete(sessionId);
+    });
+
+    // 29단계: 도우미 봇 (직업 그림 0.8배 + ⚙️ + "봇" 이름표 + 말풍선)
+    $(state.bots).list.onAdd((bot: any, key: string) => {
+      const view = new PlayerView(this, bot.x, bot.y, 0, bot.name, false);
+      view.markBot(BOTS.scale);
+      this.botViews.set(key, view);
+      $(bot).onChange(() => view.pushSnapshot(bot.x, bot.y));
+      $(bot).listen("cls", (cls: string) => {
+        view.setSprite(cls);
+        view.setClass("⚙️");
+      });
+      $(bot).listen("maxHp", (m: number) => view.setMaxHp(m));
+      $(bot).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, prev));
+      $(bot).listen("lv", (lv: number) => view.setLevel(lv));
+      $(bot).listen("dead", (dead: boolean) => view.setGhost(dead));
+      $(bot).listen("say", (say: string) => view.setBubble(say));
+      $(bot).listen("act", (_a: number, prev: number | undefined) => {
+        if (prev === undefined) return;
+        const f = bot.face ?? 0;
+        const ang = (f / 256) * Math.PI * 2;
+        view.swing(Math.cos(ang), Math.sin(ang));
+      });
+    });
+    $(state.bots).list.onRemove((_b: any, key: string) => {
+      this.botViews.get(key)?.destroy();
+      this.botViews.delete(key);
     });
 
     $(state).resources.onAdd((node: any, id: string) => {

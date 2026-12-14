@@ -250,6 +250,44 @@ export class Pet extends Schema {
   @type("boolean") resting = false;
 }
 
+/** 29단계: 도우미 봇 (사람이 아님 — players 와 따로) */
+export class Bot extends Schema {
+  /** builder | gatherer | guard */
+  @type("string") role = "builder";
+  @type("string") name = "";
+  /** 그림에 쓰는 직업 */
+  @type("string") cls = "builder";
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  @type("uint16") hp = 100;
+  @type("uint16") maxHp = 100;
+  @type("uint8") lv = 1;
+  @type("boolean") dead = false;
+  /** 부활까지 남은 초 */
+  @type("uint8") respawn = 0;
+  /** 지금 하는 일 ("건축 중 3/20", "나무 캐는 중" …) */
+  @type("string") task = "";
+  /** 머리 위 말풍선 ("자원 부족: 목재 12") — "" 이면 없음 */
+  @type("string") say = "";
+  /** 들고 있는 자원 양 (채집봇) */
+  @type("uint8") carry = 0;
+  /** 공격·채집할 때마다 1씩 (화면 휘두르기) / 바라보는 방향 (0~255) */
+  @type("uint8") act = 0;
+  @type("uint8") face = 0;
+}
+
+/** 29단계: 봇 팀 + 배치도 대기열 */
+export class BotTeam extends Schema {
+  @type({ map: Bot }) list = new MapSchema<Bot>();
+  /** 본진 칸 (배치도 기준) */
+  @type("int16") bx = 0;
+  @type("int16") by = 0;
+  /** 배치도 대기열 JSON: [{u, id, d: "0101…"(부분마다 지음), p: 멈춤, s: 건너뛴 부분들}] */
+  @type("string") queue = "[]";
+  /** 채집봇 우선 자원 ("" = 자동) */
+  @type("string") pref = "";
+}
+
 export class GameState extends Schema {
   /** 16단계: 게임 모드 (survival / adventure) — 방 만들 때 정함 */
   @type("string") mode = "survival";
@@ -348,4 +386,6 @@ export class GameState extends Schema {
   @type("string") deals = "";
   /** 19단계: 마을 예쁨 점수 (꾸미기 건물) */
   @type("uint16") beauty = 0;
+  /** 29단계: 도우미 봇 · 배치도 */
+  @type(BotTeam) bots = new BotTeam();
 }

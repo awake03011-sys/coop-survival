@@ -76,6 +76,8 @@ export interface MonsterContext {
   anyBuildingIdAt(tx: number, ty: number): string | undefined;
   damageBuilding(id: string, amount: number): void;
   damagePlayer(sessionId: string, amount: number): void;
+  /** 29단계: 플레이어 말고도 노릴 대상 (도우미 봇 — id 는 "bot:…") */
+  extraTargets?(): { id: string; p: { x: number; y: number } }[];
   /** 회복 토템 범위 안: 독에 걸리지 않음 */
   poisonImmune(sessionId: string): boolean;
   /** 몬스터가 죽음. by: 플레이어 sessionId 또는 건물 id */
@@ -1851,6 +1853,7 @@ export class MonsterSystem {
     state.players.forEach((p, id) => {
       if (!p.dead) targets.push({ id, p });
     });
+    if (this.ctx.extraTargets) for (const t of this.ctx.extraTargets()) targets.push(t as { id: string; p: Player });
     if (targets.length === 0) return;
 
     // ── 길찾기 (플로우 필드): 주기적으로 / 건물 변화 시 한 번만 계산 ──
