@@ -1079,7 +1079,11 @@ export class GameScene extends Phaser.Scene {
       this.mouseActive = true;
       if (p.rightButtonDown()) {
         if (this.buildMode) this.tryDemolish(this.worldToTile(p.worldX, p.worldY));
-        else this.toggleBotLock(this.worldToTile(p.worldX, p.worldY)); // 29-2단계: 우클릭 = 봇이 건드리지 않기
+        else {
+          // 29-2단계: 우클릭 = 봇이 건드리지 않기
+          p.updateWorldPoint(this.cameras.main);
+          this.toggleBotLock(this.worldToTile(p.worldX, p.worldY));
+        }
         return;
       }
       if (!p.leftButtonDown()) return;
@@ -1890,11 +1894,11 @@ export class GameScene extends Phaser.Scene {
     });
     this.room.onMessage("botDown", (e: { name: string }) => showToast(`⚙️ ${e.name}이 쓰러졌어요 · ${Math.round(BOTS.respawnMs / 1000)}초 뒤 본진에서 부활`));
     // 29-2단계: 봇 도착 · 건물 잠금
-    this.room.onMessage("botsArrived", (e: { n: number }) => {
+    this.room.onMessage("botsArrived", (e: { n: number; roles?: string[] }) => {
       if (e.n > 0) {
         showToast("🤖 도우미 봇이 도착했어요! 역할을 골라 주세요 · 📐 배치도도 열렸어요");
         sfx.powerUp();
-        openRolePicker(this.room, true);
+        openRolePicker(this.room, true, e.roles);
       } else {
         showToast(myOwnedBots() > 0 ? "📐 배치도가 열렸어요 (사람이 4명이라 봇 자리는 없어요)" : "📐 배치도가 열렸어요 · 🤖 도우미 봇은 환생 상점(🦋)에서 살 수 있어요");
       }

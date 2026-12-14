@@ -632,7 +632,8 @@ export class BotSystem {
     }
     // 6. 일반 수리
     const fix = list.filter((c) => c.hp < c.maxHp * BOTS.repair.below).sort((a, c) => near(a) - near(c))[0];
-    if (fix && this.affordable({ wood: BOTS.repair.woodCost })) return this.doRepair(b, r, now, fix, "수리", true);
+    // 목재가 모자라도 수리할 게 있으면 그 자리에서 "자원 부족" 말풍선으로 기다림 (채집봇이 목재 먼저)
+    if (fix) return this.doRepair(b, r, now, fix, "수리", true);
     r.job = undefined;
     b.say = "";
     b.task = this.queue.length ? "배치도 기다리는 중 (멈춤·막힘)" : "할 일 없음 (배치도를 사 주세요)";

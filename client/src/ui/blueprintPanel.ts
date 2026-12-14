@@ -40,11 +40,11 @@ export function myOwnedBots() {
 export function blueprintLock(r: Room): { title: string; hint: string } | null {
   const t = r.state.bots;
   if (!t) return null;
-  const buyHint = ownedBots > 0 ? "" : "환생 상점(🦋)에서 도우미 봇을 구입하세요";
+  const buyHint = ownedBots > 0 ? "" : "환생 상점에서 도우미 봇을 구입하세요";
   if (!t.unlocked) return { title: `🔒 도우미 봇이 도착하면 열려요 — ${botArrivalText(r.state.mode)}`, hint: buyHint };
   if ((t.list?.size ?? 0) === 0) {
     if (t.owned > 0) return { title: "🔒 사람이 4명이라 봇 자리가 없어요", hint: "" };
-    return { title: "🔒 우리 팀에 도우미 봇이 없어요", hint: "환생 상점(🦋)에서 도우미 봇을 구입하세요" };
+    return { title: "🔒 우리 팀에 도우미 봇이 없어요", hint: "환생 상점에서 도우미 봇을 구입하세요" };
   }
   return null;
 }
@@ -412,10 +412,12 @@ export function closeRolePicker() {
   if (picker) picker.hidden = true;
 }
 
-export function openRolePicker(r: Room, arrived: boolean) {
+export function openRolePicker(r: Room, arrived: boolean, roles?: string[]) {
   const t = r.state.bots;
-  const cur: string[] = [];
+  let cur: string[] = [];
   t?.list?.forEach((b: any) => cur.push(b.role));
+  // 도착 알림이 봇 목록보다 먼저 올 수 있어서 알림에 든 역할을 씀
+  if (roles && roles.length > cur.length) cur = roles.slice();
   const n = cur.length;
   if (n === 0) return;
   const chosen = cur.slice();
