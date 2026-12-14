@@ -452,6 +452,8 @@ export class GameRoom extends Room<GameState> {
       this.monsters.forEachNear(x, y, range, (id, m) => {
         const info = this.monsters.info(id);
         if (!info || MONSTERS[info.kind]?.rival || info.kind === "camp") return;
+        // 사람이 먹이(회복식·펫 쿠키)를 들고 바로 옆에 있는 길들일 수 있는 몬스터는 양보 (길들이려는 걸 봇이 잡지 않게)
+        if (this.monsters.tameable(id) && this.someoneTaming(m.x, m.y)) return;
         const d = Math.hypot(m.x - x, m.y - y);
         if (d <= range + m.radius && (!best || d < best.dist)) best = { id, x: m.x, y: m.y, r: m.radius, dist: d };
       });
@@ -1345,6 +1347,16 @@ export class GameRoom extends Room<GameState> {
   // ───────────────────────── 29단계: 봇 · 배치도 ─────────────────────────
 
   /** 본진: 생존은 맵 가운데, 모험은 마을 가운데 */
+  /** 29단계: 길들일 먹이를 가진 사람이 (x,y) 가까이 있나 */
+  private someoneTaming(x: number, y: number): boolean {
+    let yes = false;
+    this.state.players.forEach((p) => {
+      if (yes || p.dead || Math.hypot(p.x - x, p.y - y) > BOTS.tameYield) return;
+      if ((this.state.meal ?? 0) > 0 || (p.bag?.get("pet_cookie") ?? 0) > 0) yes = true;
+    });
+    return yes;
+  }
+
   private botBase(): { x: number; y: number } {
     if (this.adv) return { x: this.adv.geo.villageX, y: this.adv.geo.villageY };
     // 생존: 맵 가운데(시작 자리)에서 4칸 아래 — 바로 위의 제단과 배치도가 겹치지 않게
