@@ -1,5 +1,5 @@
 import { Room } from "colyseus.js";
-import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, MonsterKind, NEST, NESTS, RIVAL, RIVALS, RIVAL_SURRENDER, REGIONS, ourRaceProgress } from "../../../shared/src/constants";
+import { ADV, AdvGeometry, SITE, ALTAR, BUILDINGS, dangerAt, LANDMARKS, MONSTERS, moonPercent, MonsterKind, NEST, NESTS, RIVAL, RIVALS, RIVAL_SURRENDER, REGIONS, ourRaceProgress } from "../../../shared/src/constants";
 import type { FogStore } from "../adventure/fogStore";
 import { groundColor } from "../adventure/AdventureView";
 
@@ -332,7 +332,16 @@ export class Minimap {
     // 몬스터 (보이는 곳만 — 안개 속은 숨김)
     g.fillStyle = COLORS.monster;
     state.monsters.forEach((m: any) => {
-      if (!fog.seenAt(m.x, m.y) || m.kind === "camp" || (m.team > 0 && MONSTERS[m.kind as keyof typeof MONSTERS]?.structure)) return;
+      if (!fog.seenAt(m.x, m.y) || m.kind === "camp" || m.look === "lurk" || (m.team > 0 && MONSTERS[m.kind as keyof typeof MONSTERS]?.structure)) return;
+      // 25단계: 사냥꾼은 빨갛고 크게
+      if (m.look === "hunter") {
+        g.fillStyle = "#ff3b30";
+        g.beginPath();
+        g.arc(m.x * sx, m.y * sy, 3.6 * dpr, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = COLORS.monster;
+        return;
+      }
       g.beginPath();
       g.arc(m.x * sx, m.y * sy, 1.8 * dpr, 0, Math.PI * 2);
       g.fill();
@@ -340,14 +349,44 @@ export class Minimap {
     // 17단계: 몬스터 진지 (가 본 곳만) — 정복하면 꽃 + 안전 구역
     this.drawSites(g, sx, sy, dpr, big);
     this.drawRivalsCached(g, W, H, sx, sy, dpr, big);
+    // 25단계: 떨어뜨린 코인 가방 (반짝임)
+    if (state.bags?.size > 0) {
+      g.font = `${Math.round((big ? 18 : 12) * dpr)}px sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      state.bags.forEach((b: any) => {
+        const x = b.x * sx;
+        const y = b.y * sy;
+        g.fillStyle = `rgba(255,214,74,${0.35 + 0.25 * Math.sin(now / 220)})`;
+        g.beginPath();
+        g.arc(x, y, (big ? 11 : 7) * dpr, 0, Math.PI * 2);
+        g.fill();
+        g.fillText("💰", x, y);
+      });
+    }
     // 앞으로 열릴 장소 (최종 보스 자리 등)
     g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
     g.textAlign = "center";
     g.textBaseline = "middle";
     for (const l of LANDMARKS) {
-      g.globalAlpha = 0.85;
-      g.fillText(l.icon, l.fx * geo.mapPx * sx, l.fy * geo.mapPx * sy);
+      const lx = l.fx * geo.mapPx * sx;
+      const ly = l.fy * geo.mapPx * sy;
+      // 25단계: 최종 보스 둥지 — 쓰러뜨리면 해 (큰 지도에는 남은 체력 %)
+      const moon = l.id === "final_lair" ? state.moon : undefined;
+      g.globalAlpha = 0.9;
+      g.fillText(moon?.down ? "☀️" : l.icon, lx, ly);
       g.globalAlpha = 1;
+      if (big && moon && moon.max > 0) {
+        g.font = `bold ${Math.round(12 * dpr)}px sans-serif`;
+        g.lineWidth = 3 * dpr;
+        g.strokeStyle = "rgba(10,10,40,0.9)";
+        const label = moon.down ? `${l.name} · 잠듦` : `${l.name} ${moonPercent(moon.hp)}`;
+        g.strokeText(label, lx, ly + 18 * dpr);
+        g.fillStyle = "#fff2b0";
+        g.fillText(label, lx, ly + 18 * dpr);
+        g.font = `bold ${Math.round((big ? 16 : 10) * dpr)}px sans-serif`;
+      }
     }
     // 마을 표시 + 이름
     const vx = geo.villageX * sx;
@@ -609,7 +648,7 @@ export class Minimap {
         g.strokeStyle = col;
         g.lineWidth = 1.5 * dpr;
         g.beginPath();
-        g.arc(x, y, Math.max(5 * dpr, RIVAL.territoryTiles * 32 * sx), 0, Math.PI * 2);
+        g.arc(x, y, Math.max(5 * dpr, (r.territory || RIVAL.territoryTiles) * 32 * sx), 0, Math.PI * 2);
         g.fill();
         g.stroke();
       }

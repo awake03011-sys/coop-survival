@@ -111,6 +111,9 @@ interface AiRuntime {
   pathAt: number;
   /** 못 가는 자원 (다음엔 다른 자원) */
   skipNode?: string;
+  /** 25단계: 일하는 범위 · 바깥 성벽 반지름 (요새 크기마다, px) */
+  work: number;
+  wallR: number;
 }
 
 /** AI 플레이어가 RivalSystem 에 알려 주는 일 (경험치) */
@@ -159,6 +162,12 @@ interface HomeInfo {
 interface MonsterRuntime {
   id: string;
   kind: MonsterKind;
+  /** 25단계 모험 스릴: 풀숲에 숨은 매복 무리 (무리 번호) · 끝까지 쫓아오는 사냥꾼 (지역 번호) */
+  lurk?: number;
+  hunter?: number;
+  /** 25단계 최종 보스 달님: 움직임·기술은 MoonBoss 가 직접 (여기선 생각하지 않음). 피해는 sink 로 넘김 (진짜 체력은 1억이라 schema 는 비율만) */
+  external?: boolean;
+  sink?: (amount: number, by: string) => { frac: number; dead: boolean };
   /** 그날 배율(공격·속도)과 엘리트 배율이 적용된 능력치 */
   def: MonsterDef;
   elite: boolean;
@@ -301,6 +310,11 @@ export class MonsterSystem {
   private nextId = 1;
   private projectiles: Projectile[] = [];
   private nextProjectileId = 1;
+  /** 25단계: 투사체 돌려 쓰기 · 이번 틱에 쏜 것 (한꺼번에 보냄) */
+  private freeProjectiles: Projectile[] = [];
+  private shotQueue: ProjectileEvent[] = [];
+  /** 25단계: 플레이어가 둘레에 있는 AI 요새 팀 */
+  private rivalAwake = new Set<number>();
   /** 오늘 밤 나올 보스 (밤 시작 후 BOSS_DELAY_MS 뒤) */
   private bossPending?: { kind: BossKind; hp: number; inMs: number };
   /** 오늘 밤 배율들 (보스 소환물에도 적용) */
@@ -401,6 +415,121 @@ export class MonsterSystem {
     return this.monsters.has(id);
   }
 
+  // ───────────────────────── 25단계: 모험 스릴 (매복 · 사냥꾼) ─────────────────────────
+
+  /** 매복이 튀어나오는 거리 (px) */
+  ambushTrigger = 120;
+  private ambushSeq = 1;
+
+  /** 풀숲 매복 무리: 숨어서 가만히 있다가 (화면엔 흔들리는 풀숲) 가까이 오거나 맞으면 한꺼번에 튀어나옴 */
+  spawnAmbush(spots: { kind: MonsterKind; x: number; y: number; elite: boolean }[], mul: { hp: number; dmg: number }): number {
+    const group = this.ambushSeq++;
+    for (const s of spots) {
+      const id = this.spawnWild(s.kind, s.x, s.y, mul, s.elite);
+      const m = this.monsters.get(id)!;
+      if (m.burrow) {
+        m.burrow = undefined;
+        m.schema.burrowed = false;
+      }
+      m.lurk = group;
+      m.schema.look = "lurk";
+    }
+    return group;
+  }
+
+  revealAmbush(group: number) {
+    let n = 0;
+    let x = 0;
+    let y = 0;
+    this.monsters.forEach((m) => {
+      if (m.lurk !== group) return;
+      m.lurk = undefined;
+      m.schema.look = "";
+      x += m.x;
+      y += m.y;
+      n++;
+    });
+    if (n > 0) this.ctx.broadcast("ambush", { x: Math.round(x / n), y: Math.round(y / n), n });
+  }
+
+  /** 아직 숨어 있는 매복 무리 (무리 번호 → 몬스터 수) */
+  lurkingGroups(): Map<number, { n: number; x: number; y: number }> {
+    const out = new Map<number, { n: number; x: number; y: number }>();
+    this.monsters.forEach((m) => {
+      if (m.lurk === undefined) return;
+      const g = out.get(m.lurk) ?? { n: 0, x: m.x, y: m.y };
+      g.n++;
+      out.set(m.lurk, g);
+    });
+    return out;
+  }
+
+  removeAmbush(group: number) {
+    for (const [id, m] of [...this.monsters]) if (m.lurk === group) this.remove(id);
+  }
+
+  /** 사냥꾼: 들판 몬스터처럼 잠들거나 멀어져서 사라지지 않고 끝까지 쫓아옴 (더 빠르고 셈) */
+  spawnHunter(kind: MonsterKind, x: number, y: number, mul: { hp: number; dmg: number }, region: number, speedMul: number): string {
+    const id = this.spawnWild(kind, x, y, mul, true);
+    const m = this.monsters.get(id)!;
+    m.wild = false;
+    m.hunter = region;
+    m.persistent = true;
+    if (m.burrow) {
+      m.burrow = undefined;
+      m.schema.burrowed = false;
+    }
+    m.def = { ...m.def, speed: m.def.speed * speedMul };
+    m.schema.look = "hunter";
+    return id;
+  }
+
+  /** 25단계: 최종 보스 달님 몸 (맞는 판정만 여기 — 움직임·기술은 MoonBoss). hp 는 0~65000 비율 */
+  spawnExternal(kind: MonsterKind, x: number, y: number, frac: number, sink: NonNullable<MonsterRuntime["sink"]>): string {
+    const def = { ...MONSTERS[kind], boss: false };
+    const id = this.spawn({ kind, hp: 65000 }, { x, y }, def);
+    const m = this.monsters.get(id)!;
+    m.def = { ...def, boss: true }; // 감속·기절에 덜 걸림 (보스 패턴은 없음)
+    m.external = true;
+    m.persistent = true;
+    m.sink = sink;
+    m.schema.hp = Math.max(1, Math.round(frac * 65000));
+    return id;
+  }
+
+  /** 25단계: 바깥에서 움직이는 몬스터 (달님) 자리 · 페이즈 · 무적 · 체력 비율 */
+  setExternal(id: string, o: { x?: number; y?: number; phase?: number; invuln?: boolean; frac?: number; face?: number }) {
+    const m = this.monsters.get(id);
+    if (!m) return;
+    if (o.x !== undefined && o.y !== undefined) {
+      m.x = o.x;
+      m.y = o.y;
+      this.syncPosition(m);
+    }
+    if (o.phase !== undefined) m.schema.phase = o.phase;
+    if (o.invuln !== undefined) {
+      m.schema.invuln = o.invuln;
+      m.invulnUntil = o.invuln ? Number.MAX_SAFE_INTEGER : undefined;
+    }
+    if (o.frac !== undefined) m.schema.hp = Math.max(1, Math.round(o.frac * m.schema.maxHp));
+    if (o.face !== undefined) m.schema.face = o.face;
+  }
+
+  /** (x, y) 둘레 r 안의 몬스터 수 (달님 소환 상한) */
+  countNear(x: number, y: number, r: number): number {
+    let n = 0;
+    this.monsters.forEach((m) => {
+      if (!m.external && !m.def.structure && Math.hypot(m.x - x, m.y - y) <= r) n++;
+    });
+    return n;
+  }
+
+  /** 사냥꾼 위치 (없으면 null) */
+  hunterPos(id: string): { x: number; y: number; region: number } | null {
+    const m = this.monsters.get(id);
+    return m && m.hunter !== undefined ? { x: m.x, y: m.y, region: m.hunter } : null;
+  }
+
   /** 16단계: (x, y) 둘레 r 안의 들판 몬스터 수 */
   countWildNear(x: number, y: number, r: number): number {
     let n = 0;
@@ -490,7 +619,7 @@ export class MonsterSystem {
   spawnRival(o: {
     kind: MonsterKind; x: number; y: number; hp: number; maxHp?: number; damage?: number; info: Omit<RivalInfo, "hitAt">;
     look?: string; lv?: number; home?: { x: number; y: number; aggro: number; leash: number }; siege?: boolean;
-    ai?: { cls: AiClass; stats: AiStats };
+    ai?: { cls: AiClass; stats: AiStats; work?: number; wallR?: number };
   }): string {
     const base = MONSTERS[o.kind];
     const def: MonsterDef = { ...base };
@@ -517,7 +646,7 @@ export class MonsterSystem {
     if (o.home) m.home = { nest: -1, x: o.home.x, y: o.home.y, aggro: o.home.aggro, leash: o.home.leash, seenAt: 0, regenFrac: 0 };
     if (o.ai) {
       const now = this.ctx.now();
-      m.ai = { cls: o.ai.cls, stats: o.ai.stats, skillAt: now + 2500, dashAt: now + 1000, regenFrac: 0, jobAt: 0, preyAt: 0, stuckMs: 0, stuckCount: 0, pathAt: 0 };
+      m.ai = { cls: o.ai.cls, stats: o.ai.stats, skillAt: now + 2500, dashAt: now + 1000, regenFrac: 0, jobAt: 0, preyAt: 0, stuckMs: 0, stuckCount: 0, pathAt: 0, work: o.ai.work ?? AI_TEAM.workRange, wallR: o.ai.wallR ?? 7 * TILE_SIZE };
       this.applyAiStats(m, o.ai.stats);
     }
     return id;
@@ -609,7 +738,7 @@ export class MonsterSystem {
       }
       return;
     }
-    if (fromHome > AI_TEAM.workRange + 60) {
+    if (fromHome > ai.work + 60) {
       // 멀리 나왔음 (습격 끝) → 집으로
       ai.job = undefined;
       this.aiWalk(m, h, h.x, h.y, dt, now, all, 1.2);
@@ -791,7 +920,7 @@ export class MonsterSystem {
 
   /** 사냥감: 들판·밤 몬스터 (AI 마을 것·진지·보스·둥지·땅속 빼고) */
   private isPrey(o: MonsterRuntime) {
-    return !o.rival && !o.def.structure && !o.boss && !o.burrow && !o.home && !o.campSite && !o.taming;
+    return !o.rival && !o.external && !o.def.structure && !o.boss && !o.burrow && !o.home && !o.campSite && !o.taming;
   }
 
   /**
@@ -915,15 +1044,15 @@ export class MonsterSystem {
     const st = ai.stats;
     // 사냥감 (0.4초마다 다시 찾음)
     let prey = ai.prey ? this.monsters.get(ai.prey) : undefined;
-    if (prey && (!this.isPrey(prey) || Math.hypot(prey.x - h.x, prey.y - h.y) > AI_TEAM.workRange)) prey = undefined;
+    if (prey && (!this.isPrey(prey) || Math.hypot(prey.x - h.x, prey.y - h.y) > ai.work)) prey = undefined;
     if (now >= ai.preyAt) {
       ai.preyAt = now + 500;
       // 사냥꾼·전사: 마을 일하는 범위 전체를 지킴, 채집가·건축가: 바로 옆만
       const look = ai.cls === "hunter" || ai.cls === "warrior" ? Infinity : 200;
       let pd = Infinity;
       prey = undefined;
-      this.grid.query(h.x, h.y, AI_TEAM.workRange, (o) => {
-        if (!this.isPrey(o) || Math.hypot(o.x - h.x, o.y - h.y) > AI_TEAM.workRange) return;
+      this.grid.query(h.x, h.y, ai.work, (o) => {
+        if (!this.isPrey(o) || Math.hypot(o.x - h.x, o.y - h.y) > ai.work) return;
         const d = Math.hypot(o.x - m.x, o.y - m.y);
         if (d < pd && d <= look) {
           pd = d;
@@ -1014,7 +1143,7 @@ export class MonsterSystem {
     ai.jobAt = now + 5000 + Math.random() * 3000;
     if (ai.cls === "gatherer") {
       if (ai.job?.kind === "node") return; // 다 캘 때까지
-      const n = this.ctx.aiFindNode?.(m.x, m.y, h.x, h.y, AI_TEAM.workRange, ai.skipNode);
+      const n = this.ctx.aiFindNode?.(m.x, m.y, h.x, h.y, ai.work, ai.skipNode);
       if (n) return void (ai.job = { kind: "node", id: n.id, x: n.x, y: n.y, r: n.r });
     }
     if (ai.cls === "builder") {
@@ -1040,7 +1169,8 @@ export class MonsterSystem {
     // 순찰: 전사·채집가(자원 없음)는 벽 안, 사냥꾼은 벽 밖
     const a = Math.random() * Math.PI * 2;
     const out = ai.cls === "hunter";
-    const r = out ? 280 + Math.random() * 140 : 70 + Math.random() * 110;
+    // 25단계: 벽 밖 = 바깥 성벽 · 함정 띠 너머
+    const r = out ? ai.wallR + 110 + Math.random() * 140 : 70 + Math.random() * 110;
     ai.job = { kind: "walk", x: h.x + Math.cos(a) * r, y: h.y + Math.sin(a) * r, r: 0 };
   }
 
@@ -1100,8 +1230,8 @@ export class MonsterSystem {
     }
     if (!best) return;
     m.lastAttackAt = now;
-    this.fireProjectile(m.x, m.y - 10, best.p.x - m.x, best.p.y - (m.y - 10), 430, t.range + 30, t.damage, "bone", undefined, true);
-    this.emitAttack(m, best.p.x, best.p.y);
+    // 25단계: 탑 꼭대기에서 (공격 동작 메시지는 안 보냄 — 화살만)
+    this.fireProjectile(m.x, m.y - 22, best.p.x - m.x, best.p.y - (m.y - 22), 430, t.range + 30, t.damage, "bone", undefined, true);
   }
 
   /** 함정: 밟고 있는 플레이어에게 간격마다 피해 */
@@ -1482,6 +1612,9 @@ export class MonsterSystem {
 
   /** 몬스터에게 피해. 실제로 깎인 체력과 사망 여부 */
   damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
+    // 25단계: 숨은 매복 몬스터를 때리면 무리가 튀어나옴
+    const lm = this.monsters.get(id);
+    if (lm?.lurk !== undefined) this.revealAmbush(lm.lurk);
     const m = this.monsters.get(id);
     if (!m || m.burrow) return { dealt: 0, killed: false };
     // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
@@ -1490,6 +1623,18 @@ export class MonsterSystem {
     if (m.invulnUntil && this.ctx.now() < m.invulnUntil) {
       this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);
       return { dealt: 0, killed: false };
+    }
+    // 25단계: 달님 — 진짜 체력은 MoonBoss 가 가짐 (schema.hp 는 0~65000 비율)
+    if (m.sink) {
+      const amt = Math.max(0, Math.round(amount));
+      const r = m.sink(amt, by);
+      m.schema.hp = r.dead ? 0 : Math.max(1, Math.round(r.frac * m.schema.maxHp));
+      this.ctx.broadcast("monsterHit", { id, by, damage: amt, killed: r.dead, crit: crit || undefined } satisfies MonsterHitEvent);
+      if (r.dead) {
+        this.remove(id);
+        this.updateHostiles();
+      }
+      return { dealt: amt, killed: r.dead };
     }
     if (m.home) m.home.seenAt = this.ctx.now(); // 맞는 중엔 회복 안 함
     // 24단계: AI 플레이어 능력 "살랑 피하기"
@@ -1542,6 +1687,26 @@ export class MonsterSystem {
   }
 
   update(dtMs: number, now: number) {
+    this.updateInner(dtMs, now);
+    this.flushShots();
+  }
+
+  /** 25단계: 이번 틱에 쏜 투사체를 한 메시지로 (포탑이 많아도 메시지 수가 늘지 않게) */
+  private flushShots() {
+    const n = this.shotQueue.length;
+    if (n === 0) return;
+    if (n === 1) this.ctx.broadcast("projectile", this.shotQueue[0]);
+    else this.ctx.broadcast("projectiles", this.shotQueue);
+    this.shotQueue = [];
+  }
+
+  /** 25단계: 이 팀(AI 요새) 둘레에 플레이어가 있음 → 포탑·함정 계산 (없으면 건너뜀) */
+  setRivalAwake(team: number, on: boolean) {
+    if (on) this.rivalAwake.add(team);
+    else this.rivalAwake.delete(team);
+  }
+
+  private updateInner(dtMs: number, now: number) {
     const { state } = this.ctx;
 
     // ── 스폰 ──
@@ -1635,8 +1800,11 @@ export class MonsterSystem {
         m.schema.slowed = false;
       }
       if (!this.monsters.has(m.id)) return; // 이번 틱에 자폭함
+      if (m.external) return; // 25단계: 달님 (MoonBoss 가 움직임)
       if (m.def.structure) {
         // 22단계: AI 마을 포탑·함정 (움직이지 않고 플레이어를 공격)
+        // 25단계: 아무도 둘레에 없는 요새의 포탑·함정은 건너뜀
+        if (m.rival && !this.rivalAwake.has(m.rival.team)) return;
         if (m.rival?.turret) this.rivalTurret(m, m.rival.turret, targets, now);
         else if (m.rival?.trap) this.rivalTrap(m, m.rival.trap, targets, now);
         return; // 17단계: 진지는 가만히 (맞기만 함)
@@ -1646,6 +1814,16 @@ export class MonsterSystem {
         m.schema.invuln = false;
       }
       if (m.stunUntil && now < m.stunUntil) return; // 기절: 가만히 서 있음
+      // 25단계: 풀숲 매복 — 가까이 오면 무리 전체가 튀어나옴, 그 전에는 가만히
+      if (m.lurk !== undefined) {
+        for (const t of targets) {
+          if (Math.abs(t.p.x - m.x) < this.ambushTrigger && Math.abs(t.p.y - m.y) < this.ambushTrigger && Math.hypot(t.p.x - m.x, t.p.y - m.y) <= this.ambushTrigger) {
+            this.revealAmbush(m.lurk);
+            break;
+          }
+        }
+        if (m.lurk !== undefined) return;
+      }
       if (m.wild && !this.wildAwake(m, targets)) return void this.move(m, 0, 0, dt, now, targets, false);
       if (m.ai) this.thinkAi(m, targets, dt, now);
       else if (m.home) this.thinkHome(m, targets, dt, now);
@@ -2069,7 +2247,8 @@ export class MonsterSystem {
     const d = Math.hypot(dx, dy) || 1;
     const vx = (dx / d) * speed;
     const vy = (dy / d) * speed;
-    const p: Projectile = { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass };
+    const p = this.freeProjectiles.pop() ?? ({} as Projectile);
+    Object.assign(p, { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass });
     this.projectiles.push(p);
     const e: ProjectileEvent = {
       id: p.id,
@@ -2080,7 +2259,7 @@ export class MonsterSystem {
       speed,
       kind,
     };
-    this.ctx.broadcast("projectile", e);
+    this.shotQueue.push(e);
   }
 
   private updateProjectiles(dt: number, _now: number) {
@@ -2089,7 +2268,8 @@ export class MonsterSystem {
     this.ctx.state.players.forEach((p, id) => {
       if (!p.dead) alive.push({ id, p });
     });
-    this.projectiles = this.projectiles.filter((pr) => {
+    // 25단계: 새 배열을 만들지 않고 제자리에서 (끝난 것은 돌려 쓰기)
+    const step = (pr: Projectile): boolean => {
       const speed = Math.hypot(pr.vx, pr.vy);
       let dist = Math.min(pr.left, speed * dt);
       pr.left -= dist;
@@ -2114,7 +2294,14 @@ export class MonsterSystem {
         }
       }
       return pr.left > 0;
-    });
+    };
+    let w = 0;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const pr = this.projectiles[i];
+      if (step(pr)) this.projectiles[w++] = pr;
+      else if (this.freeProjectiles.length < 200) this.freeProjectiles.push(pr);
+    }
+    this.projectiles.length = w;
   }
 
   private endProjectile(pr: Projectile) {

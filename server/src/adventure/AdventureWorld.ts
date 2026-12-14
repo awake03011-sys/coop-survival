@@ -1,4 +1,5 @@
 import {
+  inLair,
   ADV,
   advGeometry,
   AdvGeometry,
@@ -29,6 +30,12 @@ import {
   RIVAL_KEYS,
   RIVAL_SURRENDER,
   rivalHallTile,
+  fortSpec,
+  RIVALS,
+  THRILL,
+  isBog,
+  isVolcano,
+  thrillDiff,
 } from "../../../shared/src/constants";
 import type { SavedAdventure } from "../../../shared/src/save";
 import type { FogEvent, FogInitEvent } from "../../../shared/src/messages";
@@ -53,6 +60,8 @@ export interface AdventureContext {
   onCampConquered(site: AdvSiteDef, by: string): void;
   onStoneLit(site: AdvSiteDef, by: string): void;
   onRegionFound(region: number, by: string): void;
+  /** 25단계: 위험 지형 피해 (늪 · 화산) — 거리 배율 없이 그대로 */
+  hurtPlayer(id: string, amount: number): void;
 }
 
 /**
@@ -79,12 +88,14 @@ export class AdventureWorld {
   private playMsBase = 0;
 
   /** 22단계: AI 마을 촌장 집 자리 */
-  readonly rivalSpots: { x: number; y: number }[];
+  readonly rivalSpots: { x: number; y: number; clear: number }[];
 
-  /** 22단계: AI 마을 둘레 (칸) 안인가 */
-  nearRival(x: number, y: number, tiles = RIVAL.clearTiles) {
-    const r = tiles * TILE_SIZE;
-    for (const v of this.rivalSpots) if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
+  /** 22단계: AI 마을 둘레 (25단계: 요새 크기 + pad 칸) 안인가 */
+  nearRival(x: number, y: number, pad = 0) {
+    for (const v of this.rivalSpots) {
+      const r = (v.clear + pad) * TILE_SIZE;
+      if (Math.abs(v.x - x) < r && Math.abs(v.y - y) < r) return true;
+    }
     return false;
   }
 
@@ -143,9 +154,9 @@ export class AdventureWorld {
     // 22단계: AI 마을 자리 (자원·진지·돌이 생기지 않음 · 몬스터도 안 생김)
     this.rivalSpots = RIVAL_KEYS.map((k) => {
       const t = rivalHallTile(k, mapTiles);
-      return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE };
+      return { x: t.tx * TILE_SIZE, y: t.ty * TILE_SIZE, clear: fortSpec(RIVALS[k].mult).clear };
     });
-    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, RIVAL.clearTiles + 8));
+    this.sites = generateSites(seed, this.geo).filter((st) => st.id === "stone_village" || !this.nearRival(st.x, st.y, 8));
     ctx.state.sites.clear();
     for (const site of this.sites) {
       this.siteById.set(site.id, site);
@@ -250,6 +261,240 @@ export class AdventureWorld {
       this.findRegions(players);
     }
     this.spawnWild(players);
+    this.updateThrill(dtMs, players);
+  }
+
+  // ───────────────────────── 25단계: 스릴 (매복 · 사냥꾼 · 늪 · 화산) ─────────────────────────
+
+  private thrillTimer = 0;
+  private bogTimer = 0;
+  /** 플레이어마다: 다음 매복 · 다음 화산 균열 · 지난 자리 (가는 방향) */
+  private ambushAt = new Map<string, number>();
+  private volcanoAt = new Map<string, number>();
+  private lastPos = new Map<string, { x: number; y: number; dx: number; dy: number }>();
+  /** 숨은 매복 무리 → 사라지는 시각 */
+  private ambushes = new Map<number, number>();
+  /** 지역 번호 → 사냥꾼 (살아 있으면 id) · 다시 나올 수 있는 시각 · 지역에 들어온 시각 */
+  private hunters = new Map<number, { id?: string; respawnAt: number; enterAt?: number }>();
+  /** 터질 화산 균열 */
+  private fissures: { x: number; y: number; at: number }[] = [];
+
+  private get diff() {
+    return thrillDiff(this.ctx.state.difficulty);
+  }
+
+  private updateThrill(dtMs: number, players: { id: string; x: number; y: number; dead: boolean }[]) {
+    const now = this.ctx.now();
+    const d = this.diff;
+    // 화산 균열 터짐 (예고가 끝나면)
+    if (this.fissures.length > 0) {
+      const due = this.fissures.filter((f) => now >= f.at);
+      if (due.length > 0) {
+        this.fissures = this.fissures.filter((f) => now < f.at);
+        const r = THRILL.volcano.radius;
+        this.ctx.state.players.forEach((p, id) => {
+          if (p.dead) return;
+          if (due.some((f) => Math.hypot(p.x - f.x, p.y - f.y) <= r + PLAYER_RADIUS * 0.5)) this.ctx.hurtPlayer(id, Math.max(1, Math.round(p.maxHp * THRILL.volcano.hitFrac[d])));
+        });
+      }
+    }
+    // 늪: 진흙 칸에 서 있으면
+    this.bogTimer -= dtMs;
+    if (this.bogTimer <= 0) {
+      this.bogTimer = THRILL.swamp.tickMs;
+      this.ctx.state.players.forEach((p, id) => {
+        if (p.dead || p.picking) return;
+        if (isBog(this.geo, Math.floor(p.x / TILE_SIZE), Math.floor(p.y / TILE_SIZE))) {
+          this.ctx.hurtPlayer(id, Math.max(1, Math.round((p.maxHp * THRILL.swamp.dpsFrac[d] * THRILL.swamp.tickMs) / 1000)));
+        }
+      });
+    }
+    this.thrillTimer -= dtMs;
+    if (this.thrillTimer > 0) return;
+    this.thrillTimer = 250;
+    const safe = ADV.safeRadiusTiles * TILE_SIZE;
+    const inVillage = (x: number, y: number) => Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe;
+    const alive = players.filter((p) => !p.dead);
+    // 가는 방향
+    for (const p of alive) {
+      const lp = this.lastPos.get(p.id);
+      if (!lp) this.lastPos.set(p.id, { x: p.x, y: p.y, dx: 0, dy: 0 });
+      else {
+        const mx = p.x - lp.x;
+        const my = p.y - lp.y;
+        const m = Math.hypot(mx, my);
+        if (m > 8 && m < 400) {
+          lp.dx = mx / m;
+          lp.dy = my / m;
+        } else {
+          // 멈춰 있음 (또는 순간이동) → 발밑
+          lp.dx = 0;
+          lp.dy = 0;
+        }
+        lp.x = p.x;
+        lp.y = p.y;
+      }
+    }
+    // 화산: 바닥이 갈라짐 (빨간 예고 뒤 불기둥)
+    const V = THRILL.volcano;
+    for (const p of alive) {
+      if (!isVolcano(this.geo, p.x, p.y) || this.nearRival(p.x, p.y)) {
+        this.volcanoAt.delete(p.id);
+        continue;
+      }
+      const at = this.volcanoAt.get(p.id);
+      if (at === undefined) {
+        this.volcanoAt.set(p.id, now + V.everyMs[d] * 0.6);
+        continue;
+      }
+      if (now < at) continue;
+      this.volcanoAt.set(p.id, now + V.everyMs[d] * (0.8 + Math.random() * 0.4));
+      const spots: { x: number; y: number }[] = [];
+      // 하나는 지금 가는 길 앞 (멈춰 있으면 발밑), 나머지는 둘레
+      const lp = this.lastPos.get(p.id);
+      spots.push({ x: Math.round(p.x + (lp?.dx ?? 0) * 70), y: Math.round(p.y + (lp?.dy ?? 0) * 70) });
+      for (let i = 1; i < V.count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = 60 + Math.random() * (V.near - 60);
+        spots.push({ x: Math.round(p.x + Math.cos(a) * r), y: Math.round(p.y + Math.sin(a) * r) });
+      }
+      for (const sp of spots) this.fissures.push({ ...sp, at: now + V.warnMs });
+      this.ctx.broadcast("fissure", { spots, radius: V.radius, warnMs: V.warnMs });
+    }
+    // 매복: 위험한 곳에서 가는 길 앞 풀숲에
+    const A = THRILL.ambush;
+    for (const [g, until] of this.ambushes) {
+      const left = this.ctx.monsters.lurkingGroups();
+      if (!left.has(g)) this.ambushes.delete(g);
+      else if (now >= until) {
+        this.ctx.monsters.removeAmbush(g);
+        this.ambushes.delete(g);
+      }
+    }
+    for (const p of alive) {
+      const danger = dangerAt(this.geo, p.x, p.y);
+      if (danger < A.from || inVillage(p.x, p.y)) continue;
+      const every = A.everyMs / A.countMul[d];
+      const at = this.ambushAt.get(p.id);
+      if (at === undefined) {
+        this.ambushAt.set(p.id, now + every * (0.4 + Math.random() * 0.4));
+        continue;
+      }
+      if (now < at) continue;
+      this.ambushAt.set(p.id, now + every * (0.75 + Math.random() * 0.5));
+      if (this.ambushes.size >= 6) continue;
+      const lp = this.lastPos.get(p.id);
+      let dx = lp?.dx ?? 0;
+      let dy = lp?.dy ?? 0;
+      if (dx === 0 && dy === 0) {
+        const a = Math.random() * Math.PI * 2;
+        dx = Math.cos(a);
+        dy = Math.sin(a);
+      }
+      const side = (Math.random() - 0.5) * 160;
+      const cx = p.x + dx * A.ahead - dy * side;
+      const cy = p.y + dy * A.ahead + dx * side;
+      if (inLair(this.geo, cx, cy, 6) || this.nearRival(cx, cy, 2) || this.inCampSafeZone(cx, cy) || this.inRivalSafeZone(cx, cy) || inVillage(cx, cy)) continue;
+      const reg = regionFor(dangerAt(this.geo, cx, cy));
+      const n = Math.max(2, Math.round((A.size + danger * A.perDanger) * A.countMul[d]));
+      const spots: { kind: MonsterKind; x: number; y: number; elite: boolean }[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+        const r = 18 + Math.random() * 40;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (x < 64 || y < 64 || x > this.geo.mapPx - 64 || y > this.geo.mapPx - 64) continue;
+        if (isStuck(x, y, PLAYER_RADIUS, this.ctx.world, "monster", 0.5)) continue;
+        spots.push({ kind: rollMonster(reg, Math.random()), x, y, elite: Math.random() < reg.eliteChance });
+      }
+      if (spots.length < 2) continue;
+      const g = this.ctx.monsters.spawnAmbush(spots, { hp: reg.hpMul, dmg: reg.dmgMul });
+      this.ambushes.set(g, now + A.lifeMs);
+    }
+    // 사냥꾼: 지역마다 1마리, 끝까지 쫓아옴
+    const H = THRILL.hunter;
+    for (let ri = 1; ri < REGIONS.length; ri++) {
+      let h = this.hunters.get(ri);
+      if (!h) this.hunters.set(ri, (h = { respawnAt: 0 }));
+      if (h.id) {
+        const pos = this.ctx.monsters.hunterPos(h.id);
+        if (!pos) {
+          // 쓰러짐 (보상은 hunterKilled) 또는 사라짐
+          h.id = undefined;
+          if (h.respawnAt < now) h.respawnAt = now + H.respawnMs;
+          continue;
+        }
+        // 모두 마을 안전 구역에 들어가거나 아주 멀어지면 포기
+        const chase = alive.some((p) => !inVillage(p.x, p.y) && Math.hypot(p.x - pos.x, p.y - pos.y) < 2600);
+        if (!chase) {
+          this.ctx.monsters.removeOne(h.id);
+          h.id = undefined;
+          h.enterAt = undefined;
+          h.respawnAt = now + H.appearMs;
+          this.ctx.broadcast("hunterGone", { region: ri });
+        }
+        continue;
+      }
+      const here = alive.filter((p) => !inVillage(p.x, p.y) && regionIndex(dangerAt(this.geo, p.x, p.y)) === ri && !this.nearRival(p.x, p.y, 4) && !inLair(this.geo, p.x, p.y, 8));
+      if (here.length === 0) {
+        h.enterAt = undefined;
+        continue;
+      }
+      if (now < h.respawnAt) continue;
+      if (h.enterAt === undefined) {
+        h.enterAt = now;
+        continue;
+      }
+      if (now - h.enterAt < H.appearMs / (d === "nightmare" ? 2 : d === "easy" ? 0.6 : 1)) continue;
+      const tgt = here[Math.floor(Math.random() * here.length)];
+      let spot: { x: number; y: number } | null = null;
+      for (let i = 0; i < 10 && !spot; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const x = tgt.x + Math.cos(a) * H.spawnDist;
+        const y = tgt.y + Math.sin(a) * H.spawnDist;
+        if (x < 64 || y < 64 || x > this.geo.mapPx - 64 || y > this.geo.mapPx - 64 || inVillage(x, y) || this.nearRival(x, y, 2)) continue;
+        if (isStuck(x, y, PLAYER_RADIUS + 4, this.ctx.world, "monster", 0.5)) continue;
+        spot = { x, y };
+      }
+      if (!spot) continue;
+      const reg = REGIONS[ri];
+      const kind = (H.kinds[ri] ?? "wolf") as MonsterKind;
+      h.id = this.ctx.monsters.spawnHunter(kind, spot.x, spot.y, { hp: reg.hpMul * H.hpMul, dmg: reg.dmgMul * H.dmgMul }, ri, H.speedMul);
+      h.respawnAt = 0;
+      this.ctx.broadcast("hunterSpawn", { region: ri, kind, id: h.id, x: Math.round(spot.x), y: Math.round(spot.y) });
+    }
+  }
+
+  /** 25단계: 쓰러진 몬스터가 사냥꾼이었으면 그 지역 번호 (다시 나오기까지 기다림) */
+  hunterKilled(id: string): number | null {
+    for (const [ri, h] of this.hunters) {
+      if (h.id !== id) continue;
+      h.id = undefined;
+      h.enterAt = undefined;
+      h.respawnAt = this.ctx.now() + THRILL.hunter.respawnMs;
+      return ri;
+    }
+    return null;
+  }
+
+  /** 디버그 · 테스트: 스릴 상태 */
+  thrillInfo() {
+    return {
+      ambushes: [...this.ctx.monsters.lurkingGroups()].map(([g, v]) => ({ g, ...v })),
+      hunters: [...this.hunters].map(([ri, h]) => ({ ri, id: h.id ?? null, respawnIn: Math.max(0, h.respawnAt - this.ctx.now()) })),
+      fissures: this.fissures.length,
+    };
+  }
+
+  /** 디버그: 다음 매복·사냥꾼·화산을 바로 */
+  thrillNow() {
+    const now = this.ctx.now();
+    for (const k of this.ambushAt.keys()) this.ambushAt.set(k, now);
+    for (const k of this.volcanoAt.keys()) this.volcanoAt.set(k, now);
+    for (const h of this.hunters.values()) {
+      h.respawnAt = 0;
+      if (h.enterAt !== undefined) h.enterAt = -1e9;
+    }
   }
 
   // ───────────────────────── 청크 ─────────────────────────
@@ -401,7 +646,8 @@ export class AdventureWorld {
       if (x < margin || y < margin || x > this.geo.mapPx - margin || y > this.geo.mapPx - margin) continue;
       if (Math.hypot(x - this.geo.villageX, y - this.geo.villageY) < safe) continue;
       if (this.inCampSafeZone(x, y)) continue; // 17단계: 정복한 진지 둘레
-      if (this.nearRival(x, y, RIVAL.territoryTiles + 4) || this.inRivalSafeZone(x, y)) continue; // 22단계: AI 마을 둘레 · 항복한 마을 안전 구역
+      if (inLair(this.geo, x, y, 6)) continue; // 25단계: 달님 둥지 둘레엔 들판 몬스터 없음
+      if (this.nearRival(x, y, 3) || this.inRivalSafeZone(x, y)) continue; // 22단계: AI 마을 둘레 · 항복한 마을 안전 구역
       // 다른 플레이어 바로 옆에도 안 생기게
       let tooClose = false;
       this.ctx.state.players.forEach((q) => {
@@ -435,6 +681,7 @@ export class AdventureWorld {
   /** 자원이 생기면 안 되는 진지·돌 자리 */
   private nearSite(x: number, y: number) {
     if (this.nearRival(x, y)) return true;
+    if (inLair(this.geo, x, y)) return true; // 25단계: 달님 둥지 빈 터
     for (const s of this.sites) {
       const r = (s.type === "camp" ? SITE.campClearTiles : SITE.stoneClearTiles) * TILE_SIZE;
       if (Math.abs(s.x - x) < r && Math.abs(s.y - y) < r && Math.hypot(s.x - x, s.y - y) < r) return true;

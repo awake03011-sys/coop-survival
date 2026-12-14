@@ -8,6 +8,7 @@ import {
   groundVariant,
   hasProp,
   inBuildZone,
+  isBog,
   lookRegionIndex,
   regionTitle,
   RegionDef,
@@ -21,6 +22,7 @@ import type { CampConqueredEvent, RegionFoundEvent, StoneLitEvent } from "../../
 import { RESOURCE_TYPES, SITE } from "../../../shared/src/constants";
 import { showAnnounce, showToast } from "../ui/hud";
 import { fogStore } from "./fogStore";
+import { makeBogTexture } from "./ThrillView";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -55,7 +57,7 @@ export function groundColor(danger: number): number {
 export class AdventureView {
   readonly geo: AdvGeometry;
   /** 청크 땅 (바닥 타일맵 + 작은 장식) */
-  private chunks = new Map<number, { map: Phaser.Tilemaps.Tilemap; props: Phaser.GameObjects.Image[] }>();
+  private chunks = new Map<number, { map: Phaser.Tilemaps.Tilemap; bog?: Phaser.Tilemaps.Tilemap; props: Phaser.GameObjects.Image[] }>();
   private chunkPx = ADV.chunkTiles * TILE_SIZE;
   private fogTex?: Phaser.Textures.CanvasTexture;
   private fogImg?: Phaser.GameObjects.Image;
@@ -282,6 +284,7 @@ export class AdventureView {
       const cy = Math.floor(key / n);
       if (cx < cx0 - 1 || cx > cx1 + 1 || cy < cy0 - 1 || cy > cy1 + 1) {
         chunk.map.destroy();
+        chunk.bog?.destroy();
         for (const p of chunk.props) p.destroy();
         this.chunks.delete(key);
       }
@@ -299,14 +302,23 @@ export class AdventureView {
     const T = ADV.chunkTiles;
     const data: number[][] = [];
     const props: Phaser.GameObjects.Image[] = [];
+    // 25단계: 늪 진흙 칸은 그림 하나씩이 아니라 타일 층 하나로 (늪 지역은 칸이 수백 개라 그림을 따로 두면 무거움)
+    const bogData: number[][] = [];
+    let bogs = 0;
     for (let r = 0; r < T; r++) {
       const row: number[] = [];
+      const bogRow: number[] = [];
+      bogData.push(bogRow);
       for (let col = 0; col < T; col++) {
         const tx = cx * T + col;
         const ty = cy * T + r;
         const ri = lookRegionIndex(this.geo, tx, ty);
         row.push(ri * 4 + groundVariant(tx, ty));
-        if (hasProp(this.geo, tx, ty)) {
+        // 25단계: 늪 진흙 칸 (서 있으면 체력이 줄어듦)
+        const bog = isBog(this.geo, tx, ty);
+        bogRow.push(bog ? 0 : -1);
+        if (bog) bogs++;
+        else if (hasProp(this.geo, tx, ty)) {
           props.push(this.scene.add.image((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE, "adv_props", ri).setDepth(2));
         }
       }
@@ -315,7 +327,14 @@ export class AdventureView {
     const map = this.scene.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
     const tileset = map.addTilesetImage("adv_ground", "adv_ground", TILE_SIZE, TILE_SIZE, 0, 0)!;
     map.createLayer(0, tileset, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(0);
-    return { map, props };
+    let bog: Phaser.Tilemaps.Tilemap | undefined;
+    if (bogs > 0) {
+      makeBogTexture(this.scene);
+      bog = this.scene.make.tilemap({ data: bogData, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
+      const bt = bog.addTilesetImage("adv_bog", "adv_bog", TILE_SIZE, TILE_SIZE, 0, 0)!;
+      bog.createLayer(0, bt, cx * this.chunkPx, cy * this.chunkPx)!.setDepth(1);
+    }
+    return { map, bog, props };
   }
 
   // ───────────────────────── 탐험 안개 ─────────────────────────

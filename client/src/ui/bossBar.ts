@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { BOSS_EVERY, bossFor, MONSTERS, MonsterKind, NEST, NESTS } from "../../../shared/src/constants";
+import { BOSS_EVERY, bossFor, MONSTERS, MonsterKind, MOON, moonPercent, NEST, NESTS } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -27,7 +27,8 @@ export function setupBossBar(room: Room) {
     const me = state.players.get(room.sessionId);
     bosses.forEach((m) => {
       let rank = 0;
-      if (m.kind === "overlord") rank = 3;
+      if (m.kind === "moon") rank = 4;
+      else if (m.kind === "overlord") rank = 3;
       else if ((m.nest ?? -1) < 0) rank = 2;
       else {
         const nest = NESTS[m.nest];
@@ -48,7 +49,17 @@ export function setupBossBar(room: Room) {
     bar.hidden = !boss;
     bar.classList.toggle("guardian", !!boss && (boss.nest ?? -1) >= 0);
     bar.classList.toggle("overlord", boss?.kind === "overlord");
-    if (boss) {
+    bar.classList.toggle("moon", boss?.kind === "moon");
+    if (boss?.kind === "moon") {
+      // 25단계 최종 보스: 진짜 체력(1억)은 state.moon — 남은 % (소수 넷째 자리) · 페이즈 이름 · 66%/33% 눈금
+      const mo = state.moon;
+      const ph = MOON.phases[Math.min(MOON.phases.length - 1, mo?.phase ?? 0)];
+      name.textContent = `🌙 ${MOON.name} · ${ph.name}${boss.invuln ? " (무적)" : ""}`;
+      const ratio = Math.max(0, Math.min(1, (mo?.hp ?? 0) / Math.max(1, mo?.max ?? 1)));
+      fill.style.width = `${ratio * 100}%`;
+      hpText.textContent = `${moonPercent(mo?.hp ?? 0)} 남음`;
+      bar.dataset.phase = String(mo?.phase ?? 0);
+    } else if (boss) {
       const def = MONSTERS[boss.kind as MonsterKind];
       const phase = boss.kind === "overlord" ? ` · ${(boss.phase ?? 0) + 1}페이즈` : "";
       name.textContent = `👑 ${def?.name ?? "보스"}${phase}${boss.invuln ? " (무적)" : ""}`;
@@ -75,6 +86,15 @@ export function setupBossBar(room: Room) {
   });
   $(state).monsters.onRemove((_m: any, id: string) => {
     if (bosses.delete(id)) update();
+  });
+  // 25단계: 달님 체력은 state.moon (맞을 때마다)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  $(state).listen("moon" as never, (mo: any) => {
+    if (!mo) return;
+    $(mo).listen("hp", () => {
+      if (shown?.kind === "moon") update();
+    });
+    $(mo).listen("phase", update);
   });
   $(state).listen("day", update);
   $(state).listen("phase", update);

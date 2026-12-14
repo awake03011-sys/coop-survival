@@ -11,6 +11,8 @@ export interface HatDef {
   tint?: number;
   /** 21단계: 환생 포인트 꾸미기 상점에서 사는 모자 (가격) */
   shop?: number;
+  /** 25단계: 특별한 일로만 얻는 모자 (얻는 법 — 깜짝 선물·상점에 안 나옴) */
+  special?: string;
 }
 
 // prettier-ignore
@@ -37,6 +39,8 @@ export const HATS = {
   hat_party_gold:    { name: "반짝 파티 모자",   image: "hat_party", tint: 0xffe08a, shop: 20 },
   hat_bear_ears_snow:{ name: "눈곰 귀",         image: "hat_bear_ears", tint: 0xe8f2ff, shop: 20 },
   hat_flower_star:   { name: "별꽃 화관",       image: "hat_flower", tint: 0xc8d8ff, shop: 15 },
+  // 25단계: 모험 모드 최종 보스 처치 보상
+  hat_moon_nightcap: { name: "달님의 수면 모자", image: "hat_nightcap", special: "모험 모드 최종 보스 잠꾸러기 달님 처치" },
 } satisfies Record<string, HatDef>;
 export type HatId = keyof typeof HATS;
 export const HAT_IDS = Object.keys(HATS) as HatId[];
