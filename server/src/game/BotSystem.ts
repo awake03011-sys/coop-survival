@@ -93,6 +93,8 @@ interface Runtime {
   regenFrac: number;
   /** 가는 곳 (없으면 멈춤) */
   goal?: { x: number; y: number; near: number };
+  /** 호위봇이 따라다니는 사람 */
+  follow?: string;
   /** 길찾기 경유 칸 */
   step?: { x: number; y: number };
   pathKey?: string;
@@ -263,7 +265,7 @@ export class BotSystem {
     const bots: Record<string, unknown>[] = [];
     this.list.forEach((b, id) => {
       const r = this.rt.get(id);
-      bots.push({ id, role: b.role, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal });
+      bots.push({ id, role: b.role, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal, follow: r?.follow });
     });
     return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base() };
   }
@@ -528,6 +530,12 @@ export class BotSystem {
         return;
       }
       r.goal = undefined;
+      if (this.ctx.stock().wood < BOTS.repair.woodCost) {
+        b.task = "수리 · 재료 기다리는 중";
+        b.say = this.missingText([["wood", BOTS.repair.woodCost]]);
+        this.waitRes = "wood";
+        return;
+      }
       b.task = "수리 중";
       if (now < r.actAt) return;
       r.actAt = now + BOTS.attackMs;
@@ -645,10 +653,20 @@ export class BotSystem {
     let anchor = base;
     let anchorName = "본진";
     if (!night && humans.length > 0) {
+      // 혼자 다니는 사람 먼저 (둘레 BOTS.loneRadius 안 다른 사람이 가장 적은 사람 → 그중 가까운 사람)
+      const others = (h: { x: number; y: number }) => humans.filter((o) => o !== h && Math.hypot(o.x - h.x, o.y - h.y) < BOTS.loneRadius).length;
       let best = humans[0];
-      for (const h of humans) if (Math.hypot(h.x - r.x, h.y - r.y) < Math.hypot(best.x - r.x, best.y - r.y)) best = h;
+      let bestN = others(best);
+      for (const h of humans) {
+        const n = others(h);
+        if (n < bestN || (n === bestN && Math.hypot(h.x - r.x, h.y - r.y) < Math.hypot(best.x - r.x, best.y - r.y))) {
+          best = h;
+          bestN = n;
+        }
+      }
       anchor = best;
       anchorName = "";
+      r.follow = best.id;
     }
     const range = night ? BOTS.defendRadius : BOTS.engage;
     const enemy = this.ctx.nearestEnemy(anchor.x, anchor.y, range + 40);
