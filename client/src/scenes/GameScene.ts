@@ -167,7 +167,7 @@ import { ResourceView } from "./ResourceView";
 import { PetView } from "./PetView";
 import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
-import { closeBlueprints, isBlueprintsOpen, parseQueue, setupPartyList, updatePartyList } from "../ui/blueprintPanel";
+import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setupPartyList, updatePartyList } from "../ui/blueprintPanel";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type KeyName =
@@ -1069,6 +1069,8 @@ export class GameScene extends Phaser.Scene {
         this.mouseActive = false;
         // 20단계: 두 손가락(줌) 중이면 짓지 않음 · 건설 모드에서는 왼쪽 아래 조이스틱 자리만 빼고 어디든 지을 수 있음
         if (this.touchesDown().length >= 2) return;
+        // 29-2단계: 건물을 길게 누르면 봇이 건드리지 않기
+        if (!this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.startLockPress(p);
         if (this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
         else if (!this.buildMode && p.x > this.scale.width / 2 && this.myPetAt(p.worldX, p.worldY)) this.togglePetPanel();
         else if (!this.buildMode) this.tryFillBowl(this.worldToTile(p.worldX, p.worldY));
@@ -1077,6 +1079,7 @@ export class GameScene extends Phaser.Scene {
       this.mouseActive = true;
       if (p.rightButtonDown()) {
         if (this.buildMode) this.tryDemolish(this.worldToTile(p.worldX, p.worldY));
+        else this.toggleBotLock(this.worldToTile(p.worldX, p.worldY)); // 29-2단계: 우클릭 = 봇이 건드리지 않기
         return;
       }
       if (!p.leftButtonDown()) return;
@@ -1099,6 +1102,38 @@ export class GameScene extends Phaser.Scene {
     this.input.on("wheel", (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
       this.setUserZoom(this.userZoom * (dy > 0 ? 0.9 : 1 / 0.9));
     });
+  }
+
+  /** 29-2단계: 건물 길게 누르기 (0.6초) → 봇이 건드리지 않기 */
+  private lockPress?: Phaser.Time.TimerEvent;
+  private startLockPress(p: Phaser.Input.Pointer) {
+    this.lockPress?.remove();
+    const tile = this.worldToTile(p.worldX, p.worldY);
+    if (!this.tileBuildings.has(`${tile.tx},${tile.ty}`)) return;
+    const sx = p.x;
+    const sy = p.y;
+    const cancel = () => {
+      this.lockPress?.remove();
+      this.lockPress = undefined;
+      this.input.off("pointerup", cancel);
+      this.input.off("pointermove", moved);
+    };
+    const moved = (q: Phaser.Input.Pointer) => {
+      if (q.id === p.id && Math.hypot(q.x - sx, q.y - sy) > 14) cancel();
+    };
+    this.input.on("pointerup", cancel);
+    this.input.on("pointermove", moved);
+    this.lockPress = this.time.delayedCall(600, () => {
+      cancel();
+      this.toggleBotLock(tile);
+    });
+  }
+
+  private toggleBotLock(tile: Tile) {
+    const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!t) return;
+    sfx.click();
+    this.room.send("botLock", { id: t.id });
   }
 
   /** 19단계 그네: 누가 올라서 있으면 흔들흔들 */
@@ -1324,7 +1359,11 @@ export class GameScene extends Phaser.Scene {
       $(bot).listen("hp", (hp: number, prev: number | undefined) => view.setHp(hp, prev));
       $(bot).listen("lv", (lv: number) => view.setLevel(lv));
       $(bot).listen("dead", (dead: boolean) => view.setGhost(dead));
-      $(bot).listen("say", (say: string) => view.setBubble(say));
+      // 29-2단계: 말풍선 = 지금 하는 일 (자원 부족 등 특별한 말이 있으면 그것)
+      const bubble = () => view.setBubble(bot.dead ? "" : bot.say || bot.task || "");
+      $(bot).listen("say", bubble);
+      $(bot).listen("task", bubble);
+      $(bot).listen("name", (name: string) => view.setName(name));
       $(bot).listen("act", (_a: number, prev: number | undefined) => {
         if (prev === undefined) return;
         const f = bot.face ?? 0;
@@ -1388,6 +1427,8 @@ export class GameScene extends Phaser.Scene {
         this.upgradeKey = "";
       });
       if (b.kind === "furnace") $(b).listen("ore", (ore: string) => v().setOre(ore || ""));
+      // 29-2단계: 봇이 건드리지 않기 (자물쇠)
+      $(b).listen("botLock", (on: boolean) => v().setBotLock(!!on));
       // 옮기기 · 울타리 돌리기(가로↔세로): 그림을 새로
       const remount = () => {
         const old = this.buildings.get(id);
@@ -1399,6 +1440,7 @@ export class GameScene extends Phaser.Scene {
         if (b.kind === "bowl_food") nv.setFill(b.fill);
         if (b.merged) nv.setMerged(b.merged);
         if (b.kind === "furnace") nv.setOre(b.ore || "");
+        if (b.botLock) nv.setBotLock(true);
         if (b.kind === "pet_house") this.refreshYard();
       };
       $(b).listen("tx", remount, false);
@@ -1847,6 +1889,19 @@ export class GameScene extends Phaser.Scene {
       showToast(`🎉 "${e.name}" 완성!${e.skipped ? ` (자리가 막힌 ${e.skipped}개는 건너뜀)` : ""}`);
     });
     this.room.onMessage("botDown", (e: { name: string }) => showToast(`⚙️ ${e.name}이 쓰러졌어요 · ${Math.round(BOTS.respawnMs / 1000)}초 뒤 본진에서 부활`));
+    // 29-2단계: 봇 도착 · 건물 잠금
+    this.room.onMessage("botsArrived", (e: { n: number }) => {
+      if (e.n > 0) {
+        showToast("🤖 도우미 봇이 도착했어요! 역할을 골라 주세요 · 📐 배치도도 열렸어요");
+        sfx.powerUp();
+        openRolePicker(this.room, true);
+      } else {
+        showToast(myOwnedBots() > 0 ? "📐 배치도가 열렸어요 (사람이 4명이라 봇 자리는 없어요)" : "📐 배치도가 열렸어요 · 🤖 도우미 봇은 환생 상점(🦋)에서 살 수 있어요");
+      }
+    });
+    this.room.onMessage("botLocked", (e: { on: boolean; name: string }) =>
+      showToast(e.on ? `🔒 ${e.name}: 봇이 건드리지 않아요 (수리·업그레이드·합치기 안 함)` : `🔓 ${e.name}: 다시 봇이 돌봐요`),
+    );
     this.room.onMessage("dawnCoins", (e: { coins: number }) => showToast(`🌅 새 아침! 별사탕 코인 +${e.coins} (배치도를 살 수 있어요 · K 키)`));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
     this.room.onMessage("rivalRevive", (e: { key: string }) => {
