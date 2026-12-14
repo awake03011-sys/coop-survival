@@ -252,6 +252,7 @@ export class Minimap {
     }
     // 22단계: 악몽 꼬마용 마을
     this.drawRivalsCached(g, W, H, sx, sy, dpr, this.canvas.classList.contains("big"));
+    this.drawEvents(g, sx, sy, dpr, this.canvas.classList.contains("big"));
 
     // 지금 화면 영역
     g.strokeStyle = COLORS.view;
@@ -365,6 +366,7 @@ export class Minimap {
         g.fillText("💰", x, y);
       });
     }
+    this.drawEvents(g, sx, sy, dpr, big);
     // 26단계: 열린 포탈 (파랑 = 연 곳 · 주황 = 마을)
     if (state.portals?.size > 0) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -492,6 +494,29 @@ export class Minimap {
   }
 
   /** 17단계: 진지 (빨간 천막 / 정복: 분홍 천막 + 초록 안전 구역) */
+  /** 26단계: 필드 이벤트 (몰이 ⚠️ · 별똥별 🌠 · 저주받은 상자 ☠️ · 보물상자 🎁) */
+  private drawEvents(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const events = (this.room.state as any).events;
+    if (!events || events.size === 0) return;
+    const t = performance.now();
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    events.forEach((e: any) => {
+      const x = e.x * sx;
+      const y = e.y * sy;
+      const icon = e.type === "swarm" ? "⚠️" : e.type === "meteor" ? "🌠" : e.type === "cursed" ? "☠️" : e.loot === "meteor" ? "🌟" : "🎁";
+      const col = e.type === "swarm" || e.type === "meteor" ? "255,80,60" : e.type === "cursed" ? "170,90,255" : "255,214,74";
+      g.fillStyle = `rgba(${col},${0.3 + 0.25 * Math.sin(t / 200)})`;
+      g.beginPath();
+      g.arc(x, y, (big ? 12 : 7) * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.font = `${Math.round((big ? 17 : 11) * dpr)}px sans-serif`;
+      g.fillText(icon, x, y);
+    }, this);
+  }
+
   private drawSites(g: CanvasRenderingContext2D, sx: number, sy: number, dpr: number, big: boolean) {
     const fog = this.adv!.fog;
     const s = big ? 1.6 : 1;

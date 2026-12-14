@@ -124,6 +124,7 @@ import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { ThrillView } from "../adventure/ThrillView";
+import { FrenzyView } from "../adventure/FrenzyView";
 import { PortalView } from "../adventure/PortalView";
 import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
@@ -242,6 +243,7 @@ export class GameScene extends Phaser.Scene {
   private adv?: AdventureView;
   /** 25단계: 모험 스릴 (안개 · 위험도 · 떨어뜨린 가방 · 화산 · 매복 · 사냥꾼) */
   private thrill?: ThrillView;
+  private frenzy?: FrenzyView;
   private portals?: PortalView;
   /** 25단계: 최종 보스 잠꾸러기 달님 (기술 예고 · 탄 · 광선 · 엔딩) */
   private moon?: MoonView;
@@ -340,6 +342,8 @@ export class GameScene extends Phaser.Scene {
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement, this.adv ? { geo: this.adv.geo, fog: fogStore } : undefined);
     this.effects = new Effects(this);
     if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
+    // 26단계: 더 몰아치게 (몰이 · 필드 이벤트 · 콤보 · 정예 특성) — 모험·생존 모두
+    this.frenzy = new FrenzyView(this, this.room, this.effects);
     if (this.adv) this.portals = new PortalView(this, this.room, this.effects);
     if (this.adv) {
       this.moon = new MoonView(this, this.room, this.effects, () => this.monsters.get(this.room.state.moon?.body ?? ""), (ms, k) => this.shake(ms, k));
@@ -1363,6 +1367,9 @@ export class GameScene extends Phaser.Scene {
       if (!mdef?.rival) $(m).listen("look", (look: string) => view.setWildLook(look ?? ""));
       $(m).listen("slowed", (slowed: boolean) => view.setSlowed(slowed));
       $(m).listen("elite", (elite: boolean) => view.setElite(elite));
+      // 26단계: 정예 특성 이름표 · 보호막
+      $(m).listen("affix", (a: string) => view.setAffix(a ?? ""));
+      $(m).listen("shield", (on: boolean) => view.setShield(!!on));
       $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
       if (m.kind === "shield") $(m).listen("face", (face: number) => view.setFace(face));
       if (MONSTERS[m.kind as MonsterKind]?.boss) {

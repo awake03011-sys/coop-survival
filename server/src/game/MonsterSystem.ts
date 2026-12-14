@@ -38,6 +38,8 @@ import {
   CLASSES,
   type AiClass,
   type AiStats,
+  AFFIX,
+  type AffixKey,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -211,6 +213,19 @@ interface MonsterRuntime {
   rival?: RivalInfo;
   /** 24단계: AI 플레이어 */
   ai?: AiRuntime;
+  /** 26단계: 정예 특성 */
+  affix?: AffixRuntime;
+  /** 26단계: 필드 이벤트 몬스터 (몰이 · 별똥별 · 저주받은 상자) — 남은 수를 셈 */
+  tag?: string;
+}
+
+/** 26단계: 정예 특성 상태 */
+interface AffixRuntime {
+  keys: Set<AffixKey>;
+  /** 보호막: 다음에 켜지거나 꺼지는 시각 */
+  shieldAt: number;
+  shieldOn: boolean;
+  splitDone: boolean;
 }
 
 /** 22단계: AI 마을 몬스터 정보 (RivalSystem 이 정함) */
@@ -338,6 +353,14 @@ export class MonsterSystem {
   private finalPending?: { inMs: number; damageMul: number };
   /** 24단계: AI 플레이어 경험치 → RivalSystem */
   aiHooks?: AiHooks;
+  /** 26단계: 정예가 생길 때 특성 개수 (모험: 위험도 · 생존: 날짜). 없으면 특성 없음 */
+  affixCount?: (x: number, y: number) => number;
+  /** 26단계: 특성 있는 몬스터 (보호막 깜빡임만 여기서 돌림) */
+  private affixed = new Set<MonsterRuntime>();
+  /** 26단계: 폭발하는 정예가 남긴 폭발 (예고 뒤 터짐) */
+  private blasts: { x: number; y: number; r: number; dmg: number; at: number }[] = [];
+  /** 26단계: 이벤트 태그별 살아 있는 수 */
+  private tagCount = new Map<string, number>();
 
   constructor(private ctx: MonsterContext) {
     this.bossWorld = { isSolidTile: ctx.world.isSolidTile, forEachObstacleNear: () => {} };
@@ -585,6 +608,12 @@ export class MonsterSystem {
     return { kind, hp: this.scaledHp(kind, elite), elite };
   }
 
+  /** 26단계: 생존 몰이 · 저주받은 상자 — 오늘 밤 비중표로 몬스터 하나 고르기 */
+  rollSurvival(): { kind: MonsterKind; elite: boolean } {
+    const s = this.rollSpec();
+    return { kind: s.kind, elite: !!s.elite };
+  }
+
   /** 테스트용: 대규모 습격 경고를 지금 바로 (경고 후 warnMs 뒤 습격) */
   raidNow() {
     if (!this.raid) {
@@ -603,6 +632,7 @@ export class MonsterSystem {
     this.bossPending = undefined;
     this.puddles = [];
     this.ctx.state.players.forEach((p) => (p.poisoned = false));
+    this.blasts = [];
     for (const [id, m] of [...this.monsters]) {
       if (keepPersistent && m.persistent) continue;
       this.remove(id);
@@ -1649,6 +1679,11 @@ export class MonsterSystem {
     }
     // 방패병: 공격이 정면(바라보는 쪽)에서 오면 피해 감소. 넉백 방향 = 공격자 → 몬스터
     let blocked = false;
+    // 26단계: 정예 특성 보호막
+    if (m.affix?.shieldOn) {
+      blocked = true;
+      amount *= AFFIX.shield.takeMul;
+    }
     if (m.def.shield && (knockX !== 0 || knockY !== 0) && -(knockX * m.faceX + knockY * m.faceY) > 0.35) {
       blocked = true;
       amount *= m.def.shield.frontMul;
@@ -1661,6 +1696,13 @@ export class MonsterSystem {
 
     if (killed) {
       this.remove(id);
+      // 26단계: 폭발하는 정예 — 잠깐 뒤 둘레가 터짐 (빨간 원 예고)
+      if (m.affix?.keys.has("explode")) {
+        const E = AFFIX.explode;
+        const dmg = Math.max(E.minDamage, Math.round(m.def.damage * E.damageMul));
+        this.blasts.push({ x: m.x, y: m.y, r: E.radius, dmg, at: this.ctx.now() + E.delayMs });
+        this.ctx.broadcast("eliteBlast", { x: Math.round(m.x), y: Math.round(m.y), r: E.radius, ms: E.delayMs });
+      }
       this.ctx.onKilled(m.kind, by, m.x, m.y, m.elite, id);
       // 분열 슬라임: 작은 슬라임으로 나뉨
       const split = m.def.split;
@@ -1675,6 +1717,11 @@ export class MonsterSystem {
       return { dealt, killed };
     }
     if (m.boss?.def.phases) this.checkPhase(m);
+    // 26단계: 분신하는 정예 — 체력 절반에서 한 번
+    if (m.affix?.keys.has("split") && !m.affix.splitDone && m.schema.hp <= m.schema.maxHp * AFFIX.split.atFrac) {
+      m.affix.splitDone = true;
+      this.splitClones(m);
+    }
     if (blocked) return { dealt, killed }; // 막으면 밀리지 않음
     const k = m.def.knockback;
     if (k > 0) {
@@ -1757,6 +1804,7 @@ export class MonsterSystem {
     const dt = dtMs / 1000;
     this.updateProjectiles(dt, now);
     this.updatePuddles(dtMs, now);
+    this.updateAffixes(now);
     this.updateHostiles();
     if (this.monsters.size === 0) return;
 
@@ -1889,7 +1937,7 @@ export class MonsterSystem {
     }
     if (dist <= def.radius + PLAYER_RADIUS + MONSTER_REACH && now - m.lastAttackAt >= def.attackCooldownMs) {
       m.lastAttackAt = now;
-      this.ctx.damagePlayer(target.id, def.damage);
+      this.hitPlayer(m, target.id, def.damage);
       this.emitAttack(m, target.p.x, target.p.y);
     }
     let goalX = t.x;
@@ -2088,7 +2136,7 @@ export class MonsterSystem {
       // 근접 공격 (원거리 몬스터도 붙으면 때림)
       if (now - m.lastAttackAt >= def.attackCooldownMs) {
         m.lastAttackAt = now;
-        this.ctx.damagePlayer(target.id, def.damage);
+        this.hitPlayer(m, target.id, def.damage);
         this.emitAttack(m, target.p.x, target.p.y);
       }
       if (!def.ranged) {
@@ -2110,7 +2158,7 @@ export class MonsterSystem {
         dirY = (m.y - target.p.y) / d;
       } else if (now - m.lastAttackAt >= r.cooldownMs) {
         m.lastAttackAt = now;
-        this.fireProjectile(m.x, m.y, target.p.x - m.x, target.p.y - m.y, r.speed, r.range + 40, r.damage, "bone");
+        this.fireProjectile(m.x, m.y, target.p.x - m.x, target.p.y - m.y, r.speed, r.range + 40, r.damage, "bone", m.affix?.keys.has("frost") ? AFFIX.frost.chillMs : undefined);
         this.emitAttack(m, target.p.x, target.p.y);
       }
       this.move(m, dirX, dirY, dt, now, targets, false);
@@ -2725,7 +2773,129 @@ export class MonsterSystem {
     this.syncPosition(m);
     this.monsters.set(id, m);
     this.ctx.state.monsters.set(id, schema);
+    // 26단계: 정예 특성 (마을에서 멀수록 · 날이 갈수록 많이)
+    if (elite && !boss && !def.structure && !def.rival && this.affixCount) {
+      const n = this.affixCount(p.x, p.y);
+      if (n > 0) this.applyAffixes(m, rollAffixesFor(n, def));
+    }
     return id;
+  }
+
+  // ───────────────────────── 26단계: 정예 특성 · 이벤트 태그 ─────────────────────────
+
+  private applyAffixes(m: MonsterRuntime, keys: AffixKey[]) {
+    if (keys.length === 0) return;
+    const now = this.ctx.now();
+    m.affix = { keys: new Set(keys), shieldAt: now + AFFIX.shield.everyMs * (0.3 + Math.random() * 0.5), shieldOn: false, splitDone: false };
+    if (m.affix.keys.has("fast")) {
+      m.def = { ...m.def, speed: m.def.speed * AFFIX.fast.speedMul, attackCooldownMs: Math.round(m.def.attackCooldownMs * AFFIX.fast.cooldownMul) };
+    }
+    m.schema.affix = keys.join(",");
+    this.affixed.add(m);
+  }
+
+  /** 디버그 · 테스트: 이 몬스터의 특성을 바꿈 (정예로) */
+  setAffixes(id: string, keys: AffixKey[]) {
+    const m = this.monsters.get(id);
+    if (!m || m.boss || m.def.structure) return false;
+    if (!m.elite) {
+      m.elite = true;
+      m.schema.elite = true;
+    }
+    if (m.affix) {
+      this.affixed.delete(m);
+      m.affix = undefined;
+      m.schema.shield = false;
+    }
+    this.applyAffixes(m, keys);
+    return true;
+  }
+
+  affixesOf(id: string): AffixKey[] {
+    const m = this.monsters.get(id);
+    return m?.affix ? [...m.affix.keys] : [];
+  }
+
+  /** 근접 한 대 (특성: 흡혈 · 얼리는) */
+  private hitPlayer(m: MonsterRuntime, target: string, amount: number) {
+    this.ctx.damagePlayer(target, amount);
+    const a = m.affix;
+    if (!a) return;
+    if (a.keys.has("frost")) this.ctx.chillPlayer(target, AFFIX.frost.chillMs);
+    if (a.keys.has("vamp") && m.schema.hp < m.schema.maxHp) {
+      m.schema.hp = Math.min(m.schema.maxHp, m.schema.hp + Math.max(1, Math.round(m.schema.maxHp * AFFIX.vamp.healFrac)));
+    }
+  }
+
+  /** 보호막 깜빡임 · 폭발 */
+  private updateAffixes(now: number) {
+    for (const m of this.affixed) {
+      const a = m.affix!;
+      if (!a.keys.has("shield") || now < a.shieldAt) continue;
+      a.shieldOn = !a.shieldOn;
+      a.shieldAt = now + (a.shieldOn ? AFFIX.shield.onMs : AFFIX.shield.everyMs - AFFIX.shield.onMs);
+      m.schema.shield = a.shieldOn;
+    }
+    if (this.blasts.length === 0) return;
+    const due = this.blasts.filter((b) => now >= b.at);
+    if (due.length === 0) return;
+    this.blasts = this.blasts.filter((b) => now < b.at);
+    this.ctx.state.players.forEach((p, id) => {
+      if (p.dead) return;
+      for (const b of due) if (Math.hypot(p.x - b.x, p.y - b.y) <= b.r + PLAYER_RADIUS * 0.5) this.ctx.damagePlayer(id, b.dmg);
+    });
+  }
+
+  /** 분신: 같은 종류 둘 (정예 아님, 같은 태그·집) */
+  private splitClones(m: MonsterRuntime) {
+    const n = AFFIX.split.count;
+    const hp = Math.max(1, Math.round(m.schema.maxHp * AFFIX.split.hpFrac));
+    const def = m.def.boss ? m.def : { ...m.def, radius: MONSTERS[m.kind].radius };
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.8;
+      const d = m.def.radius + 14;
+      const cid = this.spawn({ kind: m.kind, hp, elite: false }, { x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d }, def);
+      const c = this.monsters.get(cid)!;
+      c.wild = m.wild;
+      c.campSite = m.campSite;
+      if (m.home) c.home = { ...m.home };
+      if (c.burrow) {
+        c.burrow = undefined;
+        c.schema.burrowed = false;
+      }
+      if (m.tag) this.tagMonster(c, m.tag);
+    }
+    this.ctx.broadcast("eliteSplit", { id: m.id, x: Math.round(m.x), y: Math.round(m.y) });
+  }
+
+  private tagMonster(m: MonsterRuntime, tag: string) {
+    m.tag = tag;
+    this.tagCount.set(tag, (this.tagCount.get(tag) ?? 0) + 1);
+  }
+
+  /**
+   * 26단계: 이벤트 몬스터 하나. mul 이 있으면 모험 들판 몬스터 (지역 배율), 없으면 생존 (그날 배율).
+   * 들판 몬스터처럼 멀어지면 사라지지 않게 wild 는 끔 (태그가 다 없어져야 이벤트가 끝나므로)
+   */
+  spawnTagged(tag: string, kind: MonsterKind, x: number, y: number, elite: boolean, mul?: { hp: number; dmg: number }): string {
+    const id = mul ? this.spawnWild(kind, x, y, mul, elite) : this.spawn({ kind, hp: this.scaledHp(kind, elite), elite }, { x, y });
+    const m = this.monsters.get(id)!;
+    m.wild = false;
+    if (m.burrow) {
+      m.burrow = undefined;
+      m.schema.burrowed = false;
+    }
+    this.tagMonster(m, tag);
+    return id;
+  }
+
+  countTag(tag: string): number {
+    return this.tagCount.get(tag) ?? 0;
+  }
+
+  removeTag(tag: string) {
+    for (const [id, m] of [...this.monsters]) if (m.tag === tag) this.remove(id);
+    this.tagCount.delete(tag);
   }
 
   private worldFor(m: MonsterRuntime) {
@@ -2733,6 +2903,13 @@ export class MonsterSystem {
   }
 
   private remove(id: string) {
+    const m = this.monsters.get(id);
+    if (m?.affix) this.affixed.delete(m);
+    if (m?.tag) {
+      const n = (this.tagCount.get(m.tag) ?? 1) - 1;
+      if (n > 0) this.tagCount.set(m.tag, n);
+      else this.tagCount.delete(m.tag);
+    }
     this.monsters.delete(id);
     this.ctx.state.monsters.delete(id);
   }
@@ -2741,4 +2918,17 @@ export class MonsterSystem {
     m.schema.x = Math.round(m.x);
     m.schema.y = Math.round(m.y);
   }
+}
+
+/** 26단계: 특성 고르기 — 분신은 큰 몸(보스급)엔 안 붙이고, 원거리엔 흡혈 대신 다른 것 */
+function rollAffixesFor(n: number, def: MonsterDef): AffixKey[] {
+  const pool: AffixKey[] = ["fast", "explode", "split", "shield", "vamp", "frost"];
+  const ban = new Set<AffixKey>();
+  if (def.ranged) ban.add("vamp");
+  if (def.bomb) ban.add("explode");
+  if (def.split) ban.add("split");
+  const can = pool.filter((k) => !ban.has(k));
+  const out: AffixKey[] = [];
+  while (out.length < n && can.length > 0) out.push(can.splice(Math.floor(Math.random() * can.length), 1)[0]);
+  return out;
 }

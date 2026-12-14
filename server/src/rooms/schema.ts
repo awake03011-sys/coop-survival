@@ -119,6 +119,23 @@ export class PortalState extends Schema {
   @type("uint16") oy = 0;
 }
 
+/**
+ * 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자).
+ * type: swarm / meteor / cursed / loot · phase: warn(예고) / on(진행) / idle(잠김) · left: 남은 초 · n: 남은 몬스터
+ */
+export class FieldEvent extends Schema {
+  @type("string") type = "";
+  @type("string") phase = "";
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  @type("uint16") r = 0;
+  @type("uint16") left = 0;
+  @type("uint16") n = 0;
+  @type("uint8") region = 0;
+  /** loot: 상자 종류 (swarm / meteor / cursed) */
+  @type("string") loot = "";
+}
+
 /** 25단계: 최종 보스 잠꾸러기 달님 (진짜 체력 1억은 float64 로 — 몬스터 schema 의 hp 는 비율만) */
 export class MoonState extends Schema {
   @type("number") hp = 0;
@@ -203,6 +220,9 @@ export class Monster extends Schema {
   @type("uint8") team = 0;
   @type("uint8") lv = 0;
   @type("string") look = "";
+  /** 26단계: 정예 특성 ("fast,explode") · 보호막 켜짐 */
+  @type("string") affix = "";
+  @type("boolean") shield = false;
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */
@@ -313,6 +333,8 @@ export class GameState extends Schema {
   @type({ map: LostBag }) bags = new MapSchema<LostBag>();
   /** 26단계: 열린 포탈 */
   @type({ map: PortalState }) portals = new MapSchema<PortalState>();
+  /** 26단계: 필드 이벤트 */
+  @type({ map: FieldEvent }) events = new MapSchema<FieldEvent>();
   /** 25단계: 모험 모드 최종 보스 */
   @type(MoonState) moon = new MoonState();
   @type("string") deals = "";

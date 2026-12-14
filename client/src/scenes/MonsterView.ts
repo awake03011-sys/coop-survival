@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { aiName, ELITE, MONSTERS, MonsterKind, parseFortLook, PLAYER_RADIUS, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
+import { AFFIXES, aiName, ELITE, parseAffixes, MONSTERS, MonsterKind, parseFortLook, PLAYER_RADIUS, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
 import { animKey, fortTexture, MONSTER_SPRITES, playerSprite, rivalHallKey, SpriteSpec } from "../assets/sprites";
@@ -196,6 +196,11 @@ export class MonsterView {
   // ───────────────────────── 25단계: 매복 (풀숲) · 사냥꾼 ─────────────────────────
   private bush?: Phaser.GameObjects.Image;
   private hunterTag?: Phaser.GameObjects.GameObject[];
+  /** 26단계: 정예 특성 이름표 · 보호막 */
+  private affixTag?: Phaser.GameObjects.Text;
+  private shieldFx?: Phaser.GameObjects.Arc;
+  /** 테스트·확인용: 지금 이름표 */
+  affixText = "";
   private wildLook = "";
 
   /** 들판 몬스터 겉모습: "lurk" = 풀숲에 숨음 (몸은 안 보이고 풀숲만 바스락), "hunter" = 끝까지 쫓아오는 사냥꾼 표시 */
@@ -238,6 +243,45 @@ export class MonsterView {
       this.hunterTag = [ring, label];
       this.scene.tweens.add({ targets: ring, alpha: { from: 1, to: 0.45 }, duration: 420, yoyo: true, repeat: -1 });
     }
+  }
+
+  /** 26단계: 정예 특성 이름표 ("💨빠른 · 💥폭발하는 늑대") — 멀수록 특성이 많음 */
+  setAffix(keys: string) {
+    const list = parseAffixes(keys);
+    const text = list.length ? `${list.map((k) => AFFIXES[k].icon + AFFIXES[k].name).join(" · ")} ${MONSTERS[this.kind]?.name ?? ""}` : "";
+    if (text === this.affixText) return;
+    this.affixText = text;
+    if (!text) {
+      this.affixTag?.destroy();
+      this.affixTag = undefined;
+      return;
+    }
+    const color = list.length >= 3 ? "#ff9f43" : list.length === 2 ? "#ffd84a" : "#fff2b0";
+    if (!this.affixTag) {
+      this.affixTag = this.scene.add
+        .text(0, 0, "", { fontSize: "11px", fontStyle: "bold", color, stroke: "#000000", strokeThickness: 4 })
+        .setOrigin(0.5, 1);
+      this.container.add(this.affixTag);
+    }
+    this.affixTag.setText(text).setColor(color);
+    this.affixTag.y = this.topY * ELITE.sizeMul - 10;
+  }
+
+  /** 26단계: 보호막 켜짐 (파란 방울) */
+  setShield(on: boolean) {
+    if (!on) {
+      if (this.shieldFx) {
+        this.scene.tweens.killTweensOf(this.shieldFx);
+        this.shieldFx.destroy();
+        this.shieldFx = undefined;
+      }
+      return;
+    }
+    if (this.shieldFx) return;
+    const r = MONSTERS[this.kind].radius * ELITE.sizeMul + 10;
+    this.shieldFx = this.scene.add.circle(0, -r * 0.35, r).setStrokeStyle(3, 0x9ad0ff, 0.95).setFillStyle(0x6fb6ff, 0.22);
+    this.container.add(this.shieldFx);
+    this.scene.tweens.add({ targets: this.shieldFx, alpha: { from: 1, to: 0.55 }, duration: 350, yoyo: true, repeat: -1 });
   }
 
   get lurking() {
@@ -656,6 +700,7 @@ export class MonsterView {
 
   destroy() {
     if (this.bush) this.scene.tweens.killTweensOf(this.bush);
+    if (this.shieldFx) this.scene.tweens.killTweensOf(this.shieldFx);
     if (this.hunterTag) this.scene.tweens.killTweensOf(this.hunterTag[0]);
     if (this.aura) this.scene.tweens.killTweensOf([this.aura, this.ring]);
     if (this.phaseAura) this.scene.tweens.killTweensOf(this.phaseAura);

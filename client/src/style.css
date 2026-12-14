@@ -4461,3 +4461,91 @@ body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#col
   font-weight: 800;
   cursor: pointer;
 }
+
+/* ── 26단계: 몰이 배너 · 콤보 ── */
+#frenzy-banner {
+  position: fixed;
+  top: 168px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 6px 16px;
+  border-radius: 16px;
+  font-weight: 800;
+  font-size: 15px;
+  color: #fff;
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.6);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+#frenzy-banner.warn {
+  background: rgba(200, 40, 30, 0.88);
+  animation: frenzy-pulse 0.5s ease-in-out infinite alternate;
+}
+#frenzy-banner.on {
+  background: rgba(60, 30, 90, 0.88);
+  border: 2px solid rgba(255, 120, 90, 0.9);
+}
+#frenzy-banner[hidden],
+#combo[hidden] {
+  display: none;
+}
+@keyframes frenzy-pulse {
+  from { transform: translateX(-50%) scale(1); }
+  to { transform: translateX(-50%) scale(1.06); }
+}
+#combo {
+  position: fixed;
+  right: 18px;
+  top: 38%;
+  z-index: 30;
+  min-width: 86px;
+  padding: 6px 12px 10px;
+  border-radius: 14px;
+  background: rgba(20, 14, 30, 0.72);
+  color: #fff2b0;
+  text-align: center;
+  pointer-events: none;
+  animation: combo-pop 0.18s ease-out;
+  overflow: hidden;
+}
+#combo b {
+  display: block;
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 900;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+}
+#combo span {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+#combo small {
+  display: block;
+  font-size: 11px;
+  color: #b8f0a0;
+}
+#combo i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 100%;
+  background: #ffd84a;
+  transform-origin: left;
+  animation: combo-time linear forwards;
+}
+#combo.t1 b { color: #ffd84a; }
+#combo.t2 b { color: #ff9f43; font-size: 40px; }
+#combo.t3 b { color: #ff5a6e; font-size: 46px; }
+#combo.t3 { box-shadow: 0 0 22px rgba(255, 90, 110, 0.7); }
+@keyframes combo-pop {
+  from { transform: scale(1.35); }
+  to { transform: scale(1); }
+}
+@keyframes combo-time {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}

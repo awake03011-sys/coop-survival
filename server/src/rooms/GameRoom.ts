@@ -155,6 +155,13 @@ import {
   inLair,
   PORTAL,
   ADV_REBIRTH,
+  COMBO,
+  comboBonus,
+  LOOT,
+  type LootKind,
+  affixCountAdv,
+  affixCountSurvival,
+  parseAffixes,
   regionFor,
   rollMonster,
 } from "../../../shared/src/constants";
@@ -189,6 +196,7 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { config } from "../config";
 import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
+import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
@@ -273,6 +281,14 @@ export class GameRoom extends Room<GameState> {
   private resourceById = new Map<string, ResourceEntry>();
   /** 16단계 모험 모드 세계 (생존 모드면 없음) */
   private adv?: AdventureWorld;
+  /** 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자) — 처음 쓸 때 만듦 */
+  private fieldEventsRt?: FieldEvents;
+  private get fieldEvents(): FieldEvents {
+    return (this.fieldEventsRt ??= new FieldEvents(this.fieldEventContext()));
+  }
+  /** 26단계: 연속 처치 콤보 (sessionId → 콤보 수 · 마지막 처치 시각) */
+  private combos = new Map<string, { n: number; at: number; best: number }>();
+  private lootSeq = 1;
   /** 25단계: 모험 모드 최종 보스 잠꾸러기 달님 */
   private moon?: MoonBoss;
   /** 22단계: AI 라이벌 마을 (모험 모드 6곳 · 생존 악몽 1곳) */
@@ -397,6 +413,8 @@ export class GameRoom extends Room<GameState> {
 
   async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown; rebirth?: unknown }) {
     this.state.mapWidth = MAP_SIZE;
+    // 26단계: 정예 특성 개수 (모험: 마을에서 멀수록 · 생존: 날이 갈수록)
+    this.monsters.affixCount = (x, y) => (this.adv ? affixCountAdv(dangerAt(this.adv.geo, x, y)) : affixCountSurvival(this.state.day));
     // 15단계: 방 만들 때 고른 난이도 (이어하기는 저장된 값)
     this.state.difficulty = isGameDifficulty(options?.difficulty) ? options.difficulty : "normal";
     // 21단계: "환생 능력 끄고 시작"
@@ -689,6 +707,7 @@ export class GameRoom extends Room<GameState> {
 
     // 4) 몬스터 / 건물 (건설, 함정, 포탑, 생산, 치료)
     this.monsters.update(TICK_MS, now);
+    this.fieldEvents.update(TICK_MS);
     this.pets.update(TICK_MS, this.state.phase === "night");
     this.updateDecor();
     this.structures.update(TICK_MS, now);
@@ -784,7 +803,10 @@ export class GameRoom extends Room<GameState> {
     this.state.phaseLeft = config.dayMs;
     // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
     this.state.dawnVote = false;
-    if (!this.adv) this.monsters.clearAll(true);
+    if (!this.adv) {
+      this.monsters.clearAll(true);
+      this.fieldEvents.monstersCleared();
+    }
     // 26단계: 생존 악몽 — 낮에 경고 뒤 AI 팀 습격
     this.survivalRivalDay();
     this.state.players.forEach((p, id) => {
@@ -812,6 +834,8 @@ export class GameRoom extends Room<GameState> {
   /** 새 판: 맵/건물/자원/몬스터 초기화 */
   private newGame() {
     this.monsters.clearAll();
+    this.fieldEvents.reset();
+    this.combos.clear();
     for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
     this.occupancy.clear();
     this.structures.clear();
@@ -987,6 +1011,8 @@ export class GameRoom extends Room<GameState> {
     }
     const p = this.state.players.get(by);
     if (p) p.kills++;
+    // 26단계: 연속 처치 콤보
+    if (p) this.comboKill(by, kind, elite);
     // 18단계 모험 모드: 가끔 별사탕 코인 (강한 지역일수록 자주·많이)
     if (this.adv) this.maybeDropCoins(x, y, elite);
     // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게)
@@ -2502,6 +2528,35 @@ export class GameRoom extends Room<GameState> {
       // 능력 선택 하나 더 받기
       const p = this.state.players.get(client.sessionId);
       if (p) this.offerPerks(p, Math.max(1, Math.min(20, Number((msg as { n?: unknown }).n) || 1)));
+    } else if (action === "eventInfo") {
+      // { action: "eventInfo" } — 26단계: 필드 이벤트 상태 (테스트)
+      client.send("eventInfo", { ...this.fieldEvents.info(), combo: this.combos.get(client.sessionId) ?? null });
+    } else if (action === "eventNow") {
+      // { action: "eventNow", type: "swarm"|"meteor"|"cursed"|"loot", loot?, dx?, dy? } — 이 자리(+dx,dy)에서 바로
+      const p = this.state.players.get(client.sessionId);
+      const m = msg as { type?: unknown; loot?: unknown; dx?: unknown; dy?: unknown };
+      if (p) {
+        const x = p.x + (Number(m.dx) || 0);
+        const y = p.y + (Number(m.dy) || 0);
+        if (m.type === "swarm") this.fieldEvents.startSwarm({ x, y });
+        else if (m.type === "meteor") this.fieldEvents.startMeteor({ x: p.x, y: p.y });
+        else if (m.type === "cursed") this.fieldEvents.addCursed(x, y);
+        else if (m.type === "loot") this.fieldEvents.debugLoot((typeof m.loot === "string" && m.loot in LOOT.kinds ? m.loot : "swarm") as LootKind, x, y);
+      }
+    } else if (action === "eventHurry") {
+      // { action: "eventHurry", id, ms } — 몰이·별똥별 시간을 앞당김
+      const m = msg as { id?: unknown; ms?: unknown };
+      if (typeof m.id === "string") this.fieldEvents.hurry(m.id, Math.max(0, Number(m.ms) || 0));
+    } else if (action === "affix") {
+      // { action: "affix", kind, keys: "fast,explode", dx?, dy? } — 26단계: 특성 정예 하나 (테스트)
+      const p = this.state.players.get(client.sessionId);
+      const m = msg as { kind?: unknown; keys?: unknown; dx?: unknown; dy?: unknown };
+      const kind = (typeof m.kind === "string" && m.kind in MONSTERS ? m.kind : "zombie") as MonsterKind;
+      if (p) {
+        const id = this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 120), p.y + (Number(m.dy) || 0), true);
+        this.monsters.setAffixes(id, parseAffixes(String(m.keys ?? "")));
+        client.send("affixSpawned", { id, keys: this.monsters.affixesOf(id) });
+      }
     } else if (action === "nuke") {
       // { action: "nuke", amount: 500 } — 모든 몬스터에게 피해 (보스 처치 테스트). 둥지 몬스터는 nest: true 일 때만
       const amount = Math.max(1, Number((msg as { amount?: unknown }).amount) || 99999);
@@ -3395,6 +3450,118 @@ export class GameRoom extends Room<GameState> {
     // 길찾기: 플레이어 둘레 약 44칸까지만 (몬스터는 그보다 가까이에서 생김)
     this.monsters.configureMap(world.mapTiles, 44);
     this.autosaveAt = this.gameTime + ADV.saveIntervalMs;
+    this.fieldEvents.reset();
+  }
+
+  // ───────────────────────── 26단계: 더 몰아치게 (필드 이벤트 · 콤보) ─────────────────────────
+
+  private fieldEventContext(): FieldEventContext {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const room = this;
+    return {
+      state: this.state,
+      monsters: this.monsters,
+      now: () => this.gameTime,
+      broadcast: (type, message) => this.broadcast(type, message),
+      get adventure() {
+        return !!room.adv;
+      },
+      difficulty: () => this.state.difficulty as "easy" | "normal" | "hard" | "nightmare",
+      spotOk: (x, y) => this.eventSpotOk(x, y),
+      standable: (x, y) => !isStuck(x, y, PLAYER_RADIUS + 2, this.world, "monster", 0.5),
+      regionAt: (x, y) => {
+        if (!this.adv) return undefined;
+        const danger = dangerAt(this.adv.geo, x, y);
+        const index = regionIndex(danger);
+        const reg = REGIONS[index];
+        return { index, danger, roll: () => rollMonster(reg, Math.random()), mul: { hp: reg.hpMul, dmg: reg.dmgMul }, eliteChance: reg.eliteChance };
+      },
+      survivalRoll: () => this.monsters.rollSurvival(),
+      dayInfo: () => ({
+        day: this.state.phase === "day",
+        frac: this.state.phaseDuration > 0 ? 1 - this.state.phaseLeft / this.state.phaseDuration : 0,
+        leftMs: this.state.phaseLeft,
+        dayNum: this.state.day,
+      }),
+      hurtPlayer: (id, amount) => this.damagePlayer(id, amount, { raw: true }),
+      openLoot: (by, kind, region, x, y) => this.openLoot(by, kind, region, x, y),
+    };
+  }
+
+  /** 이벤트를 열어도 되는 자리: 모험은 마을·보스 굴·AI 마을·진지 안전 구역 밖, 생존은 건물에서 떨어진 곳 */
+  private eventSpotOk(x: number, y: number): boolean {
+    if (x < 96 || y < 96 || x > this.mapPx - 96 || y > this.mapPx - 96) return false;
+    const adv = this.adv;
+    if (adv) {
+      const safe = (ADV.safeRadiusTiles + 6) * TILE_SIZE;
+      if (Math.hypot(x - adv.geo.villageX, y - adv.geo.villageY) < safe) return false;
+      if (inLair(adv.geo, x, y, 8)) return false;
+      return !adv.nearRival(x, y, 4) && !adv.inCampSafeZone(x, y) && !adv.inRivalSafeZone(x, y);
+    }
+    let ok = true;
+    this.state.buildings.forEach((b) => {
+      if (ok && Math.hypot((b.tx + 0.5) * TILE_SIZE - x, (b.ty + 0.5) * TILE_SIZE - y) < TILE_SIZE * 4) ok = false;
+    });
+    return ok;
+  }
+
+  /** 보물상자: 모험은 코인 + 물건 (연 사람 가방), 생존은 자원 · 모두 경험치 · 저주 상자는 환생 포인트도 */
+  private openLoot(by: string, kind: LootKind, region: number, x: number, y: number) {
+    const K = LOOT.kinds[kind];
+    const p = this.state.players.get(by);
+    const xp = K.xp + K.xpPerRegion * region;
+    let coins = 0;
+    const items: string[] = [];
+    let res: Partial<Stock> = {};
+    if (this.adv) {
+      coins = K.coins + K.coinsPerRegion * region;
+      this.state.coins += coins;
+      for (let i = 0; i < K.items; i++) {
+        const item = LOOT.items[Math.floor(Math.random() * LOOT.items.length)];
+        if (p) this.bagAdd(p, item, 1);
+        items.push(item);
+      }
+    } else {
+      const a = Math.round(K.res * (1 + this.state.day * 0.15));
+      res = this.gain({ wood: a, stone: a, ore: Math.round(a * 0.4), food: Math.round(a * 0.6) });
+    }
+    this.state.players.forEach((_q, id) => this.addXp(id, xp));
+    let points = 0;
+    if (K.rebirth > 0) {
+      points = K.rebirth + (this.adv ? Math.floor(region / 2) : Math.floor(this.state.day / 5));
+      this.grantRebirth(`loot-${kind}-${this.lootSeq++}`, points, K.name);
+    }
+    this.broadcast("lootOpened", { kind, name: K.name, by: p?.name ?? "", x: Math.round(x), y: Math.round(y), xp, coins, items, res, points });
+  }
+
+  /** 연속 처치 콤보: 빠르게 이어 잡으면 경험치 보너스, 큰 콤보는 코인(모험)·자원(생존) + 화면 연출 */
+  private comboKill(by: string, kind: MonsterKind, elite: boolean) {
+    const now = this.gameTime;
+    let c = this.combos.get(by);
+    if (!c || now - c.at > COMBO.windowMs) c = { n: 0, at: now, best: c?.best ?? 0 };
+    c.n++;
+    c.at = now;
+    c.best = Math.max(c.best, c.n);
+    this.combos.set(by, c);
+    const bonus = comboBonus(c.n);
+    if (bonus > 0) this.addXp(by, Math.max(1, Math.round(killXp(kind, elite) * bonus)), true);
+    const mi = COMBO.milestones.indexOf(c.n);
+    let big: { coins: number; res: number; xp: number } | undefined;
+    if (mi >= 0) {
+      big = { coins: 0, res: 0, xp: COMBO.milestoneXp[mi] };
+      this.addXp(by, big.xp);
+      if (this.adv) {
+        big.coins = COMBO.milestoneCoins[mi];
+        this.state.coins += big.coins;
+      } else {
+        big.res = COMBO.milestoneRes[mi];
+        this.gain({ wood: big.res, stone: big.res });
+      }
+      const name = this.state.players.get(by)?.name ?? "";
+      const client = this.clients.find((x) => x.sessionId === by);
+      this.broadcast("comboBig", { by: name, n: c.n }, client ? { except: client } : undefined);
+    }
+    if (c.n >= COMBO.showFrom) this.clients.find((x) => x.sessionId === by)?.send("combo", { n: c.n, bonus: Math.round(bonus * 100), windowMs: COMBO.windowMs, big });
   }
 
   // ───────────────────────── 22단계: AI 라이벌 마을 ─────────────────────────
