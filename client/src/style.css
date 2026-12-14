@@ -4815,3 +4815,77 @@ body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#col
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* ───────── 29단계: 📐 배치도 · 🤖 봇 ───────── */
+#bp-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: min(640px, 94vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  border-radius: 14px;
+  background: rgba(40, 28, 20, 0.95);
+  border: 2px solid #c98a5a;
+  color: #fff3dd;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  box-sizing: border-box;
+}
+#bp-panel[hidden] { display: none; }
+#bp-panel .bag-head { display: flex; align-items: center; gap: 8px; }
+#bp-panel .bp-coins { margin-left: auto; padding: 1px 10px; border-radius: 12px; background: #4a3520; color: #ffe066; font-weight: bold; }
+#bp-panel .bag-close { margin-left: 0; }
+.bp-sec h4 { margin: 10px 0 4px; font-size: 14px; color: #ffd9a0; }
+.bp-sec h4 small { font-weight: normal; color: #d9c4a8; font-size: 11px; }
+.bp-pref { display: flex; gap: 6px; flex-wrap: wrap; }
+.bp-pref button, .bp-row button {
+  border: 1px solid #c98a5a; border-radius: 8px; background: #5a3f2a; color: #fff3dd; padding: 3px 9px; cursor: pointer; font-size: 13px;
+}
+.bp-pref button.on { background: #8fd16a; color: #23361a; border-color: #d4f5b8; font-weight: bold; }
+.bp-row button:disabled { opacity: 0.35; cursor: default; }
+.bp-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px dashed rgba(255, 255, 255, 0.12); font-size: 13px; }
+.bp-row.paused { opacity: 0.6; }
+.bp-row .bp-n { width: 18px; height: 18px; border-radius: 9px; background: #c98a5a; color: #2b1d12; text-align: center; font-size: 12px; font-weight: bold; flex: none; }
+.bp-row b { white-space: nowrap; }
+.bp-bar { flex: 1; min-width: 60px; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.bp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8fd16a, #e3f59a); }
+.bp-row small { white-space: nowrap; color: #e5d2b8; }
+.bp-empty { margin: 2px 0; font-size: 12px; color: #d9c4a8; }
+.bp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.shop-list[data-tab="bp"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+.bp-card { display: flex; gap: 8px; padding: 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 210, 160, 0.35); }
+.shop-list .bp-card { background: #fff; border-color: #e7c7a8; color: #4a3520; }
+.bp-preview { flex: none; width: 96px; height: 96px; border-radius: 6px; image-rendering: auto; }
+.bp-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.bp-info b { font-size: 14px; }
+.bp-info small { font-size: 11px; line-height: 1.3; opacity: 0.9; }
+.bp-info .bp-cost img { width: 14px; height: 14px; vertical-align: -2px; }
+.bp-buy { align-self: flex-start; margin-top: auto; border: 0; border-radius: 8px; padding: 3px 12px; background: #ffcf4a; color: #4a3520; font-weight: bold; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.bp-buy:disabled { opacity: 0.45; cursor: default; }
+
+/* 오른쪽 위 파티 목록 (미니맵 아래) */
+#party-list {
+  position: fixed;
+  right: 10px;
+  top: calc(var(--minimap-bottom, 180px) + 6px);
+  width: 170px;
+  z-index: 10;
+  font-size: 11px;
+  color: #fff;
+  pointer-events: auto;
+}
+#party-list .party-bp { width: 100%; border: 0; border-radius: 8px; padding: 3px 6px; background: rgba(40, 28, 20, 0.8); color: #ffe7b0; cursor: pointer; font-size: 12px; margin-bottom: 3px; }
+#party-list .party-bp kbd { font-size: 10px; padding: 0 4px; border-radius: 3px; background: #6a4a32; }
+.party-row { padding: 1px 6px; margin-bottom: 2px; border-radius: 6px; background: rgba(0, 0, 0, 0.4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.party-row.me { background: rgba(255, 134, 180, 0.35); }
+.party-row.bot { background: rgba(120, 130, 140, 0.45); }
+.party-row.dead { opacity: 0.55; }
+.party-row .pr-task { color: #e3ecf5; opacity: 0.9; }
+#bp-panel .party-row { font-size: 12px; white-space: normal; }
+#bp-panel .party-row .pr-task::before { content: "— "; }
+body.touch #party-list { width: 118px; font-size: 10px; }
+body.touch #party-list .party-row.human { display: none; }
+body.at-title #party-list { display: none; }

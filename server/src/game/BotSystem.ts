@@ -14,6 +14,7 @@ import {
   botMaxHp,
   botRolesFor,
   isBlueprintId,
+  BLUEPRINT_QUEUE_MAX,
   type BlueprintId,
   type BotRole,
   type BuildingKind,
@@ -277,7 +278,7 @@ export class BotSystem {
 
   buy(id: unknown): string | null {
     if (!isBlueprintId(id)) return "없는 배치도예요";
-    if (this.queue.length >= 6) return "배치도는 6장까지 쌓을 수 있어요";
+    if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
     this.queue.push({ u: this.nextU++, id, p: false, sk: [] });
     this.publishQueue();
     return null;

@@ -126,7 +126,7 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
-import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -145,7 +145,7 @@ import { closeShop, isShopOpen, openShop } from "../ui/shopPanel";
 import { closeBag, isBagOpen, listenBag, openBag, useItemNow } from "../ui/bagPanel";
 import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
 import { closeFurnace, openFurnace, openFurnaceId } from "../ui/furnacePanel";
-import { closeMenu, isMenuOpen, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
+import { closeMenu, isMenuOpen, openMenu, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
 import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
 import { startLayout } from "../ui/layout";
 import { fogStore } from "../adventure/fogStore";
@@ -167,11 +167,12 @@ import { ResourceView } from "./ResourceView";
 import { PetView } from "./PetView";
 import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
+import { closeBlueprints, isBlueprintsOpen, parseQueue, setupPartyList, updatePartyList } from "../ui/blueprintPanel";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p"
+  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -439,6 +440,8 @@ export class GameScene extends Phaser.Scene {
     this.updateInteract(time);
     updateQuickbar();
     updateMainMenu();
+    updatePartyList();
+    this.updateBlueprintGhosts();
     setQuickbarVisible(!this.buildMode && !!this.localPlayer);
     const me = this.localView?.container;
     this.adv?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined, this.buildMode);
@@ -907,7 +910,7 @@ export class GameScene extends Phaser.Scene {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
           space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
-          v: K.V, i: K.I, z: K.Z, p: K.P,
+          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -951,6 +954,13 @@ export class GameScene extends Phaser.Scene {
         toggleMenu();
       });
       k.q.on("down", () => this.trySkill());
+      // 29단계: K = 📐 배치도 · 🤖 봇 창 (B 는 이미 건설 모드)
+      k.k.on("down", () => {
+        if (isBlueprintsOpen()) {
+          if (isMenuOpen()) closeMenu();
+          else closeBlueprints();
+        } else openMenu("bp");
+      });
       // E: 상호작용 하나로 (상점·순간이동·대장간·펫·길들이기·건네주기·우체통·표지판·밥그릇·건물 정보)
       k.e.on("down", () => this.doInteract());
       // ── 고급 단축키 (설정에서 켜면) ──
@@ -1032,6 +1042,7 @@ export class GameScene extends Phaser.Scene {
       onDash: () => this.tryDash(),
     });
     // 20단계: 큰 메뉴 · 빠른 사용 칸
+    setupPartyList(this.room);
     setupMainMenu(this.room, !!this.adv, {
       nearPetHouse: () => this.nearPetHouse(),
       setMapBig: (on) => this.minimap.setBig(on),
@@ -1826,6 +1837,17 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
+    // 29단계: 배치도 · 봇 · 생존 새벽 코인
+    this.room.onMessage("blueprintBought", (e: { name: string; by: string }) => {
+      sfx.cash();
+      showToast(`📐 ${e.by} 님이 "${e.name}" 배치도를 샀어요 · 건축봇이 본진 둘레에 지어요 (K 키로 진행 보기)`);
+    });
+    this.room.onMessage("blueprintDone", (e: { name: string; skipped: number }) => {
+      sfx.ding();
+      showToast(`🎉 "${e.name}" 완성!${e.skipped ? ` (자리가 막힌 ${e.skipped}개는 건너뜀)` : ""}`);
+    });
+    this.room.onMessage("botDown", (e: { name: string }) => showToast(`⚙️ ${e.name}이 쓰러졌어요 · ${Math.round(BOTS.respawnMs / 1000)}초 뒤 본진에서 부활`));
+    this.room.onMessage("dawnCoins", (e: { coins: number }) => showToast(`🌅 새 아침! 별사탕 코인 +${e.coins} (배치도를 살 수 있어요 · K 키)`));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
     this.room.onMessage("rivalRevive", (e: { key: string }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
@@ -2423,6 +2445,40 @@ export class GameScene extends Phaser.Scene {
     this.touchTarget = undefined;
   }
 
+  // ───────── 29단계: 산 배치도 = 본진 둘레 반투명 유령 건물 ─────────
+  private bpGhosts: Phaser.GameObjects.Image[] = [];
+  private bpGhostKey = "";
+
+  private updateBlueprintGhosts() {
+    const t = this.room.state.bots;
+    if (!t) return;
+    const key = `${t.queue}|${t.bx}|${t.by}`;
+    if (key === this.bpGhostKey) return;
+    this.bpGhostKey = key;
+    let n = 0;
+    for (const e of parseQueue(t.queue)) {
+      const parts = BLUEPRINTS[e.id].parts;
+      parts.forEach((p, i) => {
+        const bit = e.d[i];
+        if (bit === "1") return;
+        const span = (BUILDINGS[p.kind].size ?? 1) * TILE_SIZE;
+        const x = (t.bx + p.dx) * TILE_SIZE + span / 2;
+        const y = (t.by + p.dy) * TILE_SIZE + span / 2;
+        let img = this.bpGhosts[n];
+        if (!img) {
+          img = this.add.image(0, 0, "building_default").setDepth(8);
+          this.bpGhosts.push(img);
+        }
+        n++;
+        const tex = this.textures.exists(p.kind) ? p.kind : "building_default";
+        img.setTexture(tex, 0).setOrigin(0.5).setPosition(x, y).setDisplaySize(span, span).setVisible(true);
+        img.setAlpha(e.p ? 0.18 : bit === "2" ? 0.22 : 0.38);
+        img.setTint(bit === "2" ? 0xff9a9a : 0xbfe4ff);
+      });
+    }
+    for (let i = n; i < this.bpGhosts.length; i++) this.bpGhosts[i].setVisible(false);
+  }
+
   private createBuildPreview() {
     this.rangeCircle = this.add
       .circle(0, 0, BUILD_RANGE)
@@ -2812,6 +2868,7 @@ export class GameScene extends Phaser.Scene {
     if (this.minimap?.isBig) return this.minimap.setBig(false);
     // 18단계: 상점 · 가방 창
     if (isShopOpen()) return closeShop();
+    if (isBlueprintsOpen()) return closeBlueprints();
     if (isBagOpen()) return closeBag();
     if (isPetPanelOpen()) return closePetPanel();
     if (this.moving) {

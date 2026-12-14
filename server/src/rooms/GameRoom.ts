@@ -1347,7 +1347,8 @@ export class GameRoom extends Room<GameState> {
   /** 본진: 생존은 맵 가운데, 모험은 마을 가운데 */
   private botBase(): { x: number; y: number } {
     if (this.adv) return { x: this.adv.geo.villageX, y: this.adv.geo.villageY };
-    return { x: this.mapPx / 2, y: this.mapPx / 2 };
+    // 생존: 맵 가운데(시작 자리)에서 4칸 아래 — 바로 위의 제단과 배치도가 겹치지 않게
+    return { x: this.mapPx / 2, y: this.mapPx / 2 + 4 * TILE_SIZE };
   }
 
   /** 생존 밤 규칙: 빛(모닥불·조명탑·가로등) 안인가. 모험·낮이면 늘 true */
