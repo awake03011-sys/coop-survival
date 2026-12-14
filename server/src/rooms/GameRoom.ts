@@ -146,7 +146,6 @@ import {
   type MoonSkill,
   thrillDamage,
   thrillDiff,
-  RIVAL_RAID,
   RIVAL_SURRENDER,
   RIVAL,
   SURVIVAL_RIVAL,
@@ -197,6 +196,9 @@ import { config } from "../config";
 import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
+import { GearSystem } from "../game/GearSystem";
+import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
+import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
@@ -262,6 +264,10 @@ type PlayerRuntime = {
   dashRefillAt?: number;
   dashInvulnUntil?: number;
   dashShoved?: Set<string>;
+  /** 27단계: 장착한 장비 합계 (% 는 정수 %) */
+  gear: GearTotals;
+  /** 27단계 전설 "불길": 마지막으로 불을 놓은 자리 */
+  flameAt?: { x: number; y: number };
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
@@ -283,6 +289,21 @@ export class GameRoom extends Room<GameState> {
   private adv?: AdventureWorld;
   /** 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자) — 처음 쓸 때 만듦 */
   private fieldEventsRt?: FieldEvents;
+  /** 27단계: 장비 (사람마다 장착 · 가방 · 개인 드롭) */
+  private gearRt?: GearSystem;
+  private get gear(): GearSystem {
+    return (this.gearRt ??= new GearSystem({
+      now: () => this.gameTime,
+      send: (sid, type, msg) => this.clients.find((c) => c.sessionId === sid)?.send(type, msg),
+      onTotals: (sid, totals, eq) => this.onGearTotals(sid, totals, eq),
+      player: (sid) => {
+        const p = this.state.players.get(sid);
+        return p ? { x: p.x, y: p.y, cls: p.cls, dead: p.dead || p.picking, name: p.name } : null;
+      },
+    }));
+  }
+  /** 27단계 전설 "불길": 대시 자리에 남은 불 */
+  private flames: { x: number; y: number; until: number; by: string; dmg: number; nextAt: number }[] = [];
   private get fieldEvents(): FieldEvents {
     return (this.fieldEventsRt ??= new FieldEvents(this.fieldEventContext()));
   }
@@ -516,6 +537,11 @@ export class GameRoom extends Room<GameState> {
     // 18단계: 상점 · 가방
     this.onMessage("shopBuy", act((client, msg) => this.handleShopBuy(client, msg)));
     this.onMessage("shopSell", act((client, msg) => this.handleShopSell(client, msg)));
+    // 27단계: 장비
+    this.onMessage("gearEquip", (client, msg: unknown) => this.handleGear(client, "equip", msg));
+    this.onMessage("gearUnequip", (client, msg: unknown) => this.handleGear(client, "unequip", msg));
+    this.onMessage("gearSell", (client, msg: unknown) => this.handleGear(client, "sell", msg));
+    this.onMessage("gearSalvage", (client, msg: unknown) => this.handleGear(client, "salvage", msg));
     this.onMessage("useItem", act((client, msg) => this.handleUseItem(client, msg)));
     if (config.debugCommands) {
       this.onMessage("debug", (client, msg: unknown) => this.handleDebug(client, msg));
@@ -525,7 +551,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
@@ -554,6 +580,7 @@ export class GameRoom extends Room<GameState> {
       queue: [], lastQueuedSeq: 0, lastAttackAt: 0, regen: 0, levels, gatherFrac: 0, skillReadyAt: 0,
       perk: perkStats(undefined), lvBonus: levelBonus(DEFAULT_CLASS, 1), lifeFrac: 0, nightRegen: 0, padReadyAt: 0, buffMul: 1, chillUntil: 0,
       pid: isPlayerId(options?.pid) ? options.pid : `s-${client.sessionId}`,
+      gear: emptyTotals(),
     };
     this.resetPerks(player, rt);
     this.applyLevels(player, rt, levels);
@@ -578,6 +605,11 @@ export class GameRoom extends Room<GameState> {
 
     this.state.players.set(client.sessionId, player);
     this.runtime.set(client.sessionId, rt);
+    // 27단계: 장비 — 이어하기면 저장한 것, 생존 모드면 브라우저에 저장된 것 (환생 끄고 시작한 방은 장비도 끔)
+    if (back?.gear) this.gear.load(client.sessionId, back.gear, player.cls);
+    else if (!this.adv && !this.state.noRebirth) this.gear.load(client.sessionId, options?.gear, player.cls);
+    this.gear.changed(client.sessionId);
+    this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.gear.resend(client.sessionId), 900);
     if (firstDay) this.placeFreeBuildings(client.sessionId, player, levels.free_building);
     // 16단계 모험 모드: 탐험 안개 전체 + 주변 청크 바로 불러오기
     if (this.adv) {
@@ -604,6 +636,7 @@ export class GameRoom extends Room<GameState> {
       });
     }
     this.pets.remove(client.sessionId); // 다시 들어오면 저장해 둔 펫으로 되살림
+    this.gear.remove(client.sessionId);
     this.adv?.forgetPlayer(client.sessionId);
     this.closePortal(client.sessionId);
     this.state.players.delete(client.sessionId);
@@ -647,7 +680,8 @@ export class GameRoom extends Room<GameState> {
           boost = { x: rt.dashDir.x * step, y: rt.dashDir.y * step };
           rt.dashLeft!--;
         }
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1), boost);
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1) * (1 + player.gearSpd / 100), boost);
+        if (boost && rt.gear.fx.includes("flame")) this.dropFlame(sessionId, rt, player.x, player.y);
         if (boost) this.dashShove(sessionId, player, rt, next);
         player.x = next.x;
         player.y = next.y;
@@ -698,10 +732,13 @@ export class GameRoom extends Room<GameState> {
       else this.startDay(this.state.day + 1);
     }
     if (this.adv) this.updateAdventure(now);
+    // 27단계: 떨어진 장비 줍기 · 전설 불길
+    this.gear.update();
+    if (this.flames.length > 0) this.updateFlames(now);
     if (this.rivals) {
       if (!this.adv) this.updateSurvivalRival();
+      else this.updateRivalRebuild();
       this.rivals.update(TICK_MS, this.adv ? 1 : SURVIVAL_RIVAL.incomeMul);
-      if (this.adv) this.updateRivalRaids();
       this.syncRivalSites();
     }
 
@@ -768,8 +805,6 @@ export class GameRoom extends Room<GameState> {
     this.state.phaseDuration = config.nightMs;
     this.state.phaseLeft = config.nightMs;
     this.resetNightReady();
-    // 26단계: AI 팀은 밤에 공격하지 않음 — 밤이 되면 습격 부대는 걸어서 집으로 (밤은 몬스터만)
-    this.rivalsNightfall();
     // 환생 "밤의 보호막"
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
@@ -807,8 +842,6 @@ export class GameRoom extends Room<GameState> {
       this.monsters.clearAll(true);
       this.fieldEvents.monstersCleared();
     }
-    // 26단계: 생존 악몽 — 낮에 경고 뒤 AI 팀 습격
-    this.survivalRivalDay();
     this.state.players.forEach((p, id) => {
       p.shield = 0; // 밤의 보호막은 그 밤만
       if (!p.dead || this.adv) return; // 모험 모드: 부활은 따로 (몇 초 뒤 마을에서)
@@ -836,6 +869,9 @@ export class GameRoom extends Room<GameState> {
     this.monsters.clearAll();
     this.fieldEvents.reset();
     this.combos.clear();
+    // 27단계: 장비는 판이 끝나도 그대로 (생존은 브라우저에도 저장) — 떨어진 것만 치움
+    this.gear.clearDrops();
+    this.flames = [];
     for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
     this.occupancy.clear();
     this.structures.clear();
@@ -931,7 +967,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 최대 체력 = 환생 체력 + 직업 보너스 + 능력 */
   private refreshMaxHp(p: Player, rt: PlayerRuntime) {
-    p.maxHp = maxHpFor(rt.levels.hp) + classOf(p.cls).hpBonus + rt.perk.maxHp;
+    p.maxHp = maxHpFor(rt.levels.hp) + classOf(p.cls).hpBonus + rt.perk.maxHp + (rt.gear?.hp ?? 0);
     p.hp = Math.min(p.hp, p.maxHp);
   }
 
@@ -979,7 +1015,10 @@ export class GameRoom extends Room<GameState> {
       const who = id && kind === "rv_ai" ? this.rivals?.memberOf(id) : undefined;
       const lv = who?.mb.level ?? 1;
       const mult = who?.v.mult ?? 2;
+      // 27단계: 벽·탑·포탑 등 AI 기지 건물은 낮은 확률로 장비 (촌장 집·전초기지 깃발은 따로)
+      const part = id && MONSTERS[kind].structure ? this.rivals?.partOf(id) : undefined;
       if (id && this.rivals) this.rivals.onKilled(id, by);
+      if (part && part.role === "part" && this.state.players.has(by)) this.dropGearAll(x, y, part.v.mult, 0, GEAR_DROP.rivalPart);
       const p = this.state.players.get(by);
       if (p && !MONSTERS[kind].structure) {
         p.kills++;
@@ -1013,6 +1052,9 @@ export class GameRoom extends Room<GameState> {
     if (p) p.kills++;
     // 26단계: 연속 처치 콤보
     if (p) this.comboKill(by, kind, elite);
+    // 27단계 전설 "생명": 처치하면 체력 회복
+    const lrt = p ? this.runtime.get(by) : undefined;
+    if (p && lrt?.gear.fx.includes("life") && !p.dead && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + Math.max(1, Math.round(p.maxHp * LEGEND.life.healFrac)));
     // 18단계 모험 모드: 가끔 별사탕 코인 (강한 지역일수록 자주·많이)
     if (this.adv) this.maybeDropCoins(x, y, elite);
     // 14단계: 일반 몬스터는 잡은 사람에게 경험치 (보스·수호자·끝판왕은 아래에서 모두에게)
@@ -1029,6 +1071,13 @@ export class GameRoom extends Room<GameState> {
     const food = Math.round(MONSTERS[kind].food * (p ? classOf(p.cls).huntFoodMul : 1) * (elite ? ELITE.foodMul : 1));
     if (food > 0) this.gain({ food });
     if (elite) this.onEliteKilled(kind, by, x, y);
+    // 27단계: 정예 (특성마다 조금 더) · 사냥꾼 · 보스는 가끔 장비
+    if (p) {
+      const power = this.gearPowerAt(x, y);
+      if (hunterRegion !== null) this.dropGearAll(x, y, power + 1, 1, GEAR_DROP.hunter);
+      else if (isBossKind(kind)) this.dropGearAll(x, y, power + 2, 1, GEAR_DROP.boss);
+      else if (elite) this.dropGearAll(x, y, power, 0, GEAR_DROP.elite + (id ? this.monsters.affixesOf(id).length : 0) * GEAR_DROP.elitePerAffix);
+    }
     if (isGuardianKind(kind)) this.onGuardianKilled(kind, x, y);
     else if (kind === "overlord") this.onFinalKilled(x, y);
     else if (isBossKind(kind)) this.onBossKilled(kind, x, y);
@@ -1185,7 +1234,7 @@ export class GameRoom extends Room<GameState> {
     // 위험 지형(늪·화산)은 방어·회피로 줄지 않음 (보호막은 그대로)
     const plain = dbgKill || !!opts.raw;
     // 능력 "강철 피부" + 환생 "단단한 몸": 받는 피해 감소 (자살 디버그 255 는 그대로)
-    const reduce = (rt?.perk.armor ?? 0) + (rt?.levels.tough ?? 0) * SPECIAL.toughPerLv;
+    const reduce = (rt?.perk.armor ?? 0) + (rt?.levels.tough ?? 0) * SPECIAL.toughPerLv + (rt?.gear.def ?? 0) / 100;
     if (!plain && reduce > 0) amount = Math.max(1, Math.round(amount * (1 - Math.min(0.8, reduce))));
     // 13-B 무지개 유니콘: 받는 피해 50% 감소
     const classMul = classOf(p.cls).damageTakenMul;
@@ -1281,7 +1330,7 @@ export class GameRoom extends Room<GameState> {
   private dashLimits(player: Player, rt: PlayerRuntime) {
     const rb = this.rebirthDash(rt);
     const max = dashCharges(player.cls, rt.perk.dashCharge + rb.charge);
-    const cd = dashCooldown(rt.perk.dashCd + rb.cd);
+    const cd = dashCooldown(rt.perk.dashCd + rb.cd + rt.gear.dash / 100);
     return { max, cd };
   }
 
@@ -1363,7 +1412,7 @@ export class GameRoom extends Room<GameState> {
 
     const now = this.gameTime;
     // 능력 "빠른 손놀림": 공격 속도 (0.8: 네트워크 지터 감안)
-    if (now - rt.lastAttackAt < (ATTACK_COOLDOWN_MS * 0.8) / (1 + rt.perk.attackSpeed)) return;
+    if (now - rt.lastAttackAt < (ATTACK_COOLDOWN_MS * 0.8) / (1 + rt.perk.attackSpeed + rt.gear.aspd / 100)) return;
     rt.lastAttackAt = now;
 
     const aim = this.readAim(msg);
@@ -1482,6 +1531,99 @@ export class GameRoom extends Room<GameState> {
     return weaponBonus(this.state.weaponLevel) + rt.perk.damage + rt.lvBonus.damage;
   }
 
+  // ───────────────────────── 27단계: 장비 ─────────────────────────
+
+  /** 장착이 바뀜 → 능력치 · 다른 사람에게 보이는 장비 */
+  private onGearTotals(sid: string, totals: GearTotals, eq: Record<GearSlot, GearItem | null>) {
+    const rt = this.runtime.get(sid);
+    const p = this.state.players.get(sid);
+    if (rt) rt.gear = totals;
+    if (!p || !rt) return;
+    p.gearSpd = Math.max(0, Math.min(255, totals.spd));
+    p.gear = JSON.stringify(GEAR_SLOTS.map((s) => eq[s]).filter((x): x is GearItem => !!x).map((it) => (it.fx ? [it.b, it.r, it.s, it.fx] : [it.b, it.r, it.s])));
+    this.refreshMaxHp(p, rt);
+    const max = this.dashLimits(p, rt).max;
+    if (p.dashMax !== max) {
+      p.dashMax = max;
+      p.dashCharges = Math.min(p.dashCharges, max);
+    }
+  }
+
+  private handleGear(client: Client, op: "equip" | "unequip" | "sell" | "salvage", msg: unknown) {
+    const sid = client.sessionId;
+    const p = this.state.players.get(sid);
+    if (!p || p.picking) return;
+    const m = (msg ?? {}) as { id?: unknown; slot?: unknown };
+    const id = typeof m.id === "string" ? m.id : "";
+    let err: string | null = null;
+    if (op === "equip") err = this.gear.equip(sid, id, p.cls);
+    else if (op === "unequip") {
+      if (!(GEAR_SLOTS as string[]).includes(String(m.slot))) return;
+      err = this.gear.unequip(sid, m.slot as GearSlot);
+    } else if (op === "sell") {
+      // 상점은 모험 모드에만 (생존은 분해만)
+      if (!this.adv) err = "생존 모드에는 상점이 없어요 — 분해해서 재료로 바꿀 수 있어요";
+      else if (!this.shopNear(p)) err = "상점 가까이에서만 팔 수 있어요";
+      else {
+        const it = this.gear.take(sid, id);
+        if (!it) err = "가방에 없는 장비예요";
+        else {
+          const coins = sellPrice(it);
+          this.state.coins += coins;
+          client.send("gearDone", { op, name: gearName(it), coins });
+        }
+      }
+    } else {
+      const it = this.gear.take(sid, id);
+      if (!it) err = "가방에 없는 장비예요";
+      else {
+        const got = this.gain(GEAR.salvage[it.r] as Partial<Stock>);
+        client.send("gearDone", { op, name: gearName(it), res: got });
+      }
+    }
+    if (err) client.send("buildError", { reason: err });
+  }
+
+  /** 전설 "천둥": 맞은 적 둘레 가까운 적 몇에게 번개 */
+  private thunder(by: string, from: string, base: number) {
+    const src = this.state.monsters.get(from);
+    if (!src) return;
+    const T = LEGEND.thunder;
+    const near: { id: string; d: number; x: number; y: number }[] = [];
+    this.monsters.forEachNear(src.x, src.y, T.range, (id, m) => {
+      if (id === from) return;
+      const d = Math.hypot(m.x - src.x, m.y - src.y);
+      if (d <= T.range) near.push({ id, d, x: m.x, y: m.y });
+    });
+    near.sort((a, b) => a.d - b.d);
+    const hit = near.slice(0, T.targets);
+    for (const h of hit) this.monsters.damage(h.id, Math.max(1, Math.round(base * T.mul)), by, 0, 0);
+    this.broadcast("gearFx", { kind: "thunder", x: Math.round(src.x), y: Math.round(src.y), pts: hit.map((h) => [Math.round(h.x), Math.round(h.y)]) });
+  }
+
+  /** 전설 "불길": 대시 자리에 불 */
+  private dropFlame(by: string, rt: PlayerRuntime, x: number, y: number) {
+    const F = LEGEND.flame;
+    if (rt.flameAt && Math.hypot(rt.flameAt.x - x, rt.flameAt.y - y) < F.spacing) return;
+    rt.flameAt = { x, y };
+    const dmg = Math.max(2, Math.round((damageFor(rt.levels.damage) + this.bonusDamage(rt)) * F.dmgMul * (1 + rt.gear.atk / 100)));
+    this.flames.push({ x, y, until: this.gameTime + F.lifeMs, by, dmg, nextAt: this.gameTime + F.tickMs });
+    if (this.flames.length > 80) this.flames.shift();
+    this.broadcast("gearFx", { kind: "flame", x: Math.round(x), y: Math.round(y), ms: F.lifeMs });
+  }
+
+  private updateFlames(now: number) {
+    const F = LEGEND.flame;
+    this.flames = this.flames.filter((f) => f.until > now);
+    for (const f of this.flames) {
+      if (now < f.nextAt) continue;
+      f.nextAt = now + F.tickMs;
+      this.monsters.forEachNear(f.x, f.y, F.radius + 20, (id, m) => {
+        if (Math.hypot(m.x - f.x, m.y - f.y) <= F.radius + m.radius) this.monsters.damage(id, f.dmg, f.by, 0, 0);
+      });
+    }
+  }
+
   /** 플레이어가 몬스터를 때림: 능력 "급소 찌르기"(치명타) / "흡혈" 적용 */
   private hitMonster(sessionId: string, rt: PlayerRuntime, id: string, base: number, kx: number, ky: number) {
     const crit = rt.perk.crit > 0 && Math.random() < rt.perk.crit;
@@ -1492,8 +1634,12 @@ export class GameRoom extends Room<GameState> {
     const info = this.monsters.info(id);
     if (info?.boss) mul *= 1 + rt.levels.boss_slayer * SPECIAL.bossDamagePerLv;
     if (info && info.hpFrac <= SPECIAL.execute.threshold) mul *= 1 + rt.levels.execute * SPECIAL.execute.perLv;
+    // 27단계: 장비 공격력
+    mul *= 1 + rt.gear.atk / 100;
     base *= mul;
     const { dealt } = this.monsters.damage(id, crit ? base * 2 : base, sessionId, kx, ky, crit);
+    // 27단계 전설 "천둥": 가끔 가까운 적에게 번개
+    if (rt.gear.fx.includes("thunder") && dealt > 0 && Math.random() < LEGEND.thunder.chance) this.thunder(sessionId, id, base);
     if (rt.perk.lifesteal <= 0 || dealt <= 0) return;
     const p = this.state.players.get(sessionId);
     if (!p || p.dead || p.hp >= p.maxHp) return;
@@ -1565,7 +1711,7 @@ export class GameRoom extends Room<GameState> {
 
   private harvest(by: string, rt: PlayerRuntime, entry: ResourceEntry, cls: ClassDef, now: number) {
     // 채집량 (환생 × 직업 × 능력 "풍족한 손")
-    const mul = gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather);
+    const mul = gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather + rt.gear.gather / 100);
     this.hitNode(entry, by, mul, rt, now, undefined, rt.lvBonus.gatherFlat);
     // 14단계: 채집 경험치
     this.addXp(by, LEVEL.gatherXp);
@@ -1734,6 +1880,8 @@ export class GameRoom extends Room<GameState> {
     player.cls = cls;
     player.picking = false;
     rt.lvBonus = levelBonus(cls, player.lv);
+    // 27단계: 다른 직업 무기는 가방으로
+    this.gear.checkClass(client.sessionId, cls);
     // 21단계: 직업을 고르면 대시 충전 가득
     player.dashMax = this.dashLimits(player, rt).max;
     player.dashCharges = player.dashMax;
@@ -1829,7 +1977,7 @@ export class GameRoom extends Room<GameState> {
 
     // 능력 "집중": 스킬 쿨타임 감소
     // + 환생 "숙련"
-    const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv));
+    const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
     rt.skillReadyAt = now + cooldownMs;
     const event: SkillEvent = {
       id: client.sessionId,
@@ -2292,6 +2440,8 @@ export class GameRoom extends Room<GameState> {
         loaded: v.loaded, surrendered: v.surrendered, destroyed: v.destroyed.size, ids: v.ids.size,
         residents: this.monsters.countRival(v.team, "res"), raiders: this.monsters.countRival(v.team, "raid"),
         members: this.rivals!.teamInfo(v),
+        hallDowns: v.hallDowns, rebuilds: v.rebuilds, quietUntilDay: v.quietUntilDay,
+        safe: this.adv ? this.adv.inRivalSafeZone(v.cx, v.cy) : false,
       })));
     } else if (action === "rivalGrow") {
       // { action: "rivalGrow", key?, ms } — 숫자 성장 빨리 감기 (테스트)
@@ -2326,14 +2476,6 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "rivalLoadAll") {
       // { action: "rivalLoadAll", on } — 성능 측정: 6곳 모두 실제로 나타나게 (최악의 경우)
       if (this.rivals) this.rivals.alwaysLoaded = (msg as { on?: unknown }).on !== false || !this.adv;
-    } else if (action === "rivalRaid") {
-      // { action: "rivalRaid", key } — 그 마을 습격/몬스터 보내기 바로 (테스트)
-      const v = this.rivals?.villages.find((q) => q.key === (msg as { key?: unknown }).key);
-      if (v) {
-        v.raidAt = 0;
-        // 생존: 낮이면 바로 경고 (경고 뒤 delayMs 를 0 으로 당김)
-        if (!this.adv && this.state.phase === "day" && !this.survRaidOn) { this.survivalRivalWarn(); v.raidAt = 0; }
-      }
     } else if (action === "portalInfo") {
       const out: unknown[] = [];
       this.state.portals.forEach((st, owner) => out.push({ owner, name: st.name, bx: st.bx, by: st.by, ox: st.ox, oy: st.oy }));
@@ -2528,6 +2670,31 @@ export class GameRoom extends Room<GameState> {
       // 능력 선택 하나 더 받기
       const p = this.state.players.get(client.sessionId);
       if (p) this.offerPerks(p, Math.max(1, Math.min(20, Number((msg as { n?: unknown }).n) || 1)));
+    } else if (action === "gearGive") {
+      // { action: "gearGive", r: 0~4, base?, n?, drop?: true } — 27단계: 장비 바로 가방에 (drop 이면 내 발 옆에 떨어뜨림)
+      const g = msg as { r?: unknown; base?: unknown; n?: unknown; drop?: unknown; dx?: unknown; dy?: unknown; fx?: unknown };
+      const r = Math.max(0, Math.min(4, Number(g.r) | 0)) as Rarity;
+      const n = Math.max(1, Math.min(30, Number(g.n) || 1));
+      const p = this.state.players.get(client.sessionId);
+      if (!p) return;
+      for (let i = 0; i < n; i++) {
+        if (g.drop) this.gear.drop(client.sessionId, p.x + (Number(g.dx) || 0), p.y + (Number(g.dy) || 0), r, p.cls);
+        else {
+          const it = makeGear(this.gear.newId(), r, { base: (GEAR_BASES as string[]).includes(String(g.base)) ? (g.base as GearBase) : undefined, favorCls: p.cls });
+          if (it.fx && typeof g.fx === "string" && (LEGEND_FX as string[]).includes(g.fx)) it.fx = g.fx as LegendFx;
+          if (!this.gear.bagFull(client.sessionId)) this.gear.of(client.sessionId).bag.unshift(it);
+        }
+      }
+      this.gear.changed(client.sessionId);
+    } else if (action === "gearLuck") {
+      // { action: "gearLuck", mul } — 장비 떨어질 확률 배율 (테스트)
+      this.gearLuck = Math.max(0, Number((msg as { mul?: unknown }).mul) || 1);
+    } else if (action === "gearInfo") {
+      // { action: "gearInfo" } — 내 장비 · 합계 · 떨어진 것
+      const o = this.gear.of(client.sessionId);
+      const rt = this.runtime.get(client.sessionId);
+      const p = this.state.players.get(client.sessionId);
+      client.send("gearInfo", { eq: o.eq, bag: o.bag, totals: rt?.gear, drops: this.gear.dropsOf(client.sessionId).map((d) => ({ id: d.id, x: Math.round(d.x), y: Math.round(d.y), r: d.item.r })), maxHp: p?.maxHp, gear: p?.gear, coins: this.state.coins, costMul: p && rt ? this.costMul(p, rt) : 1 });
     } else if (action === "eventInfo") {
       // { action: "eventInfo" } — 26단계: 필드 이벤트 상태 (테스트)
       client.send("eventInfo", { ...this.fieldEvents.info(), combo: this.combos.get(client.sessionId) ?? null });
@@ -2700,7 +2867,7 @@ export class GameRoom extends Room<GameState> {
       const { node } = entry;
       if (node.alive && node.hp > 0) {
         const def = RESOURCES[node.kind as ResourceKind];
-        rt.gatherFrac += node.hp * def.perHit * gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather);
+        rt.gatherFrac += node.hp * def.perHit * gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather + rt.gear.gather / 100);
         const amount = Math.floor(rt.gatherFrac + 1e-9);
         rt.gatherFrac -= amount;
         const got = this.gain({ [def.gives]: amount })[def.gives] ?? 0;
@@ -2726,7 +2893,7 @@ export class GameRoom extends Room<GameState> {
   /** 새 판: 능력 초기화 */
   /** 14단계: 이 사람이 지을 때 건설 비용 배율 (직업 × 레벨업 보너스 × 능력) */
   private costMul(p: Player, rt: PlayerRuntime) {
-    return personalCostMul(classOf(p.cls).buildCostMul, p.cls, p.lv, rt.perk.buildCost);
+    return personalCostMul(classOf(p.cls).buildCostMul, p.cls, p.lv, rt.perk.buildCost) * (1 - rt.gear.build / 100);
   }
 
   /** 건물 경험치 회수 (철거). 지금 경험치에서 빼고, 모자라면 빚으로 남겨 다음 경험치에서 갚음 (레벨은 내려가지 않음) */
@@ -2751,7 +2918,7 @@ export class GameRoom extends Room<GameState> {
       amount -= pay;
       if (amount <= 0) return;
     }
-    rt.xpFrac = (rt.xpFrac ?? 0) + amount * (1 + rt.perk.xpGain + rt.levels.fast_learner * SPECIAL.fastLearnerPerLv);
+    rt.xpFrac = (rt.xpFrac ?? 0) + amount * (1 + rt.perk.xpGain + rt.levels.fast_learner * SPECIAL.fastLearnerPerLv + rt.gear.xp / 100);
     const whole = Math.floor(rt.xpFrac);
     rt.xpFrac -= whole;
     let xp = p.xp + whole;
@@ -3110,7 +3277,7 @@ export class GameRoom extends Room<GameState> {
       });
       if (!by) return;
       // 21단계 환생 "반짝 코인": 주운 사람 기준
-      const luck = (this.runtime.get(by)?.levels.coin_luck ?? 0) * SPECIAL.coinLuckPerLv;
+      const luck = (this.runtime.get(by)?.levels.coin_luck ?? 0) * SPECIAL.coinLuckPerLv + (this.runtime.get(by)?.gear.coin ?? 0) / 100;
       this.state.coins += Math.max(d.v, Math.round(d.v * (1 + luck)));
       this.broadcast("coinPick", { id, by, v: d.v, x: d.x, y: d.y });
       gone.push(id);
@@ -3429,6 +3596,8 @@ export class GameRoom extends Room<GameState> {
       },
       onDown: (e: MoonEndingEvent) => {
         this.state.coins += e.coins;
+        // 27단계: 달님 = 확정 영웅 이상
+        if (this.moon) this.dropGearAll(this.moon.pos().x, this.moon.pos().y + 60, 14, GEAR_DROP.moonMinR);
         void this.saveGame("auto").catch(() => undefined);
       },
     };
@@ -3532,6 +3701,8 @@ export class GameRoom extends Room<GameState> {
       this.grantRebirth(`loot-${kind}-${this.lootSeq++}`, points, K.name);
     }
     this.broadcast("lootOpened", { kind, name: K.name, by: p?.name ?? "", x: Math.round(x), y: Math.round(y), xp, coins, items, res, points });
+    // 27단계: 저주가 풀린 상자는 가끔 장비
+    if (kind === "cursed") this.dropGearAll(x, y + 24, this.gearPowerAt(x, y) + 1, 1, GEAR_DROP.cursed);
   }
 
   /** 연속 처치 콤보: 빠르게 이어 잡으면 경험치 보너스, 큰 콤보는 코인(모험)·자원(생존) + 화면 연출 */
@@ -3604,7 +3775,8 @@ export class GameRoom extends Room<GameState> {
     const adv = this.adv;
     if (adv) {
       const g = adv.geo;
-      if (Math.hypot(x - g.villageX, y - g.villageY) < (ADV.safeRadiusTiles + OUTPOST.territory + 8) * T) return false;
+      // 27단계: 우리 마을 건설 구역 근처에는 짓지 않음 (영토가 건설 구역에 닿지 않게)
+      if (Math.hypot(x - g.villageX, y - g.villageY) < (ADV.buildRadiusTiles + OUTPOST.territory + 8) * T) return false;
       if (inLair(g, x, y, OUTPOST.territory + 6)) return false;
       for (const st of adv.sites) if (Math.hypot(st.x - x, st.y - y) < (rTiles + 10) * T) return false;
       if (adv.inRivalSafeZone(x, y)) return false;
@@ -3615,7 +3787,7 @@ export class GameRoom extends Room<GameState> {
     if (Math.hypot(x - c, y - c) < OUTPOST.survival.baseClearTiles * T) return false;
     let near = false;
     this.state.buildings.forEach((b) => {
-      if (!near && Math.hypot((b.tx + 0.5) * T - x, (b.ty + 0.5) * T - y) < (rTiles + 3) * T) near = true;
+      if (!near && Math.hypot((b.tx + 0.5) * T - x, (b.ty + 0.5) * T - y) < (OUTPOST.survival.territory + 6) * T) near = true;
     });
     return !near;
   }
@@ -3646,6 +3818,8 @@ export class GameRoom extends Room<GameState> {
 
   /** 플레이어가 전초기지 깃발을 부숨: 땅을 되찾고 보상 (코인 · 모두 경험치 · 환생 포인트) */
   private onOutpostDown(v: RivalVillage, op: Outpost, by: string) {
+    // 27단계: 전초기지 깃발 = 보통 확률로 장비
+    this.dropGearAll(op.x, op.y + 30, v.mult, 0, GEAR_DROP.outpostFlag);
     const R = OUTPOST.reward;
     const m = v.mult;
     const coins = this.adv ? Math.round(R.coinsPerMult * m) : 0;
@@ -3688,6 +3862,8 @@ export class GameRoom extends Room<GameState> {
       const v = this.rivals.add(key, t.tx, t.ty, RIVALS[key].mult, prev.get(key));
       // 항복한 마을: 안전 구역 + 순간이동 돌 (저장에서 다시)
       if (v.surrendered) world.rivalSurrendered(v.key, v.cx, v.cy);
+      // 27단계: 옛 저장의 항복한 마을도 5일 뒤 재건
+      if (v.surrendered && !v.quietUntilDay) v.quietUntilDay = this.state.day + REBUILD.days;
     }
     this.syncRivalSites();
   }
@@ -3713,7 +3889,8 @@ export class GameRoom extends Room<GameState> {
       if (site.progress !== prog) site.progress = prog;
       const rel = enemy ? "enemy" : "rival";
       if (site.relation !== rel) site.relation = rel;
-      const revive = !this.adv && v.surrendered ? v.quietUntilDay : 0;
+      // 23단계 생존: 다시 살아나는 날 · 27단계 모험: 재건하는 날
+      const revive = v.surrendered ? v.quietUntilDay : 0;
       if (site.reviveDay !== revive) site.reviveDay = revive;
       if (site.territory !== v.fort.territory) site.territory = v.fort.territory;
       const tier = fortressTier(v.level, v.fortMult);
@@ -3769,11 +3946,6 @@ export class GameRoom extends Room<GameState> {
   }
 
   // ── 22단계: 생존 모드 악몽 전용 — 꼬마용 마을 (맵 12시) ──
-  /** 밤 습격 부대: 다음 하나 다시 나오는 시각 */
-  private survRaidRefillAt = 0;
-  private survRaidOn = false;
-  /** 26단계: 오늘 낮 경고를 한 날 */
-  private survRaidWarnDay = 0;
   private survMultDay = 0;
 
   /** 새 판 · 이어하기: 악몽이면 꼬마용 마을 (아니면 없음) */
@@ -3781,7 +3953,6 @@ export class GameRoom extends Room<GameState> {
     if (this.rivals) for (const v of this.rivals.villages) this.monsters.removeRival(v.team);
     this.rivals = undefined;
     this.state.rivals.clear();
-    this.survRaidOn = false;
     this.survMultDay = 0;
     if (this.adv || this.state.difficulty !== "nightmare") {
       this.monsters.markDirty();
@@ -3804,7 +3975,10 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] nightmare: dragon village x${v.mult} (built ${v.built}, lv ${v.level}${v.surrendered ? `, quiet until day ${v.quietUntilDay}` : ""})`);
   }
 
-  /** 매 틱: 날짜만큼 세기, 조용한 날이 끝나면 처음부터, 밤 습격 부대 채우기 */
+  /**
+   * 매 틱: 날짜만큼 세기, 조용한 날이 끝나면 처음부터.
+   * 27단계: AI 팀은 우리 기지로 쳐들어오지 않음 — 12시 자기 땅에서만 성장하고, 우리가 들어가야 싸움
+   */
   private updateSurvivalRival() {
     const v = this.rivals?.villages[0];
     if (!v || this.state.gameOver) return;
@@ -3817,72 +3991,60 @@ export class GameRoom extends Room<GameState> {
       if (day >= v.quietUntilDay) {
         this.rivals!.resetVillage(v);
         v.quietUntilDay = 0;
-        // 23단계: 다시 살아남 → 경고 알림 (오늘 밤부터 다시 쳐들어옴)
+        // 23단계: 다시 살아남 → 알림 (12시 자기 땅에서 다시 자람)
         this.broadcast("rivalRevive", { key: v.key, day });
         console.log(`[room ${this.roomId}] dragon village revived on day ${day}`);
       }
-      return;
-    }
-    // 26단계: 낮에만 AI 팀 4명이 습격 (경고 → delayMs 뒤 출발, 쓰러지면 본부에서 부활해 또 옴)
-    if (this.state.phase !== "day") return;
-    const now = this.gameTime;
-    const sr = SURVIVAL_RIVAL.raid;
-    if (!this.survRaidOn) {
-      // 낮의 warnFrac 지점에 경고
-      const elapsed = this.state.phaseDuration - this.state.phaseLeft;
-      if (this.survRaidWarnDay !== day && elapsed >= this.state.phaseDuration * sr.warnFrac && this.state.phaseLeft > sr.delayMs + 10_000) this.survivalRivalWarn();
-      return;
-    }
-    if (now < v.raidAt || now < this.survRaidRefillAt) return;
-    this.survRaidRefillAt = now + 1000;
-    // 남쪽 문 바로 밖에서 출발 (문 두 칸에 한꺼번에 몰려 막히지 않게)
-    const n = this.rivals!.sendRaid(v, () => {
-      const gy = v.cy + 8 * TILE_SIZE + Math.random() * 40;
-      return findFreeSpot(v.cx + (Math.random() - 0.5) * 120, gy, 14, this.world, "monster") ?? { x: v.cx, y: gy };
-    });
-    if (n > 0 && !v.raidWarned) {
-      v.raidWarned = true;
-      this.broadcast("rivalRaid", { key: v.key, warn: false, count: n, squad: true, inMs: 0, dirX: 0, dirY: -1 });
     }
   }
 
-  /** 새 낮: 오늘 경고는 아직 (낮의 warnFrac 지점에 경고) */
-  private survivalRivalDay() {
-    this.survRaidOn = false;
-  }
-
-  /** 밤이 시작됨: AI 습격 부대는 집으로 (생존·모험 모두), 경고만 하고 아직 안 온 습격은 취소 */
-  private rivalsNightfall() {
-    if (!this.rivals) return;
-    this.survRaidOn = false;
+  /** 27단계 모험: 항복한 마을이 재건하는 날 아침 → 경고 + 다시 기지 (세기 한 단계 위) · 하루 전 미리 알림 */
+  private rebuildWarned = new Set<string>();
+  private updateRivalRebuild() {
+    const adv = this.adv;
+    if (!adv || !this.rivals || this.state.phase !== "day" || this.state.gameOver) return;
+    const day = this.state.day;
     for (const v of this.rivals.villages) {
-      this.rivals.recallRaid(v);
-      if (v.raidWarned) {
-        v.raidWarned = false;
-        if (this.adv) v.raidAt = this.gameTime + RIVAL_RAID.retryMs;
+      if (!v.surrendered || !v.quietUntilDay) continue;
+      const soonKey = `${v.key}-${v.quietUntilDay}`;
+      if (day === v.quietUntilDay - 1 && !this.rebuildWarned.has(soonKey)) {
+        this.rebuildWarned.add(soonKey);
+        this.broadcast("rivalRebuild", { key: v.key, soon: true, mult: rebuiltMult(RIVALS[v.key].mult, v.rebuilds + 1) });
       }
+      if (day < v.quietUntilDay) continue;
+      this.rivals.rebuild(v, RIVALS[v.key].mult);
+      adv.rivalRebuilt(v.cx, v.cy);
+      this.broadcast("rivalRebuild", { key: v.key, soon: false, mult: v.mult, times: v.rebuilds });
+      console.log(`[room ${this.roomId}] rival ${v.key} rebuilt x${v.mult} (${v.rebuilds})`);
+      this.syncRivalSites();
     }
   }
 
-  /** 낮 경고 → delayMs 뒤 부대 출발 */
-  private survivalRivalWarn() {
-    const v = this.rivals?.villages[0];
-    if (this.adv || !v || v.surrendered) return;
-    this.survRaidWarnDay = this.state.day;
-    v.raidAt = this.gameTime + SURVIVAL_RIVAL.raid.delayMs;
-    v.raidWarned = false;
-    this.survRaidOn = true;
-    this.survRaidRefillAt = 0;
-    const sr = SURVIVAL_RIVAL.raid;
-    const count = this.rivals!.aliveCount(v);
-    this.broadcast("rivalRaid", { key: v.key, warn: true, inMs: sr.delayMs, count, squad: true, dirX: 0, dirY: -1 });
+  /** 디버그: 장비 떨어질 확률 배율 */
+  private gearLuck = 1;
+  /** 27단계: 모두에게 각자 한 개씩 장비 (각자 따로 보이고, 자기 것만 주움) */
+  private dropGearAll(x: number, y: number, power: number, minR = 0, chance = 1) {
+    this.state.players.forEach((p, sid) => {
+      if (p.picking || Math.random() >= chance * this.gearLuck) return;
+      const r = rollRarity(power, minR);
+      this.gear.drop(sid, x, y, r, p.cls);
+    });
+  }
+
+  /** 27단계: 몬스터 쪽 세기 (모험: 지역 위험도 · 생존: 날짜) */
+  private gearPowerAt(x: number, y: number) {
+    if (this.adv) return 1 + regionIndex(dangerAt(this.adv.geo, x, y)) * 1.6;
+    return 1 + this.state.day * 0.5;
   }
 
   /** 생존 모드: 촌장 집을 부숨 → 큰 보상 + 이틀 조용 (그 뒤 처음부터 다시) */
   private onSurvivalHallDown(v: RivalVillage, by: string) {
+    // 27단계: 본부 확정 장비 — 부활할 때마다 한 단계씩 낮아짐 (첫 번째 영웅 이상 → 희귀 → 고급)
+    const mins = GEAR_DROP.survivalHallMinR;
+    this.dropGearAll(v.cx, v.cy + 40, v.mult, mins[Math.min(v.hallDowns, mins.length - 1)]);
+    v.hallDowns++;
     this.rivals!.surrender(v);
     v.quietUntilDay = this.state.day + SURVIVAL_RIVAL.quietDays;
-    this.survRaidOn = false;
     const reward = { ...SURVIVAL_RIVAL.reward } as Record<string, number>;
     for (const [id, amount] of Object.entries(reward) as [keyof Stock, number][]) this.state[id] += amount;
     this.state.players.forEach((_p, id) => this.addXp(id, SURVIVAL_RIVAL.rewardXp));
@@ -3897,7 +4059,15 @@ export class GameRoom extends Room<GameState> {
   private onRivalHallDown(v: RivalVillage, by: string) {
     if (!this.rivals) return;
     if (!this.adv) return this.onSurvivalHallDown(v, by);
+    // 27단계: 촌장 집 = 확정 장비 (센 마을일수록 높은 등급 · 꼬마용 금빛 요새 영웅 이상 · 재건한 마을은 더 높게)
+    const G = GEAR_DROP.hall;
+    let minR = v.key === "dragon" ? GEAR_DROP.dragonHallMinR : v.mult >= G.strongMult ? G.strongMinR : G.minR;
+    minR = Math.min(4, minR + v.rebuilds * GEAR_DROP.rebuildBonusR);
+    this.dropGearAll(v.cx, v.cy + 40, v.mult, minR);
+    v.hallDowns++;
     this.rivals.surrender(v);
+    // 27단계: 5일 뒤 아침에 재건 (그때까지 안전 구역)
+    v.quietUntilDay = this.state.day + REBUILD.days;
     const name = this.state.players.get(by)?.name ?? "";
     const m = v.mult;
     const coins = Math.round(RIVAL_SURRENDER.coinsPerMult * m);
@@ -3927,72 +4097,11 @@ export class GameRoom extends Room<GameState> {
     void this.saveGame("auto").catch(() => undefined);
   }
 
-  /**
-   * 모험 모드 관계: 쉬움·보통 = 라이벌 (가끔 몬스터 무리만), 어려움·악몽 = 적 (경고 → 주민 부대가 우리 마을 건물 공격).
-   * 누군가 우리 마을 가까이 있을 때만 (없으면 잠시 뒤 다시)
-   */
-  private updateRivalRaids() {
-    const rivals = this.rivals;
-    const adv = this.adv;
-    if (!rivals || !adv || this.state.gameOver) return;
-    const now = this.gameTime;
-    const enemy = this.state.difficulty === "hard" || this.state.difficulty === "nightmare";
-    const home = { x: adv.geo.villageX, y: adv.geo.villageY };
-    // 26단계: AI 는 밤에 공격하지 않음 (밤은 몬스터만) — 낮이 넉넉히 남았을 때만 경고·습격
-    const dayOk = this.state.phase === "day" && this.state.phaseLeft > RIVAL_RAID.minDayLeftMs;
-    for (const v of rivals.villages) {
-      if (v.surrendered || now < v.raidAt) continue;
-      if (!dayOk && !(v.raidWarned && this.state.phase === "day")) {
-        if (!v.raidWarned) v.raidAt = now + RIVAL_RAID.retryMs / 4;
-        continue;
-      }
-      const need = enemy ? RIVAL_RAID.squad.minBuilt : RIVAL_RAID.monsters.minBuilt;
-      let near = false;
-      this.state.players.forEach((p) => {
-        if (!p.dead && !p.picking && Math.hypot(p.x - home.x, p.y - home.y) <= RIVAL_RAID.homeDist) near = true;
-      });
-      if (v.built < need || !near) {
-        v.raidAt = now + RIVAL_RAID.retryMs;
-        v.raidWarned = false;
-        continue;
-      }
-      // AI 마을 쪽에서 나타남
-      const a = Math.atan2(v.cy - home.y, v.cx - home.x);
-      const sx = home.x + Math.cos(a) * RIVAL_RAID.spawnDist;
-      const sy = home.y + Math.sin(a) * RIVAL_RAID.spawnDist;
-      if (enemy && rivals.aliveCount(v) === 0) {
-        v.raidAt = now + RIVAL_RAID.retryMs;
-        continue;
-      }
-      if (enemy && !v.raidWarned) {
-        v.raidWarned = true;
-        v.raidAt = now + RIVAL_RAID.squad.warnMs;
-        const count = rivals.aliveCount(v);
-        this.broadcast("rivalRaid", { key: v.key, warn: true, inMs: RIVAL_RAID.squad.warnMs, count, squad: true, dirX: Math.cos(a), dirY: Math.sin(a) });
-        continue;
-      }
-      v.raidWarned = false;
-      v.raidAt = now + RIVAL_RAID.everyMinMs + Math.random() * (RIVAL_RAID.everyMaxMs - RIVAL_RAID.everyMinMs);
-      let n = 0;
-      if (enemy) {
-        // AI 팀 (살아 있는 만큼)이 우리 마을 쪽에 나타남
-        n = rivals.sendRaid(v, () => findFreeSpot(sx + (Math.random() - 0.5) * 120, sy + (Math.random() - 0.5) * 120, 14, this.world, "monster") ?? { x: sx, y: sy });
-      } else {
-        const reg = regionFor(dangerAt(adv.geo, v.cx, v.cy));
-        const here = regionFor(dangerAt(adv.geo, sx, sy));
-        n = Math.round(RIVAL_RAID.monsters.base + v.mult * RIVAL_RAID.monsters.perMult);
-        for (let i = 0; i < n; i++) {
-          const spot = findFreeSpot(sx + (Math.random() - 0.5) * 140, sy + (Math.random() - 0.5) * 140, 14, this.world, "monster") ?? { x: sx, y: sy };
-          this.monsters.spawnWild(rollMonster(reg, Math.random()), spot.x, spot.y, { hp: here.hpMul, dmg: here.dmgMul }, v.mult >= 8 && Math.random() < 0.2);
-        }
-      }
-      if (n > 0) this.broadcast("rivalRaid", { key: v.key, warn: false, count: n, squad: enemy, inMs: 0, dirX: Math.cos(a), dirY: Math.sin(a) });
-    }
-  }
-
   /** 모험 모드 새 세계: 마을 들판에서 첫날 아침 */
   private newAdventure() {
     this.gameNumber++;
+    this.gear.clearDrops();
+    this.flames = [];
     for (const id of RESOURCE_TYPE_IDS) this.state[id] = id === "meal" || RESOURCE_TYPES[id].hideWhenZero ? 0 : config.startResources;
     this.updateStorageCap();
     this.state.gameOver = false;
@@ -4286,6 +4395,7 @@ export class GameRoom extends Room<GameState> {
       petMood: this.state.pets.get(sessionId)?.mood,
       yard: this.pets.restingKeys(sessionId).map((k) => this.pets.data(k)!).filter(Boolean),
       bag: p.bag.size > 0 ? Object.fromEntries(p.bag.entries()) : undefined,
+      gear: this.gear.save(sessionId),
     };
   }
 

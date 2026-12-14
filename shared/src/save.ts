@@ -86,6 +86,8 @@ export interface SavedPlayer {
   petName?: string;
   petMood?: number;
   yard?: { kind: string; xp?: number; name?: string; mood?: number }[];
+  /** 27단계: 장비 (장착 · 가방) — 서버가 다시 검사해서 불러옴 */
+  gear?: { eq: unknown[]; bag: unknown[] };
 }
 
 export interface SaveData {
@@ -156,10 +158,13 @@ export interface SavedRival {
   /** 촌장 집 남은 체력 비율 */
   hall: number;
   surrendered: boolean;
-  /** 다음 습격·몬스터 보내기까지 남은 ms */
+  /** (27단계에서 습격이 없어짐 — 옛 저장에만 있음, 읽지 않음) */
   raidIn?: number;
   /** 생존 모드: 조용한 날이 끝나는 날짜 */
   quietUntilDay?: number;
+  /** 27단계: 촌장 집이 무너진 횟수 · 재건한 횟수 (모험: 재건마다 세기 +1, quietUntilDay = 재건하는 날) */
+  hallDowns?: number;
+  rebuilds?: number;
   /** 24단계: AI 플레이어 4명 [직업, 레벨, 경험치, 능력 횟수] */
   team?: [string, number, number, number[]][];
   /** 26단계: 전초기지 [번호, 칸 x, 칸 y, 깃발 체력 비율] · 다음 전초기지까지 남은 ms · 다음 번호 */

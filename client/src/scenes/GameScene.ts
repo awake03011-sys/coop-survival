@@ -121,6 +121,10 @@ import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
+import { myGear } from "../progress/gearStore";
+import { GearDropView } from "./GearDropView";
+import { GEAR_BASE_DEFS, RARITY_KEYS } from "../../../shared/src/constants";
+import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { ThrillView } from "../adventure/ThrillView";
@@ -344,6 +348,8 @@ export class GameScene extends Phaser.Scene {
     if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
     // 26단계: 더 몰아치게 (몰이 · 필드 이벤트 · 콤보 · 정예 특성) — 모험·생존 모두
     this.frenzy = new FrenzyView(this, this.room, this.effects);
+    // 27단계: 떨어진 장비 (내 것만) · 전설 효과 · AI 마을 재건 알림
+    this.gearDrops = new GearDropView(this, this.room);
     if (this.adv) this.portals = new PortalView(this, this.room, this.effects);
     if (this.adv) {
       this.moon = new MoonView(this, this.room, this.effects, () => this.monsters.get(this.room.state.moon?.body ?? ""), (ms, k) => this.shake(ms, k));
@@ -429,7 +435,7 @@ export class GameScene extends Phaser.Scene {
   /** 14단계: 내가 지을 때 건설 비용 배율 (직업 × 레벨업 보너스 × 능력) — 서버와 같은 계산 */
   private myCostMul() {
     const p = this.localPlayer;
-    return personalCostMul(classOf(p?.cls).buildCostMul, p?.cls ?? "warrior", p?.lv ?? 1, perkStats(p?.perks).buildCost);
+    return personalCostMul(classOf(p?.cls).buildCostMul, p?.cls ?? "warrior", p?.lv ?? 1, perkStats(p?.perks).buildCost) * (1 - myGear.totals.build / 100);
   }
 
   /** 건설 바 비용/잠금, 스킬 쿨타임, 회복식 버튼 */
@@ -1177,7 +1183,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (classOf(player.cls).speedMul ?? 1),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -1206,6 +1212,8 @@ export class GameScene extends Phaser.Scene {
       // 15단계: 꾸미기 모자 (모두에게 보임)
       // 21단계: 이름표 색 · 펫 장식
       $(player).listen("nameColor", (c: string) => view.setNameColor(isNameColorId(c) ? NAME_COLORS[c].color : ""));
+      // 27단계: 장비 (이름 옆 아이콘)
+      $(player).listen("gear", (g: string) => view.setGear(g, (r) => `frame_${RARITY_KEYS[r] ?? "common"}`, (b) => GEAR_BASE_DEFS[b as GearBase]?.icon ?? "weapon_sword"));
       $(player).listen("petDeco", (d: string) => {
         this.room.state.pets.forEach((pet: any, key: string) => {
           if (pet.owner === sessionId) this.pets.get(key)?.setDeco(isPetDecoId(d) ? PET_DECOS[d].icon : "");
@@ -1768,11 +1776,20 @@ export class GameScene extends Phaser.Scene {
         sfx.warning();
         this.time.delayedCall(450, () => sfx.warning(0.8));
         this.shake(500, 0.006);
-        showAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 레벨 1부터 다시 자라고, 낮마다 경고 뒤 또 쳐들어와요!`);
+        showAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 12시 자기 땅에서 레벨 1부터 다시 자라요 (우리 기지로는 오지 않아요)`);
         showToast(`⚠️ 🤖 ${def.name} AI 팀이 다시 시작했어요!`, 5000);
       });
     });
-    this.room.onMessage("rivalRaid", (e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) => this.onRivalRaid(e));
+    // 27단계: AI 는 우리 마을로 오지 않음 — 우리가 전초기지를 공격하면 AI 가 지키러 옴
+    this.room.onMessage("outpostGuard", (e: { key: string; cls: string }) => {
+      const def = RIVALS[e.key as keyof typeof RIVALS];
+      if (!def) return;
+      const now = this.time.now;
+      if (now - this.guardToastAt < 6000) return;
+      this.guardToastAt = now;
+      sfx.warning(0.7);
+      showToast(`🛡️ ${this.adv ? `${def.icon} ${def.name}` : "AI 팀"} 🤖 AI 가 전초기지를 지키러 와요!`, 3200);
+    });
     this.room.onMessage("rivalSurrender", (e: { key: string; by: string; coins?: number; points?: number; xp?: number; quietDays?: number; reward?: Partial<Record<string, number>> }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
       if (!def) return;
@@ -2196,6 +2213,9 @@ export class GameScene extends Phaser.Scene {
 
   /** plain: 게임 화면 글자(캔버스)용 — 자원 이모지 대신 이름 (윈도우에서 최신 이모지가 □ 로 나오지 않게) */
   private raidArrowTimer = 0;
+  gearDrops?: GearDropView;
+  /** 27단계: 전초기지 지키기 알림 (자주 띄우지 않게) */
+  private guardToastAt = -99999;
 
   private refundText(tile: Tile, plain = false) {
     const b = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
@@ -2937,42 +2957,11 @@ export class GameScene extends Phaser.Scene {
   }
   private introQueue = 0;
 
-  /** 22단계: AI 마을 — 라이벌은 몬스터 무리를 보냄, 적은 경고 뒤 주민 부대가 쳐들어옴 */
   /** 24단계: AI 팀 색 — 모험은 마을 색, 생존 악몽은 빨강 */
   private rivalTeamColor(team: number): number {
     if (this.room.state.mode !== "adventure") return SURVIVAL_RIVAL.tint;
     const key = RIVAL_KEYS[team - 1];
     return key ? RIVALS[key].tint : 0xffffff;
-  }
-
-  private onRivalRaid(e: { key: string; warn: boolean; inMs: number; count: number; squad: boolean; dirX: number; dirY: number }) {
-    const def = RIVALS[e.key as keyof typeof RIVALS];
-    if (!def) return;
-    const dir = compassName(e.dirX, e.dirY);
-    if (!e.squad) {
-      sfx.warning();
-      showToast(`${def.icon} ${def.name}이(가) ${dir}쪽에서 몬스터 무리 ${e.count}마리를 보냈어요!`, 3600);
-      return;
-    }
-    const arrow = document.getElementById("raid-arrow")!;
-    arrow.style.setProperty("--raid-angle", `${Math.atan2(e.dirY, e.dirX)}rad`);
-    arrow.style.setProperty("--raid-x", `${e.dirX}`);
-    arrow.style.setProperty("--raid-y", `${e.dirY}`);
-    arrow.hidden = false;
-    window.clearTimeout(this.raidArrowTimer);
-    if (e.warn) {
-      sfx.warning();
-      this.time.delayedCall(450, () => sfx.warning(0.8));
-      showAnnounce(`⚔️ ${def.name} AI 팀이 온대요!`, `${Math.ceil(e.inMs / 1000)}초 뒤 ${dir}쪽에서 🤖 AI 플레이어 ${e.count}명이 우리 마을 건물을 공격하러 와요!`);
-      arrow.classList.remove("started");
-      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), e.inMs + 8000);
-    } else {
-      sfx.bossRoar();
-      this.shake(500, 0.006);
-      showToast(`⚔️ ${def.name} 🤖 AI 팀 ${e.count}명이 쳐들어왔어요! (${dir}쪽)`, 3600);
-      arrow.classList.add("started");
-      this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
-    }
   }
 
   private onRaid(e: RaidEvent) {

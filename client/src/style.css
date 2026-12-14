@@ -4549,3 +4549,246 @@ body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#col
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
 }
+
+/* ───────── 27단계: 장비 창 ───────── */
+#gear-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: min(600px, 96vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  border-radius: 14px;
+  background: rgba(34, 26, 22, 0.95);
+  border: 2px solid #c98a5a;
+  color: #fff3dd;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+#gear-panel[hidden] {
+  display: none;
+}
+#gear-panel .gear-sum {
+  font-size: 11px;
+  color: #ffe2a8;
+}
+.gear-body {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 10px;
+  margin-top: 6px;
+}
+.gear-eq {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.gear-slot,
+.gear-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 2px solid #6a4a32;
+  border-radius: 10px;
+  background: #4a3424;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.gear-cell {
+  padding: 2px;
+}
+.gear-slot small {
+  font-size: 9px;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gear-slot.on,
+.gear-cell.on {
+  border-color: #ffe066;
+  background: #6a4a2a;
+}
+.gear-cell.noequip {
+  opacity: 0.6;
+}
+.gear-cell .up {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  font-style: normal;
+  font-size: 10px;
+  color: #7dff8a;
+  text-shadow: 0 1px 2px #000;
+}
+.gear-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+}
+.gear-ic img {
+  width: 36px;
+  height: 36px;
+  image-rendering: pixelated;
+}
+.gear-ic.big {
+  width: 56px;
+  height: 56px;
+}
+.gear-ic.big img {
+  width: 48px;
+  height: 48px;
+}
+.gear-ic.empty {
+  border: 2px dashed #8a6a4a;
+  border-radius: 8px;
+  font-size: 10px;
+  color: #b8987a;
+}
+.gear-ic.r4 {
+  filter: drop-shadow(0 0 4px #ff9628);
+}
+.gear-ic.r3 {
+  filter: drop-shadow(0 0 3px #b464f0);
+}
+.gear-bagtitle {
+  font-size: 12px;
+  color: #ffd9a0;
+  margin: 2px 0 4px;
+}
+.gear-bag {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.gear-detail {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+}
+.gear-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.gear-compare .col.cur {
+  opacity: 0.85;
+}
+.gear-card {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.gear-card b {
+  display: block;
+  font-size: 14px;
+}
+.gear-card small {
+  display: block;
+  font-size: 10px;
+  color: #d9b894;
+}
+.gear-card ul,
+.gear-cmp {
+  margin: 3px 0 0;
+  padding-left: 14px;
+  font-size: 12px;
+}
+.gear-card li.fx {
+  color: #ffb066;
+  list-style: none;
+  margin-left: -14px;
+}
+.gear-card li b {
+  display: inline;
+  font-size: inherit;
+}
+.gear-cmpwrap {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.gear-cmp {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  list-style: none;
+  padding-left: 0;
+}
+.gear-cmp .good {
+  color: #6dff7a;
+}
+.gear-cmp .bad {
+  color: #ff6a5a;
+}
+.gear-same,
+.gear-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #d9b894;
+}
+.gear-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.gear-btns button {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 2px solid #c98a5a;
+  background: #6a4a2a;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.gear-btns button[data-act="equip"]:not(:disabled) {
+  background: #2e7a3e;
+  border-color: #7fe0a0;
+}
+.gear-btns button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.gear-mates {
+  margin-top: 8px;
+}
+.gear-mate {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.gear-mate small {
+  font-size: 10px;
+  color: #d9b894;
+}
+.gear-mate-row {
+  grid-column: 1 / 3;
+  display: flex;
+  gap: 3px;
+}
+@media (max-width: 560px) {
+  .gear-body {
+    grid-template-columns: 1fr;
+  }
+}
+#gear-panel .bag-head > b {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

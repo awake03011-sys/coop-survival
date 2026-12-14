@@ -22,6 +22,9 @@ export class PlayerView {
   /** 이 시각까지는 공격 자세 */
   private attackUntil = 0;
   private label: Phaser.GameObjects.Text;
+  /** 27단계: 이름 왼쪽 장비 (가장 높은 등급 장비 아이콘 + 등급 테두리) */
+  private gearFrame: Phaser.GameObjects.Image;
+  private gearIcon: Phaser.GameObjects.Image;
   /** 이름 옆 작은 환생 레벨 */
   private levelText: Phaser.GameObjects.Text;
   private maxHp = PLAYER_MAX_HP;
@@ -82,7 +85,9 @@ export class PlayerView {
     // 15단계: 꾸미기 모자 (직업마다 머리 위치) + 이모티콘 말풍선 (2초)
     this.hat = scene.add.image(0, 0, "hat_party").setScale(HAT_SCALE).setVisible(false);
     this.emote = scene.add.image(0, this.spec.top - 26, "emote_heart").setOrigin(0.5, 1).setScale(1.25).setVisible(false);
-    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.ring, this.body, this.hat, this.bubble, ...this.bar.objects, this.label, this.levelText, this.emote]);
+    this.gearFrame = scene.add.image(0, this.spec.top - 15, "frame_common").setScale(0.55).setVisible(false);
+    this.gearIcon = scene.add.image(0, this.spec.top - 15, "weapon_sword").setScale(0.5).setVisible(false);
+    this.container = scene.add.container(x, y, [this.buffAura, shadow, this.ring, this.body, this.hat, this.bubble, ...this.bar.objects, this.label, this.levelText, this.gearFrame, this.gearIcon, this.emote]);
     this.interp = new Interpolator(x, y);
     this.updateDepth();
   }
@@ -281,12 +286,33 @@ export class PlayerView {
     this.layoutLabel();
   }
 
-  /** 이름 + 레벨을 한 줄 가운데 정렬 */
+  /** 이름 + 레벨을 한 줄 가운데 정렬 (27단계: 장비가 있으면 맨 왼쪽에 아이콘) */
   private layoutLabel() {
     const gap = this.levelText.text ? 3 : 0;
-    const total = this.label.width + gap + this.levelText.width;
-    this.label.setX(-total / 2 + this.label.width / 2);
-    this.levelText.setX(-total / 2 + this.label.width + gap);
+    const gw = this.gearIcon.visible ? 17 : 0;
+    const total = gw + this.label.width + gap + this.levelText.width;
+    this.gearFrame.setX(-total / 2 + 7);
+    this.gearIcon.setX(-total / 2 + 7);
+    this.label.setX(-total / 2 + gw + this.label.width / 2);
+    this.levelText.setX(-total / 2 + gw + this.label.width + gap);
+  }
+
+  /** 27단계: 다른 사람도 보는 장비 (Player.gear JSON) — 가장 높은 등급 하나를 이름 옆에 */
+  setGear(json: string, frameKey: (r: number) => string, iconKey: (b: string) => string) {
+    let best: [string, number] | null = null;
+    try {
+      const arr = json ? (JSON.parse(json) as [string, number][]) : [];
+      for (const a of arr) if (!best || a[1] > best[1]) best = [a[0], a[1]];
+    } catch {
+      best = null;
+    }
+    this.gearFrame.setVisible(!!best);
+    this.gearIcon.setVisible(!!best);
+    if (best) {
+      this.gearFrame.setTexture(frameKey(best[1]));
+      this.gearIcon.setTexture(iconKey(best[0]));
+    }
+    this.layoutLabel();
   }
 
   get isGhost() {

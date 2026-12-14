@@ -648,6 +648,11 @@ export class MoonBoss {
 
   // ───────────────────────── 디버그 ─────────────────────────
 
+  /** 27단계: 지금 자리 (장비 떨어뜨리기) */
+  pos() {
+    return { x: this.x, y: this.y };
+  }
+
   info() {
     return {
       hp: Math.round(this.hp), max: MOON.hp, frac: this.hp / MOON.hp, phase: this.phase, awake: this.awake, down: this.down,

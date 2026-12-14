@@ -52,6 +52,10 @@ export class Player extends Schema {
   @type("boolean") chilled = false;
   /** 18단계: 개인 가방 (물건 id 또는 "free:<꾸미기 건물>" → 개수) */
   @type({ map: "uint16" }) bag = new MapSchema<number>();
+  /** 27단계: 장착한 장비 (다른 사람도 봄) — [[종류, 등급, [[능력치, 값]...], 특별 효과?] ...] JSON */
+  @type("string") gear = "";
+  /** 27단계: 장비 이동 속도 + % (클라이언트 이동 예측과 맞춤) */
+  @type("uint8") gearSpd = 0;
   /** 18단계: 번개 물약(빨라짐) / 별 물약(강해짐) 남은 초 */
   @type("uint16") speedSec = 0;
   @type("uint16") powerSec = 0;

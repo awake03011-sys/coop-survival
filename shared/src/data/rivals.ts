@@ -369,11 +369,6 @@ export const SURVIVAL_RIVAL = {
   rampDays: 7,
   /** 생존 맵은 하루가 짧아서 더 빨리 자람 (1분 포인트 배율) */
   incomeMul: 3,
-  /**
-   * 26단계: AI 팀은 밤에 공격하지 않음 (밤은 몬스터만).
-   * 낮의 warnFrac 지점에 경고 → delayMs 뒤 AI 팀 4명이 우리 마을로 출발, 밤이 되면 걸어서 돌아감
-   */
-  raid: { delayMs: 20_000, warnFrac: 0.3 },
   /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 (무한 부활) */
   respawnMs: 15_000,
   /** 24단계: 생존 악몽 AI 팀 색 (빨강) */
@@ -415,29 +410,36 @@ export const RIVAL_SURRENDER = {
 };
 
 /**
- * 관계 (모험 모드)
- * - 쉬움·보통 = 라이벌: 우리 마을로 직접 오지 않고 가끔 몬스터 무리만 보냄
- * - 어려움·악몽 = 적: 강해지면 (minBuilt) 주민 부대가 경고 뒤 우리 마을 건물을 공격
- * 둘 다 누군가 우리 마을 가까이 있을 때만 (없으면 1분 뒤 다시 봄)
+ * 27단계: AI 는 우리 마을·기지로 쳐들어오지 않음 (생존·모험, 모든 난이도 — 몬스터 무리도 보내지 않음).
+ * 자기 본진과 영토 안에서만 사냥·채집·건설·업그레이드·영토 확장을 하고,
+ * 우리가 영토에 들어와 전초기지를 공격하면 그때 가까운 AI 가 지키러 와서 싸움.
  */
-export const RIVAL_RAID = {
-  firstMs: 8 * 60_000,
-  /** 마을마다 첫 습격을 조금씩 늦춤 */
-  staggerMs: 100_000,
-  everyMinMs: 7 * 60_000,
-  everyMaxMs: 12 * 60_000,
-  retryMs: 60_000,
-  /** 우리 마을에서 이 거리 안에 플레이어가 있어야 */
-  homeDist: 1400,
-  /** 우리 마을에서 이만큼 떨어진 곳 (AI 마을 쪽)에서 나타남 */
-  spawnDist: 640,
-  /** 라이벌: 몬스터 무리 크기 = base + 세기 × perMult */
-  monsters: { base: 2, perMult: 0.5, minBuilt: 12 },
-  /** 적: 경고 뒤 AI 팀 (살아 있는 4명)이 우리 마을 건물을 공격하러 옴 */
-  squad: { minBuilt: 30, warnMs: 20_000 },
-  /** 26단계: 습격은 낮에만 — 낮이 이만큼 이상 남았을 때만 경고 (밤 직전에 오지 않게) */
-  minDayLeftMs: 50_000,
+export const GUARD = {
+  /** 전초기지 건물이 이 시간 안에 맞았으면 "공격받는 중" */
+  hitMs: 4000,
+  /** 지키러 가는 AI 수 (한 전초기지에) */
+  count: 2,
+  /** 조용해진 뒤 이만큼 더 머물다 본진으로 */
+  stayMs: 15_000,
+  /** 전초기지 성벽 바깥으로 이 칸 수까지 쫓아가 싸움 */
+  aggroPad: 8,
 };
+
+/**
+ * 27단계 모험: 항복한 AI 마을은 days 일 뒤 아침에 "재건" 경고와 함께 다시 기지를 세움 (레벨 1부터).
+ * 다시 일어날 때마다 세기가 한 단계 강해짐 (×2 → ×3 …, 최대 maxMult). 재건 전까지는 안전 구역 유지.
+ * 다시 정복하면 확정 장비 등급이 재건 횟수만큼 높아짐 (equipment.ts GEAR_DROP.rebuildBonusR).
+ */
+export const REBUILD = {
+  days: 5,
+  multStep: 1,
+  maxMult: 14,
+  maxTimes: 12,
+};
+
+export function rebuiltMult(baseMult: number, rebuilds: number): number {
+  return Math.min(REBUILD.maxMult, baseMult + rebuilds * REBUILD.multStep);
+}
 
 /** 끝판왕 경쟁: 우리 마을 진행도 (가 본 지역 · 정복한 진지 · 끝판왕) 0~100 */
 export function ourRaceProgress(regionsFound: number, regionsTotal: number, campsConquered: number, campsTotal: number, finalDown: boolean): number {
