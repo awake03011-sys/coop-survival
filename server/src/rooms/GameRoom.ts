@@ -2242,6 +2242,10 @@ export class GameRoom extends Room<GameState> {
       const t = this.tickTimes;
       const avg = t.reduce((a, b) => a + b, 0) / Math.max(1, t.length);
       client.send("perf", { avgMs: Math.round(avg * 100) / 100, maxMs: Math.round(Math.max(0, ...t) * 100) / 100, monsters: this.monsters.count, resources: this.state.resources.size });
+    } else if (action === "heal") {
+      // 테스트용: 체력 가득
+      const p = this.state.players.get(client.sessionId);
+      if (p && !p.dead) p.hp = p.maxHp;
     } else if (action === "suicide") this.damagePlayer(client.sessionId, 9999, { debug: true });
     else if (action === "rivalInfo") {
       // { action: "rivalInfo" } — 22단계 AI 마을 상태 (테스트)
