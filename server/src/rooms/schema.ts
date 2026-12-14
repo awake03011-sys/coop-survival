@@ -156,6 +156,19 @@ export class RivalSite extends Schema {
   @type("uint8") turrets = 0;
 }
 
+/** 26단계: AI 전초기지 (지도 · 영토) */
+export class OutpostSite extends Schema {
+  @type("string") key = "";
+  @type("uint16") x = 0;
+  @type("uint16") y = 0;
+  /** 영역 반지름 (칸) */
+  @type("uint8") r = 16;
+  /** 깃발 체력 % */
+  @type("uint8") core = 100;
+  /** 맞닿아 싸우는 마을 ("" = 없음) */
+  @type("string") war = "";
+}
+
 export class Monster extends Schema {
   @type("string") kind = "zombie";
   /** 네트워크 절약을 위해 정수 좌표만 동기화 (서버 내부는 실수). 16단계: 모험 맵(최대 65535px)을 위해 부호 없는 16비트 */
@@ -280,6 +293,8 @@ export class GameState extends Schema {
   @type({ map: AdvSite }) sites = new MapSchema<AdvSite>();
   /** 22단계: AI 라이벌 마을 (키 = RivalKey) */
   @type({ map: RivalSite }) rivals = new MapSchema<RivalSite>();
+  /** 26단계: AI 전초기지 ("마을키:번호") */
+  @type({ map: OutpostSite }) outposts = new MapSchema<OutpostSite>();
   /** 17단계: 팀이 가 본 지역 id (쉼표로 구분) */
   @type("string") regionsFound = "";
   /** 18단계: 별사탕 코인 (팀 공용) · 땅에 떨어진 코인 · 오늘의 특가 (쉼표로 구분된 물건 id) */

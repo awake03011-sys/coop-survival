@@ -162,6 +162,10 @@ export interface SavedRival {
   quietUntilDay?: number;
   /** 24단계: AI 플레이어 4명 [직업, 레벨, 경험치, 능력 횟수] */
   team?: [string, number, number, number[]][];
+  /** 26단계: 전초기지 [번호, 칸 x, 칸 y, 깃발 체력 비율] · 다음 전초기지까지 남은 ms · 다음 번호 */
+  outposts?: [number, number, number, number][];
+  outpostIn?: number;
+  outpostSeq?: number;
 }
 
 /** 브라우저 플레이어 id 모양 (서버가 검사) */

@@ -151,6 +151,8 @@ import {
   RIVAL,
   SURVIVAL_RIVAL,
   survivalRivalMult,
+  OUTPOST,
+  inLair,
   regionFor,
   rollMonster,
 } from "../../../shared/src/constants";
@@ -187,8 +189,8 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem } from "../game/MonsterSystem";
 import { PetSystem } from "../game/PetSystem";
 import { Structures } from "../game/Structures";
-import { Building, CoinDrop, GameState, LostBag, Player, ResourceNode, RivalSite } from "./schema";
-import { RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
+import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, ResourceNode, RivalSite } from "./schema";
+import { Outpost, RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
 import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SavedRival, SaveMeta } from "../../../shared/src/save";
@@ -2297,6 +2299,27 @@ export class GameRoom extends Room<GameState> {
         // 생존: 낮이면 바로 경고 (경고 뒤 delayMs 를 0 으로 당김)
         if (!this.adv && this.state.phase === "day" && !this.survRaidOn) { this.survivalRivalWarn(); v.raidAt = 0; }
       }
+    } else if (action === "outpostInfo") {
+      // { action: "outpostInfo" } — 26단계 전초기지 (테스트)
+      client.send("outpostInfo", (this.rivals?.villages ?? []).map((v) => ({
+        key: v.key, mult: v.mult, built: v.built, planLen: v.plan.length, inMs: Math.round(v.outpostAt - this.gameTime),
+        outposts: v.outposts.map((op) => ({ n: op.n, tx: op.tx, ty: op.ty, x: op.x, y: op.y, core: this.rivals!.coreOf(op), loaded: op.loaded, war: op.war, parts: op.ids.size, flag: op.ids.get(0) ?? null })),
+      })));
+    } else if (action === "outpostGrow") {
+      // { action: "outpostGrow", key, n } — 전초기지 n 개 바로 (자리 고르기 그대로)
+      const v = this.rivals?.villages.find((q) => q.key === (msg as { key?: unknown }).key);
+      const n = Math.max(1, Math.min(20, Number((msg as { n?: unknown }).n) || 1));
+      if (v) for (let i = 0; i < n; i++) this.rivals!.buildOutpostNow(v);
+    } else if (action === "outpostWarMul") {
+      if (this.rivals) this.rivals.warMul = Math.max(1, Math.min(1000, Number((msg as { mul?: unknown }).mul) || 1));
+    } else if (action === "outpostPlace") {
+      // { action: "outpostPlace", key, tx, ty } — 정한 칸에 전초기지 (싸움 테스트)
+      const m = msg as { key?: unknown; tx?: unknown; ty?: unknown };
+      const v = this.rivals?.villages.find((q) => q.key === m.key);
+      if (v && Number.isInteger(m.tx) && Number.isInteger(m.ty)) {
+        const op = (this.rivals as unknown as { makeOutpost(v: RivalVillage, tx: number, ty: number): Outpost }).makeOutpost(v, m.tx as number, m.ty as number);
+        this.onOutpostBuilt(v, op);
+      }
     } else if (action === "advInfo") {
       // { action: "advInfo" } — 16단계 모험 모드 상태 (측정·테스트)
       const t = this.tickTimes;
@@ -3380,13 +3403,107 @@ export class GameRoom extends Room<GameState> {
       onSolidChanged: () => this.monsters.markDirty(),
       onHallDown: (v, by) => this.onRivalHallDown(v, by),
       broadcast: (type, message) => this.broadcast(type, message),
+      // 26단계: 전초기지 (영토 확장)
+      outpostSpotOk: (x, y, rTiles) => this.outpostSpotOk(x, y, rTiles),
+      outpostGoal: (v) => this.outpostGoal(v),
+      onOutpostBuilt: (v, op) => this.onOutpostBuilt(v, op),
+      onOutpostDown: (v, op, by) => this.onOutpostDown(v, op, by),
+      onOutpostLost: (v, op, winner) => {
+        this.broadcast("outpostLost", { key: v.key, winner: winner.key, x: Math.round(op.x), y: Math.round(op.y) });
+        console.log(`[room ${this.roomId}] outpost ${v.key}#${op.n} lost to ${winner.key}`);
+      },
+      onWar: (a, b, x, y) => this.broadcast("rivalWar", { a: a.key, b: b.key, x, y }),
     };
+  }
+
+  // ── 26단계: 전초기지 (AI 영토 확장) ──
+
+  /** 전초기지를 지을 수 있는 자리 (맵 안 · 우리 마을/기지 · 달님 둥지 · 진지/돌 · 항복한 마을에서 떨어짐) */
+  private outpostSpotOk(x: number, y: number, rTiles: number): boolean {
+    const T = TILE_SIZE;
+    const margin = (rTiles + 4) * T;
+    const mapPx = this.mapTiles * T;
+    if (x < margin || y < margin || x > mapPx - margin || y > mapPx - margin) return false;
+    const adv = this.adv;
+    if (adv) {
+      const g = adv.geo;
+      if (Math.hypot(x - g.villageX, y - g.villageY) < (ADV.safeRadiusTiles + OUTPOST.territory + 8) * T) return false;
+      if (inLair(g, x, y, OUTPOST.territory + 6)) return false;
+      for (const st of adv.sites) if (Math.hypot(st.x - x, st.y - y) < (rTiles + 10) * T) return false;
+      if (adv.inRivalSafeZone(x, y)) return false;
+      return true;
+    }
+    // 생존: 우리 기지 (맵 가운데) 와 건물에서 떨어짐
+    const c = mapPx / 2;
+    if (Math.hypot(x - c, y - c) < OUTPOST.survival.baseClearTiles * T) return false;
+    let near = false;
+    this.state.buildings.forEach((b) => {
+      if (!near && Math.hypot((b.tx + 0.5) * T - x, (b.ty + 0.5) * T - y) < (rTiles + 3) * T) near = true;
+    });
+    return !near;
+  }
+
+  /** 뻗어 나갈 방향: 모험 = 가장 가까운 (항복 안 한) 이웃 마을, 생존 = 우리 기지에서 먼 쪽 */
+  private outpostGoal(v: RivalVillage): { x: number; y: number; toward: boolean } | null {
+    if (!this.adv) return { x: (this.mapTiles * TILE_SIZE) / 2, y: (this.mapTiles * TILE_SIZE) / 2, toward: false };
+    let best: RivalVillage | null = null;
+    let bd = Infinity;
+    for (const w of this.rivals?.villages ?? []) {
+      if (w === v || w.surrendered) continue;
+      const d = Math.hypot(w.cx - v.cx, w.cy - v.cy);
+      if (d < bd) {
+        bd = d;
+        best = w;
+      }
+    }
+    return best ? { x: best.cx, y: best.cy, toward: true } : null;
+  }
+
+  /** 새 전초기지: 그 자리 자원 치우기 + 알림 */
+  private onOutpostBuilt(v: RivalVillage, op: Outpost) {
+    const r = (OUTPOST.wallR + 2) * TILE_SIZE;
+    for (const e of [...this.resourceEntries]) if (Math.abs(e.x - op.x) < r && Math.abs(e.y - op.y) < r) this.removeResource(e);
+    this.broadcast("outpostBuilt", { key: v.key, x: Math.round(op.x), y: Math.round(op.y), count: v.outposts.length });
+    console.log(`[room ${this.roomId}] outpost ${v.key}#${op.n} at ${op.tx},${op.ty} (${v.outposts.length})`);
+  }
+
+  /** 플레이어가 전초기지 깃발을 부숨: 땅을 되찾고 보상 (코인 · 모두 경험치 · 환생 포인트) */
+  private onOutpostDown(v: RivalVillage, op: Outpost, by: string) {
+    const R = OUTPOST.reward;
+    const m = v.mult;
+    const coins = this.adv ? Math.round(R.coinsPerMult * m) : 0;
+    this.state.coins += coins;
+    const xp = Math.round(R.xpPerMult * m);
+    this.state.players.forEach((_p, id) => this.addXp(id, xp));
+    const points = Math.round(R.rebirthBase + R.rebirthPerMult * m);
+    this.grantRebirth(`op-${v.key}-${op.n}`, points, `${RIVALS[v.key].name} 전초기지`);
+    const name = this.state.players.get(by)?.name ?? "";
+    this.broadcast("outpostDown", { key: v.key, by: name, coins, xp, points, x: Math.round(op.x), y: Math.round(op.y) });
+    this.floatAt(op.x, op.y - 40, `🚩 ${RIVALS[v.key].name} 전초기지 무너짐!`, "#ffe9a0");
+    console.log(`[room ${this.roomId}] outpost ${v.key}#${op.n} destroyed by ${name || "?"}`);
+  }
+
+  /** 26단계: 환생 포인트 주기 (게임 오버 창 없이 · 같은 보상 두 번 X) */
+  private grantRebirth(tag: string, points: number, label: string) {
+    if (points <= 0) return;
+    for (const client of this.clients) {
+      const p = this.state.players.get(client.sessionId);
+      if (!p) continue;
+      const r: RebirthReward = {
+        rewardId: `${this.roomId}-${this.gameNumber}-${tag}-${client.sessionId}`,
+        survivedDays: 0, kills: 0, base: points, catchUp: 0, total: points, myLevel: p.level, teamAverage: p.level,
+        bonus: label,
+      };
+      client.send("rebirthReward", r);
+    }
   }
 
   /** 모험 모드: 6곳 (저장된 숫자 상태 그대로) */
   private setupRivalsAdventure(world: AdventureWorld, saved?: unknown) {
     this.rivals = new RivalSystem(this.rivalContext());
     this.rivals.headStart = true;
+    this.rivals.outpostsOn = true;
+    world.extraRival = (x, y, pad) => this.rivals?.outpostNear(x, y, pad) === true;
     const prev = RivalSystem.readSaved(saved);
     this.state.rivals.clear();
     for (const key of RIVAL_KEYS) {
@@ -3427,6 +3544,35 @@ export class GameRoom extends Room<GameState> {
       const turrets = Math.min(255, this.rivals.turretCount(v));
       if (site.turrets !== turrets) site.turrets = turrets;
     }
+    this.syncOutposts();
+  }
+
+  /** 26단계: state.outposts (지도 영토 · 싸움) */
+  private syncOutposts() {
+    const rivals = this.rivals;
+    if (!rivals) return;
+    const seen = new Set<string>();
+    const r = rivals.survivalOutposts ? OUTPOST.survival.territory : OUTPOST.territory;
+    for (const v of rivals.villages) {
+      for (const op of v.outposts) {
+        const k = `${v.key}:${op.n}`;
+        seen.add(k);
+        let o = this.state.outposts.get(k);
+        if (!o) {
+          o = new OutpostSite();
+          o.key = v.key;
+          o.x = Math.round(op.x);
+          o.y = Math.round(op.y);
+          o.r = r;
+          this.state.outposts.set(k, o);
+        }
+        const core = Math.max(1, Math.min(100, Math.round(rivals.coreOf(op) * 100)));
+        if (o.core !== core) o.core = core;
+        const war = op.war ?? "";
+        if (o.war !== war) o.war = war;
+      }
+    }
+    if (this.state.outposts.size !== seen.size) for (const k of [...this.state.outposts.keys()]) if (!seen.has(k)) this.state.outposts.delete(k);
   }
 
   /** 건설 구역 검사: 모험 마을 구역 · 22단계 생존 모드 꼬마용 마을 땅 */
@@ -3468,6 +3614,8 @@ export class GameRoom extends Room<GameState> {
     this.rivals = new RivalSystem(this.rivalContext());
     this.rivals.alwaysLoaded = true;
     this.rivals.respawnMs = sr.respawnMs;
+    this.rivals.outpostsOn = true;
+    this.rivals.survivalOutposts = true;
     const hx = Math.floor(this.mapTiles / 2);
     // 25단계: 요새 모양은 7일차 세기(이중 성벽)로 고정 — 세기가 날마다 올라도 계획이 바뀌지 않게
     const v = this.rivals.add(sr.key, hx, sr.tyFromTop, survivalRivalMult(this.state.day), saved && saved.key === sr.key ? saved : undefined, sr.multEnd);

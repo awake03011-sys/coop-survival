@@ -1782,6 +1782,41 @@ export class GameScene extends Phaser.Scene {
       else parts.push("⭐ 순간이동 돌이 켜졌어요");
       showAnnounce(e.quietDays ? `${def.icon} ${def.name} 촌장 집을 무너뜨렸어요!` : `${def.icon} ${def.name} 항복!`, `${e.by ? `${e.by} 님이 촌장 집을 무너뜨렸어요` : "촌장 집이 무너졌어요"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
     });
+    // ── 26단계: AI 전초기지 (영토 확장) ──
+    this.room.onMessage("outpostBuilt", (e: { key: string; x: number; y: number; count: number }) => {
+      const def = RIVALS[e.key as keyof typeof RIVALS];
+      if (!def || !this.prediction) return;
+      // 가까울 때만 알림 (먼 곳은 지도에만)
+      const me = this.prediction.position;
+      if (Math.hypot(me.x - e.x, me.y - e.y) > 3200) return;
+      showToast(`🚩 ${def.icon} ${def.name}이(가) ${compassName(e.x - me.x, e.y - me.y)}쪽에 전초기지를 세웠어요 (영토 확장)`, 3600);
+    });
+    this.room.onMessage("outpostDown", (e: { key: string; by: string; coins: number; xp: number; points: number; x: number; y: number }) => {
+      const def = RIVALS[e.key as keyof typeof RIVALS];
+      if (!def) return;
+      sfx.victory();
+      this.shake(400, 0.008);
+      this.effects.ring(e.x, e.y, 200, def.tint, 5);
+      this.effects.burst(e.x, e.y, { texture: "spark", tint: [def.tint, 0xffffff], count: 28, speed: [80, 240], lifespan: 900, scale: [1.6, 0] });
+      const parts: string[] = [];
+      if (e.coins) parts.push(`💲 ${e.coins}`);
+      if (e.xp) parts.push(`경험치 +${e.xp}`);
+      if (e.points) parts.push(`환생 포인트 +${e.points}`);
+      showAnnounce(`🚩 ${def.name} 전초기지를 무너뜨렸어요!`, `${e.by ? `${e.by} 님이 깃발을 부숴 ` : ""}땅을 되찾았어요${parts.length ? ` · ${parts.join(" · ")}` : ""}`);
+    });
+    this.room.onMessage("outpostLost", (e: { key: string; winner: string; x: number; y: number }) => {
+      const a = RIVALS[e.key as keyof typeof RIVALS];
+      const b = RIVALS[e.winner as keyof typeof RIVALS];
+      if (!a || !b) return;
+      showToast(`⚔️ ${b.icon} ${b.name}이(가) ${a.icon} ${a.name} 전초기지를 무너뜨렸어요!`, 3600);
+    });
+    this.room.onMessage("rivalWar", (e: { a: string; b: string; x: number; y: number }) => {
+      const a = RIVALS[e.a as keyof typeof RIVALS];
+      const b = RIVALS[e.b as keyof typeof RIVALS];
+      if (!a || !b) return;
+      sfx.warning();
+      showToast(`⚔️ ${a.icon} ${a.name}과(와) ${b.icon} ${b.name}의 영토가 맞닿아 싸우고 있어요!`, 4200);
+    });
     this.chat = setupChat(
       this.room,
       (m) => this.players.get(m.id)?.say(m.text),
@@ -2834,6 +2869,22 @@ export class GameScene extends Phaser.Scene {
       const def = RIVALS[key as RivalKey];
       const name = this.adv ? def.name : "AI 팀 마을";
       showAnnounce("⚠️ 철벽 요새", `${name} · ${FORT_TIER_NAMES[r.tier] ?? ""} · 포탑 ${r.turrets}개 — 가까이 가면 사방에서 화살이 날아와요!`);
+    });
+    // 26단계: 전초기지 영역에 들어가면 한 번 알림
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.outposts?.forEach((o: any, key: string) => {
+      const d = Math.hypot(me.x - o.x, me.y - o.y) / TILE_SIZE;
+      const k = `op:${key}`;
+      if (this.fortWarned.has(k)) {
+        if (d > o.r + FORT_WARN.resetTiles) this.fortWarned.delete(k);
+        return;
+      }
+      if (d > o.r) return;
+      this.fortWarned.add(k);
+      const def = RIVALS[o.key as RivalKey];
+      if (!def) return;
+      sfx.drum();
+      showToast(`🚩 ${def.icon} ${this.adv ? def.name : "AI 팀 마을"} 전초기지 땅이에요 — 가운데 깃발을 부수면 땅을 되찾아요!`, 4000);
     });
   }
 

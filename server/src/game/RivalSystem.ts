@@ -26,6 +26,9 @@ import {
   RivalKey,
   RivalPlanItem,
   isRivalKey,
+  OUTPOST,
+  outpostLayout,
+  outpostMax,
   planItemCost,
   rivalLook,
   rivalMaxLevel,
@@ -36,6 +39,28 @@ import type { SavedRival } from "../../../shared/src/save";
 import type { MonsterSystem, RivalInfo } from "./MonsterSystem";
 
 const T = TILE_SIZE;
+/** 26단계: 전초기지 모양 (모두 같음) */
+const OUTPOST_PARTS = outpostLayout();
+const OUTPOST_KIND: Record<string, MonsterKind> = { wall: "rv_wall", turret: "rv_turret", flag: "rv_hut" };
+
+/** 26단계: 전초기지 하나 (숫자 + 실제로 나타났으면 몬스터 id) */
+export interface Outpost {
+  n: number;
+  /** 가운데 칸 · px */
+  tx: number;
+  ty: number;
+  x: number;
+  y: number;
+  /** 깃발 체력 비율 (숫자일 때) */
+  core: number;
+  loaded: boolean;
+  ids: Map<number, string>;
+  byId: Map<string, number>;
+  /** 부서진 벽·포탑 (다시 짓지 않음) */
+  broken: Set<number>;
+  /** 맞닿아 싸우는 마을 */
+  war: RivalKey | null;
+}
 
 /** 계획 칸 역할 → 몬스터 종류 */
 const ROLE_KIND: Record<RivalPlanItem["role"], MonsterKind> = {
@@ -68,6 +93,15 @@ export interface RivalContext {
   onHallDown(v: RivalVillage, by: string): void;
   /** 화면 알림 */
   broadcast(type: string, message: unknown): void;
+  /** 26단계 전초기지: 지을 수 있는 자리인가 (px) · 뻗어 나갈 방향 (toward=false 면 그곳에서 멀어지게) */
+  outpostSpotOk?(x: number, y: number, rTiles: number): boolean;
+  outpostGoal?(v: RivalVillage): { x: number; y: number; toward: boolean } | null;
+  onOutpostBuilt?(v: RivalVillage, op: Outpost): void;
+  /** 플레이어가 깃발을 부숨 */
+  onOutpostDown?(v: RivalVillage, op: Outpost, by: string): void;
+  /** AI 끼리 싸움에서 짐 */
+  onOutpostLost?(v: RivalVillage, op: Outpost, winner: RivalVillage): void;
+  onWar?(a: RivalVillage, b: RivalVillage, x: number, y: number): void;
 }
 
 /** AI 마을 하나 */
@@ -110,6 +144,11 @@ export interface RivalVillage {
   /** 지금 세기로 적용한 레벨 (바뀌면 실제 건물 능력치 다시) */
   appliedLevel: number;
   appliedMult: number;
+  /** 26단계: 전초기지 · 다음 전초기지 시각 · 다음 번호 · 처음에 바로 지을 수 (센 마을) */
+  outposts: Outpost[];
+  outpostAt: number;
+  outpostSeq: number;
+  outpostHead: number;
 }
 
 /**
@@ -130,6 +169,11 @@ export class RivalSystem {
   headStart = false;
   /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 */
   respawnMs = RIVAL.residentRespawnMs;
+  /** 26단계: 전초기지로 영토 확장 (모험 · 생존 악몽) · 생존 맵 크기 수치 */
+  outpostsOn = false;
+  survivalOutposts = false;
+  /** 테스트: AI 끼리 싸움 빠르게 */
+  warMul = 1;
   /** 몬스터 id → AI 플레이어 */
   private memberById = new Map<string, { v: RivalVillage; mb: AiMember }>();
 
@@ -146,6 +190,7 @@ export class RivalSystem {
       points: RIVAL.startPoints, built: 1, level: 1, destroyed: new Map(), hallFrac: 1, surrendered: false,
       loaded: false, ids: new Map(), byId: new Map(), members: AI_CLASSES.map((cls) => ({ cls, level: 1, xp: 0, perks: emptyAiPerks(), deadUntil: 0, away: false })),
       raidAt: now + RIVAL_RAID.firstMs + RIVAL_KEYS.indexOf(key) * RIVAL_RAID.staggerMs, raidWarned: false, quietUntilDay: 0, simAt: now, appliedLevel: 1, appliedMult: mult,
+      outposts: [], outpostAt: now + this.outpostEvery(), outpostSeq: 0, outpostHead: 0,
     };
     if (saved) {
       v.points = Math.max(0, Number(saved.points) || 0);
@@ -167,10 +212,18 @@ export class RivalSystem {
         const perks = Array.isArray(t[3]) ? t[3] : [];
         mb.perks = PERK_IDS.map((_id, i) => Math.max(0, Math.min(9, perks[i] | 0)));
       }
+      // 26단계: 전초기지
+      for (const o of v.surrendered ? [] : saved.outposts ?? []) {
+        if (Array.isArray(o) && Number.isInteger(o[1]) && Number.isInteger(o[2])) this.makeOutpost(v, o[1], o[2], Math.max(0.05, Math.min(1, Number(o[3]) || 1)), o[0] | 0);
+      }
+      if (typeof saved.outpostIn === "number") v.outpostAt = now + Math.max(0, saved.outpostIn);
+      v.outpostSeq = Math.max(v.outpostSeq, saved.outpostSeq ?? 0);
     }
     else if (this.headStart) {
       // 25단계: 세기가 높은 마을은 이미 어느 정도 쌓은 요새로 시작 (×2 0% → ×12 50%)
       v.built = Math.max(1, Math.floor(plan.length * Math.max(0, (fortMult - 2) / 20)));
+      // 26단계: 센 마을은 전초기지도 몇 개 (자리는 첫 성장 계산 때 고름)
+      v.outpostHead = Math.floor(Math.max(0, mult - 2) / OUTPOST.headStartPer);
     }
     v.appliedLevel = v.level;
     this.villages.push(v);
@@ -187,6 +240,9 @@ export class RivalSystem {
         hall: Math.round(v.hallFrac * 1000) / 1000, surrendered: v.surrendered,
         raidIn: Math.max(0, Math.round(v.raidAt - now)), quietUntilDay: v.quietUntilDay || undefined,
         team: v.members.map((mb) => [mb.cls, mb.level, Math.round(mb.xp), [...mb.perks]] as [string, number, number, number[]]),
+        outposts: v.outposts.map((op) => [op.n, op.tx, op.ty, Math.round(this.coreOf(op) * 1000) / 1000] as [number, number, number, number]),
+        outpostIn: Math.max(0, Math.round(v.outpostAt - now)),
+        outpostSeq: v.outpostSeq,
       };
     });
   }
@@ -222,10 +278,26 @@ export class RivalSystem {
 
   /** (x, y) 가 이 마을 영역 안인가 */
   territoryOf(x: number, y: number): RivalVillage | null {
+    const ro = this.opTerritory() * T;
     for (const v of this.villages) {
       const r = v.fort.territory * T;
       if (Math.abs(v.cx - x) < r && Math.abs(v.cy - y) < r && Math.hypot(v.cx - x, v.cy - y) < r) return v;
+      for (const op of v.outposts) if (Math.abs(op.x - x) < ro && Math.abs(op.y - y) < ro && Math.hypot(op.x - x, op.y - y) < ro) return v;
     }
+    return null;
+  }
+
+  /** 26단계: 전초기지 성벽 둘레 (자원·진지 몬스터가 안 생김) */
+  outpostNear(x: number, y: number, pad = 0): boolean {
+    const ro = (OUTPOST.wallR + 3 + pad) * T;
+    for (const v of this.villages) for (const op of v.outposts) if (Math.abs(op.x - x) < ro && Math.abs(op.y - y) < ro) return true;
+    return false;
+  }
+
+  /** 26단계: 이 자리의 전초기지 (영역 안) */
+  outpostAt(x: number, y: number): { v: RivalVillage; op: Outpost } | null {
+    const ro = this.opTerritory() * T;
+    for (const v of this.villages) for (const op of v.outposts) if (Math.hypot(op.x - x, op.y - y) < ro) return { v, op };
     return null;
   }
 
@@ -234,6 +306,8 @@ export class RivalSystem {
     for (const v of this.villages) {
       const r = (v.fort.clear + pad) * T;
       if (Math.abs(v.cx - x) < r && Math.abs(v.cy - y) < r) return true;
+      const ro = (OUTPOST.wallR + 3 + pad) * T;
+      for (const op of v.outposts) if (Math.abs(op.x - x) < ro && Math.abs(op.y - y) < ro) return true;
     }
     return false;
   }
@@ -341,7 +415,16 @@ export class RivalSystem {
         if (!v.loaded && (this.alwaysLoaded || near <= RIVAL.loadDist)) this.load(v);
         else if (v.loaded && !this.alwaysLoaded && near > RIVAL.unloadDist) this.unload(v);
         // 25단계: 포탑·함정은 누군가 요새 둘레(함정 띠 + 포탑 사거리)에 있을 때만 계산
-        this.ctx.monsters.setRivalAwake(v.team, v.loaded && near <= v.fort.trapR * T + RIVAL.turretRange * 1.6 + 120);
+        let awake = v.loaded && near <= v.fort.trapR * T + RIVAL.turretRange * 1.6 + 120;
+        // 26단계: 전초기지도 가까이 가면 나타남 (멀면 숫자로만)
+        for (const op of v.outposts) {
+          let d = Infinity;
+          for (const p of players) d = Math.min(d, Math.hypot(p.x - op.x, p.y - op.y));
+          if (!op.loaded && (this.alwaysLoaded || d <= RIVAL.loadDist)) this.loadOutpost(v, op);
+          else if (op.loaded && !this.alwaysLoaded && d > RIVAL.unloadDist) this.unloadOutpost(op);
+          if (op.loaded && d <= (OUTPOST.wallR + 2) * T + RIVAL.turretRange * 1.6) awake = true;
+        }
+        this.ctx.monsters.setRivalAwake(v.team, awake);
       }
       if (v.surrendered) continue;
       if (now - v.simAt >= RIVAL.simEveryMs) {
@@ -401,6 +484,225 @@ export class RivalSystem {
       break;
     }
     if (v.loaded && (v.level !== v.appliedLevel || v.mult !== v.appliedMult)) this.applyStats(v);
+    this.growOutposts(v, now);
+    this.outpostWar(v, dtMs);
+  }
+
+  // ───────────────────────── 26단계: 전초기지 (영토 확장) ─────────────────────────
+
+  private opTerritory() {
+    return this.survivalOutposts ? OUTPOST.survival.territory : OUTPOST.territory;
+  }
+  private opStep() {
+    return this.survivalOutposts ? OUTPOST.survival.step : OUTPOST.step;
+  }
+  private outpostEvery() {
+    if (this.survivalOutposts) return OUTPOST.survival.everyMs;
+    return OUTPOST.everyMinMs + Math.random() * (OUTPOST.everyMaxMs - OUTPOST.everyMinMs);
+  }
+
+  /** 숫자 깃발 체력 (나타나 있으면 실제 깃발) */
+  coreOf(op: Outpost): number {
+    const id = op.ids.get(0);
+    const st = id ? this.ctx.monsters.rivalState(id) : null;
+    if (st) op.core = Math.max(0.01, st.hp / Math.max(1, st.maxHp));
+    return op.core;
+  }
+
+  private makeOutpost(v: RivalVillage, tx: number, ty: number, core = 1, n = -1): Outpost {
+    const op: Outpost = {
+      n: n >= 0 ? n : v.outpostSeq, tx, ty, x: (tx + 0.5) * T, y: (ty + 0.5) * T, core, loaded: false,
+      ids: new Map(), byId: new Map(), broken: new Set(), war: null,
+    };
+    v.outpostSeq = Math.max(v.outpostSeq, op.n + 1);
+    v.outposts.push(op);
+    return op;
+  }
+
+  /** 다음 전초기지 짓기 (시간이 되면, 계획을 어느 정도 지었으면) */
+  private growOutposts(v: RivalVillage, now: number) {
+    if (!this.outpostsOn || v.surrendered) return;
+    const max = outpostMax(v.mult, this.survivalOutposts);
+    while (v.outpostHead > 0 && v.outposts.length < max) {
+      v.outpostHead--;
+      const spot = this.pickOutpostSpot(v);
+      if (spot) this.makeOutpost(v, spot.tx, spot.ty);
+    }
+    v.outpostHead = 0;
+    if (now < v.outpostAt) return;
+    if (v.outposts.length >= max || v.built < v.plan.length * OUTPOST.startBuiltFrac) {
+      v.outpostAt = now + 30_000;
+      return;
+    }
+    v.outpostAt = now + this.outpostEvery();
+    this.buildOutpostNow(v);
+  }
+
+  /** 전초기지 하나 바로 (자리가 없으면 null) */
+  buildOutpostNow(v: RivalVillage): Outpost | null {
+    if (v.surrendered || v.outposts.length >= outpostMax(v.mult, this.survivalOutposts)) return null;
+    const spot = this.pickOutpostSpot(v);
+    if (!spot) return null;
+    const op = this.makeOutpost(v, spot.tx, spot.ty);
+    this.ctx.onOutpostBuilt?.(v, op);
+    return op;
+  }
+
+  /**
+   * 자리 고르기: 본진 · 지은 전초기지 둘레 16방향 후보 중 목표 쪽 (모험: 가장 가까운 이웃 마을, 생존: 우리 기지에서 먼 쪽).
+   * 내 영역과 너무 겹치지 않게, 다른 마을 요새 · 전초기지 성벽과는 떨어지게
+   */
+  pickOutpostSpot(v: RivalVillage): { tx: number; ty: number } | null {
+    const terr = this.opTerritory();
+    const step = this.opStep();
+    const goal = this.ctx.outpostGoal?.(v) ?? null;
+    const anchors: { tx: number; ty: number; d: number }[] = [{ tx: v.hx, ty: v.hy, d: Math.max(step, v.fort.territory + terr - 2) }];
+    for (const op of v.outposts) anchors.push({ tx: op.tx, ty: op.ty, d: step });
+    let best: { tx: number; ty: number } | null = null;
+    let bestScore = -Infinity;
+    const dirs = 16;
+    const turn = Math.random() * ((Math.PI * 2) / dirs);
+    for (const a of anchors) {
+      for (let k = 0; k < dirs; k++) {
+        const ang = turn + (k / dirs) * Math.PI * 2;
+        const tx = Math.round(a.tx + Math.cos(ang) * a.d);
+        const ty = Math.round(a.ty + Math.sin(ang) * a.d);
+        if (Math.hypot(tx - v.hx, ty - v.hy) < v.fort.territory + terr - 4) continue;
+        if (v.outposts.some((op) => Math.hypot(op.tx - tx, op.ty - ty) < step - 4)) continue;
+        let clash = false;
+        for (const w of this.villages) {
+          if (w === v) continue;
+          if (Math.hypot(w.hx - tx, w.hy - ty) < w.fort.clear + OUTPOST.wallR + 4) clash = true;
+          for (const op of w.outposts) if (Math.hypot(op.tx - tx, op.ty - ty) < OUTPOST.wallR * 2 + 8) clash = true;
+          if (clash) break;
+        }
+        if (clash) continue;
+        const x = (tx + 0.5) * T;
+        const y = (ty + 0.5) * T;
+        if (this.ctx.outpostSpotOk && !this.ctx.outpostSpotOk(x, y, OUTPOST.wallR + 3)) continue;
+        let score = Math.random() * 2;
+        if (goal) {
+          const d = Math.hypot(goal.x - x, goal.y - y) / T;
+          score += goal.toward ? -d : d;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          best = { tx, ty };
+        }
+      }
+    }
+    return best;
+  }
+
+  private outpostPartPos(op: Outpost, i: number) {
+    const p = OUTPOST_PARTS[i];
+    return { tx: op.tx + p.dx, ty: op.ty + p.dy };
+  }
+
+  private setSolidTile(tx: number, ty: number, on: boolean) {
+    const k = `${tx},${ty}`;
+    if (on) this.solid.set(k, false);
+    else this.solid.delete(k);
+  }
+
+  /** 전초기지 부분 하나의 능력치 (벽·포탑은 본진 계획의 같은 역할 · 깃발은 촌장 집 × coreHpMul) */
+  private outpostStats(v: RivalVillage, i: number) {
+    const part = OUTPOST_PARTS[i];
+    if (part.role === "flag") {
+      const maxHp = Math.min(RIVAL.hpCap, Math.round(RIVAL.hallHp * levelStats(v.level).hp * v.mult * OUTPOST.coreHpMul));
+      return { maxHp, look: `rv_${v.key}_flag`, lv: v.level, info: { team: v.team, role: "bld" as const, armor: this.armor(v) } };
+    }
+    const tmpl = v.plan.find((it) => it.role === part.role && it.part) ?? ({ role: part.role, dx: 0, dy: 0, look: part.role === "turret" ? "arrow_turret" : "wood_wall", part: part.role === "turret" ? "tower" : "wall" } as RivalPlanItem);
+    return this.statsOf(v, tmpl);
+  }
+
+  private loadOutpost(v: RivalVillage, op: Outpost) {
+    if (v.surrendered) return;
+    op.loaded = true;
+    for (let i = 0; i < OUTPOST_PARTS.length; i++) {
+      if (op.broken.has(i)) continue;
+      const st = this.outpostStats(v, i);
+      const t = this.outpostPartPos(op, i);
+      const hp = i === 0 ? Math.max(1, Math.round(st.maxHp * op.core)) : st.maxHp;
+      const id = this.ctx.monsters.spawnRival({ kind: OUTPOST_KIND[OUTPOST_PARTS[i].role], x: (t.tx + 0.5) * T, y: (t.ty + 0.5) * T, hp, maxHp: st.maxHp, info: st.info, look: st.look, lv: st.lv });
+      op.ids.set(i, id);
+      op.byId.set(id, i);
+      this.setSolidTile(t.tx, t.ty, true);
+    }
+    this.ctx.onSolidChanged();
+  }
+
+  private unloadOutpost(op: Outpost) {
+    this.coreOf(op);
+    op.loaded = false;
+    for (const [i, id] of op.ids) {
+      const t = this.outpostPartPos(op, i);
+      this.setSolidTile(t.tx, t.ty, false);
+      this.ctx.monsters.removeOne(id);
+    }
+    op.ids.clear();
+    op.byId.clear();
+    this.ctx.onSolidChanged();
+  }
+
+  /** 전초기지가 무너짐 (플레이어가 깃발을 부숨 · AI 끼리 싸움에서 짐 · 디버그) */
+  destroyOutpost(v: RivalVillage, op: Outpost, cause: { by?: string; winner?: RivalVillage; silent?: boolean }) {
+    const idx = v.outposts.indexOf(op);
+    if (idx < 0) return;
+    if (op.loaded) this.unloadOutpost(op);
+    v.outposts.splice(idx, 1);
+    if (cause.silent) return;
+    if (cause.winner) this.ctx.onOutpostLost?.(v, op, cause.winner);
+    else this.ctx.onOutpostDown?.(v, op, cause.by ?? "");
+  }
+
+  /** AI 끼리: 다른 마을 영역과 맞닿은 전초기지는 깃발 체력이 줄어 무너짐 (상대가 셀수록 빨리) */
+  private outpostWar(v: RivalVillage, dtMs: number) {
+    if (v.surrendered || v.outposts.length === 0) return;
+    const terr = this.opTerritory();
+    for (const op of [...v.outposts]) {
+      let foe: RivalVillage | null = null;
+      let fx = 0;
+      let fy = 0;
+      for (const w of this.villages) {
+        if (w === v || w.surrendered) continue;
+        if (Math.hypot(w.hx - op.tx, w.hy - op.ty) < w.fort.territory + terr) {
+          foe = w;
+          fx = w.cx;
+          fy = w.cy;
+        }
+        for (const o2 of w.outposts) {
+          if (!foe && Math.hypot(o2.tx - op.tx, o2.ty - op.ty) < terr * 2) {
+            foe = w;
+            fx = o2.x;
+            fy = o2.y;
+          }
+        }
+        if (foe) break;
+      }
+      const key = foe?.key ?? null;
+      if (key !== op.war) {
+        op.war = key;
+        if (foe) this.ctx.onWar?.(v, foe, Math.round((op.x + fx) / 2), Math.round((op.y + fy) / 2));
+      }
+      if (!foe) continue;
+      const loss = (OUTPOST.warPerSec * this.warMul * dtMs * foe.mult) / 1000 / Math.max(1, v.mult);
+      const id = op.ids.get(0);
+      const st = id ? this.ctx.monsters.rivalState(id) : null;
+      if (id && st) {
+        const hp = st.hp - loss * st.maxHp;
+        if (hp <= 1) this.destroyOutpost(v, op, { winner: foe });
+        else this.ctx.monsters.updateRival(id, { hp });
+        continue;
+      }
+      op.core -= loss;
+      if (op.core <= 0) this.destroyOutpost(v, op, { winner: foe });
+    }
+  }
+
+  /** 모든 전초기지 없애기 (항복 · 다시 시작) */
+  private clearOutposts(v: RivalVillage) {
+    for (const op of [...v.outposts]) this.destroyOutpost(v, op, { silent: true });
   }
 
   /** 레벨·세기가 바뀜 → 실제 건물·주민 능력치 다시 */
@@ -437,10 +739,11 @@ export class RivalSystem {
     this.captureHall(v);
     v.loaded = false;
     for (const i of v.ids.keys()) this.setSolid(v, v.plan[i], false);
+    // 26단계: 본진 건물만 (전초기지는 따로 나타나고 사라짐)
+    for (const id of v.ids.values()) this.ctx.monsters.removeOne(id);
     v.ids.clear();
     v.byId.clear();
     // 습격하러 나간 AI 는 그대로 (우리 마을 쪽에 있음)
-    this.ctx.monsters.removeRival(v.team, "bld");
     this.ctx.monsters.removeRival(v.team, "res");
     for (const mb of v.members) {
       if (mb.id && !this.ctx.monsters.has(mb.id)) this.dropMember(mb);
@@ -586,6 +889,20 @@ export class RivalSystem {
       return true;
     }
     for (const v of this.villages) {
+      for (const op of v.outposts) {
+        const j = op.byId.get(id);
+        if (j === undefined) continue;
+        op.byId.delete(id);
+        op.ids.delete(j);
+        const t = this.outpostPartPos(op, j);
+        this.setSolidTile(t.tx, t.ty, false);
+        this.ctx.onSolidChanged();
+        if (OUTPOST_PARTS[j].role === "flag") {
+          op.core = 0;
+          this.destroyOutpost(v, op, { by });
+        } else op.broken.add(j);
+        return true;
+      }
       const i = v.byId.get(id);
       if (i === undefined) continue;
       v.byId.delete(id);
@@ -605,6 +922,7 @@ export class RivalSystem {
 
   /** 항복: 기지·주민이 사라지고 무너진 촌장 집만 (숫자 성장도 멈춤) */
   surrender(v: RivalVillage) {
+    this.clearOutposts(v);
     v.surrendered = true;
     v.destroyed.clear();
     if (v.loaded) {
@@ -622,6 +940,8 @@ export class RivalSystem {
   /** 생존 모드: 처음부터 다시 (촌장 집만, 포인트 처음) */
   resetVillage(v: RivalVillage) {
     if (v.loaded) this.unload(v);
+    this.clearOutposts(v);
+    v.outpostAt = this.ctx.now() + this.outpostEvery();
     v.surrendered = false;
     v.points = RIVAL.startPoints;
     v.built = 1;

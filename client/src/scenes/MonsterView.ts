@@ -298,6 +298,11 @@ export class MonsterView {
       // 기존 건물 그림 폭에 맞춤 (팩 그림은 32px 이 아닐 수도)
       const w = this.body.width || TILE_SIZE;
       this.body.setScale(w > TILE_SIZE + 8 ? TILE_SIZE / w : 1);
+      // 26단계: 전초기지 깃발 (마을 깃발 그림을 크게)
+      if (look.endsWith("_flag")) {
+        this.body.setScale(1.7);
+        this.baseTint = 0xffffff;
+      }
     }
     this.baseScale = this.body.scaleX;
     this.applyTint();
