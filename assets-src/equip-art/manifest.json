@@ -1,0 +1,36 @@
+{
+ "items": {
+  "weapon_sword": "검 (전사)",
+  "weapon_bow": "활 (사냥꾼)",
+  "weapon_hammer": "망치 (건축가)",
+  "weapon_pickaxe": "곡괭이 (채집가)",
+  "weapon_wand": "별 지팡이 (유니콘)",
+  "armor_helm": "투구",
+  "armor_body": "갑옷",
+  "armor_boots": "신발",
+  "acc_ring": "반지",
+  "acc_amulet": "목걸이"
+ },
+ "rarity": {
+  "common": {
+   "name": "일반",
+   "color": "#aaaab4"
+  },
+  "uncommon": {
+   "name": "고급",
+   "color": "#6ec86e"
+  },
+  "rare": {
+   "name": "희귀",
+   "color": "#5a96ff"
+  },
+  "epic": {
+   "name": "영웅",
+   "color": "#b464f0"
+  },
+  "legendary": {
+   "name": "전설",
+   "color": "#ff9628"
+  }
+ }
+}
