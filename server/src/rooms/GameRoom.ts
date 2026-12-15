@@ -371,7 +371,7 @@ export class GameRoom extends Room<GameState> {
     },
     forEachBuilding: (cb) => this.state.buildings.forEach((b, id) => cb(id, b.tx, b.ty)),
     anyBuildingIdAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.id,
-    damageBuilding: (id, amount) => this.damageBuilding(id, amount),
+    damageBuilding: (id, amount, by) => this.damageBuilding(id, amount, by),
     damagePlayer: (id, amount) => this.damagePlayer(id, amount),
     // 29단계: 도우미 봇도 몬스터가 노림
     extraTargets: () => this.bots.targets(),
@@ -1621,9 +1621,10 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
-  private damageBuilding(id: string, amount: number) {
+  private damageBuilding(id: string, amount: number, by?: string) {
     const b = this.state.buildings.get(id);
     if (!b) return;
+    if (by) this.structures.hitBy(id, by, this.gameTime);
     b.hp = Math.max(0, b.hp - amount);
     this.buildingHitAt.set(id, this.gameTime);
     if (b.hp === 0) this.removeBuilding(id);
@@ -3201,6 +3202,27 @@ export class GameRoom extends Room<GameState> {
       if (Number.isInteger(n) && n >= 0 && n <= 4) this.state.cores = n;
     } else if (action === "finishBuilds") {
       this.structures.finishAll();
+    } else if (action === "putBuilding") {
+      // 33단계: { action: "putBuilding", kind: "storage", tx, ty } — 다 지어진 건물 바로 놓기 (빈칸일 때만)
+      const m = msg as { kind?: unknown; tx?: unknown; ty?: unknown };
+      const tx = Number(m.tx);
+      const ty = Number(m.ty);
+      if (!isBuildingKind(m.kind) || !Number.isInteger(tx) || !Number.isInteger(ty)) return;
+      const tiles = buildingTiles(m.kind, tx, ty);
+      if (tiles.some((t) => this.occupancy.has(`${t.tx},${t.ty}`))) return;
+      const building = new Building();
+      building.kind = m.kind;
+      building.tx = tx;
+      building.ty = ty;
+      building.maxHp = BUILDINGS[m.kind].maxHp;
+      building.hp = building.maxHp;
+      building.owner = client.sessionId;
+      const id = `b${this.nextBuildingId++}`;
+      this.structures.add(id, building, 1, true);
+      this.state.buildings.set(id, building);
+      for (const t of tiles) this.occupancy.set(`${t.tx},${t.ty}`, { id, kind: m.kind });
+      this.monsters.markDirty();
+      client.send("putBuilding", { id });
     } else if (action === "give") {
       // { action: "give", res: { iron: 10 } } — 보관 한도 무시 (음수면 덜어냄, 0 아래로는 안 감)
       const res = (msg as { res?: Record<string, unknown> }).res ?? {};
