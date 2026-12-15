@@ -53,7 +53,8 @@ export function setupRebirth(room: Room, progression: Progression) {
   });
 
   // 능력치를 바꾸면 서버에 알림 (서버가 최대치 검사 후 적용)
-  progression.onChange(() => room.send("setStats", { levels: progression.levels }));
+  // 37단계: 산 봇 수도 함께 (예전엔 능력치만 보내서, 게임 중·게임 오버 화면에서 산 봇이 같은 방 다음 판에 안 나왔음)
+  progression.onChange(() => room.send("setStats", { levels: progression.levels, bots: progression.bots }));
   // 21단계: 이름표 색 · 펫 장식
   progression.onChange(() => room.send("setLook", { nameColor: progression.nameColor, petDeco: progression.petDeco }));
 
@@ -205,7 +206,7 @@ class RebirthPanel {
     if (this.category === "bots") {
       const tip = document.createElement("p");
       tip.className = "rebirth-note";
-      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판을 시작할 때부터 함께 일해요 (생존·모험 모두). 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 새로 산 봇은 다음에 방에 들어갈 때부터 와요.`;
+      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판을 시작할 때부터 함께 일해요 (생존·모험 모두). 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 새로 산 봇은 지금 판에도 바로 와요 (환생 능력 끄고 시작한 판 제외).`;
       this.el.append(tip);
       for (let i = 0; i < BOT_SHOP_MAX; i++) this.el.append(this.botRow(i, points));
       return;
@@ -235,7 +236,7 @@ class RebirthPanel {
     name.textContent = `🤖 도우미 봇 ${i + 1}호`;
     const kind = document.createElement("div");
     kind.className = "stat-effect";
-    kind.textContent = i === 0 ? "건축·채집·호위 중 역할을 골라 함께 일해요" : `봇이 ${i + 1}대가 돼요`;
+    kind.textContent = i === 0 ? "건축·채집·호위·화살 중 역할을 골라 함께 일해요" : `봇이 ${i + 1}대가 돼요`;
     info.append(name, kind);
     const btn = document.createElement("button");
     btn.type = "button";
@@ -252,7 +253,7 @@ class RebirthPanel {
       btn.innerHTML = `${butterflyHtml()}${price}`;
       btn.disabled = price > points;
       btn.addEventListener("click", () => {
-        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 다음 판 시작부터 함께해요`);
+        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 지금 바로 함께해요`);
       });
     }
     row.append(info, btn);

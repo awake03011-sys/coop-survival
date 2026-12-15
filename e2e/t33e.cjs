@@ -1,4 +1,4 @@
-// 33단계 5: 건설 단축키 B / V (데이터 겹침 검사 · 메뉴 · 글자 · Shift 계속 · Esc · 단축키 목록 · 폰 그대로)
+// 33단계 5: 건설 단축키 B / V / N(37단계) (데이터 겹침 검사 · 메뉴 · 글자 · Shift 계속 · Esc · 단축키 목록 · 폰 그대로)
 const E2E = require('./lib.cjs');
 const { chromium, devices } = require('playwright');
 const { spawn } = require('child_process');
@@ -20,14 +20,14 @@ const myBuildings = (p, kind) => p.evaluate((kind) => { let n = 0; window.__game
   const H = require(E2E.ROOT + '/server/dist/shared/src/data/hotkeys.js');
   const Bd = require(E2E.ROOT + '/server/dist/shared/src/data/buildings.js');
   const menuKeys = H.BUILD_MENUS.map(m => m.key);
-  check('메뉴 글자 B · V', menuKeys.join(',') === 'B,V', menuKeys.join(','));
+  check('메뉴 글자 B · V · N (37단계)', menuKeys.join(',') === 'B,V,N', menuKeys.join(','));
   const seenKind = new Map();
   for (const m of H.BUILD_MENUS) {
     const letters = H.BUILD_HOTKEYS[m.id].map(([k]) => k);
     const dup = letters.filter((k, i) => letters.indexOf(k) !== i);
     check(`${m.name}(${m.key}) 안에서 글자 겹침 없음`, dup.length === 0, dup.join(','));
     const bad = letters.filter(k => !/^[A-Z]$/.test(k) || menuKeys.includes(k));
-    check(`${m.name}: 글자는 A~Z 한 글자, B·V 아님`, bad.length === 0, bad.join(','));
+    check(`${m.name}: 글자는 A~Z 한 글자, B·V·N 아님`, bad.length === 0, bad.join(','));
     for (const [k, kind] of H.BUILD_HOTKEYS[m.id]) {
       if (!Bd.BUILDINGS[kind]) check(`없는 건물 ${kind}`, false);
       if (seenKind.has(kind)) check(`건물이 두 메뉴에: ${kind}`, false);
@@ -36,7 +36,7 @@ const myBuildings = (p, kind) => p.evaluate((kind) => { let n = 0; window.__game
   }
   const missing = Bd.BUILDING_KINDS.filter(k => Bd.BUILDINGS[k].category !== 'decor' && !seenKind.has(k));
   check('꾸미기 빼고 모든 건물에 단축키', missing.length === 0, missing.join(','));
-  check('예: B→S 창고, B→W 벽, V→T 포탑', H.hotkeyKind('basic', 'S') === 'storage' && H.hotkeyKind('basic', 'w') === 'wood_wall' && H.hotkeyKind('advanced', 'T') === 'arrow_turret');
+  check('예: B→O 창고, B→L 나무 벽, V→T 포탑 (37단계 새 글자)', H.hotkeyKind('basic', 'O') === 'storage' && H.hotkeyKind('basic', 'l') === 'wood_wall' && H.hotkeyKind('advanced', 'T') === 'arrow_turret');
 
   const server = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', PORT: String(PORT), SAVE_DIR: SAVES }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + 'health'); break; } catch { await sleep(200); } }
@@ -58,16 +58,16 @@ const myBuildings = (p, kind) => p.evaluate((kind) => { let n = 0; window.__game
     let s = await st(A);
     check('B: 건설 모드 + 기본 건물 메뉴', s.build && s.menu === 'basic' && s.menuShown, JSON.stringify(s));
     const tag = await A.evaluate(() => [...document.querySelectorAll('#build-items button .hk')].map(e => e.textContent));
-    check('건설 바 버튼에 단축키 글자 (B·W …)', tag.includes('B·W'), tag.join(' '));
+    check('건설 바 버튼에 단축키 글자 (B·L …)', tag.includes('B·L'), tag.join(' '));
     await A.screenshot({ path: OUT + 'hotkey_menu_b.png' });
 
-    // B → S = 창고가 손에 잡힘, 움직임 없음
+    // B → O = 창고가 손에 잡힘, 움직임 없음
     const p0 = await A.evaluate(() => ({ ...window.__game.game.scene.getScene('game').prediction.position }));
-    await A.keyboard.down('s'); await sleep(250); await A.keyboard.up('s'); await sleep(100);
+    await A.keyboard.down('o'); await sleep(250); await A.keyboard.up('o'); await sleep(100);
     s = await st(A);
     const p1 = await A.evaluate(() => ({ ...window.__game.game.scene.getScene('game').prediction.position }));
-    check('B → S: 창고가 손에 (메뉴 닫힘)', s.build && s.kind === 'storage' && s.hand && !s.menuShown, JSON.stringify(s));
-    check('메뉴가 쓴 S 는 아래로 걷기로 새지 않음', Math.abs(p1.y - p0.y) < 2, `${p0.y.toFixed(1)}→${p1.y.toFixed(1)}`);
+    check('B → O: 창고가 손에 (메뉴 닫힘)', s.build && s.kind === 'storage' && s.hand && !s.menuShown, JSON.stringify(s));
+    check('메뉴 글자 O 로는 움직이지 않음', Math.hypot(p1.x - p0.x, p1.y - p0.y) < 2, `${p0.y.toFixed(1)}→${p1.y.toFixed(1)}`);
 
     // 한 번 놓으면 손에서 놓음
     const n0 = await myBuildings(A, 'storage');
@@ -76,10 +76,10 @@ const myBuildings = (p, kind) => p.evaluate((kind) => { let n = 0; window.__game
     const n1 = await myBuildings(A, 'storage');
     check('Shift 없이 놓으면 한 번 짓고 건설 끝', n1 === n0 + 1 && !s.build, `${n0}→${n1} ${JSON.stringify(s)}`);
 
-    // B → W, Shift 누른 채 3번 놓기 → 계속
-    await A.keyboard.press('b'); await sleep(150); await A.keyboard.press('w'); await sleep(150);
+    // B → L, Shift 누른 채 3번 놓기 → 계속
+    await A.keyboard.press('b'); await sleep(150); await A.keyboard.press('l'); await sleep(150);
     s = await st(A);
-    check('B → W: 나무 벽', s.kind === 'wood_wall' && s.hand, JSON.stringify(s));
+    check('B → L: 나무 벽', s.kind === 'wood_wall' && s.hand, JSON.stringify(s));
     const w0 = await myBuildings(A, 'wood_wall');
     await A.keyboard.down('Shift');
     for (const x of [560, 592, 624]) { await A.mouse.click(x, 420); await sleep(450); }
@@ -139,7 +139,7 @@ const myBuildings = (p, kind) => p.evaluate((kind) => { let n = 0; window.__game
     await A.evaluate(() => document.querySelector('[data-open-settings]')?.click()); await sleep(200);
     await A.click('#set-hotkeys'); await sleep(200);
     const list = await A.evaluate(() => { const el = document.getElementById('hotkey-list'); return { shown: !el.hidden, text: el.textContent }; });
-    check('설정 → ⌨️ 단축키 목록', list.shown && list.text.includes('B → S') && list.text.includes('창고') && list.text.includes('V → T') && list.text.includes('F9') && list.text.includes('F10'), list.text.slice(0, 80));
+    check('설정 → ⌨️ 단축키 목록', list.shown && list.text.includes('B → O') && list.text.includes('창고') && list.text.includes('V → T') && list.text.includes('F9') && list.text.includes('F10'), list.text.slice(0, 80));
     await A.screenshot({ path: OUT + 'hotkey_list.png' });
     await A.keyboard.press('Escape'); await sleep(150);
     const closed = await A.evaluate(() => document.getElementById('hotkey-list').hidden);

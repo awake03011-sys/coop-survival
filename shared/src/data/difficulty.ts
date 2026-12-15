@@ -138,8 +138,9 @@ export const DIFFICULTY = {
   /**
    * 대규모 습격: 밤이 atFrac 만큼 지났을 때, warnMs 동안 경고한 뒤 한 방향에서 한꺼번에 몰려옴.
    * 수 = 그날 밤 몬스터 수 × countFrac (최소 min × 인원수 보정)
+   * 37단계: 한 틱에 다 내보내지 않고 spreadMs 동안 나눠서 (총 수는 같음)
    */
-  raid: { atFrac: 0.5, warnMs: 6000, countFrac: 0.45, min: 6, spread: 140 },
+  raid: { atFrac: 0.5, warnMs: 6000, countFrac: 0.45, min: 6, spread: 140, spreadMs: 3000 },
   /**
    * 엘리트 변종: 몬스터마다 chance 확률로 크고 빛나는 강화판.
    * 확률 = base + perDay·(n-1), 최대 max. 체력·공격 배율, 크기, 처치 보상은 아래 ELITE 표
@@ -169,6 +170,8 @@ export const DIFFICULTY = {
   /** 28단계: 밤 웨이브는 이만큼씩 한 방향에서 무리로 (무리 안 퍼짐 px) */
   groupSize: 4,
   groupSpread: 70,
+  /** 37단계: 무리 안에서도 한 마리씩 이 간격(ms)으로 (한 틱에 여러 마리가 한꺼번에 들어오면 화면이 끊김) */
+  groupGapMs: 120,
 } as const;
 
 /** 인원수 보정 표에서 n명 값 (표보다 많으면 마지막 값) */

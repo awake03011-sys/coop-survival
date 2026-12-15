@@ -1530,30 +1530,30 @@ body.touch #tutorial {
 
 /*
  * 폰: 위쪽 HUD 높이가 창고 줄바꿈으로 달라지므로, 그 아래 요소들은 실제 HUD 아래 끝(--hud-bottom, hud.ts 가 갱신)
- * 기준으로 쌓는다: 체력 → 능력 아이콘 → 보스 체력바 → 능력 다시 열기 (오른쪽은 미니맵)
+ * 기준으로 쌓는다 (37단계: 체력 상자에 🍙 배고픔 바가 들어가 12px 아래로): 체력 → 능력 아이콘 → 보스 체력바 → 능력 다시 열기 (오른쪽은 미니맵)
  */
 body.touch #hp {
   top: calc(var(--hud-bottom, 100px) + 8px);
 }
 
 body.touch #minimap {
-  top: calc(var(--hud-bottom, 100px) + 50px);
+  top: calc(var(--hud-bottom, 100px) + 62px);
 }
 
 body.touch #tutorial {
-  top: calc(var(--hud-bottom, 100px) + 48px);
+  top: calc(var(--hud-bottom, 100px) + 60px);
 }
 
 body.touch #perk-row {
   bottom: auto;
-  top: calc(var(--hud-bottom, 100px) + 46px);
+  top: calc(var(--hud-bottom, 100px) + 58px);
   left: 10px;
   max-width: calc(100vw - 130px);
 }
 
 body.touch #boss-bar,
 body.touch #boss-warning {
-  top: calc(var(--hud-bottom, 100px) + 78px);
+  top: calc(var(--hud-bottom, 100px) + 90px);
   left: 10px;
   transform: none;
   width: calc(100vw - 130px);
@@ -1561,7 +1561,7 @@ body.touch #boss-warning {
 }
 
 body.touch #perk-reopen {
-  top: calc(var(--hud-bottom, 100px) + 152px);
+  top: calc(var(--hud-bottom, 100px) + 164px);
   left: 10px;
   transform: none;
 }
@@ -1902,7 +1902,7 @@ body.touch #raid-arrow {
 }
 
 body.touch #nest-warning {
-  top: calc(var(--hud-bottom, 100px) + 96px);
+  top: calc(var(--hud-bottom, 100px) + 108px);
   font-size: 12px;
   max-width: 70vw;
 }
@@ -5516,3 +5516,39 @@ body.touch #bp-place-bar { bottom: auto; padding: 6px 8px; gap: 4px; }
 body.touch #bp-place-bar .bpp-btns { flex-wrap: nowrap; gap: 6px; }
 body.touch #bp-place-bar button { min-height: 36px; padding: 4px 10px; font-size: 14px; }
 body.touch #bp-place-bar .bpp-tip { font-size: 11px; }
+
+/* 37단계: 🍙 배고픔 바 (체력바 바로 아래) — 주황빛 노랑, 20 이하면 색만 조금 진하게 (빨강·깜박임 없음) */
+.hunger-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 120px;
+  height: 9px;
+}
+.hunger-ico {
+  font-size: 9px;
+  line-height: 9px;
+  width: 11px;
+  text-align: center;
+}
+.hunger-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#hunger-fill {
+  height: 100%;
+  width: 100%;
+  background: #ffbf47;
+  transition-property: width, background-color;
+  transition-timing-function: linear, ease;
+  transition-duration: 1s, 0.3s;
+}
+#hunger-fill.low {
+  background: #f39a1e;
+}
+body.touch .hunger-row {
+  width: 80px;
+}

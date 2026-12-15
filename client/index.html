@@ -40,6 +40,7 @@
       <b id="lv-badge" title="판 안 레벨 (판이 끝나면 처음부터) · 레벨업마다 능력 고르기">Lv 1</b>
       <div class="bars">
         <div class="hp-bar"><div id="hp-fill"></div></div>
+        <div class="hunger-row" id="hunger-row" title="🍙 배고픔 — 회복식을 먹으면 차요"><span class="hunger-ico">🍙</span><div class="hunger-bar"><div id="hunger-fill"></div></div></div>
         <div class="xp-bar" title="경험치: 하루 생존 · 몬스터 처치 · 채집 · 건설"><div id="xp-fill"></div></div>
       </div>
       <b id="hp-text">100</b>
@@ -105,10 +106,10 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 (전사 X 함성) · B·V 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
+      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 (전사 X 함성) · B·V·N 건설 (메뉴 연 채로 WASD 이동 OK) · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
     </div>
 
-    <!-- 33단계: B / V 건설 단축키 메뉴 (PC) -->
+    <!-- 33단계: B / V (37단계: + N) 건설 단축키 메뉴 (PC) -->
     <div id="hk-menu" class="desktop-only" hidden></div>
     <div id="build-bar" hidden>
       <div id="build-tabs"></div>
@@ -334,11 +335,12 @@
             <figcaption>💻 PC</figcaption>
             <div class="kb">
               <div class="kb-row"><kbd class="k-wide">Tab<small>메뉴</small></kbd><kbd>Q<small>스킬</small></kbd><kbd class="k-hi">W</kbd><kbd class="k-e">E<small>상호작용</small></kbd></div>
-              <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>건설</small></kbd><kbd>V<small>고급 건설</small></kbd><kbd>X<small>전사 함성</small></kbd></div>
+              <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>기본 건설</small></kbd><kbd>V<small>방어 건설</small></kbd><kbd>N<small>특수 건설</small></kbd><kbd>X<small>전사 함성</small></kbd></div>
               <div class="kb-row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><span class="kb-note">빠른 칸</span></div>
               <div class="kb-row"><kbd class="k-space">Space<small>대시</small></kbd><kbd class="k-wide">Enter<small>채팅</small></kbd><kbd class="k-wide">Esc<small>닫기·멈춤</small></kbd></div>
             </div>
             <p class="guide-mouse">🖱️ 왼쪽 클릭: 공격·채집 · 건설 중엔 짓기 / 오른쪽 클릭: 철거 / 휠: 확대·축소</p>
+            <p class="guide-mouse">🔨 건설 메뉴(B·V·N)를 연 뒤 글자 키로 건물을 집어요 (예: B→L 나무 벽, V→T 포탑, N→L 조명탑). 메뉴를 연 채로도 WASD 로 움직여요. 전체 목록: 설정 → ⌨️ 단축키 목록</p>
           </figure>
           <figure class="guide-phone">
             <figcaption>📱 폰·아이패드</figcaption>

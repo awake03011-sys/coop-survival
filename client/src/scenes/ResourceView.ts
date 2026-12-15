@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { ASSET_FILES, ORE_NODES } from "../assets";
-import { ORE_COLORS, RESOURCE_TYPES } from "../../../shared/src/constants";
+import { ORE_COLORS, RESOURCE_TYPES, resourceHitPoint } from "../../../shared/src/constants";
 
 /** 자원 종류별 텍스처 (살아있을 때 / 캐낸 뒤) */
 const LOOKS: Record<string, { main: string; remains: string }> = {
@@ -63,6 +63,11 @@ export class ResourceView {
 
   get alive() {
     return this.main.visible;
+  }
+
+  /** 37단계: 판정 막대(밑동~그림 위쪽)에서 (px, py) 에 가장 가까운 점 — 이쪽으로 조준 */
+  hitPoint(px: number, py: number) {
+    return resourceHitPoint(this.kind, this.x, this.y, px, py);
   }
 
   setAlive(alive: boolean, animate = true) {

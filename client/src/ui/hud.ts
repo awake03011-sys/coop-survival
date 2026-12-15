@@ -256,7 +256,17 @@ export function setupHud(room: Room) {
       if (prev !== undefined && hp < prev) hurtFlash();
     });
     // 36단계: 배고픔 — 20 이하면 체력바 옆 🍙 + 위쪽에 노란 알림 (빨강·깜박임 없음)
+    // 37단계: 🍙 배고픔 바 — 서버 값은 정수라 몇 초마다 1씩 줄어듦 → 지난 간격만큼 천천히(선형) 줄어들게 해서 실시간처럼
+    let hungerAt = 0;
     $(player).listen("hunger", (h: number, prev: number | undefined) => {
+      const fill = $id("hunger-fill");
+      const now = performance.now();
+      const gap = prev !== undefined && h === prev - 1 && hungerAt ? Math.max(300, Math.min(6000, now - hungerAt)) : 300;
+      hungerAt = now;
+      fill.style.transitionDuration = `${gap}ms, 0.3s`;
+      fill.style.width = `${Math.max(0, Math.min(100, (h / HUNGER.max) * 100))}%`;
+      fill.classList.toggle("low", h <= HUNGER.alertAt);
+      $id("hunger-row").title = `🍙 배고픔 ${h}/${HUNGER.max} — 회복식을 먹으면 차요`;
       const icon = $id("hunger-icon");
       const low = h <= HUNGER.alertAt;
       icon.hidden = !low;

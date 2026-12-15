@@ -1,31 +1,38 @@
 // 33단계: PC 건설 단축키 (스타크래프트식) — 이 파일 한곳에서 정한다.
-//   B = 기본 건물 메뉴, V = 고급 건물 메뉴. 메뉴가 열린 상태에서 글자 키를 누르면 그 건물이 손에 잡힌다.
-//   같은 메뉴 안에서 글자가 겹치면 안 된다 (테스트 t33e 가 검사). 메뉴를 여는 B · V 글자는 쓰지 않는다.
-//   꾸미기 건물은 단축키 없이 건설 바(🌷 꾸미기 탭)에서 고른다.
+//   B = 기본 건물 메뉴, V = 방어 건물 메뉴, N = 특수 건물 메뉴 (37단계). 메뉴가 열린 상태에서 글자 키를 누르면 그 건물이 손에 잡힌다.
+//   37단계: 메뉴 글자에 이동키 W A S D 와 늘 쓰는 키(Q 스킬 · E 상호작용 · K 봇 창 · X 두 번째 스킬 · 메뉴를 여는 B V N)는 쓰지 않는다.
+//           숫자도 쓰지 않는다. 그래서 메뉴를 연 채로 WASD 로 움직여도 건물이 잡히지 않는다 (테스트 t37k 가 검사).
+//   되도록 건물 이름(영어·한글 소리)의 첫 글자. 꾸미기 건물은 단축키 없이 건설 바(🌷 꾸미기 탭)에서 고른다.
 import type { BuildingKind } from "./buildings";
 
-export type BuildMenuId = "basic" | "advanced";
+export type BuildMenuId = "basic" | "advanced" | "special";
 
 export const BUILD_MENUS: { id: BuildMenuId; key: string; name: string; icon: string }[] = [
   { id: "basic", key: "B", name: "기본 건물", icon: "🔨" },
-  { id: "advanced", key: "V", name: "고급 건물", icon: "⚙️" },
+  { id: "advanced", key: "V", name: "방어 건물", icon: "⚙️" },
+  { id: "special", key: "N", name: "특수 건물", icon: "✨" },
 ];
+
+/** 이동키 (메뉴 글자로 쓰면 안 됨) */
+export const MOVE_KEYS = ["W", "A", "S", "D"];
+/** 메뉴가 열려 있어도 늘 제 일을 하는 키 (메뉴 글자로 쓰면 안 됨) */
+export const ALWAYS_KEYS = ["Q", "E", "K", "X"];
 
 /** 메뉴별 [글자, 건물] (보이는 순서 그대로) */
 export const BUILD_HOTKEYS: Record<BuildMenuId, [string, BuildingKind][]> = {
   basic: [
-    ["W", "wood_wall"], // Wall
-    ["E", "stone_wall"],
-    ["D", "door"], // Door
-    ["R", "barricade"], // baRricade
-    ["S", "storage"], // Storage
-    ["C", "workbench"], // Craft
-    ["U", "furnace"], // fUrnace
-    ["F", "farm"], // Farm
-    ["L", "well"], // weLL
-    ["Q", "campfire"],
-    ["N", "bed"], // Nap
-    ["H", "healer"], // Heal
+    ["L", "wood_wall"], // Log wall (나무 벽)
+    ["R", "stone_wall"], // Rock wall
+    ["G", "door"], // Gate
+    ["Y", "barricade"], // Y 자 말뚝
+    ["O", "storage"], // stOrage
+    ["J", "workbench"], // 작업대 (Jakeopdae)
+    ["F", "furnace"], // Furnace
+    ["M", "farm"], // 밭 Meadow
+    ["U", "well"], // 우물 (Umul)
+    ["C", "campfire"], // Campfire
+    ["Z", "bed"], // Zzz
+    ["H", "healer"], // Healer
     ["T", "watchtower"], // Tower
     ["P", "shop"], // shoP (모험 모드만)
   ],
@@ -35,18 +42,20 @@ export const BUILD_HOTKEYS: Record<BuildMenuId, [string, BuildingKind][]> = {
     ["F", "flame_turret"], // Fire
     ["Z", "frost_turret"], // freeZe
     ["M", "magic_turret"], // Magic
-    ["S", "spike_trap"], // Spike
-    ["D", "slow_trap"], // Decelerate
-    ["X", "explosive_trap"], // eXplosive
+    ["P", "spike_trap"], // sPike
+    ["L", "slow_trap"], // sLow
+    ["O", "explosive_trap"], // bOOm
     ["I", "iron_wall"], // Iron
     ["G", "gold_wall"], // Gold
-    ["Q", "spike_wall"],
-    ["K", "blacksmith"], // smith
-    ["A", "auto_harvester"], // Auto
-    ["P", "teleport_pad"], // Pad
+    ["R", "spike_wall"], // Razor wall
+  ],
+  special: [
+    ["F", "blacksmith"], // Forge
+    ["G", "auto_harvester"], // Gather
+    ["T", "teleport_pad"], // Teleport
     ["H", "heal_totem"], // Heal
-    ["O", "repair_workshop"], // rObot
-    ["N", "war_banner"], // baNNer
+    ["R", "repair_workshop"], // Repair
+    ["C", "war_banner"], // Cheer
     ["L", "lamp_tower"], // Lamp
   ],
 };
@@ -89,8 +98,9 @@ export const KEY_LIST: { group: string; keys: [string, string][] }[] = [
     group: "건설",
     keys: [
       ["B", "기본 건물 메뉴 (건설 모드 켜기/끄기)"],
-      ["V", "고급 건물 메뉴"],
-      ["메뉴에서 글자", "그 건물을 손에 잡기"],
+      ["V", "방어 건물 메뉴 (포탑·함정·강한 벽)"],
+      ["N", "특수 건물 메뉴 (대장간·텔레포트·조명탑 등)"],
+      ["메뉴에서 글자", "그 건물을 손에 잡기 (메뉴를 연 채로 WASD 로 움직일 수 있음)"],
       ["Shift + 놓기", "같은 건물 계속 짓기 (안 누르면 한 번 짓고 손에서 놓음)"],
       ["Esc", "메뉴 닫기 · 건설 취소"],
     ],

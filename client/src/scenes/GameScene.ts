@@ -14,6 +14,10 @@ import {
   upgradeCost,
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
+  HARVEST_REACH,
+  HARVEST_TOUCH_GAP,
+  resourceGap,
+  resourceHitPoint,
   BUILD_RANGE,
   GIVE_RANGE,
   BuildingKind,
@@ -375,6 +379,9 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.setRoundPixels(true);
 
     if (!this.adv) this.createLandmarks();
+    // 37단계: 몬스터 그림 묶음·정예 고리 그림을 미리 만들어 둠 (밤 웨이브가 몰려올 때 새로 만들지 않게)
+    MonsterView.prewarm(this);
+    this.night.warm();
     this.setupInput();
     this.listenToState();
     this.listenToMessages();
@@ -476,7 +483,7 @@ export class GameScene extends Phaser.Scene {
       view.updateRemote();
       // 34단계: 건물을 통과하는 봇(건축봇)은 건물과 겹친 동안 60% 투명
       const bot = this.room.state.bots?.list?.get(key);
-      view.setPassAlpha(bot && BOT_PASS_ROLES.includes(bot.role) && this.overlapsBuilding(view.container.x, view.container.y) ? BOT_PASS_ALPHA : 1);
+      view.setPassAlpha(bot && (BOT_PASS_ROLES.includes(bot.role) || bot.ghost) && this.overlapsBuilding(view.container.x, view.container.y) ? BOT_PASS_ALPHA : 1);
       // 36단계: 호위봇은 늘 도발 중 (💢)
       view.setTaunt(!!bot && bot.role === "guard" && !bot.dead);
     });
@@ -1209,7 +1216,22 @@ export class GameScene extends Phaser.Scene {
         if (!this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.startLockPress(p);
         if (this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
         else if (!this.buildMode && p.x > this.scale.width / 2 && this.myPetAt(p.worldX, p.worldY)) this.togglePetPanel();
-        else if (!this.buildMode) this.tryFillBowl(this.worldToTile(p.worldX, p.worldY));
+        else if (!this.buildMode && this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) {
+          // 19단계: 밥그릇
+        } else if (!this.buildMode && !this.joystick.inStickZone(p.x, p.y)) {
+          // 37단계: 자원을 탭하면 (그림보다 넉넉히) 그 자원을 고름 → 닿으면 바로 한 번 캐고, 3초 동안 행동 버튼도 그 자원부터
+          const id = this.resourceAtPoint(p.worldX, p.worldY, 22);
+          if (id) {
+            this.tapResource = { id, until: performance.now() + 3000 };
+            const picked = this.pickedResource();
+            if (picked && this.localView) {
+              const me = this.localView.container;
+              const q = picked.hitPoint(me.x, me.y);
+              const d = Math.hypot(q.x - me.x, q.y - me.y) || 1;
+              this.tryAttack({ x: (q.x - me.x) / d, y: (q.y - me.y) / d });
+            }
+          }
+        }
         return;
       }
       this.mouseActive = true;
@@ -1234,7 +1256,15 @@ export class GameScene extends Phaser.Scene {
       } else if (this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) {
         // 19단계: 밥그릇을 누르면 펫 쿠키 넣기
       } else {
-        this.tryAttack(this.aimAtPointer(p));
+        // 37단계: 자원 그림을 직접 누르면 그 자원 쪽으로 (닿을 때) — 아니면 누른 방향
+        const id = this.resourceAtPoint(p.worldX, p.worldY, 8);
+        const rv = id ? this.resources.get(id) : undefined;
+        const me = this.localView?.container;
+        if (rv && me && resourceGap(rv.kind, rv.x, rv.y, me.x, me.y) <= HARVEST_REACH) {
+          const q = rv.hitPoint(me.x, me.y);
+          const d = Math.hypot(q.x - me.x, q.y - me.y) || 1;
+          this.tryAttack({ x: (q.x - me.x) / d, y: (q.y - me.y) / d });
+        } else this.tryAttack(this.aimAtPointer(p));
       }
     });
     this.input.on("gameout", () => (this.mouseActive = false));
@@ -2365,17 +2395,25 @@ export class GameScene extends Phaser.Scene {
     if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS / (1 + this.myPerks().attackSpeed)) return;
     this.lastAttackAt = now;
 
+    const me = this.localView.container;
+    const toward = (t: { x: number; y: number }) => {
+      const dx = t.x - me.x;
+      const dy = t.y - me.y;
+      const d = Math.hypot(dx, dy) || 1;
+      return { x: dx / d, y: dy / d };
+    };
     if (!aim) {
-      const me = this.localView.container;
-      const target = this.findMonsterTarget() ?? this.findHarvestTarget();
-      if (target) {
-        const dx = target.x - me.x;
-        const dy = target.y - me.y;
-        const d = Math.hypot(dx, dy) || 1;
-        aim = { x: dx / d, y: dy / d };
-      } else {
-        aim = { x: this.localView.facing.x, y: this.localView.facing.y };
-      }
+      // 37단계: 폰에서 탭으로 고른 자원이 아직 닿으면 그것부터
+      const picked = this.pickedResource();
+      const mon = this.findMonsterTarget();
+      const res = mon ? undefined : picked ?? this.findHarvestTarget();
+      const target = mon ?? (res ? res.hitPoint(me.x, me.y) : undefined);
+      if (target) aim = toward(target);
+      else aim = { x: this.localView.facing.x, y: this.localView.facing.y };
+    } else if (!this.findMonsterTarget()) {
+      // 37단계: 채집 — 조준 방향 앞쪽 가장 가까운 자원 하나를 자동으로 노림 (클릭이 살짝 빗나가도 캐짐)
+      const res = this.findHarvestTarget(aim);
+      if (res) aim = toward(res.hitPoint(me.x, me.y));
     }
 
     this.localView.swing(aim.x, aim.y);
@@ -2433,25 +2471,66 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  /** 서버와 같은 규칙으로 사거리 안 가장 가까운 자원 */
-  private findHarvestTarget(): ResourceView | undefined {
+  /**
+   * 서버와 같은 규칙으로 사거리 안 가장 가까운 자원 (37단계: 그림 크기 판정 · aim 이 있으면 그 방향 앞쪽만).
+   * 서버는 여기에 HARVEST_LAG_SLACK 만큼 더 넉넉히 본다.
+   */
+  private findHarvestTarget(aim?: Vec2): ResourceView | undefined {
     if (!this.prediction) return;
     const me = this.prediction.position;
     let best: ResourceView | undefined;
-    let bestDist = Infinity;
+    let bestGap = Infinity;
     this.room.state.resources.forEach((n: any, id: string) => {
       if (!n.alive) return;
-      const d = Math.hypot(n.x - me.x, n.y - me.y);
-      if (d <= PLAYER_RADIUS + RESOURCES[n.kind as ResourceKind].radius + ATTACK_REACH && d < bestDist) {
-        bestDist = d;
-        best = this.resources.get(id);
+      if (Math.abs(n.x - me.x) > 160 || Math.abs(n.y - me.y) > 160) return;
+      const gap = resourceGap(n.kind, n.x, n.y, me.x, me.y);
+      if (gap > HARVEST_REACH || gap >= bestGap) return;
+      if (aim && gap > HARVEST_TOUCH_GAP) {
+        const q = resourceHitPoint(n.kind, n.x, n.y, me.x, me.y);
+        const dx = q.x - me.x;
+        const dy = q.y - me.y;
+        if ((dx * aim.x + dy * aim.y) / (Math.hypot(dx, dy) || 1) < -0.25) return;
+      }
+      const view = this.resources.get(id);
+      if (!view) return;
+      bestGap = gap;
+      best = view;
+    });
+    return best;
+  }
+
+  /** 37단계: 폰 탭으로 고른 자원 (3초 동안, 아직 살아 있고 닿을 때만) */
+  private tapResource?: { id: string; until: number };
+  private pickedResource(): ResourceView | undefined {
+    const t = this.tapResource;
+    if (!t || !this.prediction) return;
+    const n = this.room.state.resources.get(t.id);
+    if (performance.now() > t.until || !n?.alive) {
+      this.tapResource = undefined;
+      return;
+    }
+    const me = this.prediction.position;
+    if (resourceGap(n.kind, n.x, n.y, me.x, me.y) > HARVEST_REACH) return;
+    return this.resources.get(t.id);
+  }
+
+  /** 37단계: 화면 좌표(월드)를 누른 곳에 있는 자원 — 그림보다 넉넉히 (손가락은 마우스보다 굵음) */
+  private resourceAtPoint(wx: number, wy: number, extra: number): string | undefined {
+    let best: string | undefined;
+    let bestGap = Infinity;
+    this.room.state.resources.forEach((n: any, id: string) => {
+      if (!n.alive || Math.abs(n.x - wx) > 120 || Math.abs(n.y - wy) > 120) return;
+      const gap = resourceGap(n.kind, n.x, n.y, wx, wy);
+      if (gap <= extra && gap < bestGap) {
+        bestGap = gap;
+        best = id;
       }
     });
     return best;
   }
 
   private updateHighlight() {
-    const target = this.buildMode || !this.canAct ? undefined : this.findHarvestTarget();
+    const target = this.buildMode || !this.canAct ? undefined : (this.pickedResource() ?? this.findHarvestTarget());
     if (target === this.highlighted) return;
     this.highlighted?.setHighlight(false);
     target?.setHighlight(true);

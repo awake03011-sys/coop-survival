@@ -32,6 +32,12 @@ export const PLAYER_LIGHT_RADIUS = 150;
 export const ATTACK_COOLDOWN_MS = 350;
 /** 캐릭터 가장자리 ~ 대상 가장자리 사이 허용 거리 (벽 한 칸 너머의 몬스터까지 닿음) */
 export const ATTACK_REACH = 34;
+/** 37단계: 채집 — 플레이어 가장자리 ~ 자원 그림 판정(RESOURCE_HIT) 사이 허용 거리 */
+export const HARVEST_REACH = PLAYER_RADIUS + ATTACK_REACH;
+/** 37단계: 서버는 화면보다 이만큼 넉넉히 본다 (화면은 내 위치를 먼저 움직여 보여 주므로, 걷다가 때리면 서버 위치가 조금 뒤처져 있음) */
+export const HARVEST_LAG_SLACK = 18;
+/** 37단계: 이 거리 안이면 (딱 붙어 있으면) 방향과 상관없이 캠 */
+export const HARVEST_TOUCH_GAP = PLAYER_RADIUS + 6;
 
 /** 13-A: 회복식을 건네줄 수 있는 동료와의 거리 */
 export const GIVE_RANGE = 96;

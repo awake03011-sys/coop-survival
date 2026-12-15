@@ -278,6 +278,8 @@ export class Bot extends Schema {
   /** 공격·채집할 때마다 1씩 (화면 휘두르기) / 바라보는 방향 (0~255) */
   @type("uint8") act = 0;
   @type("uint8") face = 0;
+  /** 37단계: 길이 막혀 건물을 통과하는 중 (채집봇 · 화면 60% 투명) */
+  @type("boolean") ghost = false;
 }
 
 /** 29단계: 봇 팀 + 배치도 대기열 */

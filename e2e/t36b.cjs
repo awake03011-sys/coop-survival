@@ -7,7 +7,7 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? 
 const PORT = 3371, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s36');
 const D = E2E.ROOT + '/server/dist/shared/src/data/';
 const BOTS = require(D + 'bots.js');
-const { HUNGER } = require(D + 'hunger.js');
+const { HUNGER, hungerMealFill, hungerPerDay } = require(D + 'hunger.js');
 const T = 32;
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);
@@ -165,10 +165,10 @@ const angry = (p) => p.evaluate(() => { const g = window.__game.game.scene.getSc
     await dbg(A, { action: 'give', res: { meal: 3 } }); await sleep(200);
     await send(A, 'eat', {}); await sleep(400);
     const s3 = await me(A);
-    check('회복식을 먹으면 배가 참', s3.hunger >= HUNGER.mealFill, `배고픔 ${s3.hunger}`);
+    check('회복식을 먹으면 배가 참 (37단계: 대략 하루치)', s3.hunger >= hungerMealFill('normal'), `배고픔 ${s3.hunger}`);
     await sleep(400);
     check('배가 차면 🍙 사라짐', !(await vis(A, '#hunger-icon')));
-    check('쉬움은 아주 느리게 (분당 쉬움 < 보통 < 악몽)', HUNGER.perMinute.easy < HUNGER.perMinute.normal && HUNGER.perMinute.normal < HUNGER.perMinute.nightmare, JSON.stringify(HUNGER.perMinute));
+    check('쉬움은 느리게 (하루당 쉬움 < 보통 < 악몽)', hungerPerDay('easy') < hungerPerDay('normal') && hungerPerDay('normal') < hungerPerDay('nightmare'), JSON.stringify(HUNGER.daysToAlert));
     check('페이지 오류 없음', errors.length === 0, errors.slice(0, 2).join(' | '));
   } finally {
     await browser.close();

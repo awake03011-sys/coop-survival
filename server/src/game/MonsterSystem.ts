@@ -681,6 +681,7 @@ export class MonsterSystem {
   /** 모두 없앰 (새 판). keepPersistent: 아침 — 둥지 몬스터와 끝판왕은 남김 */
   clearAll(keepPersistent = false) {
     this.spawnQueue = [];
+    this.raidQueue = [];
     this.raid = undefined;
     this.bossPending = undefined;
     this.puddles = [];
@@ -1527,12 +1528,12 @@ export class MonsterSystem {
 
   /** 밤이 정리됐는지: 남은 스폰·습격·보스 없음 + 둥지 밖 몬스터 0 */
   nightCleared(): boolean {
-    return this.spawnQueue.length === 0 && !this.raid && !this.bossPending && !this.finalPending && this.ctx.state.hostiles === 0;
+    return this.spawnQueue.length === 0 && this.raidQueue.length === 0 && !this.raid && !this.bossPending && !this.finalPending && this.ctx.state.hostiles === 0;
   }
 
   /** 아직 남은 것 (아침 투표 불가 이유) */
   nightBlocker(): string | null {
-    if (this.raid) return "대규모 습격이 아직 남았어요";
+    if (this.raid || this.raidQueue.length > 0) return "대규모 습격이 아직 남았어요";
     if (this.bossPending) return "보스가 아직 나오지 않았어요";
     if (this.finalPending) return "끝판왕이 소환되는 중이에요";
     if (this.spawnQueue.length > 0) return "몬스터가 아직 더 몰려와요";
@@ -1964,13 +1965,17 @@ export class MonsterSystem {
         const r = Math.random() * DIFFICULTY.groupSpread;
         const at = { x: Math.max(30, Math.min(this.mapPx - 30, this.groupSpot.x + Math.cos(a) * r)), y: Math.max(30, Math.min(this.mapPx - 30, this.groupSpot.y + Math.sin(a) * r)) };
         this.spawn(this.spawnQueue.shift()!, at);
-        // 무리 안에서는 바로바로, 무리 사이는 그만큼 길게
-        if (this.groupLeft > 0) continue;
-        this.spawnTimer += this.spawnInterval * DIFFICULTY.groupSize;
+        // 37단계: 무리 안에서도 한 마리씩 조금 간격을 두고 (무리 사이 간격은 그만큼 줄여 총 시간은 같게)
+        if (this.groupLeft > 0) {
+          this.spawnTimer += DIFFICULTY.groupGapMs;
+          continue;
+        }
+        this.spawnTimer += Math.max(0, this.spawnInterval * DIFFICULTY.groupSize - DIFFICULTY.groupGapMs * (DIFFICULTY.groupSize - 1));
       }
     }
     this.nightElapsedMs += dtMs;
     this.updateRaid();
+    this.drainRaidQueue(dtMs);
     if (this.bossPending) {
       this.bossPending.inMs -= dtMs;
       if (this.bossPending.inMs <= 0) {
@@ -2965,10 +2970,32 @@ export class MonsterSystem {
       const y = cy + raid.dirY * (d + back) + sy * side;
       const spec = this.rollSpec();
       const r = MONSTERS[spec.kind].radius * 1.4 + 2;
-      this.spawn(spec, { x: Math.max(r, Math.min(this.mapPx - r, x)), y: Math.max(r, Math.min(this.mapPx - r, y)) });
+      // 37단계: 바로 내보내지 않고 줄 세움 → spreadMs 동안 나눠서 (drainRaidQueue)
+      this.raidQueue.push({ spec, at: { x: Math.max(r, Math.min(this.mapPx - r, x)), y: Math.max(r, Math.min(this.mapPx - r, y)) } });
     }
+    this.raidPerMs = this.raidQueue.length / Math.max(1, DIFFICULTY.raid.spreadMs);
+    this.raidCarry = 1; // 첫 마리는 바로
     const e: RaidEvent = { stage: "start", inMs: 0, dirX: raid.dirX, dirY: raid.dirY, count };
     this.ctx.broadcast("raid", e);
+  }
+
+  /** 37단계: 습격 몬스터를 몇 초에 걸쳐 나눠서 내보냄 */
+  private raidQueue: { spec: SpawnSpec; at: { x: number; y: number } }[] = [];
+  private raidPerMs = 0;
+  private raidCarry = 0;
+  private drainRaidQueue(dtMs: number) {
+    if (this.raidQueue.length === 0) return;
+    this.raidCarry += this.raidPerMs * dtMs;
+    while (this.raidCarry >= 1 && this.raidQueue.length > 0) {
+      this.raidCarry -= 1;
+      const q = this.raidQueue.shift()!;
+      this.spawn(q.spec, q.at);
+    }
+  }
+
+  /** 테스트용: 줄 서 있는 습격 몬스터 수 */
+  raidQueued() {
+    return this.raidQueue.length;
   }
 
   private bossHp(kind: BossKind) {
