@@ -2980,8 +2980,8 @@ export class GameRoom extends Room<GameState> {
     }
     if (action === "botGoto") {
       // { action: "botGoto", role, x, y, holdMs? } — 34단계: 봇 하나를 그 자리로 (길찾기 확인)
-      const m = msg as { role?: unknown; x?: unknown; y?: unknown; holdMs?: unknown };
-      this.bots.debugGoto(m.role, Number(m.x) || 0, Number(m.y) || 0, Number(m.holdMs) || 60000);
+      const m = msg as { role?: unknown; x?: unknown; y?: unknown; holdMs?: unknown; tp?: unknown };
+      this.bots.debugGoto(m.role, Number(m.x) || 0, Number(m.y) || 0, Number(m.holdMs) || 60000, m.tp === true);
       return;
     }
     if (action === "botKill") {
@@ -4595,7 +4595,11 @@ export class GameRoom extends Room<GameState> {
         const v = rivals.territoryOf((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE);
         return `${v ? RIVALS[v.key].name : "AI 마을"} 건물 바로 옆이라 지을 수 없어요`;
       }
-      return adv ? adv.zoneCheck(tx, ty) : null;
+      if (!adv) return null;
+      // 모험: 원래는 우리 마을 둘레에만 지을 수 있지만, AI 마을 땅 안이면 (옆 1칸 밖) 지을 수 있음
+      const z = adv.zoneCheck(tx, ty);
+      if (z && rivals?.territoryOf((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE) && z.startsWith("마을 건설 구역 밖")) return null;
+      return z;
     };
   }
 

@@ -456,11 +456,18 @@ export class BotSystem {
   }
 
   /** 디버그(34단계): 역할로 봇 하나를 (x, y) 로 보냄 — holdMs 동안 스스로 판단하지 않음 */
-  debugGoto(role: unknown, x: number, y: number, holdMs = 60000) {
+  debugGoto(role: unknown, x: number, y: number, holdMs = 60000, tp = false) {
     for (const [id, b] of this.list) {
       if (b.dead || (role && b.role !== role)) continue;
       const r = this.rt.get(id);
       if (!r) continue;
+      if (tp) {
+        // 36단계 테스트: 그 자리로 바로 옮기기
+        r.x = x;
+        r.y = y;
+        b.x = Math.round(x);
+        b.y = Math.round(y);
+      }
       r.goal = { x, y, near: 6 };
       r.step = undefined;
       r.pathKey = "";

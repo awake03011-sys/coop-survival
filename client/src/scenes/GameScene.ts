@@ -2629,7 +2629,7 @@ export class GameScene extends Phaser.Scene {
       classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
       mapTiles: Math.round(state.mapWidth / TILE_SIZE),
-      zoneCheck: this.adv ? (x, y) => this.adv!.zoneCheck(x, y) : undefined,
+      zoneCheck: this.adv ? (x, y) => this.advZone(x, y) : undefined,
       adventure: !!this.adv,
       hasKind: (k) => [...state.buildings.entries()].some(([id, b]: [string, any]) => b.kind === k && id !== moveId),
       free: mv ? true : this.hasFreeTicket(this.selectedKind),
@@ -2847,8 +2847,22 @@ export class GameScene extends Phaser.Scene {
     const mapTiles = Math.round(this.room.state.mapWidth / TILE_SIZE);
     return blueprintSpotBlocked(kind, tx, ty, mapTiles, (x, y) => {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.rivalTiles.has(`${x + dx},${y + dy}`)) return "AI";
-      return this.adv ? this.adv.zoneCheck(x, y) : null;
+      return this.adv ? this.advZone(x, y) : null;
     });
+  }
+
+  /** 36단계: 모험 건설 구역 (서버와 같은 규칙) — 우리 마을 둘레 밖이라도 AI 마을 땅 안이면 지을 수 있음 */
+  private advZone(tx: number, ty: number): string | null {
+    const z = this.adv ? this.adv.zoneCheck(tx, ty) : null;
+    if (!z || !z.startsWith("마을 건설 구역 밖")) return z;
+    const x = (tx + 0.5) * TILE_SIZE, y = (ty + 0.5) * TILE_SIZE;
+    let inRival = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.rivals?.forEach((r: any) => {
+      const R = (r.territory || RIVAL.territoryTiles) * TILE_SIZE;
+      if (!inRival && Math.hypot(r.x - x, r.y - y) < R) inRival = true;
+    });
+    return inRival ? null : z;
   }
 
   private startBlueprintPlace(req: BlueprintPlaceRequest) {
