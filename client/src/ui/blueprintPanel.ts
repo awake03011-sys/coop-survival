@@ -99,7 +99,7 @@ export function parseQueue(raw: string | undefined): QueueEntry[] {
 const PREF_OPTS: { id: string; label: string }[] = [
   { id: "", label: "🤖 알아서" },
   { id: "wood", label: "🌲 나무" },
-  { id: "stone", label: "🪨 돌" },
+  { id: "stone", label: "⛰️ 돌" },
   { id: "ore", label: "⛏️ 광석" },
 ];
 

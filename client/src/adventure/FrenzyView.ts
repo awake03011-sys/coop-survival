@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
-import { ITEMS, LOOT, isItemId } from "../../../shared/src/constants";
+import { ITEMS, LOOT, RESOURCE_TYPES, isItemId } from "../../../shared/src/constants";
 import { showAnnounce, showSoftNotice, showToast } from "../ui/hud";
 import { isSoftScreen, screenFlash } from "../settings";
 import { sfx } from "../audio/sfx";
@@ -257,7 +257,7 @@ function mkDiv(id: string) {
 }
 
 function resIcon(k: string) {
-  return ({ wood: "🪵", stone: "🪨", ore: "⛏️", food: "🍖" } as Record<string, string>)[k] ?? k;
+  return (RESOURCE_TYPES as Record<string, { icon: string }>)[k]?.icon ?? k; // 35단계: 🪵🪨(윈도우 10 에서 □) 대신 공용 자원 아이콘
 }
 
 /** 보물상자 · 저주받은 상자 · 별똥별 조각 그림 (코드로) */
