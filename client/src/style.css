@@ -5552,3 +5552,37 @@ body.touch #bp-place-bar .bpp-tip { font-size: 11px; }
 body.touch .hunger-row {
   width: 80px;
 }
+
+/* 38단계: 성능 표시 (F3 · 설정) — 화면 왼쪽 아래 구석에 작게 */
+#perf-hud {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  z-index: 60;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(10, 14, 20, 0.72);
+  color: #d8f3c0;
+  font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  pointer-events: auto;
+  max-width: 300px;
+}
+#perf-hud[hidden] { display: none; }
+#perf-hud .bad { color: #ffcc66; }
+#perf-copy {
+  margin-top: 3px;
+  font: 11px sans-serif;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #6a7d5a;
+  background: #2b3a22;
+  color: #e9f7dc;
+  cursor: pointer;
+}
+body.touch #perf-hud {
+  left: auto;
+  right: 6px;
+  bottom: auto;
+  top: calc(var(--hud-bottom, 100px) + 250px);
+  font-size: 10px;
+}

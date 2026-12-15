@@ -19,13 +19,15 @@ export interface Settings {
   /** 33단계: F9 사진 모드에서 이름표(머리 위 글자) · 체력바도 숨기기 (기본 켜짐) */
   photoHideNames: boolean;
   photoHideBars: boolean;
+  /** 38단계: 성능 표시 (F3 · 폰은 설정에서) — FPS · 가장 긴 프레임 · 그리기 호출 · 몬스터 · 핑 · 서버 틱 */
+  perfHud: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true, perfHud: false };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -49,6 +51,7 @@ function load(): Settings {
       softScreen: typeof raw.softScreen === "boolean" ? raw.softScreen : DEFAULTS.softScreen,
       photoHideNames: typeof raw.photoHideNames === "boolean" ? raw.photoHideNames : DEFAULTS.photoHideNames,
       photoHideBars: typeof raw.photoHideBars === "boolean" ? raw.photoHideBars : DEFAULTS.photoHideBars,
+      perfHud: typeof raw.perfHud === "boolean" ? raw.perfHud : DEFAULTS.perfHud,
     };
   } catch {
     return { ...DEFAULTS };

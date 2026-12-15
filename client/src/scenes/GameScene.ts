@@ -139,6 +139,7 @@ import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
+import { PerfHud } from "../ui/perfHud";
 import { ThrillView } from "../adventure/ThrillView";
 import { FrenzyView } from "../adventure/FrenzyView";
 import { PortalView } from "../adventure/PortalView";
@@ -387,6 +388,22 @@ export class GameScene extends Phaser.Scene {
     if (!this.adv) this.createLandmarks();
     // 37단계: 몬스터 그림 묶음·정예 고리 그림을 미리 만들어 둠 (밤 웨이브가 몰려올 때 새로 만들지 않게)
     MonsterView.prewarm(this);
+    // 38단계: 성능 표시 (F3 · 설정)
+    this.perfHud = new PerfHud(this, {
+      monsterCounts: () => {
+        const v = this.cameras.main.worldView;
+        let inView = 0;
+        this.monsters.forEach((m) => {
+          if (v.contains(m.x, m.y)) inView++;
+        });
+        return { inView, all: this.monsters.size };
+      },
+      net: () => ({ ping: this.pingMs, tickAvg: this.serverStats.tickAvg, tickMax: this.serverStats.tickMax, serverMonsters: this.serverStats.monsters, bots: this.serverStats.bots }),
+      info: () => {
+        const st = this.room.state;
+        return `${this.adv ? "모험" : "생존"} · ${st.difficulty} · ${st.day}일차 ${st.phase === "night" ? "밤" : "낮"} · 사람 ${st.players.size} · 건물 ${st.buildings.size} · 방 ${this.room.roomId}`;
+      },
+    });
     this.night.warm();
     this.setupInput();
     this.listenToState();
@@ -456,7 +473,29 @@ export class GameScene extends Phaser.Scene {
     this.oreLabel.setText(pick.oreName!).setColor(pick.oreColor!).setPosition(pick.x, pick.y - 30).setVisible(true);
   }
 
+  // ───────── 38단계: 몬스터 그림 나눠 만들기 ─────────
+  static readonly MONSTER_ADD_PER_FRAME = 3;
+  private monsterAddQueue: { m: any; id: string }[] = [];
+  private monsterAddedThisFrame = 0;
+  /** 테스트·성능 기록: 한 프레임에 새로 만든 몬스터 그림 수 (최근 최대) */
+  monsterAddPeak = 0;
+  private addMonsterViewFn?: (m: any, id: string) => void;
+  private addMonsterView(m: any, id: string) {
+    this.addMonsterViewFn?.(m, id);
+  }
+  private flushMonsterAdds() {
+    if (this.monsterAddedThisFrame > this.monsterAddPeak) this.monsterAddPeak = this.monsterAddedThisFrame;
+    this.monsterAddedThisFrame = 0;
+    while (this.monsterAddQueue.length > 0 && this.monsterAddedThisFrame < GameScene.MONSTER_ADD_PER_FRAME) {
+      const q = this.monsterAddQueue.shift()!;
+      if (this.room.state.monsters.get(q.id) !== q.m || this.monsters.has(q.id)) continue;
+      this.monsterAddedThisFrame++;
+      this.addMonsterView(q.m, q.id);
+    }
+  }
+
   update(time: number, delta: number) {
+    this.flushMonsterAdds();
     this.updateUnicornAura(time);
     this.checkBotsHello();
     this.updateOreLabel(time);
@@ -1648,7 +1687,16 @@ export class GameScene extends Phaser.Scene {
       if (b.kind === "pet_house") this.refreshYard();
     });
 
+    // 38단계: 몬스터 그림은 한 프레임에 최대 MONSTER_ADD_PER_FRAME 마리만 새로 만듦 (나머지는 다음 프레임 · 웨이브 시작 순간 끊김 방지)
     $(state).monsters.onAdd((m: any, id: string) => {
+      if (this.monsterAddQueue.length > 0 || this.monsterAddedThisFrame >= GameScene.MONSTER_ADD_PER_FRAME) {
+        this.monsterAddQueue.push({ m, id });
+        return;
+      }
+      this.monsterAddedThisFrame++;
+      this.addMonsterView(m, id);
+    });
+    this.addMonsterViewFn = (m: any, id: string) => {
       const mdef = MONSTERS[m.kind as MonsterKind];
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1, color: this.rivalTeamColor(m.team ?? 0) } : undefined);
       this.monsters.set(id, view);
@@ -1678,7 +1726,9 @@ export class GameScene extends Phaser.Scene {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
       });
-    });
+      view.pushSnapshot(m.x, m.y);
+      view.setHp(m.hp, m.maxHp);
+    };
 
     // 15단계: 펫
     // 19단계: 키 = 데리고 다니는 펫은 주인 id, 펫 마당에서 쉬는 펫은 "<주인>#<번호>" (resting)
@@ -1713,6 +1763,8 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).monsters.onRemove((_m: any, id: string) => {
+      const qi = this.monsterAddQueue.findIndex((q) => q.id === id);
+      if (qi >= 0) this.monsterAddQueue.splice(qi, 1);
       this.monsters.get(id)?.destroy();
       this.monsters.delete(id);
       for (const k of this.rivalTilesOf.get(id) ?? []) this.rivalTiles.delete(k);
@@ -2454,6 +2506,7 @@ export class GameScene extends Phaser.Scene {
   harvestFxLog: HarvestFxLog[] = [];
   /** 핑 (왕복 ms, 최근 값) — 성능 표시 · 채집 확인 대기 시간 */
   pingMs = 0;
+  perfHud?: PerfHud;
   /** 38단계: 서버가 알려 준 틱 시간 · 몬스터 수 (성능 표시) */
   serverStats = { tickAvg: 0, tickMax: 0, monsters: 0, bots: 0, rtt: 0 };
 

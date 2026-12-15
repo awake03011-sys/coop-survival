@@ -1949,12 +1949,15 @@ export class MonsterSystem {
     const { state } = this.ctx;
 
     // ── 스폰 ──
+    // 38단계: 밤 웨이브 + 습격 합쳐 한 틱에 최대 maxSpawnPerTick 마리 (남은 몬스터는 다음 틱으로, 총 수는 같음)
+    this.spawnBudget = DIFFICULTY.maxSpawnPerTick;
     if (this.spawnQueue.length > 0) {
       this.spawnTimer -= dtMs;
       // 28단계: 상한은 밤 웨이브 몬스터만 셈 (둥지·AI 기지·몰이·상자 몬스터가 상한을 다 써서 밤 웨이브가 안 나오던 문제)
       let alive = this.spawnTimer <= 0 ? this.waveAlive() : 0;
-      while (this.spawnTimer <= 0 && this.spawnQueue.length > 0 && alive < DIFFICULTY.maxAlive) {
+      while (this.spawnTimer <= 0 && this.spawnQueue.length > 0 && alive < DIFFICULTY.maxAlive && this.spawnBudget > 0) {
         alive++;
+        this.spawnBudget--;
         // 28단계: 한 방향에서 몇 마리씩 무리로 (한 마리씩 흩어져 나오면 포탑이 화면 밖에서 다 잡아 밤이 비어 보임)
         if (this.groupLeft <= 0 || !this.groupSpot) {
           this.groupSpot = this.pickSpawnPoint(24);
@@ -2981,13 +2984,16 @@ export class MonsterSystem {
 
   /** 37단계: 습격 몬스터를 몇 초에 걸쳐 나눠서 내보냄 */
   private raidQueue: { spec: SpawnSpec; at: { x: number; y: number } }[] = [];
+  /** 38단계: 이번 틱에 더 내보낼 수 있는 밤 웨이브·습격 몬스터 수 */
+  private spawnBudget = 3;
   private raidPerMs = 0;
   private raidCarry = 0;
   private drainRaidQueue(dtMs: number) {
     if (this.raidQueue.length === 0) return;
     this.raidCarry += this.raidPerMs * dtMs;
-    while (this.raidCarry >= 1 && this.raidQueue.length > 0) {
+    while (this.raidCarry >= 1 && this.raidQueue.length > 0 && this.spawnBudget > 0) {
       this.raidCarry -= 1;
+      this.spawnBudget--;
       const q = this.raidQueue.shift()!;
       this.spawn(q.spec, q.at);
     }

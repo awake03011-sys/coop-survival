@@ -14,6 +14,7 @@ export function setupSettingsPanel() {
   const softBox = $id("set-soft") as HTMLInputElement;
   const photoNames = $id("set-photo-names") as HTMLInputElement;
   const photoBars = $id("set-photo-bars") as HTMLInputElement;
+  const perfBox = $id("set-perf") as HTMLInputElement;
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
@@ -34,6 +35,7 @@ export function setupSettingsPanel() {
     softBox.checked = s.softScreen;
     photoNames.checked = s.photoHideNames;
     photoBars.checked = s.photoHideBars;
+    perfBox.checked = s.perfHud;
     document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
@@ -59,6 +61,7 @@ export function setupSettingsPanel() {
   softBox.addEventListener("change", () => updateSettings({ softScreen: softBox.checked }));
   photoNames.addEventListener("change", () => updateSettings({ photoHideNames: photoNames.checked }));
   photoBars.addEventListener("change", () => updateSettings({ photoHideBars: photoBars.checked }));
+  perfBox.addEventListener("change", () => updateSettings({ perfHud: perfBox.checked }));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림
