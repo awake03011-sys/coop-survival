@@ -75,23 +75,129 @@ export function hotkeyKind(menu: BuildMenuId, key: string): BuildingKind | null 
   return BUILD_HOTKEYS[menu].find(([k]) => k === up)?.[1] ?? null;
 }
 
+// ───────── 38단계: 스타크래프트식 명령 버튼판 (PC 오른쪽 아래 3×5) ─────────
+//   지금 고른 것(내 캐릭터 · 건물 · 봇)에 따라 버튼이 바뀐다. 글자 키는 고른 것 안에서만 뜻이 있음 (스타크래프트처럼).
+//   W A S D 는 어디서도 쓰지 않음. 키 이름: 글자 한 개 · "Shift" · "Space" · "Tab" · "Esc" · "Enter" · "F2" 같은 기능키.
+
+export type CommandContext = "self" | "building" | "bot";
+
+export interface CommandDef {
+  /** 누르는 키 */
+  key: string;
+  /** 하는 일 (GameScene 이 이 id 로 실행) */
+  id: string;
+  icon: string;
+  name: string;
+}
+
+/** 15칸 (3줄 × 5칸) · null = 빈칸 */
+export const COMMAND_CARD: Record<CommandContext, (CommandDef | null)[]> = {
+  self: [
+    { key: "Q", id: "skill", icon: "✨", name: "스킬" },
+    { key: "X", id: "skill2", icon: "💢", name: "두 번째 스킬" },
+    { key: "E", id: "interact", icon: "🤝", name: "상호작용" },
+    { key: "Shift", id: "dash", icon: "💨", name: "대시" },
+    { key: "K", id: "bots", icon: "🤖", name: "배치도·봇" },
+    { key: "B", id: "buildBasic", icon: "🔨", name: "기본 건설" },
+    { key: "V", id: "buildDefense", icon: "⚙️", name: "방어 건설" },
+    { key: "N", id: "buildSpecial", icon: "✨", name: "특수 건설" },
+    { key: "Tab", id: "menu", icon: "☰", name: "메뉴" },
+    { key: "Enter", id: "chat", icon: "💬", name: "채팅" },
+    { key: "F2", id: "camSelf", icon: "🎯", name: "내 위치" },
+    { key: "Space", id: "camAlert", icon: "❗", name: "알림 위치" },
+    { key: "F3", id: "perf", icon: "📊", name: "성능 표시" },
+    { key: "F9", id: "photo", icon: "📷", name: "UI 숨기기" },
+    { key: "F10", id: "gameMenu", icon: "⏸️", name: "게임 메뉴" },
+  ],
+  building: [
+    { key: "U", id: "upgrade", icon: "⬆️", name: "업그레이드" },
+    { key: "R", id: "repair", icon: "🔧", name: "수리" },
+    { key: "M", id: "move", icon: "✥", name: "옮기기" },
+    { key: "G", id: "merge", icon: "✨", name: "합치기" },
+    { key: "X", id: "demolish", icon: "🗑️", name: "철거" },
+    { key: "T", id: "rotate", icon: "↻", name: "돌리기" },
+    { key: "Tab", id: "nextSame", icon: "🔁", name: "같은 건물 다음" },
+    null,
+    null,
+    { key: "Esc", id: "cancel", icon: "✖️", name: "취소" },
+    { key: "F2", id: "camSelf", icon: "🎯", name: "내 위치" },
+    { key: "Space", id: "camAlert", icon: "❗", name: "알림 위치" },
+    null,
+    null,
+    null,
+  ],
+  bot: [
+    { key: "C", id: "camBot", icon: "🎥", name: "봇 보기" },
+    { key: "K", id: "bots", icon: "🤖", name: "봇 창" },
+    null,
+    null,
+    { key: "Esc", id: "cancel", icon: "✖️", name: "취소" },
+    null,
+    null,
+    null,
+    null,
+    null,
+    { key: "F2", id: "camSelf", icon: "🎯", name: "내 위치" },
+    { key: "Space", id: "camAlert", icon: "❗", name: "알림 위치" },
+    null,
+    null,
+    null,
+  ],
+};
+
+/** 38단계: 게임 전체(늘 켜진) 단축키 — 서로 겹치지 않고 W A S D 와도 안 겹침 (t38k 가 검사) */
+export const GLOBAL_KEYS: [string, string][] = [
+  ["Esc", "취소 · 창 닫기 · 일시정지"],
+  ["F2", "내 캐릭터로 카메라"],
+  ["Space", "마지막 알림 위치로 카메라 (한 번 더: 그 전 알림)"],
+  ["F3", "성능 표시"],
+  ["F9", "UI 모두 숨기기"],
+  ["F10", "게임 메뉴"],
+  ["F12", "지금 화면 PNG 저장"],
+  ["Shift", "대시 (건설 중엔 Shift + 놓기 = 같은 건물 계속)"],
+  ["Enter", "채팅"],
+  ["Q", "스킬"],
+  ["X", "두 번째 스킬 (내 캐릭터를 골랐을 때)"],
+  ["E", "상호작용"],
+  ["K", "배치도 · 봇 창"],
+  ["B", "기본 건설 메뉴"],
+  ["V", "방어 건설 메뉴"],
+  ["N", "특수 건설 메뉴"],
+];
+
+/** 38단계: 부대 (스타크래프트처럼) — Ctrl + 숫자 = 지금 고른 건물·봇을 그 번호에 · 숫자 = 다시 고르기 · 숫자 두 번 = 그 위치로 카메라 */
+export const GROUP_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+/** 숫자 두 번 사이 시간 (ms) */
+export const GROUP_DOUBLE_MS = 400;
+
 /** 설정 → "⌨️ 단축키 목록" 화면에 보이는 PC 키 (건설 단축키는 위 표에서 자동으로 붙음) */
-export const KEY_LIST: { group: string; keys: [string, string][] }[] = [
+export const KEY_LIST: { group: string; ctx?: CommandContext; keys: [string, string][] }[] = [
   {
     group: "기본",
     keys: [
       ["W A S D · 방향키", "움직이기"],
-      ["왼쪽 클릭", "공격·채집 (건설 중엔 짓기)"],
+      ["왼쪽 클릭", "공격·채집 (건물·봇을 누르면 고르기 · 건설 중엔 짓기)"],
       ["오른쪽 클릭", "철거 (건설 중) · 봇 손대지 않기 (평소)"],
-      ["Space", "대시 (건설 중엔 짓기)"],
+      ["Shift", "대시 (건설 중엔 Shift + 놓기 = 같은 건물 계속)"],
       ["Q", "스킬"],
+      ["X", "두 번째 스킬"],
       ["E", "상호작용"],
-      ["Tab", "메뉴 (건설 중엔 건물 분류 바꾸기)"],
-      ["1 ~ 4", "빠른 칸 (건설 중엔 건물 고르기)"],
+      ["Tab", "메뉴 (건설 중엔 건물 분류 바꾸기 · 건물을 골랐으면 같은 건물 다음)"],
+      ["1 ~ 4", "빠른 칸 (건설 중엔 건물 고르기 · 부대를 정한 번호는 부대)"],
       ["K", "📐 배치도 · 🤖 봇 창"],
       ["Enter", "채팅"],
-      ["Esc", "닫기 · 건설 취소 · 일시정지"],
+      ["Esc", "취소 · 창 닫기 · 일시정지"],
       ["휠", "확대·축소"],
+    ],
+  },
+  {
+    group: "카메라 · 부대 (스타크래프트식)",
+    keys: [
+      ["F2", "내 캐릭터로 카메라 (움직여도 돌아옴)"],
+      ["Space", "마지막 알림 위치로 카메라 (한 번 더: 그 전 알림)"],
+      ["Ctrl + 숫자", "고른 건물·봇을 부대로 지정"],
+      ["숫자", "부대 다시 고르기"],
+      ["숫자 두 번", "그 부대 위치로 카메라"],
     ],
   },
   {
@@ -106,10 +212,26 @@ export const KEY_LIST: { group: string; keys: [string, string][] }[] = [
     ],
   },
   {
-    group: "사진 (스팀용)",
+    group: "건물을 골랐을 때 (명령 버튼판)",
+    ctx: "building",
     keys: [
+      ["U", "업그레이드"], ["R", "수리"], ["M", "옮기기"], ["G", "합치기"], ["X", "철거"], ["T", "돌리기 (꾸미기)"], ["Tab", "같은 건물 다음"],
+    ],
+  },
+  {
+    group: "봇을 골랐을 때 (명령 버튼판)",
+    ctx: "bot",
+    keys: [
+      ["C", "봇 보기 (카메라)"], ["K", "봇 창"],
+    ],
+  },
+  {
+    group: "화면",
+    keys: [
+      ["F3", "성능 표시 (렉 측정 · 📋 기록 복사)"],
       ["F9", "UI 모두 숨기기 / 다시 보이기"],
-      ["F10", "지금 화면을 PNG 로 저장"],
+      ["F10", "게임 메뉴"],
+      ["F12", "지금 화면을 PNG 로 저장"],
     ],
   },
   {

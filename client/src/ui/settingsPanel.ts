@@ -76,6 +76,9 @@ export function setupSettingsPanel() {
 
   // 33단계: 단축키 목록 (데이터 파일에서 자동으로)
   const hkList = $id("hotkey-list");
+  // 38단계: 조작법(도움말) 화면에도 전체 단축키 표
+  const guideKeys = guide.querySelector<HTMLElement>(".guide-keys .hk-body");
+  if (guideKeys) renderHotkeyList(guideKeys);
   $id("set-hotkeys").addEventListener("click", () => {
     sfx.click();
     renderHotkeyList(hkList.querySelector(".hk-body")!);

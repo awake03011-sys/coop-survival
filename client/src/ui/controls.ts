@@ -473,7 +473,7 @@ export class Controls {
       if (hk) {
         const tag = document.createElement("span");
         tag.className = "hk";
-        tag.textContent = `${hk.menuKey}·${hk.key}`;
+        tag.innerHTML = `${hk.menuKey}·<b class="hk-l">${hk.key}</b>`;
         btn.append(tag);
       }
       press(btn, () => this.handlers.onSelectKind(kind));

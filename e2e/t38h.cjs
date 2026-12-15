@@ -34,9 +34,13 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? M
     const findTree = () => A.evaluate(() => {
       const all = []; window.__game.room.state.resources.forEach((n, id) => all.push({ id, x: n.x, y: n.y, kind: n.kind, alive: n.alive }));
       const me = window.__game.room.state.players.get(window.__game.room.sessionId);
-      const ok = all.filter(n => n.kind === 'tree' && n.alive && all.every(o => o === n || Math.hypot(o.x - n.x, o.y - n.y) > 150));
-      ok.sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y));
-      return ok[0];
+      // 둘레에 다른 자원이 없는 나무 (맵이 판마다 달라서 150 → 110 → 아무 나무 순서로)
+      const d = (a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y);
+      for (const gap of [150, 110, 0]) {
+        const ok = all.filter(n => n.kind === 'tree' && n.alive && all.every(o => o === n || Math.hypot(o.x - n.x, o.y - n.y) > gap)).sort(d);
+        if (ok[0]) return ok[0];
+      }
+      return undefined;
     });
     /** 나무 옆에서 n 번 휘두르고 기록 */
     const swingN = async (tag, n) => {
@@ -66,7 +70,7 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? M
     await A.evaluate(() => {
       const ws = window.__game.room.connection.transport.ws;
       const send = ws.send.bind(ws);
-      ws.send = (d) => setTimeout(() => send(d), 75);
+      ws.send = (d) => { const c = ArrayBuffer.isView(d) ? d.slice() : d instanceof ArrayBuffer ? d.slice(0) : d; setTimeout(() => send(c), 75); }; // Colyseus 가 보내기 버퍼를 다시 쓰므로 복사해서 늦춤
       const on = ws.onmessage;
       ws.onmessage = (ev) => setTimeout(() => on(ev), 75);
       window.__lag = { send, on, ws };

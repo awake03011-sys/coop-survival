@@ -185,7 +185,7 @@ export function setQuickSlots(slots: string[]) {
   }
 }
 
-/** 21단계: Space 가 공격인지 (고급 단축키 + 설정) — 아니면 Space = 대시 */
+/** 21단계: Space 가 공격인지 (고급 단축키 + 설정) — 아니면 Space = 알림 위치 카메라 (38단계, 대시는 Shift) */
 export function spaceIsAttack(): boolean {
   return current.advancedKeys && current.spaceAttack;
 }

@@ -4,7 +4,7 @@ import { getSettings } from "../settings";
 /**
  * 33단계: 스팀 사진 준비
  *   F9  = 화면 위 UI 를 모두 숨기기 / 다시 보이기 (설정에 따라 머리 위 이름표·체력바도)
- *   F10 = 지금 게임 화면을 PNG 로 저장
+ *   F12 = 지금 게임 화면을 PNG 로 저장
  * 이름표·체력바는 그리기 직전 검사(willRender)에서 빼서, 게임 상태(보이기 여부)는 건드리지 않는다.
  */
 let on = false;
@@ -53,8 +53,8 @@ export function setupPhotoMode(game: Phaser.Game) {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "F9" && e.key !== "F10") return;
-      e.preventDefault(); // F10 = 브라우저 메뉴 막기
+      if (e.key !== "F9" && e.key !== "F12") return;
+      e.preventDefault(); // F12 = 개발자 도구 대신 사진 저장
       if (e.repeat || document.body.classList.contains("at-title")) return;
       if (e.key === "F9") return setPhotoMode(!on);
       if (current) savePng(current);

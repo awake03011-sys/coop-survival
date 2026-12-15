@@ -649,6 +649,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("build", act((client, msg) => this.handleBuild(client, msg)));
     this.onMessage("demolish", act((client, msg) => this.handleDemolish(client, msg)));
     this.onMessage("upgrade", act((client, msg) => this.handleUpgrade(client, msg)));
+    // 38단계: 명령 버튼판 R = 고른 건물 수리 (목재 1 = 체력 25, 건축봇 수리와 같은 값)
+    this.onMessage("repairBld", act((client, msg) => this.handleRepair(client, msg)));
     this.onMessage("furnaceOre", act((client, msg) => this.handleFurnaceOre(client, msg)));
     this.onMessage("merge", act((client, msg) => this.handleMerge(client, msg)));
     this.onMessage("summonFinal", act((client) => this.handleSummonFinal(client)));
@@ -3135,6 +3137,13 @@ export class GameRoom extends Room<GameState> {
         saveBytes: this.adv ? this.packedSaveSize() : 0,
       });
     } else if (action === "saveNow") void this.saveGame("auto");
+    else if (action === "hurtBld") {
+      // { action: "hurtBld", tx, ty, hp } — 38단계: 건물 체력 정하기 (수리 · 알림 테스트용)
+      const m = msg as { tx?: number; ty?: number; hp?: number };
+      const e = this.occupancy.get(`${m.tx},${m.ty}`);
+      const b = e && this.state.buildings.get(e.id);
+      if (b) b.hp = Math.max(1, Math.min(b.maxHp, Math.floor(Number(m.hp) || 1)));
+    }
     else if (action === "coins") {
       // { action: "coins", n } — 18단계: 코인 정하기
       this.state.coins = Math.max(0, Math.floor(Number((msg as { n?: unknown }).n) || 0));
@@ -3753,6 +3762,29 @@ export class GameRoom extends Room<GameState> {
     if (Math.hypot(player.x - cx, player.y - cy) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
     const err = this.upgradeBuilding(entry.id, client.sessionId);
     if (err) client.send("buildError", { reason: err });
+  }
+
+  /** 38단계: 사람이 고른 건물 수리 — 모자란 체력만큼 목재 (25 당 1), 목재가 모자라면 있는 만큼 */
+  private handleRepair(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const { tx, ty } = msg as Record<string, unknown>;
+    if (typeof tx !== "number" || typeof ty !== "number") return;
+    const entry = this.occupancy.get(`${tx},${ty}`);
+    const b = entry && this.state.buildings.get(entry.id);
+    if (!entry || !b) return client.send("buildError", { reason: "수리할 건물이 없어요" });
+    if (b.progress < 100) return client.send("buildError", { reason: "다 지은 뒤에 수리할 수 있어요" });
+    const missing = b.maxHp - b.hp;
+    if (missing <= 0) return client.send("buildError", { reason: "체력이 가득해요" });
+    if (Math.hypot(player.x - (tx + 0.5) * TILE_SIZE, player.y - (ty + 0.5) * TILE_SIZE) > BUILD_RANGE) return client.send("buildError", { reason: "너무 멀어요" });
+    const per = BOTS.repair.amount / BOTS.repair.woodCost;
+    const wood = Math.min(this.state.wood, Math.ceil(missing / per));
+    if (wood <= 0) return client.send("buildError", { reason: "목재가 없어요" });
+    const amount = Math.min(missing, Math.round(wood * per));
+    if (!this.structures.repair(entry.id, amount)) return;
+    this.pay({ wood });
+    const st = this.structures.get(entry.id);
+    if (st) this.floatAt(st.cx, st.cy - 20, `🔧 +${amount}`, "#7ee0ff");
   }
 
   /** 업그레이드 (사람 · 29-2단계 건축봇 공용). 실패하면 이유 */
