@@ -79,9 +79,7 @@ const BASE = 'http://localhost:3100/';
   check('늑대 사냥 식량: 전사 +3, 사냥꾼 +6', f2 - f1 === 3 && f3 - f2 === 6, `${f2 - f1}, ${f3 - f2}`);
 
   // ── 채집가 치료: B 옆으로 다친 A 를 데려오기 어렵기 때문에 B 근처에 C 를... → 모두 같은 스폰 근처라 거리 확인 ──
-  await send(A, 'debug', { action: 'spawn', kind: 'zombie', dx: 25, dy: 0 });
-  await sleep(2500); // 좀비에게 몇 대 맞기
-  for (let i = 0; i < 10 && (await monsters(A)).length > 0; i++) { await A.keyboard.press('Space'); await sleep(380); }
+  await send(A, 'debug', { action: 'hurt', amount: 40 }); await sleep(300); /* 35단계: 좀비에게 맞기를 기다리지 않고 디버그로 다치게 */
   const aHurt = await me(A), bPos = await me(B);
   console.log(`   A 체력 ${aHurt.hp}/${aHurt.maxHp}, A-B 거리 ${Math.hypot(aHurt.x - bPos.x, aHurt.y - bPos.y).toFixed(0)}`);
   // B 를 A 쪽으로 이동 (조이스틱 대신 입력 메시지 직접)
@@ -98,6 +96,7 @@ const BASE = 'http://localhost:3100/';
   const wb = await place(C, 'workbench', ring);
   await sleep(1800);
   const trap = await place(C, 'spike_trap', [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 0]]);
+  await send(C, 'debug', { action: 'finishBuilds' }); /* 35단계: 다 지어진 함정이어야 '수리' 가 됨 (짓는 중이면 건설 돕기) */
   await sleep(1000);
   const cpos = await me(C);
   const tc = { x: (trap.tx + 0.5) * 32, y: (trap.ty + 0.5) * 32 };
