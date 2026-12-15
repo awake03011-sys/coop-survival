@@ -1,6 +1,8 @@
 /**
  * 29단계: 도우미 봇 (29-2단계: 환생 상점에서 사야 나오고, 판 후반에 도착)
  * - 봇 수 = min(사람들이 산 봇 수의 합, 4 - 접속한 사람 수)
+ * - 37단계: 🦄 유니콘은 특권 — 자기가 산 봇(최대 3개)을 사람 수와 상관없이 모두 데려옴 (팀 봇 수와 따로 셈, 유니콘마다 각자)
+ *          렉이 생기지 않게 한 방의 전체 봇 수는 BOTS.roomMax 까지
  * - "환생 능력 끄고 시작" 방에는 봇이 없음
  * - 역할은 사람이 맡지 않은 역할부터: 건축봇(건축가 없으면) → 채집봇(채집가 없으면) → 전투(36단계: 전사 있으면 화살봇, 사냥꾼 있으면 호위봇, 둘 다 없으면 호위봇 → 화살봇)
  * - 생존·모험 모두. 난이도 계산 인원수에는 넣지 않음
@@ -37,6 +39,8 @@ export const BOT_PASS_ALPHA = 0.4;
 export const BOTS = {
   /** 팀 인원 (사람 + 봇) */
   teamSize: 4,
+  /** 37단계: 한 방의 전체 봇 수 상한 (유니콘 특권 봇 포함, 렉 방지) */
+  roomMax: 8,
   /** 서버 AI 판단 간격 (ms) */
   thinkMs: 250,
   /** 쓰러지면 본진에서 부활까지 (ms) */
@@ -207,8 +211,9 @@ export function guardBotDamageTaken(amount: number): number {
  * 봇 역할 목록: 사람 직업들을 보고, 사람이 맡지 않은 역할부터.
  * 봇이 셋보다 많지 않으므로, 모자라면 나머지 역할을 차례로 (사람이 맡은 역할도) 채움.
  */
-export function botRolesFor(humanClasses: string[], cap: number = BOTS.teamSize): BotRole[] {
-  const n = Math.max(0, Math.min(cap, BOTS.teamSize - humanClasses.length));
+export function botRolesFor(humanClasses: string[], cap: number = BOTS.teamSize, overTeam = false): BotRole[] {
+  // 37단계: overTeam = 유니콘이 데려온 봇처럼 "4 - 사람 수" 한도 밖이어도 cap 개를 모두 만든다
+  const n = Math.max(0, overTeam ? cap : Math.min(cap, BOTS.teamSize - humanClasses.length));
   const has = (c: string[]) => humanClasses.some((h) => c.includes(h));
   const missing: BotRole[] = [];
   if (!has(["builder"])) missing.push("builder");
@@ -226,9 +231,17 @@ export function botRolesFor(humanClasses: string[], cap: number = BOTS.teamSize)
   return out;
 }
 
-/** 29-2단계: 팀 봇 수 = min(산 봇 수의 합, 4 - 사람 수) */
-export function teamBotCount(ownedSum: number, humans: number): number {
-  return Math.max(0, Math.min(ownedSum, BOTS.teamSize - humans));
+/**
+ * 29-2단계: 팀 봇 수 = min(산 봇 수의 합, 4 - 사람 수)
+ * 37단계: 🦄 유니콘 특권 — 유니콘이 산 봇은 따로 센다.
+ *   ownedSum     = 유니콘이 아닌 사람들이 산 봇 수의 합 (지금 규칙 그대로)
+ *   unicornOwned = 유니콘마다 산 봇 수 (각자 최대 3개, 사람 수와 상관없이 모두 데려옴)
+ *   전체는 BOTS.roomMax 까지
+ */
+export function teamBotCount(ownedSum: number, humans: number, unicornOwned: readonly number[] = []): number {
+  const team = Math.max(0, Math.min(ownedSum, BOTS.teamSize - humans));
+  const uni = unicornOwned.reduce((s, n) => s + Math.max(0, Math.min(Math.floor(n) || 0, BOT_SHOP_MAX)), 0);
+  return Math.min(BOTS.roomMax, team + uni);
 }
 
 /** 고른 역할 (앞에서부터) + 모자라면 자동 역할로 채움 */

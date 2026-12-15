@@ -154,6 +154,8 @@ export interface BotContext {
   merge(id: string): boolean;
   /** 사람들이 산 봇 수의 합 */
   ownedTotal(): number;
+  /** 37단계: 유니콘마다 산 봇 수 (사람 수 한도 밖으로 각자 데려옴) */
+  unicornOwned(): number[];
   /** 봇이 도착할 때가 됐나 */
   /** 생존 모드 낮: 밤까지 남은 시간 (ms), 아니면 Infinity */
   nightIn(): number;
@@ -281,8 +283,11 @@ export class BotSystem {
     // 29-2단계: 봇 수 = min(산 봇 수의 합, 4 - 사람 수) · 도착 전이거나 환생 끄고 시작한 방이면 0
     const owned = this.ctx.state.noRebirth ? 0 : Math.min(255, this.ctx.ownedTotal());
     if (t.owned !== owned) t.owned = owned;
-    const n = t.unlocked && !this.ctx.state.noRebirth ? teamBotCount(owned, humans.length) : 0;
-    const want = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n), n);
+    // 37단계: 🦄 유니콘 특권 — 유니콘이 산 봇은 따로 세서 사람 수와 상관없이 모두 데려옴 (방 전체 BOTS.roomMax 까지)
+    const uni = this.ctx.state.noRebirth ? [] : this.ctx.unicornOwned();
+    const others = Math.max(0, owned - uni.reduce((s, x) => s + x, 0));
+    const n = t.unlocked && !this.ctx.state.noRebirth ? teamBotCount(others, humans.length, uni) : 0;
+    const want = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n, true), n);
     const key = want.join(",");
     if (key === this.lastRolesKey && this.list.size === want.length) return;
     this.lastRolesKey = key;
@@ -318,7 +323,7 @@ export class BotSystem {
   /** 29-2단계: 역할 고르기 (도착 알림 창 · 봇 설정 창) */
   setRoles(roles: unknown) {
     if (!Array.isArray(roles)) return;
-    const ok = roles.filter(isBotRole).slice(0, BOTS.teamSize - 1);
+    const ok = roles.filter(isBotRole).slice(0, BOTS.roomMax);
     this.ctx.state.bots.roles = ok.join(",");
     this.syncTeam();
   }
