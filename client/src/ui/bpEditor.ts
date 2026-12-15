@@ -5,6 +5,7 @@
  * - 폰: 두 손가락 확대, 한 손가락 끌어 이동, 길게 눌러 지우기 · PC: 휠 확대, 오른쪽 클릭 지우기
  * - 내 배치도 10개 저장 · 추천 6종 복사 · 공유 코드 복사/붙여넣기
  * - 31단계: ✏️ 만들기 / 🛒 장터 / 📈 내 장터 탭 · ⬆️ 장터에 올리기 · 🛒 구입함 표시
+ * - 32단계: 짓는 순서 바꾸기 (번호 켜고 끄기 · 순서 목록 끌기/▲▼/맨 앞으로 · 순서 다시 찍기) · 건물 200개
  */
 import { BUILDINGS, type BuildingKind } from "../../../shared/src/data/buildings";
 import { BLUEPRINTS, BLUEPRINT_IDS } from "../../../shared/src/data/blueprints";
@@ -32,7 +33,7 @@ import {
   type CustomPart,
 } from "../../../shared/src/data/customBlueprints";
 import { stockHtml } from "./resIcons";
-import { blueprintPreview } from "./blueprintPanel";
+import { blueprintPreview, partsPreview } from "./blueprintPanel";
 import { deleteMyBlueprint, loadMyBlueprints, ownCount, saveMyBlueprint, type BoughtFrom, type MyBlueprint } from "./myBlueprints";
 import { claimMarketEarnings, openUploadDialog, renderMarket, renderMarketMine, setMarketProgression, type MarketCtx } from "./bpMarket";
 import type { Progression } from "../progress/Progression";
@@ -59,6 +60,12 @@ let moving: number | null = null;
 let hover: { dx: number; dy: number } | null = null;
 const history: string[] = [];
 let dirty = false;
+/** 32단계: 격자의 짓는 순서 번호 보이기 */
+let showNums = true;
+/** 32단계: 목록에서 누른 건물을 격자에서 잠깐 반짝임 */
+let flash: { i: number; until: number } | null = null;
+/** 32단계: "순서 다시 찍기" 모드 — 탭한 순서(건물 번호) */
+let reorder: number[] | null = null;
 
 /** 화면: 칸 크기 · 격자 왼쪽 위의 화면 위치 */
 let cs = 24;
@@ -89,6 +96,7 @@ export function openBpEditor() {
 }
 
 export function closeBpEditor() {
+  reorder = null;
   if (root) root.hidden = true;
 }
 
@@ -101,9 +109,11 @@ function snapshot() {
 }
 
 function undo() {
+  if (reorder) return cancelReorder();
   const s = history.pop();
   if (!s) return say("되돌릴 게 없어요");
   const o = JSON.parse(s) as { parts: CustomPart[]; mode: CustomMode };
+  reorder = null;
   parts = o.parts;
   mode = o.mode;
   moving = null;
@@ -112,6 +122,7 @@ function undo() {
 }
 
 function newBlueprint(msg = true) {
+  reorder = null;
   parts = [];
   mode = "survival";
   editId = undefined;
@@ -125,6 +136,7 @@ function newBlueprint(msg = true) {
 }
 
 function load(bp: CustomBlueprint, id: string | undefined, msg: string, src?: BoughtFrom) {
+  reorder = null;
   parts = bp.parts.map((p) => ({ ...p }));
   mode = bp.mode;
   editId = id;
@@ -156,6 +168,7 @@ function fits(p: CustomPart, skip = -1): string {
 
 function tap(dx: number, dy: number) {
   const at = partAt(dx, dy);
+  if (reorder) return tapReorder(at);
   if (tool === "place") {
     if (at >= 0) return say(`${BUILDINGS[parts[at].kind].name} 자리예요 (지우기: 오른쪽 클릭·길게 누르기)`);
     if (parts.length >= CUSTOM_PARTS_MAX) return say(`건물은 최대 ${CUSTOM_PARTS_MAX}개까지예요`);
@@ -197,6 +210,7 @@ function tap(dx: number, dy: number) {
 }
 
 function erase(i: number) {
+  if (reorder) return say("🔢 순서 다시 찍기 중에는 지울 수 없어요 (완료나 취소를 먼저)");
   snapshot();
   const name = BUILDINGS[parts[i].kind].name;
   parts.splice(i, 1);
@@ -207,6 +221,7 @@ function erase(i: number) {
 
 function setMode(m: CustomMode) {
   if (m === mode) return;
+  if (reorder) return say("🔢 순서 다시 찍기를 먼저 끝내 주세요");
   const keep = parts.filter((p) => customKindAllowed(p.kind, m));
   snapshot();
   const lost = parts.length - keep.length;
@@ -237,6 +252,103 @@ function save() {
   dirty = false;
   renderList();
   say(`💾 "${bp.name}" 저장했어요`);
+}
+
+// ───────── 32단계: 짓는 순서 (parts 배열의 차례 = 짓는 차례) ─────────
+
+/** 번호 = 보여 줄 짓는 순서. "다시 찍기" 중에는 찍은 것이 앞, 나머지는 기존 순서로 뒤 */
+function orderPos(): number[] {
+  const pos: number[] = new Array(parts.length);
+  const picked = reorder ?? [];
+  const seen = new Set(picked);
+  const rest: number[] = [];
+  for (let i = 0; i < parts.length; i++) if (!seen.has(i)) rest.push(i);
+  [...picked, ...rest].forEach((idx, n) => (pos[idx] = n + 1));
+  return pos;
+}
+
+function kickFlash() {
+  const step = () => {
+    if (!flash || !root || root.hidden) return;
+    draw();
+    if (performance.now() < flash.until) requestAnimationFrame(step);
+    else {
+      flash = null;
+      draw();
+    }
+  };
+  requestAnimationFrame(step);
+}
+
+/** 폰처럼 격자가 화면 밖이면 격자가 보이게 */
+function showStage() {
+  const r = $(".bpe-stage").getBoundingClientRect();
+  if (r.bottom < 40 || r.top > innerHeight - 40) $(".bpe-stage").scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+function flashPart(i: number) {
+  if (i < 0 || i >= parts.length) return;
+  showStage();
+  flash = { i, until: performance.now() + 1400 };
+  kickFlash();
+}
+
+/** from 번째 건물을 to 번째로 (0부터) */
+function moveTo(from: number, to: number) {
+  if (reorder) return say("🔢 순서 다시 찍기를 먼저 끝내 주세요");
+  to = Math.max(0, Math.min(parts.length - 1, to));
+  if (from === to || from < 0 || from >= parts.length) return;
+  snapshot();
+  const [p] = parts.splice(from, 1);
+  parts.splice(to, 0, p);
+  moving = null;
+  renderAll();
+  flashPart(to);
+  say(`🔢 ${BUILDINGS[p.kind].name}: ${from + 1}번 → ${to + 1}번`);
+}
+
+function startReorder() {
+  if (parts.length < 2) return say("건물이 둘 이상 있어야 순서를 다시 찍을 수 있어요");
+  reorder = [];
+  moving = null;
+  hover = null;
+  renderAll();
+  showStage();
+  say("🔢 건물을 지을 순서대로 탭하세요");
+}
+
+function tapReorder(at: number) {
+  if (!reorder || at < 0) return;
+  if (reorder.includes(at)) return say(`이미 ${reorder.indexOf(at) + 1}번으로 찍었어요`);
+  reorder.push(at);
+  renderAll();
+  if (reorder.length === parts.length) say(`🔢 모두 찍었어요 (${reorder.length}개) — ✅ 완료를 누르세요`);
+}
+
+function finishReorder() {
+  if (!reorder) return;
+  if (!reorder.length) {
+    reorder = null;
+    renderAll();
+    return say("아직 찍은 건물이 없어서 순서는 그대로예요");
+  }
+  const picked = reorder;
+  const seen = new Set(picked);
+  const next = [...picked.map((i) => parts[i]), ...parts.filter((_, i) => !seen.has(i))];
+  const n = picked.length;
+  snapshot();
+  parts = next;
+  reorder = null;
+  moving = null;
+  renderAll();
+  say(`🔢 ${n}개를 앞 번호로, 나머지 ${parts.length - n}개는 기존 순서로 뒤에 두었어요`);
+}
+
+function cancelReorder(msg = true) {
+  if (!reorder) return;
+  reorder = null;
+  renderAll();
+  if (msg) say("순서 다시 찍기를 취소했어요 (순서는 그대로)");
 }
 
 function copyCode() {
@@ -305,6 +417,7 @@ function build() {
       <button type="button" data-tab="market">🛒 장터</button>
       <button type="button" data-tab="mine">📈 내 장터</button>
     </div>
+    <div class="bpe-rbar" hidden><span class="bpe-rtext"></span><button type="button" data-act="rdone" class="primary">✅ 완료</button><button type="button" data-act="rcancel">✖ 취소</button></div>
     <div class="bpe-market" hidden></div>
     <div class="bpe-body">
       <div class="bpe-left">
@@ -316,7 +429,8 @@ function build() {
         </div>
         <div class="bpe-palette"></div>
       </div>
-      <div class="bpe-stage"><canvas></canvas><p class="bpe-msg"></p></div>
+      <div class="bpe-stage"><canvas></canvas>
+        <p class="bpe-msg"></p></div>
       <div class="bpe-side">
         <div class="bpe-cost"></div>
         <div class="bpe-acts">
@@ -333,6 +447,12 @@ function build() {
           <button type="button" data-act="copy">📋 코드 복사</button>
           <button type="button" data-act="paste">📥 코드 붙여넣기</button>
         </div>
+        <h4>🔢 순서 목록 <small class="bpe-ocount"></small></h4>
+        <div class="bpe-otools">
+          <button type="button" data-act="nums" class="bpe-nums">🔢 번호 보이기</button>
+          <button type="button" data-act="reorder" class="bpe-reorder">✍️ 순서 다시 찍기</button>
+        </div>
+        <div class="bpe-order" role="list"></div>
         <h4>📁 내 배치도 <small class="bpe-count"></small></h4>
         <div class="bpe-mine"></div>
         <h4>⭐ 추천 배치도 <small>복사해서 고쳐 쓰기</small></h4>
@@ -385,17 +505,44 @@ function build() {
     copy: copyCode,
     paste: pasteCode,
     upload: () => void openUploadDialog(current(), !!editSrc, marketCtx),
+    nums: () => {
+      showNums = !showNums;
+      renderAll();
+      say(showNums ? "🔢 순서 번호를 보여 줘요" : "🔢 순서 번호를 숨겼어요");
+    },
+    reorder: startReorder,
+    rdone: finishReorder,
+    rcancel: () => cancelReorder(),
   };
+  // 순서 다시 찍기 중에는 배치를 바꾸거나 내보내는 버튼을 막는다 (되돌리기·번호·완료·취소는 됨)
+  const free = new Set(["undo", "nums", "rdone", "rcancel", "reorder"]);
+  for (const k of Object.keys(acts)) {
+    if (free.has(k)) continue;
+    const f = acts[k];
+    acts[k] = () => (reorder ? say("🔢 순서 다시 찍기를 먼저 끝내 주세요") : f());
+  }
   root.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab as Tab)));
   root.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) => b.addEventListener("click", () => acts[b.dataset.act!]?.()));
   $<HTMLInputElement>(".bpe-name").addEventListener("input", () => (dirty = true));
+  setupOrderList();
   root.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "Escape") closeBpEditor();
+    if (e.key === "Escape") escKey(e);
     else if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault();
       undo();
     }
+  });
+  let escAt: KeyboardEvent | null = null; // 같은 키 입력을 두 번 처리하지 않게
+  function escKey(e: KeyboardEvent): void {
+    if (escAt === e || !root || root.hidden || document.querySelector(".mk-dialog")) return;
+    escAt = e;
+    if (reorder) cancelReorder();
+    else closeBpEditor();
+  }
+  // 칸을 누른 뒤처럼 편집기 안에 글자 입력 칸이 없을 때도 Esc 가 먹게
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") escKey(e);
   });
   setupPointer();
   new ResizeObserver(() => {
@@ -413,6 +560,21 @@ function build() {
     parts: () => parts.map((p) => ({ ...p })),
     mode: () => mode,
     cs: () => cs,
+    flash: () => (flash && performance.now() < flash.until ? flash.i : -1),
+    reorder: () => (reorder ? [...reorder] : null),
+    nums: () => showNums,
+    /** 성능 확인용: 격자를 n 번 다시 그린 평균(ms) */
+    bench: (n = 30) => {
+      const t = performance.now();
+      for (let i = 0; i < n; i++) draw();
+      return (performance.now() - t) / n;
+    },
+    /** 성능 확인용: 지금 배치로 미리보기 그림 한 장 만드는 시간(ms) */
+    previewMs: () => {
+      const t = performance.now();
+      partsPreview(`bench:${Math.random()}`, parts, 120, "bench");
+      return performance.now() - t;
+    },
   };
 }
 
@@ -422,7 +584,9 @@ function renderAll() {
   root.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === tool));
   renderPalette();
   renderCost();
+  renderOrder();
   renderList();
+  renderReorderBar();
   draw();
 }
 
@@ -457,9 +621,97 @@ function renderCost() {
   const have = new Set(parts.map((p) => p.kind));
   for (const p of parts) for (const r of BUILDINGS[p.kind].requires ?? []) if (!have.has(r)) req.add(BUILDINGS[r].name);
   $(".bpe-cost").innerHTML = `
-    <p><b>필요한 총 자원</b> <small>건물 ${parts.length}/${CUSTOM_PARTS_MAX}</small></p>
+    <p><b>필요한 총 자원</b> <small class="bpe-ncount">건물 ${parts.length} / ${CUSTOM_PARTS_MAX}</small></p>
     <p class="bpe-res">${parts.length ? stockHtml(cost) : "<small>아직 없음</small>"}</p>
     ${req.size ? `<p class="bpe-warn">⚠️ 먼저 있어야 하는 건물: ${[...req].join(", ")} (본진에 이미 있으면 괜찮아요)</p>` : ""}`;
+}
+
+function renderReorderBar() {
+  const bar = $(".bpe-rbar");
+  bar.hidden = !reorder;
+  root!.classList.toggle("reordering", !!reorder);
+  if (reorder) $(".bpe-rtext").innerHTML = `🔢 <b>순서 다시 찍기</b> · 지을 순서대로 탭 (<b>${reorder.length}/${parts.length}</b>)<small class="bpe-rhint"> · 안 찍은 건물은 기존 순서로 뒤에 붙어요</small>`;
+  const nb = $(".bpe-nums");
+  nb.classList.toggle("on", showNums);
+  nb.textContent = showNums ? "🔢 번호 보이는 중" : "🔢 번호 숨김";
+  $(".bpe-reorder").classList.toggle("on", !!reorder);
+}
+
+const escHtml = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** 순서 목록: 아이콘 · 이름 · 번호 + (끌기 ⠿ · ▲ ▼ · 맨 앞으로) */
+function renderOrder() {
+  const el = $(".bpe-order");
+  $(".bpe-ocount").textContent = parts.length ? `${parts.length}개 · 위에서부터 지어요` : "";
+  if (!parts.length) {
+    el.innerHTML = `<p class="bpe-empty">건물을 놓으면 여기에 짓는 순서가 나와요</p>`;
+    return;
+  }
+  const last = parts.length - 1;
+  let html = "";
+  for (let i = 0; i <= last; i++) {
+    const def = BUILDINGS[parts[i].kind];
+    html += `<div class="bpe-orow" role="listitem" data-i="${i}"><span class="bpe-ohandle" title="끌어서 순서 바꾸기">⠿</span><b class="bpe-onum">${i + 1}</b><i>${def.icon}</i><span class="bpe-oname">${escHtml(def.name)}</span><span class="bpe-obtns"><button type="button" data-o="up" title="한 칸 앞으로"${i === 0 ? " disabled" : ""}>▲</button><button type="button" data-o="down" title="한 칸 뒤로"${i === last ? " disabled" : ""}>▼</button><button type="button" data-o="top" title="맨 앞으로"${i === 0 ? " disabled" : ""}>⏫</button></span></div>`;
+  }
+  el.innerHTML = html;
+}
+
+function setupOrderList() {
+  const el = $(".bpe-order");
+  // 누르기: 버튼(▲▼⏫) 또는 줄(격자에서 반짝)
+  el.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const row = t.closest<HTMLElement>(".bpe-orow");
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    const b = t.closest<HTMLButtonElement>("button[data-o]");
+    if (b) {
+      if (b.dataset.o === "up") moveTo(i, i - 1);
+      else if (b.dataset.o === "down") moveTo(i, i + 1);
+      else moveTo(i, 0);
+      return;
+    }
+    if (t.closest(".bpe-ohandle")) return;
+    flashPart(i);
+  });
+  // 끌기 (PC 마우스 · 터치 모두 ⠿ 손잡이로)
+  el.addEventListener("pointerdown", (e) => {
+    const h = (e.target as HTMLElement).closest<HTMLElement>(".bpe-ohandle");
+    if (!h) return;
+    if (reorder) return say("🔢 순서 다시 찍기를 먼저 끝내 주세요");
+    const row = h.closest<HTMLElement>(".bpe-orow")!;
+    const from = Number(row.dataset.i);
+    e.preventDefault();
+    row.classList.add("dragging");
+    let at = from;
+    const mark = (x: number, y: number) => {
+      el.querySelectorAll(".drop-before,.drop-after").forEach((r) => r.classList.remove("drop-before", "drop-after"));
+      const box = el.getBoundingClientRect();
+      // 가장자리에 가면 목록을 저절로 굴림
+      if (y < box.top + 26) el.scrollTop -= 14;
+      else if (y > box.bottom - 26) el.scrollTop += 14;
+      const over = document.elementFromPoint(x, y)?.closest<HTMLElement>(".bpe-orow");
+      if (!over) return;
+      const j = Number(over.dataset.i);
+      const r = over.getBoundingClientRect();
+      const after = y > r.top + r.height / 2;
+      over.classList.add(after ? "drop-after" : "drop-before");
+      const ins = after ? j + 1 : j;
+      at = from < ins ? ins - 1 : ins;
+    };
+    const move = (ev: PointerEvent) => mark(ev.clientX, ev.clientY);
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      row.classList.remove("dragging");
+      el.querySelectorAll(".drop-before,.drop-after").forEach((r) => r.classList.remove("drop-before", "drop-after"));
+      moveTo(from, at);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  });
 }
 
 function renderList() {
@@ -546,6 +798,8 @@ const marketCtx: MarketCtx = {
 
 /** 31단계: ✏️ 만들기 / 🛒 장터 / 📈 내 장터 */
 function setTab(t: Tab) {
+  reorder = null;
+  $(".bpe-rbar").hidden = true;
   tab = t;
   root!.dataset.tab = t;
   root!.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
@@ -632,26 +886,39 @@ function draw() {
     g.fillText("본진", X(0) + cs / 2, Y(0) + cs * 1.6);
   }
   // 건물 (번호 = 짓는 순서)
+  const pos = orderPos();
+  const picked = reorder ? new Set(reorder) : null;
   parts.forEach((p, i) => {
     const s = BUILDINGS[p.kind].size ?? 1;
     const x = X(p.dx);
     const y = Y(p.dy);
-    g.fillStyle = i === moving ? "rgba(255,210,80,0.7)" : "rgba(40,28,20,0.42)";
+    g.fillStyle = i === moving ? "rgba(255,210,80,0.7)" : picked?.has(i) ? "rgba(60,200,110,0.5)" : "rgba(40,28,20,0.42)";
     g.fillRect(x + 1, y + 1, cs * s - 2, cs * s - 2);
     g.font = `${cs * s * 0.72}px sans-serif`;
     g.fillStyle = "#000";
     g.fillText(BUILDINGS[p.kind].icon, x + (cs * s) / 2, y + (cs * s) / 2 + 1);
-    if (cs >= 18) {
+    if ((showNums || picked) && cs >= 11) {
       g.font = `bold ${Math.max(8, cs * 0.3)}px sans-serif`;
-      g.fillStyle = "#fff";
+      g.fillStyle = picked?.has(i) ? "#9dffb4" : picked ? "rgba(255,255,255,0.55)" : "#fff";
       g.strokeStyle = "rgba(0,0,0,0.75)";
       g.lineWidth = 2.5;
-      g.strokeText(String(i + 1), x + cs * s - cs * 0.22, y + cs * 0.22);
-      g.fillText(String(i + 1), x + cs * s - cs * 0.22, y + cs * 0.22);
+      g.strokeText(String(pos[i]), x + cs * s - cs * 0.22, y + cs * 0.22);
+      g.fillText(String(pos[i]), x + cs * s - cs * 0.22, y + cs * 0.22);
     }
   });
+  // 순서 목록에서 누른 건물: 반짝
+  if (flash && parts[flash.i]) {
+    const p = parts[flash.i];
+    const s = BUILDINGS[p.kind].size ?? 1;
+    const k = 0.5 + 0.5 * Math.sin(performance.now() / 90);
+    g.fillStyle = `rgba(255,230,90,${0.25 + 0.4 * k})`;
+    g.fillRect(X(p.dx) - 2, Y(p.dy) - 2, cs * s + 4, cs * s + 4);
+    g.strokeStyle = `rgba(255,255,255,${0.6 + 0.4 * k})`;
+    g.lineWidth = 3;
+    g.strokeRect(X(p.dx) - 2, Y(p.dy) - 2, cs * s + 4, cs * s + 4);
+  }
   // 가리킨 칸 미리보기
-  if (hover) {
+  if (hover && !reorder) {
     let ghost: CustomPart | null = null;
     let skip = -1;
     if (tool === "place") ghost = { kind, dx: hover.dx, dy: hover.dy };

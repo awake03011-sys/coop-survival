@@ -5113,3 +5113,41 @@ body.narrow #shop-modal .shop-card { pointer-events: auto; transform-origin: top
   .mk-sort button, .mk-filter button { flex: 1; padding: 5px 2px !important; font-size: 13px; }
   .mk-points { margin-left: 0; }
 }
+
+/* ───────── 32단계: 짓는 순서 바꾸기 ───────── */
+.bpe-otools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#bp-editor .bpe-otools button { min-width: 0; white-space: normal; font-size: 12px; line-height: 1.2; padding: 5px 4px; }
+.bpe-side { overflow-x: hidden; min-width: 0; }
+.bpe-rhint { opacity: 0.8; }
+.bpe-order { display: flex; flex-direction: column; flex: 0 0 auto; gap: 2px; max-height: 300px; overflow-y: auto; padding-right: 2px; -webkit-overflow-scrolling: touch; }
+.bpe-orow { display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 7px; background: rgba(255, 255, 255, 0.05); cursor: pointer; flex: 0 0 auto; }
+.bpe-orow:hover { background: rgba(255, 255, 255, 0.11); }
+.bpe-orow.dragging { opacity: 0.45; }
+.bpe-orow.drop-before { box-shadow: 0 -3px 0 #ffd24a; }
+.bpe-orow.drop-after { box-shadow: 0 3px 0 #ffd24a; }
+.bpe-ohandle { cursor: grab; touch-action: none; user-select: none; opacity: 0.7; padding: 2px 4px; font-size: 15px; line-height: 1; }
+.bpe-onum { min-width: 2.1em; text-align: right; font-variant-numeric: tabular-nums; color: #ffd24a; font-size: 13px; }
+.bpe-orow i { font-style: normal; font-size: 16px; }
+.bpe-oname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.bpe-obtns { display: flex; gap: 2px; }
+#bp-editor .bpe-obtns button { padding: 1px 5px; font-size: 12px; line-height: 1.3; min-width: 26px; }
+#bp-editor .bpe-obtns button:disabled { opacity: 0.25; cursor: default; }
+.bpe-rbar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 10px 0;
+  padding: 6px 8px; border-radius: 10px; background: rgba(20, 60, 36, 0.92); border: 2px solid #6fd38a; font-size: 13px;
+}
+.bpe-rbar[hidden] { display: none; }
+.bpe-rtext { flex: 1 1 180px; min-width: 0; }
+#bp-editor .bpe-rbar button { white-space: nowrap; min-height: 34px; }
+#bp-editor.reordering .bpe-orow { opacity: 0.55; }
+@media (max-width: 760px), (max-height: 500px) and (orientation: portrait) {
+  .bpe-rbar { margin: 4px 6px 0; }
+  .bpe-rhint { display: none; }
+  .bpe-order { max-height: 46vh; }
+  .bpe-orow { padding: 3px 4px; }
+  .bpe-orow i { font-size: 19px; }
+  .bpe-oname { font-size: 13px; }
+  #bp-editor .bpe-obtns button { min-width: 38px; min-height: 36px; font-size: 14px; }
+  .bpe-ohandle { font-size: 20px; padding: 6px 8px; }
+  .bpe-onum { font-size: 14px; }
+}
