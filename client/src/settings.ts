@@ -14,13 +14,15 @@ export interface Settings {
   spaceAttack: boolean;
   /** 30단계: UI 크기 (0.5~1.2, 0 = 자동: 폰처럼 좁은 화면은 0.7, 나머지 1) */
   uiScale: number;
+  /** 33단계: 부드러운 화면 — 빨간 깜박임 대신 연한 색, 깜박이지 않게 (기본 켜짐) */
+  softScreen: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0 };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -41,6 +43,7 @@ function load(): Settings {
       advancedKeys: typeof raw.advancedKeys === "boolean" ? raw.advancedKeys : DEFAULTS.advancedKeys,
       spaceAttack: typeof raw.spaceAttack === "boolean" ? raw.spaceAttack : DEFAULTS.spaceAttack,
       uiScale: clampScale(raw.uiScale),
+      softScreen: typeof raw.softScreen === "boolean" ? raw.softScreen : DEFAULTS.softScreen,
     };
   } catch {
     return { ...DEFAULTS };
@@ -58,6 +61,17 @@ function clamp01(v: unknown, fallback: number) {
 
 export function getSettings(): Readonly<Settings> {
   return current;
+}
+
+/** 33단계: 부드러운 화면이 켜져 있나 */
+export function isSoftScreen(): boolean {
+  return current.softScreen;
+}
+
+/** 33단계: 화면 전체 번쩍임 — 부드러운 화면이면 하지 않음 */
+export function screenFlash(cam: { flash: (ms: number, r: number, g: number, b: number, force?: boolean) => unknown }, ms: number, r: number, g: number, b: number) {
+  if (current.softScreen) return;
+  cam.flash(ms, r, g, b, false);
 }
 
 export function updateSettings(patch: Partial<Settings>) {

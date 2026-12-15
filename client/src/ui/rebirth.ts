@@ -240,7 +240,7 @@ class RebirthPanel {
       btn.innerHTML = `${butterflyHtml()}${price}`;
       btn.disabled = price > points;
       btn.addEventListener("click", () => {
-        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 다음 판부터 처음부터 함께해요`);
+        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 다음 판 시작부터 함께해요`);
       });
     }
     row.append(info, btn);

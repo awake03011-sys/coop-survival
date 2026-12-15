@@ -10,6 +10,7 @@ export function setupSettingsPanel() {
   const sfxRange = $id("set-sfx") as HTMLInputElement;
   const musicRange = $id("set-music") as HTMLInputElement;
   const shakeBox = $id("set-shake") as HTMLInputElement;
+  const softBox = $id("set-soft") as HTMLInputElement;
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
@@ -27,6 +28,8 @@ export function setupSettingsPanel() {
     sfxVal.textContent = `${Math.round(s.sfxVolume * 100)}%`;
     musicVal.textContent = `${Math.round(s.musicVolume * 100)}%`;
     shakeBox.checked = s.shake;
+    softBox.checked = s.softScreen;
+    document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
     spaceRow.hidden = !s.advancedKeys;
@@ -48,6 +51,7 @@ export function setupSettingsPanel() {
   sfxRange.addEventListener("change", () => sfx.buildDone());
   musicRange.addEventListener("input", () => updateSettings({ musicVolume: Number(musicRange.value) / 100 }));
   shakeBox.addEventListener("change", () => updateSettings({ shake: shakeBox.checked }));
+  softBox.addEventListener("change", () => updateSettings({ softScreen: softBox.checked }));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림
