@@ -50,7 +50,7 @@ const sceneOf = 'window.__game.game.scene.getScene("game")';
 const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game.game.scene.getScene('game').cameras.main; const r = window.__game.game.canvas.getBoundingClientRect(); const sx = r.width / window.__game.game.scale.width; return { x: r.left + ((x - cam.worldView.x) * cam.zoom) * sx, y: r.top + ((y - cam.worldView.y) * cam.zoom) * sx }; }, [x, y]);
 
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60', PAUSE_SECONDS: '8' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60', PAUSE_SECONDS: '8', NO_SPAWN_SAFE: '1' }); // 옛 테스트: 서버를 직접 띄움
   let A, B;
   const collapsePerks = async () => { await sleep(300); for (const p of [A, B]) if (p && !p.isClosed() && await p.isVisible('#perk-later')) { await p.click('#perk-later'); await sleep(200); } };
   const bad = scanSources();
@@ -60,7 +60,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   const errors = [];
   const open = async (opts, url, cls, name) => {
     const ctx = await browser.newContext(opts);
-    const p = await ctx.newPage();
+    const p = await ctx.newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.evaluate((n) => { localStorage.setItem('coop-survival.name', n); }, name);

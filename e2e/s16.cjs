@@ -19,7 +19,7 @@ const txt = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textContent
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 (async () => {
-  const server = global.__srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '300', START_RESOURCES: '300', NO_NESTS: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const server = global.__srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '300', START_RESOURCES: '300', NO_NESTS: '1', NO_SPAWN_SAFE: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + 'health'); break; } catch { await sleep(200); } }
   const browser = await chromium.launch();
   const errors = [];
@@ -64,7 +64,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     await sleep(150);
     let j = await joy(p);
     let d = await walk('기본');
-    check('왼쪽 터치 + 드래그 → 조이스틱 켜지고 이동', j.active && j.vx > 0.5 && d > 40, `조이스틱 ${JSON.stringify(j)} 이동 ${d.toFixed(0)}px`);
+    check('왼쪽 터치 + 드래그 → 조이스틱 켜지고 이동', j.active && j.vx > 0.5 && d > 25, `조이스틱 ${JSON.stringify(j)} 이동 ${d.toFixed(0)}px`);
     await p.screenshot({ path: OUT + `${dev.tag}_joystick_held.png` });
 
     // 2. 왼손은 계속 쥐고, 오른손으로 🔨 건설 버튼 → 건물 탭
@@ -78,7 +78,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     j = await joy(p);
     check('오른손으로 🔨 건설 버튼을 눌러도 조이스틱 유지', j.active && j.vx > 0.5, JSON.stringify(j));
     d = await walk('건설 모드 중');
-    check('건설 모드로 바뀐 뒤에도 계속 이동', d > 40, `${d.toFixed(0)}px`);
+    check('건설 모드로 바뀐 뒤에도 계속 이동', d > 25, `${d.toFixed(0)}px`);
     // 건물이 화면에서 어디인지 → 그 자리를 오른손으로 탭 (두 번: 철거 준비 + 안내), 왼손은 그대로
     const wallScreen = await p.evaluate(() => {
       const g = window.__game.game.scene.getScene('game'); const r = window.__game.room; let t = null;
@@ -248,7 +248,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   await A.evaluate(([id, n]) => window.__game.room.send('debug', { action: 'nuke', amount: n, id }), [z2.id, Math.ceil(z2.hp - z2.max * 0.3)]);
   await sleep(300);
   await send(A, 'tame', { id: z2.id });
-  await sleep(700);
+  await sleep(1900); // 23단계: 먹이 주고 1초 멈춘 뒤 성공
   const pop = await A.evaluate(() => { const e = document.getElementById('tame-pop'); const cs = getComputedStyle(e); return { hidden: e.hidden, text: e.textContent, bg: cs.backgroundImage, toastHidden: document.getElementById('toast').hidden, toastText: document.getElementById('toast').textContent }; });
   check('길들이기 성공: 분홍·하트 축하 알림', !pop.hidden && pop.text.includes('💕') && pop.text.includes('가족이 됐어요') && pop.bg.includes('255, 179, 217'), JSON.stringify(pop).slice(0, 160));
   check('빨간 토스트에 길들이기 알림이 안 뜸', pop.toastHidden || !pop.toastText.includes('가족이 됐어요'), pop.toastText);

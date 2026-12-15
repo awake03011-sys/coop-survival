@@ -24,7 +24,7 @@ const vis = (p, sel) => p.evaluate((s) => { const e = document.querySelector(s);
 const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToNext(l); return t; };
 
 (async () => {
-  const server = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '300', START_RESOURCES: '200', NO_NESTS: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const server = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '300', START_RESOURCES: '200', NO_NESTS: '1', NO_SPAWN_SAFE: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + 'health'); break; } catch { await sleep(200); } }
   const browser = await chromium.launch();
   const errors = [];
@@ -36,6 +36,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 15000 });
     if (cls === 'picker') return p;
     await p.evaluate((c) => window.__game.room.send('chooseClass', { cls: c }), cls); await sleep(300);
+    await p.evaluate(() => window.__game.room.send('debug', { action: 'safeOff' })); // 35단계: 입장 10초 무적(28단계) 끄기
     await p.evaluate(() => { window.__ev = {}; const r = window.__game.room; for (const n of ['levelUp', 'harvest', 'monsterHit', 'finalSummon', 'bossSpawn', 'gameClear', 'bossInfo', 'buildError', 'float']) { window.__ev[n] = []; r.onMessage(n, (e) => window.__ev[n].push(e)); } });
     const c = await p.$('#perk-later'); if (c && await c.isVisible()) await c.click();
     return p;
@@ -44,7 +45,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   // ───────── 1. 능력 종류 2배 이상 + 직업 전용 ─────────
   const general = PERK_IDS.filter(id => !PERKS[id].classes);
   const byClass = {}; for (const c of ['warrior', 'hunter', 'builder', 'gatherer', 'unicorn']) byClass[c] = PERK_IDS.filter(id => PERKS[id].classes?.includes(c)).length;
-  check('능력 종류: 중복 정리 후 22종', PERK_IDS.length === 22, `${PERK_IDS.length}종 (모두 ${general.length})`);
+  check('능력 종류: 중복 정리 후 22종 (+ 뒤 단계 추가 2종 = 24종)', PERK_IDS.length === 24, `${PERK_IDS.length}종 (모두 ${general.length})`);
   check('직업 전용 능력이 직업마다 1개 이상', Object.values(byClass).every(n => n >= 1), JSON.stringify(byClass));
   const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F90D}-\u{1F90F}\u{1F93F}\u{1F9A5}-\u{1F9AA}\u{1F9AE}\u{1F9AF}\u{1F9BA}-\u{1F9BF}\u{1F9C3}-\u{1F9CA}\u{1F9CD}-\u{1F9CF}\u{1F9FF}]/u;
   check('새 능력 아이콘에 Emoji 12+ 없음', PERK_IDS.every(id => !emoji12.test(PERKS[id].icon + PERKS[id].name + PERKS[id].description)));
@@ -93,7 +94,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   x0 = totalXp(await me(A));
   for (let i = 0; i < 6; i++) { await send(A, 'attack', { ax: 1, ay: 0 }); await sleep(420); if ((await A.evaluate(() => window.__game.room.state.monsters.size)) === 0) break; }
   x1 = totalXp(await me(A));
-  check('몬스터를 잡으면 경험치 (체력 비례)', x1 - x0 === killXp('wolf', false), `+${x1 - x0} (기대 ${killXp('wolf', false)})`);
+  check('몬스터를 잡으면 경험치 (체력 비례, 26단계 연속 처치 콤보 보너스 포함 가능)', x1 - x0 >= killXp('wolf', false) && x1 - x0 <= killXp('wolf', false) * 2, `+${x1 - x0} (기대 ${killXp('wolf', false)})`);
   // 하루: 밤 → 아침
   a = await me(A);
   const perksBefore = a.opts.length > 0 ? 1 + a.pending : 0;
@@ -107,7 +108,8 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   const lvUps = (await ev(A, 'levelUp')).filter(e => e.id === a.id).length;
   check('하루가 지나면 경험치 +60', x1 - x0 >= LEVEL.dayXp && x1 - x0 <= LEVEL.dayXp + 40, `+${x1 - x0}`);
   const offered = a.opts.length > 0 ? 1 + a.pending : 0;
-  check('아침마다 능력 고르기 없음: 능력 선택 = 레벨업 횟수', offered === lvUps, `레벨업 ${lvUps}번, 선택 ${offered} (전 ${perksBefore})`);
+  const bossN = (await ev(A, 'bossSpawn')).length; // 34단계: 밤 웨이브에 보스가 섞이면 nuke 처치 보상으로 능력 선택 +1
+  check('아침마다 능력 고르기 없음: 능력 선택 = 레벨업 횟수 (+보스 처치 보상)', offered >= lvUps && offered <= lvUps + bossN, `레벨업 ${lvUps}번, 보스 ${bossN}, 선택 ${offered} (전 ${perksBefore})`);
   check('끝판왕까지 13일', (await txt(A, '#final-days')).includes('13일'), await txt(A, '#final-days'));
 
   // ───────── 5. 레벨업: 능력 3개 중 1개 + 귀여운 연출 ─────────

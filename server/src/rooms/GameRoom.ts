@@ -1514,7 +1514,7 @@ export class GameRoom extends Room<GameState> {
   private grantSafe(id: string) {
     const p = this.state.players.get(id);
     const rt = this.runtime.get(id);
-    if (!p || !rt) return;
+    if (!p || !rt || config.noSpawnSafe) return;
     rt.safeUntil = this.gameTime + SPAWN_SAFE.ms;
     p.safe = true;
   }

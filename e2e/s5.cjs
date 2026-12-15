@@ -4,19 +4,19 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const check = (name, ok, extra = '') => console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`);
 const BASE = 'http://localhost:3100/';
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120' }); // 옛 테스트: 서버를 직접 띄움
   const browser = await chromium.launch();
   const errors = [];
   const open = async (ctxOpts, url) => {
-    const p = await (await browser.newContext(ctxOpts)).newPage();
+    const p = await (await browser.newContext(ctxOpts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView);
     return p;
   };
-  const A = await open({ viewport: { width: 1000, height: 700 } }, BASE + '?debug=1');
+  const A = await open({ viewport: { width: 1000, height: 700 } }, BASE + '?debug=1&quick=1');
   const code = await A.evaluate(() => window.__game.room.roomId);
-  const B = await open({ ...devices['Galaxy S24'] }, `${BASE}?room=${code}&debug=1`);
+  const B = await open({ ...devices['Galaxy S24'] }, `${BASE}?room=${code}&debug=1&quick=1`);
   const send = (p, type, msg) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [type, msg]);
   const me = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { id: r.sessionId, x: q.x, y: q.y, hp: q.hp, maxHp: q.maxHp, cls: q.cls, picking: q.picking, dead: q.dead, kills: q.kills }; });
   const st = (p) => p.evaluate(() => { const s = window.__game.room.state; const o = { cap: s.storageCap, phase: s.phase, monsters: s.monsters.size }; for (const k of ['wood', 'stone', 'ore', 'iron', 'food', 'meal']) o[k] = s[k]; return o; });
@@ -100,7 +100,7 @@ const BASE = 'http://localhost:3100/';
 
   // ── 5. 채집가 / 요리 / 먹기 ──
   // (B 가 게임 오버 뒤에 바꾸는 대신, 세 번째 플레이어 C 를 채집가로)
-  const C = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1`);
+  const C = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
   await C.evaluate(() => { window.__errs = []; window.__game.room.onMessage('buildError', (e) => window.__errs.push(e.reason)); });
   await C.click('.class-card[data-cls=gatherer]'); await sleep(300);
   const cookVisible = await C.evaluate(() => !document.getElementById('btn-cook').hidden);
@@ -131,7 +131,7 @@ const BASE = 'http://localhost:3100/';
   await A.evaluate(() => { window.__shots = 0; window.__trapHits = 0; window.__game.room.onMessage('shot', (e) => { if (e.by.startsWith('b')) window.__shots++; }); window.__game.room.onMessage('monsterHit', (e) => { if (e.by.startsWith('b')) window.__trapHits++; }); });
 
   // 사냥꾼 D
-  const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1`);
+  const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
   await D.click('.class-card[data-cls=hunter]'); await sleep(300);
   await D.evaluate(() => { window.__arrows = 0; window.__hits = []; window.__game.room.onMessage('shot', (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }); window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
 

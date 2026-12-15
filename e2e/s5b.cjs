@@ -4,11 +4,11 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const check = (name, ok, extra = '') => console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`);
 const BASE = 'http://localhost:3100/';
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120' }); // 옛 테스트: 서버를 직접 띄움
   const browser = await chromium.launch();
   const errors = [];
   const open = async (ctxOpts, url, cls) => {
-    const p = await (await browser.newContext(ctxOpts)).newPage();
+    const p = await (await browser.newContext(ctxOpts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView);

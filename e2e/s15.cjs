@@ -31,7 +31,7 @@ const shot = async (p, name, clip) => { const c = await p.$('#perk-later'); if (
 const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F90D}-\u{1F90F}\u{1F93F}\u{1F9A5}-\u{1F9AA}\u{1F9AE}\u{1F9AF}\u{1F9BA}-\u{1F9BF}\u{1F9C3}-\u{1F9CA}\u{1F9CD}-\u{1F9CF}\u{1F9FF}]/u;
 
 (async () => {
-  const server = global.__srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '300', START_RESOURCES: '50', NO_NESTS: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const server = global.__srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '300', START_RESOURCES: '50', NO_NESTS: '1', NO_SPAWN_SAFE: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + 'health'); break; } catch { await sleep(200); } }
   const browser = await chromium.launch();
   const errors = [];
@@ -84,7 +84,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   await P.goto(BASE + '?debug=1');
   await P.waitForSelector('#title:not([hidden]) .diff-btn', { timeout: 10000 });
   const diffBtns = await P.evaluate(() => [...document.querySelectorAll('.diff-btn')].map(b => b.dataset.diff + ':' + b.textContent));
-  check('타이틀에 쉬움/보통/어려움', diffBtns.length === 3 && ['쉬움', '보통', '어려움'].every(t => diffBtns.some(x => x.includes(t))), diffBtns.join(' | '));
+  check('타이틀에 쉬움/보통/어려움 (+21단계 악몽)', diffBtns.length === 4 && ['쉬움', '보통', '어려움', '악몽'].every(t => diffBtns.some(x => x.includes(t))), diffBtns.join(' | '));
   await P.click('.diff-btn[data-diff="hard"]');
   check('어려움 고르면 설명 + 기억', (await txt(P, '#title-diff-note')).length > 3 && (await P.evaluate(() => localStorage.getItem('coop-survival.difficulty'))) === 'hard', await txt(P, '#title-diff-note'));
   await P.click('.diff-btn[data-diff="easy"]');
@@ -250,7 +250,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   await A.click('#btn-collection');
   await A.waitForSelector('#collection-modal:not([hidden]) .hat-btn', { timeout: 5000 });
   const hatBtns = await A.evaluate(() => [...document.querySelectorAll('.hat-btn')].map(b => ({ h: b.dataset.hat, d: b.disabled })));
-  check('꾸미기: 모자 15개 중 얻은 것만 고를 수 있음', hatBtns.filter(b => b.h).length === 15 && hatBtns.some(b => b.h && !b.d) && hatBtns.some(b => b.d), `열림 ${hatBtns.filter(b => b.h && !b.d).length}`);
+  check('꾸미기: 모자 22개(뒤 단계 추가 포함) 중 얻은 것만 고를 수 있음', hatBtns.filter(b => b.h).length === 22 && hatBtns.some(b => b.h && !b.d) && hatBtns.some(b => b.d), `열림 ${hatBtns.filter(b => b.h && !b.d).length}`);
   await A.click('.hat-btn[data-hat="hat_bear_ears"]'); await sleep(500);
   await shot(A, 'achievements_hats.png');
   check('모자 쓰기 → 서버', (await me(A)).hat === 'hat_bear_ears');
@@ -298,7 +298,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   await A.click('#build-tabs [data-cat="decor"]').catch(() => {});
   await sleep(200);
   const decorItems = await A.evaluate(() => [...document.querySelectorAll('#build-items [data-kind]')].map(b => b.dataset.kind));
-  check('건설 바 "꾸미기" 탭에 12종 (19단계에 8종 추가)', decorItems.length === 12 && decorItems.every(k => k.startsWith('deco_')), decorItems.join(','));
+  check('건설 바 "꾸미기" 탭에 deco_ 12종 (19단계에 8종 추가, 뒤 단계에 펫 집·울타리 등 추가)', decorItems.filter(k => k.startsWith('deco_')).length === 12, decorItems.join(','));
   await shot(A, 'decor_tab.png');
   await A.keyboard.press('Escape'); await sleep(200);
   a = await me(A);

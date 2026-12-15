@@ -585,7 +585,8 @@ export class GameScene extends Phaser.Scene {
 
   private updatePinch() {
     const t = this.touchesDown();
-    if (t.length < 2) {
+    // 35단계: 왼손이 조이스틱을 쥐고 있으면 두 번째 손가락(오른손 탭·버튼)은 줌이 아님 → 이동이 끊기지 않게
+    if (t.length < 2 || this.joystick.active) {
       this.pinch = undefined;
       return;
     }

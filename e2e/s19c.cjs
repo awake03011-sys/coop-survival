@@ -47,7 +47,7 @@ const clickMap = async (p, x, y) => {
   const vs = stones.find(s => s.id === 'stone_village');
   const sign = AD.signTile(geo);
   check('마을 중앙에 기본 돌', vs && Math.floor(vs.x / T) === sign.tx + AD.SITE.villageStone.dx && Math.floor(vs.y / T) === sign.ty + AD.SITE.villageStone.dy);
-  check('지역마다 돌 몇 개씩', R.every((r, i) => stones.filter(s => s.region === i && s.id !== 'stone_village').length === r.stones && r.stones >= 2), R.map((r, i) => stones.filter(s => s.region === i && s.id !== 'stone_village').length).join(','));
+  check('지역마다 돌 몇 개씩 (26단계: 원래 수 + 추가 ×1.5)', R.every((r, i) => stones.filter(s => s.region === i && s.id !== 'stone_village').length === r.stones + Math.ceil(r.stones * AD.SITE.extraStoneMul) && r.stones >= 2), R.map((r, i) => stones.filter(s => s.region === i && s.id !== 'stone_village').length).join(','));
 
   // ───────── 게임 안 ─────────
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 760 } }); const A = await ctx.newPage();
