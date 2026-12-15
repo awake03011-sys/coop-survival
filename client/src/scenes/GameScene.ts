@@ -138,7 +138,7 @@ import { PortalView } from "../adventure/PortalView";
 import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
-import { getSettings, spaceIsAttack } from "../settings";
+import { getSettings, isSoftScreen, spaceIsAttack } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
@@ -153,7 +153,7 @@ import { startLayout } from "../ui/layout";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
-import { showAnnounce, showLevelUp, showToast, showCelebrate } from "../ui/hud";
+import { showAnnounce, showWarnAnnounce, showLevelUp, showToast, showCelebrate } from "../ui/hud";
 import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
@@ -1835,9 +1835,11 @@ export class GameScene extends Phaser.Scene {
     // ── 보스 ──
     this.room.onMessage("bossSpawn", (e: BossSpawnEvent) => {
       const def = MONSTERS[e.kind as MonsterKind];
-      sfx.bossRoar();
-      this.shake(700, 0.008);
-      showAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, "패턴의 빨간 경고를 피하세요! 처치하면 큰 보상");
+      // 34단계: 부드러운 화면이면 흔들림 없이 연노랑 알림
+      const soft = isSoftScreen();
+      sfx.bossRoar(soft ? 0.55 : 1);
+      if (!soft) this.shake(700, 0.008);
+      showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "패턴의 빨간 경고를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
     this.room.onMessage("blast", (e: BlastEvent) => {
@@ -1998,10 +2000,13 @@ export class GameScene extends Phaser.Scene {
       if (!def) return;
       // 아침 알림("N일차 아침")이 같은 때 와서 덮어쓰므로 조금 뒤에 띄움
       this.time.delayedCall(2200, () => {
-        sfx.warning();
-        this.time.delayedCall(450, () => sfx.warning(0.8));
-        this.shake(500, 0.006);
-        showAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 12시 자기 땅에서 레벨 1부터 다시 자라요 (우리 기지로는 오지 않아요)`);
+        if (isSoftScreen()) sfx.ding();
+        else {
+          sfx.warning();
+          this.time.delayedCall(450, () => sfx.warning(0.8));
+          this.shake(500, 0.006);
+        }
+        showWarnAnnounce(`⚠️ 🤖 AI 팀 다시 시작!`, `${def.name} 본부가 다시 섰어요 — AI 플레이어 4명이 12시 자기 땅에서 레벨 1부터 다시 자라요 (우리 기지로는 오지 않아요)`);
         showToast(`⚠️ 🤖 ${def.name} AI 팀이 다시 시작했어요!`, 5000);
       });
     });
@@ -2098,12 +2103,13 @@ export class GameScene extends Phaser.Scene {
       if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast("💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 E 로 끝판왕을 소환하세요", 4000));
     });
     this.room.onMessage("bossPhase", (e: BossPhaseEvent) => {
-      sfx.bossRoar();
-      this.shake(900, 0.012);
-      this.effects.ring(e.x, e.y, 260, 0xff2fd0, 6);
+      const soft = isSoftScreen();
+      sfx.bossRoar(soft ? 0.55 : 1);
+      if (!soft) this.shake(900, 0.012);
+      this.effects.ring(e.x, e.y, 260, soft ? 0xffc8f0 : 0xff2fd0, 6);
       this.effects.ring(e.x, e.y, 180, 0xffd24a, 4, 150);
       this.effects.burst(e.x, e.y, { texture: "spark", tint: ELEMENT_COLORS.chaos, count: 50, speed: [100, 320], lifespan: 1100, scale: [2, 0] });
-      showAnnounce(`🔥 ${e.name}`, "끝판왕이 더 강해졌어요! 잠시 무적 — 패턴을 피하세요");
+      showWarnAnnounce(`🔥 ${e.name}`, "끝판왕이 더 강해졌어요! 잠시 무적 — 패턴을 피하세요", `✨ ${e.name}`);
     });
     // 14단계: 레벨업 — 모두에게 반짝이 고리, 내 레벨업이면 큰 귀여운 안내 + 소리
     this.room.onMessage("levelUp", (e: LevelUpEvent) => {
@@ -2880,7 +2886,10 @@ export class GameScene extends Phaser.Scene {
       });
     }
     if (key === this.nestWarnKey) return;
-    if (key && !this.nestWarnKey.startsWith(key.split(":")[0] + ":")) sfx.warning(0.6);
+    if (key && !this.nestWarnKey.startsWith(key.split(":")[0] + ":")) {
+      if (isSoftScreen()) sfx.ding();
+      else sfx.warning(0.6);
+    }
     this.nestWarnKey = key;
     el.hidden = !key;
     if (key) el.textContent = text;
@@ -3254,10 +3263,12 @@ export class GameScene extends Phaser.Scene {
       }
       if (r.surrendered || d > near || r.built < 2) return;
       this.fortWarned.add(key);
-      sfx.drum();
       const def = RIVALS[key as RivalKey];
       const name = this.adv ? def.name : "AI 팀 마을";
-      showAnnounce("⚠️ 철벽 요새", `${name} · ${FORT_TIER_NAMES[r.tier] ?? ""} · 포탑 ${r.turrets}개 — 가까이 가면 사방에서 화살이 날아와요!`);
+      // 34단계: 부드러운 화면이면 북소리 대신 작은 딩 + 연노랑 알림
+      if (isSoftScreen()) sfx.ding();
+      else sfx.drum();
+      showWarnAnnounce("⚠️ 철벽 요새", `${name} · ${FORT_TIER_NAMES[r.tier] ?? ""} · 포탑 ${r.turrets}개 — 가까이 가면 사방에서 화살이 날아와요!`, "🏰 철벽 요새 근처예요");
     });
     // 26단계: 전초기지 영역에 들어가면 한 번 알림
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

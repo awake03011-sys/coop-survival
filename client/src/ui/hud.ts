@@ -337,11 +337,14 @@ export function setupHud(room: Room) {
   });
 }
 
+/** 34단계: 부드러운 화면에서 체력이 낮을 때 색 (빨강 대신 연한 주황) */
+export const LOW_HP_SOFT = "#ff9f40";
+
 function setHp(hp: number, maxHp: number) {
   const ratio = Math.min(1, hp / Math.max(1, maxHp));
   const fill = $id("hp-fill");
   fill.style.width = `${ratio * 100}%`;
-  fill.style.backgroundColor = ratio > 0.5 ? "#4cd964" : ratio > 0.25 ? "#ffcc00" : "#ff3b30";
+  fill.style.backgroundColor = ratio > 0.5 ? "#4cd964" : ratio > 0.25 ? "#ffcc00" : isSoftScreen() ? LOW_HP_SOFT : "#ff3b30";
   $id("hp-text").textContent = String(hp);
 }
 
@@ -394,6 +397,12 @@ export function showLevelUp(lv: number, bonus: string) {
 /** 화면 가운데 큰 안내 (보스 등장 등) */
 export function showAnnounce(title: string, sub: string) {
   announce(title, sub);
+}
+
+/** 34단계: 경고 안내 — 부드러운 화면이면 연노랑 알림(페이드), 아니면 원래 큰 안내 */
+export function showWarnAnnounce(title: string, sub: string, softTitle?: string) {
+  if (isSoftScreen()) showSoftNotice(softTitle ?? title.replace(/⚠️\s*/g, ""), sub, 4200);
+  else announce(title, sub);
 }
 
 function announce(title: string, sub: string) {

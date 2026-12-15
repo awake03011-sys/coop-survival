@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { Room } from "colyseus.js";
 import { HATS, isHatId, MOON } from "../../../shared/src/constants";
-import { showAnnounce, showToast } from "../ui/hud";
+import { showToast, showWarnAnnounce } from "../ui/hud";
+import { isSoftScreen } from "../settings";
 import { sfx } from "../audio/sfx";
 import { collection } from "../progress/collection";
 import type { Effects } from "../scenes/Effects";
@@ -92,20 +93,23 @@ export class MoonView {
       sfx.explosion(0.45);
     });
     room.onMessage("moonWake", () => {
-      sfx.bossRoar(1);
-      showAnnounce("🌙 잠꾸러기 달님이 깨어났다!", "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 빨간 예고를 보고 피하세요 (근접은 위험!)");
+      const soft = isSoftScreen();
+      sfx.bossRoar(soft ? 0.55 : 1);
+      showWarnAnnounce("🌙 잠꾸러기 달님이 깨어났다!", soft ? "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 바닥의 예고 표시를 보고 피하세요 (근접은 위험!)" : "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 빨간 예고를 보고 피하세요 (근접은 위험!)");
     });
     room.onMessage("moonSleep", () => {
       this.clearAll();
       showToast("🌙 달님이 다시 잠들었어요 — 깎은 체력은 그대로예요 (아무도 없을 때 아주 천천히만 회복)", 3600);
     });
     room.onMessage("moonPhase", (e: { phase: number; name: string; x: number; y: number; invulnMs: number }) => {
-      sfx.bossRoar(1.2);
-      this.shake(600, 0.01);
-      this.effects.ring(e.x, e.y, 220, e.phase >= 2 ? 0xff5040 : 0xffd070, 6);
-      this.effects.ring(e.x, e.y, 340, e.phase >= 2 ? 0xff5040 : 0xffd070, 3, 150);
+      const soft = isSoftScreen();
+      sfx.bossRoar(soft ? 0.6 : 1.2);
+      if (!soft) this.shake(600, 0.01);
+      const pc = e.phase >= 2 && !soft ? 0xff5040 : e.phase >= 2 ? 0xffb050 : 0xffd070;
+      this.effects.ring(e.x, e.y, 220, pc, 6);
+      this.effects.ring(e.x, e.y, 340, pc, 3, 150);
       const sub = e.phase >= 2 ? "회전하는 달빛 광선 · 몬스터 소환 · 모든 기술이 더 빨라져요!" : "초승달 칼날 부메랑 · 별똥별 비가 더해져요!";
-      showAnnounce(`🌙 ${e.name}`, sub);
+      showWarnAnnounce(`🌙 ${e.name}`, sub);
     });
     room.onMessage("moonEnding", (e: MoonEnding) => this.showEnding(e));
   }
