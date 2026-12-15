@@ -175,7 +175,7 @@ import type {
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
-import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
 import { MoonBoss, MoonEndingEvent } from "../adventure/MoonBoss";
 import {
@@ -204,7 +204,7 @@ import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, 
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
-import { BotSystem, type BotSave, type CareInfo } from "../game/BotSystem";
+import { BotSystem, parseBlueprintAt, type BlueprintAt, type BotSave, type CareInfo } from "../game/BotSystem";
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
 import { Outpost, RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
@@ -534,6 +534,7 @@ export class GameRoom extends Room<GameState> {
     tryBuild: (kind, tx, ty, bot) => this.botBuild(kind, tx, ty, bot),
     blockers: (kind, tx, ty) => this.botBlockers(kind, tx, ty),
     demolish: (id) => this.botDemolish(id),
+    placeBlocked: (kind, tx, ty) => blueprintSpotBlocked(kind, tx, ty, this.mapTiles, this.buildZoneCheck()),
     care: (range) => {
       const base = this.botBase();
       const out: CareInfo[] = [];
@@ -689,8 +690,8 @@ export class GameRoom extends Room<GameState> {
     // 29단계: 배치도 · 봇
     this.onMessage("bpBuy", (client, msg: unknown) => this.handleBlueprintBuy(client, msg));
     this.onMessage("bpCtl", (client, msg: unknown) => {
-      const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown };
-      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir);
+      const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown; at?: unknown };
+      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir, parseBlueprintAt(m.at, this.mapTiles));
     });
     this.onMessage("botPref", (client, msg: unknown) => {
       if (this.state.players.has(client.sessionId)) this.bots.setPref((msg as { res?: unknown } | null)?.res);
@@ -1492,12 +1493,12 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 30단계: 내 배치도 — 무료, 봇 대기열에 */
-  private handleCustomBlueprint(client: Client, bp: unknown) {
+  private handleCustomBlueprint(client: Client, bp: unknown, at?: BlueprintAt) {
     if (!this.state.bots.unlocked) return client.send("buildError", { reason: `🔒 ${BOT_LOCK_HINT}` });
     if (this.state.bots.list.size === 0) {
       return client.send("buildError", { reason: this.state.bots.owned > 0 ? (this.state.noRebirth ? "환생 능력 끄고 시작한 판이라 봇이 없어요" : "사람이 4명이라 봇 자리가 없어요") : `🔒 ${BOT_LOCK_HINT}` });
     }
-    const err = this.bots.buyCustom(bp, this.adv ? "adventure" : "survival");
+    const err = this.bots.buyCustom(bp, this.adv ? "adventure" : "survival", at);
     if (err) return client.send("buildError", { reason: err });
     const name = (bp as { name?: unknown })?.name;
     client.send("bpQueued", { name: typeof name === "string" ? name : "" });
@@ -1506,7 +1507,9 @@ export class GameRoom extends Room<GameState> {
   private handleBlueprintBuy(client: Client, msg: unknown) {
     if (!this.state.players.has(client.sessionId) || this.state.gameOver) return;
     const id = (msg as { id?: unknown } | null)?.id;
-    if (id === "custom") return this.handleCustomBlueprint(client, (msg as { bp?: unknown }).bp);
+    // 36단계: 놓을 자리 · 돌림 (없으면 본진 기준 — 예전처럼)
+    const at = parseBlueprintAt((msg as { at?: unknown }).at, this.mapTiles);
+    if (id === "custom") return this.handleCustomBlueprint(client, (msg as { bp?: unknown }).bp, at);
     if (!isBlueprintId(id)) return;
     const def = BLUEPRINTS[id];
     // 배치도는 봇이 있어야 (봇이 없으면 지을 사람이 없음). 33단계: 봇은 판 시작부터 옴
@@ -1515,7 +1518,7 @@ export class GameRoom extends Room<GameState> {
       return client.send("buildError", { reason: this.state.bots.owned > 0 ? (this.state.noRebirth ? "환생 능력 끄고 시작한 판이라 봇이 없어요" : "사람이 4명이라 봇 자리가 없어요") : `🔒 ${BOT_LOCK_HINT}` });
     }
     if (this.state.coins < def.price) return client.send("buildError", { reason: `별사탕 코인이 모자라요 (${def.price}개 필요)` });
-    const err = this.bots.buy(id);
+    const err = this.bots.buy(id, at);
     if (err) return client.send("buildError", { reason: err });
     this.state.coins -= def.price;
     this.broadcast("blueprintBought", { id, name: def.name, by: this.state.players.get(client.sessionId)?.name ?? "" });

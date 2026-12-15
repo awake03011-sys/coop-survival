@@ -124,12 +124,12 @@ import type {
   DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2, circleIntersectsTile } from "../../../shared/src/movement";
-import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
-import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -170,7 +170,7 @@ import { ResourceView } from "./ResourceView";
 import { PetView } from "./PetView";
 import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
-import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setupPartyList, updatePartyList } from "../ui/blueprintPanel";
+import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type KeyName =
@@ -529,6 +529,7 @@ export class GameScene extends Phaser.Scene {
     updateMainMenu();
     updatePartyList();
     this.updateBlueprintGhosts();
+    this.updateBlueprintPlace();
     setQuickbarVisible(!this.buildMode && !!this.localPlayer);
     const me = this.localView?.container;
     this.adv?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined, this.buildMode);
@@ -1154,6 +1155,13 @@ export class GameScene extends Phaser.Scene {
     });
     // 20단계: 큰 메뉴 · 빠른 사용 칸
     setupPartyList(this.room);
+    // 36단계: 배치도를 누르면 유령 건물을 원하는 곳에 놓기
+    setBlueprintPlacer((req) => this.startBlueprintPlace(req));
+    this.events.once("shutdown", () => {
+      setBlueprintPlacer(undefined);
+      this.endBlueprintPlace();
+    });
+    window.addEventListener("keydown", (e) => this.onBlueprintPlaceKey(e), { capture: true });
     setupMainMenu(this.room, !!this.adv, {
       nearPetHouse: () => this.nearPetHouse(),
       setMapBig: (on) => this.minimap.setBig(on),
@@ -1174,6 +1182,22 @@ export class GameScene extends Phaser.Scene {
       this.mouseTile = this.worldToTile(p.worldX, p.worldY);
     });
     this.input.on("pointerdown", (p: Phaser.Input.Pointer) => {
+      // 36단계: 배치도 자리 고르는 중 — 마우스 클릭 = 놓기(우클릭 = 취소), 손가락 = 그 자리로 옮기기 (✓ 로 놓기)
+      if (this.bpPlace) {
+        if (p.wasTouch) {
+          if (this.touchesDown().length >= 2 || this.joystick.inStickZone(p.x, p.y)) return;
+          this.mouseActive = false;
+          this.bpPlace.tile = this.worldToTile(p.worldX, p.worldY);
+          return;
+        }
+        this.mouseActive = true;
+        if (p.rightButtonDown()) return this.endBlueprintPlace(true);
+        if (p.leftButtonDown()) {
+          this.bpPlace.tile = this.worldToTile(p.worldX, p.worldY);
+          this.confirmBlueprintPlace();
+        }
+        return;
+      }
       if (p.wasTouch) {
         // 터치: 건설 모드에서 화면 오른쪽을 탭하면 그 칸을 설치 위치로 지정 (왼쪽은 조이스틱)
         //       내 건물을 탭하면 철거 준비, 한 번 더 탭하면 철거
@@ -2719,18 +2743,23 @@ export class GameScene extends Phaser.Scene {
   private updateBlueprintGhosts() {
     const t = this.room.state.bots;
     if (!t) return;
-    const key = `${t.queue}|${t.bx}|${t.by}`;
+    const moving = this.bpPlace?.u;
+    const key = `${t.queue}|${t.bx}|${t.by}|${moving ?? ""}`;
     if (key === this.bpGhostKey) return this.cullBlueprintGhosts(false);
     this.bpGhostKey = key;
     let n = 0;
     for (const e of parseQueue(t.queue)) {
+      if (e.u === moving) continue; // 36단계: 옮기는 중인 배치도는 따라다니는 유령으로만
       const parts = e.parts;
       parts.forEach((p, i) => {
         const bit = e.d[i];
         if (bit === "1") return;
-        const span = (BUILDINGS[p.kind].size ?? 1) * TILE_SIZE;
-        const x = (t.bx + p.dx) * TILE_SIZE + span / 2;
-        const y = (t.by + p.dy) * TILE_SIZE + span / 2;
+        const size = BUILDINGS[p.kind].size ?? 1;
+        const span = size * TILE_SIZE;
+        // 36단계: 놓은 자리 · 돌림
+        const pt = placedPartTile(p, size, e.ax ?? t.bx, e.ay ?? t.by, e.r ?? 0);
+        const x = pt.tx * TILE_SIZE + span / 2;
+        const y = pt.ty * TILE_SIZE + span / 2;
         let img = this.bpGhosts[n];
         if (!img) {
           img = this.add.image(0, 0, "building_default").setDepth(8);
@@ -2746,6 +2775,170 @@ export class GameScene extends Phaser.Scene {
     for (let i = n; i < this.bpGhosts.length; i++) this.bpGhosts[i].setVisible(false);
     this.bpGhostActive = n;
     this.cullBlueprintGhosts(true);
+  }
+
+  // ───────── 36단계: 배치도 자유 배치 (유령 건물 전체가 마우스·손가락을 따라다님) ─────────
+  private bpPlace?: BlueprintPlaceRequest & { r: number; tile?: Tile };
+  private bpPlaceImgs: Phaser.GameObjects.Image[] = [];
+  private bpPlaceKey = "";
+  private bpPlaceBar?: HTMLDivElement;
+
+  /** 돌린 모양의 가운데 칸 (기준 칸에서 얼마나 떨어졌나) */
+  private bpPlaceCenter(parts: readonly { kind: BuildingKind; dx: number; dy: number }[], r: number) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of parts) {
+      const size = BUILDINGS[p.kind].size ?? 1;
+      const t = placedPartTile(p, size, 0, 0, r);
+      x0 = Math.min(x0, t.tx);
+      y0 = Math.min(y0, t.ty);
+      x1 = Math.max(x1, t.tx + size - 1);
+      y1 = Math.max(y1, t.ty + size - 1);
+    }
+    if (!Number.isFinite(x0)) return { cx: 0, cy: 0 };
+    return { cx: Math.floor((x0 + x1) / 2), cy: Math.floor((y0 + y1) / 2) };
+  }
+
+  /** 지금 가리킨 칸 → 기준 칸 (가리킨 칸이 모양 가운데) */
+  private bpPlaceAnchor(): { tx: number; ty: number; r: number } | undefined {
+    const pl = this.bpPlace;
+    if (!pl?.tile) return;
+    const c = this.bpPlaceCenter(pl.parts, pl.r);
+    return { tx: pl.tile.tx - c.cx, ty: pl.tile.ty - c.cy, r: pl.r };
+  }
+
+  /** 놓을 수 없는 칸 (맵 밖 · 제단 · 모험 막힌 땅 · AI 건물 바로 위·옆) — 서버 blueprintSpotBlocked 와 같은 규칙 */
+  private bpSpotBlocked(kind: BuildingKind, tx: number, ty: number): boolean {
+    const mapTiles = Math.round(this.room.state.mapWidth / TILE_SIZE);
+    return blueprintSpotBlocked(kind, tx, ty, mapTiles, (x, y) => {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.rivalTiles.has(`${x + dx},${y + dy}`)) return "AI";
+      return this.adv ? this.adv.zoneCheck(x, y) : null;
+    });
+  }
+
+  private startBlueprintPlace(req: BlueprintPlaceRequest) {
+    if (this.buildMode) this.setBuildMode(false);
+    this.endBlueprintPlace();
+    const r = req.at?.r ?? 0;
+    let tile: Tile | undefined;
+    if (req.at) {
+      // 위치 옮기기: 지금 자리에서 시작
+      const c = this.bpPlaceCenter(req.parts, r);
+      tile = { tx: req.at.tx + c.cx, ty: req.at.ty + c.cy };
+    } else if (this.mouseActive && this.mouseTile) tile = this.mouseTile;
+    else if (this.prediction) tile = this.worldToTile(this.prediction.position.x, this.prediction.position.y - TILE_SIZE * 4);
+    this.bpPlace = { ...req, r, tile };
+    this.bpPlaceKey = "";
+    this.bpGhostKey = "";
+    this.showBlueprintPlaceBar();
+  }
+
+  /** 끝내기 (cancel = 취소 알림) */
+  private endBlueprintPlace(cancel = false) {
+    if (!this.bpPlace) return;
+    this.bpPlace = undefined;
+    this.bpGhostKey = "";
+    for (const img of this.bpPlaceImgs) img.setVisible(false);
+    if (this.bpPlaceBar) this.bpPlaceBar.hidden = true;
+    if (cancel) showToast("배치도 놓기를 취소했어요");
+  }
+
+  private rotateBlueprintPlace() {
+    if (!this.bpPlace) return;
+    sfx.click();
+    this.bpPlace.r = (this.bpPlace.r + 1) % 4;
+  }
+
+  private confirmBlueprintPlace() {
+    const pl = this.bpPlace;
+    const at = this.bpPlaceAnchor();
+    if (!pl || !at) return showToast("놓을 곳을 먼저 눌러 주세요");
+    let blocked = 0;
+    for (const p of pl.parts) {
+      const t = placedPartTile(p, BUILDINGS[p.kind].size ?? 1, at.tx, at.ty, at.r);
+      if (this.bpSpotBlocked(p.kind, t.tx, t.ty)) blocked++;
+    }
+    if (blocked >= pl.parts.length) return showToast("여기에는 하나도 지을 수 없어요. 다른 곳을 골라 주세요");
+    sfx.click();
+    pl.send(at);
+    this.endBlueprintPlace();
+    showToast(`📐 ${pl.u !== undefined ? "배치도 위치를 옮겼어요" : "배치도를 놓았어요"}${blocked ? ` · 못 짓는 곳 ${blocked}개는 건너뛰어요` : ""}`);
+  }
+
+  private onBlueprintPlaceKey(e: KeyboardEvent) {
+    if (!this.bpPlace || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (e.code === "KeyR") this.rotateBlueprintPlace();
+    else if (e.code === "Enter" || e.code === "NumpadEnter") this.confirmBlueprintPlace();
+    else return;
+    // 놓는 동안 R · Enter 는 다른 일(밤 준비 · 채팅)을 하지 않음
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  /** 폰·PC 공용 아래쪽 막대: ↻ 돌리기 · ✓ 여기에 놓기 · ✕ 취소 */
+  private showBlueprintPlaceBar() {
+    let bar = this.bpPlaceBar;
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "bp-place-bar";
+      bar.innerHTML = `<div class="bpp-head"><b class="bpp-name"></b><small class="bpp-tip"></small></div>
+        <div class="bpp-btns"><button type="button" data-bpp="rot">↻ 돌리기 <kbd>R</kbd></button><button type="button" data-bpp="ok">✓ 여기에 놓기</button><button type="button" data-bpp="no">✕ 취소 <kbd>Esc</kbd></button></div>`;
+      bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      bar.querySelector('[data-bpp="rot"]')!.addEventListener("click", () => this.rotateBlueprintPlace());
+      bar.querySelector('[data-bpp="ok"]')!.addEventListener("click", () => this.confirmBlueprintPlace());
+      bar.querySelector('[data-bpp="no"]')!.addEventListener("click", () => this.endBlueprintPlace(true));
+      document.body.append(bar);
+      this.bpPlaceBar = bar;
+    }
+    const pl = this.bpPlace!;
+    bar.querySelector(".bpp-name")!.textContent = `📐 ${pl.name}${pl.u !== undefined ? " · 위치 옮기기" : ""}`;
+    bar.hidden = false;
+    // 폰: 위쪽 정보 창 바로 아래 (조이스틱·버튼과 겹치지 않게)
+    if (document.body.classList.contains("touch")) {
+      const hud = document.getElementById("hud");
+      const r = hud && !hud.hidden ? hud.getBoundingClientRect() : undefined;
+      bar.style.top = `${Math.round((r?.bottom ?? 120) + 8)}px`;
+    } else bar.style.top = "";
+  }
+
+  /** 매 프레임: 따라다니는 유령 건물 (칸이나 돌림이 바뀔 때만 다시 그림) */
+  private updateBlueprintPlace() {
+    const pl = this.bpPlace;
+    if (!pl) return;
+    if (this.mouseActive && this.mouseTile) pl.tile = this.mouseTile;
+    const at = this.bpPlaceAnchor();
+    const key = at ? `${at.tx},${at.ty},${at.r}|${this.rivalTiles.size}` : "";
+    if (key === this.bpPlaceKey) return;
+    this.bpPlaceKey = key;
+    let n = 0;
+    let blocked = 0;
+    if (at) {
+      for (const p of pl.parts) {
+        const size = BUILDINGS[p.kind].size ?? 1;
+        const span = size * TILE_SIZE;
+        const t = placedPartTile(p, size, at.tx, at.ty, at.r);
+        const bad = this.bpSpotBlocked(p.kind, t.tx, t.ty);
+        if (bad) blocked++;
+        let img = this.bpPlaceImgs[n];
+        if (!img) {
+          img = this.add.image(0, 0, "building_default").setDepth(21);
+          this.bpPlaceImgs.push(img);
+        }
+        n++;
+        const tex = this.textures.exists(p.kind) ? p.kind : "building_default";
+        img.setTexture(tex, 0).setOrigin(0.5).setPosition(t.tx * TILE_SIZE + span / 2, t.ty * TILE_SIZE + span / 2).setDisplaySize(span, span).setVisible(true);
+        // 놓을 수 없는 칸은 회색 (그 건물만 건너뜀)
+        img.setAlpha(bad ? 0.45 : 0.62);
+        img.setTint(bad ? 0x6e6e6e : 0xc8ffd2);
+      }
+    }
+    for (let i = n; i < this.bpPlaceImgs.length; i++) this.bpPlaceImgs[i].setVisible(false);
+    const tip = this.bpPlaceBar?.querySelector(".bpp-tip");
+    if (tip) {
+      const how = this.mouseActive ? "마우스로 자리를 고르고 클릭해서 놓아요 · 우클릭 취소" : "놓을 곳을 누른 뒤 ✓ 를 눌러요";
+      tip.textContent = `${how}${blocked ? ` · 회색 ${blocked}개는 못 지어서 건너뛰어요` : ""}`;
+    }
   }
 
   private createBuildPreview() {
@@ -3146,6 +3339,7 @@ export class GameScene extends Phaser.Scene {
     // 18단계: 상점 · 가방 창
     if (isShopOpen()) return closeShop();
     if (isBlueprintsOpen()) return closeBlueprints();
+    if (this.bpPlace) return this.endBlueprintPlace(true);
     if (isBagOpen()) return closeBag();
     if (isPetPanelOpen()) return closePetPanel();
     if (this.moving) {

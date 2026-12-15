@@ -1,6 +1,7 @@
 import { MapSchema } from "@colyseus/schema";
 import {
   BLUEPRINTS,
+  placedPartTile,
   BOT_ROLES,
   BOTS,
   BOT_PASS_ROLES,
@@ -51,6 +52,28 @@ export interface BlueprintJob {
   p: boolean;
   /** 여러 번 막혀서 건너뛴 부분 (번호) */
   sk: number[];
+  /** 36단계: 놓은 자리 (기준 칸, 없으면 본진 칸) · 돌림 (0~3, 시계 방향 90°씩) */
+  ax?: number;
+  ay?: number;
+  r?: number;
+}
+
+/** 36단계: 배치도를 놓을 자리 */
+export interface BlueprintAt {
+  tx: number;
+  ty: number;
+  r: number;
+}
+
+/** 화면에서 온 자리 값 검사 (맵 크기는 mapTiles) */
+export function parseBlueprintAt(raw: unknown, mapTiles: number): BlueprintAt | undefined {
+  const a = raw as { tx?: unknown; ty?: unknown; r?: unknown } | null;
+  if (!a || typeof a !== "object") return undefined;
+  const tx = Number(a.tx);
+  const ty = Number(a.ty);
+  if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < -8 || ty < -8 || tx > mapTiles + 8 || ty > mapTiles + 8) return undefined;
+  const r = Number(a.r);
+  return { tx, ty, r: Number.isInteger(r) ? ((r % 4) + 4) % 4 : 0 };
 }
 
 /** 저장 형식 */
@@ -141,6 +164,8 @@ export interface BotContext {
   };
   /** 30단계: 봇이 철거 (재료 100% 돌려받음) */
   demolish(id: string): boolean;
+  /** 36단계: 이 자리는 치워도 못 짓는 곳인가 (맵 밖·막힌 땅·제단·AI 건물 옆) */
+  placeBlocked(kind: BuildingKind, tx: number, ty: number): boolean;
   /** 살아 있는 사람들 */
   humans(): { id: string; x: number; y: number; cls: string; lv: number }[];
   float(x: number, y: number, text: string, color: string): void;
@@ -465,12 +490,12 @@ export class BotSystem {
   // ───────────────────────── 배치도 ─────────────────────────
 
   /** 30단계: 내 배치도 (무료) — 검사는 validateCustom, 모드가 맞아야 함 */
-  buyCustom(raw: unknown, mode: CustomMode): string | null {
+  buyCustom(raw: unknown, mode: CustomMode, at?: BlueprintAt): string | null {
     const c = validateCustom(raw);
     if (!c) return "배치도가 올바르지 않아요";
     if (c.mode !== mode) return c.mode === "adventure" ? "모험용 배치도는 모험 모드에서만 쓸 수 있어요" : "생존용 배치도는 생존 모드에서만 쓸 수 있어요";
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
-    this.queue.push({ u: this.nextU++, id: "custom", c, p: false, sk: [] });
+    this.queue.push(this.placed({ u: this.nextU++, id: "custom", c, p: false, sk: [] }, at));
     this.publishQueue();
     return null;
   }
@@ -483,19 +508,42 @@ export class BotSystem {
     return j.id === "custom" ? (j.c?.name ?? "내 배치도") : BLUEPRINTS[j.id].name;
   }
 
-  buy(id: unknown): string | null {
+  buy(id: unknown, at?: BlueprintAt): string | null {
     if (!isBlueprintId(id)) return "없는 배치도예요";
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
-    this.queue.push({ u: this.nextU++, id, p: false, sk: [] });
+    this.queue.push(this.placed({ u: this.nextU++, id, p: false, sk: [] }, at));
     this.publishQueue();
     return null;
   }
 
-  control(op: unknown, u: unknown, dir?: unknown): void {
+  /**
+   * 36단계: 자리를 정하고, 놓을 수 없는 칸(맵 밖·막힌 땅·제단 등 옮길 수 없는 것)에 걸린 건물만 미리 건너뜀.
+   * 우리 건물·자원이 있는 칸은 건축봇이 치우거나(설정) 여러 번 막히면 건너뜀 (전과 같음)
+   */
+  private placed(j: BlueprintJob, at?: BlueprintAt): BlueprintJob {
+    if (at) {
+      j.ax = at.tx;
+      j.ay = at.ty;
+      j.r = at.r;
+    }
+    j.sk = [];
+    for (const k of [...this.retryAt.keys()]) if (k.startsWith(`${j.u}:`)) this.retryAt.delete(k);
+    this.jobParts(j).forEach((p, i) => {
+      const t = this.partTile(j, p);
+      if (this.ctx.placeBlocked(p.kind, t.tx, t.ty)) j.sk.push(i);
+    });
+    return j;
+  }
+
+  control(op: unknown, u: unknown, dir?: unknown, at?: BlueprintAt): void {
     const i = this.queue.findIndex((j) => j.u === u);
     if (i < 0) return;
     const j = this.queue[i];
     if (op === "pause") j.p = !j.p;
+    else if (op === "relocate") {
+      if (!at) return;
+      this.placed(j, at);
+    }
     else if (op === "cancel") this.queue.splice(i, 1);
     else if (op === "move") {
       const to = i + (dir === -1 ? -1 : 1);
@@ -510,14 +558,15 @@ export class BotSystem {
     if (ok) this.ctx.state.bots.pref = res as string;
   }
 
-  /** 본진 칸 기준 절대 칸 */
-  private partTile(p: { dx: number; dy: number }) {
-    return { tx: this.ctx.state.bots.bx + p.dx, ty: this.ctx.state.bots.by + p.dy };
+  /** 배치도 한 부분의 절대 칸 (36단계: 놓은 자리·돌림, 없으면 본진 칸 기준) */
+  private partTile(j: BlueprintJob, p: { kind: string; dx: number; dy: number }) {
+    const size = BUILDINGS[p.kind as BuildingKind]?.size ?? 1;
+    return placedPartTile(p, size, j.ax ?? this.ctx.state.bots.bx, j.ay ?? this.ctx.state.bots.by, j.r ?? 0);
   }
 
   /** 부분이 지어졌는지 (그 칸에 그 건물이 있으면) */
-  private partDone(p: { kind: string; dx: number; dy: number }) {
-    const t = this.partTile(p);
+  private partDone(j: BlueprintJob, p: { kind: string; dx: number; dy: number }) {
+    const t = this.partTile(j, p);
     return this.ctx.buildingAt(t.tx, t.ty) === p.kind;
   }
 
@@ -525,7 +574,7 @@ export class BotSystem {
     const parts = this.jobParts(j);
     let done = 0;
     const bits = parts.map((p, i) => {
-      if (this.partDone(p)) {
+      if (this.partDone(j, p)) {
         done++;
         return "1";
       }
@@ -536,7 +585,7 @@ export class BotSystem {
 
   /** 대기열을 화면용 JSON 으로 (바뀌었을 때만) + 다 지은 배치도는 빼기 */
   private publishQueue(force = false) {
-    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string }[] = [];
+    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string; ax?: number; ay?: number; r?: number }[] = [];
     for (const j of [...this.queue]) {
       const pr = this.jobProgress(j);
       if (!pr.bits.includes("0")) {
@@ -546,7 +595,14 @@ export class BotSystem {
         continue;
       }
       // 30단계: 내 배치도는 공유 코드로 (화면에서 유령 건물·이름을 그리게)
-      out.push(j.c ? { u: j.u, id: j.id, d: pr.bits, p: j.p, c: encodeCustom(j.c) } : { u: j.u, id: j.id, d: pr.bits, p: j.p });
+      const e: (typeof out)[number] = j.c ? { u: j.u, id: j.id, d: pr.bits, p: j.p, c: encodeCustom(j.c) } : { u: j.u, id: j.id, d: pr.bits, p: j.p };
+      // 36단계: 놓은 자리 · 돌림 (화면 유령 건물용)
+      if (j.ax !== undefined && j.ay !== undefined) {
+        e.ax = j.ax;
+        e.ay = j.ay;
+      }
+      if (j.r) e.r = j.r;
+      out.push(e);
     }
     const key = JSON.stringify(out);
     if (!force && key === this.queueKey) return;
@@ -560,12 +616,12 @@ export class BotSystem {
       if (j.p) continue;
       const parts = this.jobParts(j);
       let done = 0;
-      for (const p of parts) if (this.partDone(p)) done++;
+      for (const p of parts) if (this.partDone(j, p)) done++;
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i];
-        if (j.sk.includes(i) || this.partDone(p)) continue;
+        if (j.sk.includes(i) || this.partDone(j, p)) continue;
         if ((this.retryAt.get(`${j.u}:${i}`) ?? 0) > now) continue;
-        const t = this.partTile(p);
+        const t = this.partTile(j, p);
         return { job: j, index: i, kind: p.kind, tx: t.tx, ty: t.ty, done, total: parts.length };
       }
     }
@@ -829,7 +885,7 @@ export class BotSystem {
   private inPlan(kind: string, tx: number, ty: number): boolean {
     for (const j of this.queue) {
       for (const p of this.jobParts(j)) {
-        const t = this.partTile(p);
+        const t = this.partTile(j, p);
         if (p.kind === kind && t.tx === tx && t.ty === ty) return true;
       }
     }
@@ -1319,10 +1375,17 @@ export class BotSystem {
     this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true });
     for (const j of s.queue ?? []) {
       const sk = Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [];
-      if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk });
+      // 36단계: 놓은 자리·돌림 (옛 저장은 없음 → 본진 기준)
+      const pos: Pick<BlueprintJob, "ax" | "ay" | "r"> = {};
+      if (Number.isInteger(j.ax) && Number.isInteger(j.ay)) {
+        pos.ax = j.ax;
+        pos.ay = j.ay;
+      }
+      if (Number.isInteger(j.r)) pos.r = (((j.r as number) % 4) + 4) % 4;
+      if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk, ...pos });
       else if (j.id === "custom") {
         const c = validateCustom(j.c);
-        if (c) this.queue.push({ u: Number(j.u) || this.nextU++, id: "custom", c, p: !!j.p, sk });
+        if (c) this.queue.push({ u: Number(j.u) || this.nextU++, id: "custom", c, p: !!j.p, sk, ...pos });
       }
     }
     this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));

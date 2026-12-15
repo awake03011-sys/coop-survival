@@ -133,3 +133,25 @@ export const BLUEPRINT_QUEUE_MAX = 6;
 
 /** 생존 모드: 별사탕 코인을 버는 곳 (상점이 없어서) — 밤을 버티면 아침에 + (기본 + 날짜마다) */
 export const SURVIVAL_COINS = { dawnBase: 30, perDay: 6 } as const;
+
+/**
+ * 36단계: 배치도 자유 배치 — 한 부분(dx, dy, 크기 size)을 기준 칸 (ax, ay) 에 r(0~3, 시계 방향 90°씩) 돌려 놓은 칸.
+ * 건물 왼쪽 위 칸을 돌린 뒤 크기만큼 당겨서 돌려도 같은 모양이 된다.
+ */
+export function placedPartTile(p: { dx: number; dy: number }, size: number, ax: number, ay: number, r: number): { tx: number; ty: number } {
+  const k = size - 1;
+  let x = p.dx;
+  let y = p.dy;
+  switch (((r % 4) + 4) % 4) {
+    case 1:
+      [x, y] = [-p.dy - k, p.dx];
+      break;
+    case 2:
+      [x, y] = [-p.dx - k, -p.dy - k];
+      break;
+    case 3:
+      [x, y] = [p.dy, -p.dx - k];
+      break;
+  }
+  return { tx: ax + x, ty: ay + y };
+}

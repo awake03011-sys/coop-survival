@@ -11,6 +11,7 @@ const PORT = 3193, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
 const SAVES = OUT + 'saves_d';
 fs.rmSync(SAVES, { recursive: true, force: true });
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/customBlueprints.js');
+const placeAtBase = (p) => p.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const t = window.__game.room.state.bots; const c = g.bpPlaceCenter(g.bpPlace.parts, 0); g.mouseActive = false; g.bpPlace.tile = { tx: t.bx + c.cx, ty: t.by + c.cy }; g.confirmBlueprintPlace(); });
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);
 const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$('#perk-later'); if (c && await c.isVisible()) { await c.click(); await sleep(150); } else break; } await p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); }); await sleep(200); };
@@ -68,7 +69,10 @@ const hideRoles = (p) => p.evaluate(() => { const e = document.getElementById('b
     await A.screenshot({ path: OUT + 'k_mine_tab.png' });
     const coins0 = await A.evaluate(() => window.__game.room.state.coins);
     await A.evaluate(() => { window.__toast = ''; const t = document.getElementById('toast'); new MutationObserver(() => { if (t.textContent) window.__toast = t.textContent; }).observe(t, { childList: true, subtree: true, characterData: true }); });
-    await A.click('#bp-panel .bp-mine [data-my="a1"] .bp-buy'); await sleep(500);
+    // 36단계: 누르면 유령 건물 놓기 → 본진 자리에 놓고 창 다시 열기
+    await A.click('#bp-panel .bp-mine [data-my="a1"] .bp-buy'); await sleep(300);
+    await placeAtBase(A); await sleep(500);
+    await A.keyboard.press('k'); await sleep(400);
     let q = await queue(A);
     check('클릭하면 대기열에 (내 배치도)', q.length === 1 && q[0].id === 'custom' && C.decodeCustom(q[0].c)?.name === '작은 요새', JSON.stringify(q));
     check('내 배치도는 무료', (await A.evaluate(() => window.__game.room.state.coins)) === coins0, String(coins0));
