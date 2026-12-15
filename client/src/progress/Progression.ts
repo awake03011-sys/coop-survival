@@ -109,6 +109,22 @@ export class Progression {
     return true;
   }
 
+  /** 31단계: 장터 판매 수익 받기 (서버에 쌓여 있던 "받을 포인트") */
+  addPoints(n: number) {
+    if (!Number.isFinite(n) || n <= 0) return;
+    this.data.points += Math.floor(n);
+    this.commit();
+  }
+
+  /** 31단계: 장터에서 배치도 사기 — 서버가 실제로 받은 값만큼만 뺀다 */
+  spendPoints(n: number): boolean {
+    if (!Number.isFinite(n) || n <= 0) return true;
+    if (n > this.data.points) return false;
+    this.data.points -= Math.floor(n);
+    this.commit();
+    return true;
+  }
+
   onChange(cb: () => void) {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);

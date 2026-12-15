@@ -374,7 +374,7 @@ function renderMine(list: HTMLElement, r: Room) {
     for (const p of bp.parts) counts.set(p.kind, (counts.get(p.kind) ?? 0) + 1);
     const what = [...counts].map(([k, n]) => `${BUILDINGS[k as keyof typeof BUILDINGS].icon}×${n}`).join(" ");
     info.innerHTML = `<b class="bp-myname"></b><small>${bp.mode === "adventure" ? "🗺️ 모험용" : "🔥 생존용"} · 무료</small><small class="bp-what">${what} (건물 ${bp.parts.length}개)</small><small class="bp-cost">필요한 자원: ${stockHtml(customCost(bp.parts))}</small>`;
-    info.querySelector(".bp-myname")!.textContent = `📁 ${bp.name}`;
+    info.querySelector(".bp-myname")!.textContent = e.src ? `🛒 ${bp.name} (구입함)` : `📁 ${bp.name}`;
     const wrong = bp.mode !== roomMode;
     const add = document.createElement("button");
     add.type = "button";

@@ -4,6 +4,7 @@
  * - 생존용 / 모험용 · 필요한 총 자원 실시간 · 짓는 순서 = 놓은 순서 ("방어 먼저" 정렬)
  * - 폰: 두 손가락 확대, 한 손가락 끌어 이동, 길게 눌러 지우기 · PC: 휠 확대, 오른쪽 클릭 지우기
  * - 내 배치도 10개 저장 · 추천 6종 복사 · 공유 코드 복사/붙여넣기
+ * - 31단계: ✏️ 만들기 / 🛒 장터 / 📈 내 장터 탭 · ⬆️ 장터에 올리기 · 🛒 구입함 표시
  */
 import { BUILDINGS, type BuildingKind } from "../../../shared/src/data/buildings";
 import { BLUEPRINTS, BLUEPRINT_IDS } from "../../../shared/src/data/blueprints";
@@ -32,9 +33,12 @@ import {
 } from "../../../shared/src/data/customBlueprints";
 import { stockHtml } from "./resIcons";
 import { blueprintPreview } from "./blueprintPanel";
-import { deleteMyBlueprint, loadMyBlueprints, saveMyBlueprint } from "./myBlueprints";
+import { deleteMyBlueprint, loadMyBlueprints, ownCount, saveMyBlueprint, type BoughtFrom, type MyBlueprint } from "./myBlueprints";
+import { claimMarketEarnings, openUploadDialog, renderMarket, renderMarketMine, setMarketProgression, type MarketCtx } from "./bpMarket";
+import type { Progression } from "../progress/Progression";
 
 type Tool = "place" | "erase" | "move" | "rotate";
+type Tab = "make" | "market" | "mine";
 
 const N = CUSTOM_RANGE * 2 + 1;
 const LONG_PRESS_MS = 500;
@@ -46,6 +50,9 @@ let g: CanvasRenderingContext2D;
 let parts: CustomPart[] = [];
 let mode: CustomMode = "survival";
 let editId: string | undefined;
+/** 31단계: 지금 고치는 것이 장터에서 산 배치도면 (올리기·공유 코드 막기) */
+let editSrc: BoughtFrom | undefined;
+let tab: Tab = "make";
 let tool: Tool = "place";
 let kind: BuildingKind = "stone_wall";
 let moving: number | null = null;
@@ -60,7 +67,8 @@ let oy = 0;
 
 const $ = <T extends HTMLElement>(sel: string) => root!.querySelector<T>(sel)!;
 
-export function setupBpEditor() {
+export function setupBpEditor(progression?: Progression) {
+  if (progression) setMarketProgression(progression);
   document.querySelectorAll<HTMLElement>("[data-open-bp-editor]").forEach((b) => b.addEventListener("click", () => openBpEditor()));
 }
 
@@ -71,6 +79,7 @@ export function isBpEditorOpen() {
 export function openBpEditor() {
   build();
   root!.hidden = false;
+  if (!root!.dataset.tab) setTab("make");
   if (!parts.length && !editId) newBlueprint(false);
   renderAll();
   requestAnimationFrame(() => {
@@ -106,6 +115,7 @@ function newBlueprint(msg = true) {
   parts = [];
   mode = "survival";
   editId = undefined;
+  editSrc = undefined;
   history.length = 0;
   moving = null;
   dirty = false;
@@ -114,10 +124,11 @@ function newBlueprint(msg = true) {
   if (msg) say("새 배치도");
 }
 
-function load(bp: CustomBlueprint, id: string | undefined, msg: string) {
+function load(bp: CustomBlueprint, id: string | undefined, msg: string, src?: BoughtFrom) {
   parts = bp.parts.map((p) => ({ ...p }));
   mode = bp.mode;
   editId = id;
+  editSrc = src;
   history.length = 0;
   moving = null;
   dirty = false;
@@ -219,15 +230,17 @@ function save() {
   if (!parts.length) return say("건물을 하나 이상 놓아 주세요");
   const bp = current();
   if (!bp) return say("저장할 수 없는 배치예요");
-  const e = saveMyBlueprint(bp, editId);
+  const e = saveMyBlueprint(bp, editId, editSrc);
   if (!e) return say(`내 배치도는 최대 ${CUSTOM_BP_MAX}개까지예요. 하나를 지우고 저장하세요`);
   editId = e.id;
+  editSrc = e.src;
   dirty = false;
   renderList();
   say(`💾 "${bp.name}" 저장했어요`);
 }
 
 function copyCode() {
+  if (editSrc) return say("🛒 장터에서 구입한 배치도는 공유 코드를 만들 수 없어요");
   const name = cleanCustomName($<HTMLInputElement>(".bpe-name").value) || "내 배치도";
   const bp = validateCustom({ v: CUSTOM_BP_VERSION, name, mode, parts });
   if (!bp) return say("건물을 하나 이상 놓아 주세요");
@@ -287,6 +300,12 @@ function build() {
       </div>
       <button type="button" class="bpe-close" title="닫기 (Esc)">✕</button>
     </div>
+    <div class="bpe-tabs" role="tablist">
+      <button type="button" data-tab="make">✏️ 만들기</button>
+      <button type="button" data-tab="market">🛒 장터</button>
+      <button type="button" data-tab="mine">📈 내 장터</button>
+    </div>
+    <div class="bpe-market" hidden></div>
     <div class="bpe-body">
       <div class="bpe-left">
         <div class="bpe-tools">
@@ -307,6 +326,7 @@ function build() {
           <button type="button" data-act="clear">🗑️ 모두 지우기</button>
           <button type="button" data-act="new">📄 새로 만들기</button>
           <button type="button" data-act="save" class="primary">💾 저장</button>
+          <button type="button" data-act="upload" class="bpe-up">⬆️ 장터에 올리기</button>
         </div>
         <div class="bpe-share">
           <input class="bpe-code" type="text" placeholder="공유 코드" autocomplete="off" spellcheck="false" />
@@ -364,7 +384,9 @@ function build() {
     save,
     copy: copyCode,
     paste: pasteCode,
+    upload: () => void openUploadDialog(current(), !!editSrc, marketCtx),
   };
+  root.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab as Tab)));
   root.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((b) => b.addEventListener("click", () => acts[b.dataset.act!]?.()));
   $<HTMLInputElement>(".bpe-name").addEventListener("input", () => (dirty = true));
   root.addEventListener("keydown", (e) => {
@@ -442,23 +464,33 @@ function renderCost() {
 
 function renderList() {
   const mine = loadMyBlueprints();
-  $(".bpe-count").textContent = `${mine.length}/${CUSTOM_BP_MAX}`;
+  const bought = mine.length - ownCount(mine);
+  $(".bpe-count").textContent = `${ownCount(mine)}/${CUSTOM_BP_MAX}${bought ? ` · 🛒 구입 ${bought}` : ""}`;
   const el = $(".bpe-mine");
   el.textContent = "";
   if (!mine.length) el.innerHTML = `<p class="bpe-empty">아직 없어요. 만들고 💾 저장하세요</p>`;
   for (const e of mine) {
     const row = document.createElement("div");
-    row.className = "bpe-item" + (e.id === editId ? " on" : "");
+    row.className = "bpe-item" + (e.id === editId ? " on" : "") + (e.src ? " bought" : "");
     row.dataset.id = e.id;
-    row.innerHTML = `<b>${e.bp.mode === "adventure" ? "🗺️" : "🔥"} </b><span class="bpe-iname"></span><small>${e.bp.parts.length}개</small>`;
-    row.querySelector(".bpe-iname")!.textContent = e.bp.name;
+    row.innerHTML = `<b>${e.bp.mode === "adventure" ? "🗺️" : "🔥"} </b><span class="bpe-iname"><span class="bpe-nm"></span>${e.src ? `<small class="bpe-bought">🛒 구입함</small>` : ""}</span><small>${e.bp.parts.length}개</small>`;
+    row.querySelector(".bpe-nm")!.textContent = e.bp.name;
+    if (e.src) row.title = `🛒 장터에서 구입함 · 만든 사람 ${e.src.author}`;
     const open = document.createElement("button");
     open.type = "button";
     open.textContent = "열기";
     open.addEventListener("click", () => {
       if (dirty && parts.length && !confirm("저장하지 않은 배치도가 있어요. 다른 것을 열까요?")) return;
-      load(e.bp, e.id, `📂 "${e.bp.name}" 열었어요`);
+      openEntry(e);
     });
+    // 31단계: ⬆️ 장터에 올리기 (산 것은 못 올림)
+    const up = document.createElement("button");
+    up.type = "button";
+    up.textContent = "⬆️";
+    up.title = e.src ? "🛒 구입한 배치도는 장터에 올릴 수 없어요" : "장터에 올리기";
+    up.className = "bpe-upl";
+    up.disabled = !!e.src;
+    up.addEventListener("click", () => void openUploadDialog(e.bp, !!e.src, marketCtx));
     const del = document.createElement("button");
     del.type = "button";
     del.textContent = "🗑️";
@@ -471,7 +503,7 @@ function renderList() {
       renderList();
       say("🗑️ 지웠어요");
     });
-    row.append(open, del);
+    row.append(open, up, del);
     el.appendChild(row);
   }
   const pr = $(".bpe-presets");
@@ -495,6 +527,44 @@ function renderList() {
       row.append(t, b);
       pr.appendChild(row);
     }
+  }
+}
+
+function openEntry(e: MyBlueprint) {
+  if (tab !== "make") setTab("make");
+  load(e.bp, e.id, e.src ? `📂 "${e.bp.name}" 열었어요 (🛒 구입함 · 만든 사람 ${e.src.author})` : `📂 "${e.bp.name}" 열었어요`, e.src);
+}
+
+const marketCtx: MarketCtx = {
+  say: (t) => say(t),
+  open: (e) => {
+    if (dirty && parts.length && !confirm("저장하지 않은 배치도가 있어요. 다른 것을 열까요?")) return;
+    openEntry(e);
+  },
+  refresh: () => renderList(),
+};
+
+/** 31단계: ✏️ 만들기 / 🛒 장터 / 📈 내 장터 */
+function setTab(t: Tab) {
+  tab = t;
+  root!.dataset.tab = t;
+  root!.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  $(".bpe-body").hidden = t !== "make";
+  const mk = $(".bpe-market");
+  mk.hidden = t === "make";
+  // 장터 화면에서는 말풍선을 장터 위로
+  const msg = $(".bpe-msg");
+  (t === "make" ? $(".bpe-stage") : root!).appendChild(msg);
+  if (t === "market") void renderMarket(mk, marketCtx);
+  else if (t === "mine") {
+    void claimMarketEarnings();
+    void renderMarketMine(mk, marketCtx);
+  } else {
+    mk.textContent = "";
+    requestAnimationFrame(() => {
+      fit();
+      draw();
+    });
   }
 }
 
