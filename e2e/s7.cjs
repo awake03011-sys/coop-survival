@@ -137,7 +137,8 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   s = await st(A);
   const spawnDist = await A.evaluate(() => window.__spawnDist);
   check('1일차 3명 웨이브 29마리 (12 × 2.4, 8-A 난이도)', spawnDist.length === 29, `spawned ${spawnDist.length}`);
-  check('플레이어 주변 화면 밖에서 스폰 (최소 ~576px)', spawnDist.length > 0 && Math.min(...spawnDist) >= 560, `min ${Math.min(...spawnDist)} max ${Math.max(...spawnDist)}`);
+  const SPAWN_MIN = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js').DIFFICULTY.spawnDistance.min * 0.8 - 80; /* 35단계: 서버 규칙(최소 거리 × 0.8) - 무리가 퍼지는 여유 */
+  check(`플레이어 주변 화면 밖에서 스폰 (최소 ~${Math.round(SPAWN_MIN)}px)`, spawnDist.length > 0 && Math.min(...spawnDist) >= SPAWN_MIN, `min ${Math.min(...spawnDist)} max ${Math.max(...spawnDist)}`);
   const hpMul = await A.evaluate(() => { const out = []; window.__game.room.state.monsters.forEach(m => { if (!m.elite) out.push(m.kind + ':' + m.maxHp); }); return [...new Set(out)]; });
   check('3명 체력 보정 ×1.4 (좀비 98, 늑대 39)', hpMul.every(x => x === 'zombie:98' || x === 'wolf:39'), hpMul.join(','));
   await sleep(1500);
