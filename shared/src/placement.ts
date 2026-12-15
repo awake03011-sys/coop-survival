@@ -111,3 +111,17 @@ export function resourcesOnTile<T extends { x: number; y: number; kind: string }
   }
   return out;
 }
+
+/**
+ * 36단계: 배치도 자유 배치 — 치워도 못 짓는 자리인가 (맵 밖·막힌 땅(zoneCheck)·제단).
+ * 우리 건물·자원·사람이 있는 칸은 건축봇이 치우거나 기다리므로 여기서는 막지 않는다.
+ */
+export function blueprintSpotBlocked(kind: BuildingKind, tx: number, ty: number, mapTiles: number, zoneCheck?: (tx: number, ty: number) => string | null): boolean {
+  if (tx < 0 || ty < 0) return true;
+  for (const t of buildingTiles(kind, tx, ty)) {
+    if (t.tx < 0 || t.ty < 0 || t.tx >= mapTiles || t.ty >= mapTiles) return true;
+    if (isAltarTile(t.tx, t.ty)) return true;
+    if (zoneCheck?.(t.tx, t.ty)) return true;
+  }
+  return false;
+}

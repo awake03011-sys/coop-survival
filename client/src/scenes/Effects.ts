@@ -374,6 +374,12 @@ export class Effects {
       case "volley":
         // 화살은 shot 이벤트로 따로 그려짐
         break;
+      case "thorn_roar":
+        // 36단계: 가시 함성 — 주황 물결이 두 번 퍼지고 💢 가 톡톡
+        this.ring(x, y, radius, 0xffb060, 3);
+        this.ring(x, y, radius * 0.55, 0xffe08a, 2, 120);
+        this.sparkles(x, y, radius * 0.7, 0xffb060, "💢");
+        break;
       case "star_rain":
         // 13-B: 별똥별 비 — 하늘에서 별똥별이 우수수
         this.ring(x, y, radius, 0xffe9a0, 3);

@@ -71,6 +71,10 @@ export interface SavedPlayer {
   /** 아직 못 고른 능력 선택 (지금 선택지 포함) */
   perkPending: number;
   kills: number;
+  /** 36단계: 직접 잡은 수 (보스 보너스 빼고, 환생 점수 내역) */
+  direct?: number;
+  /** 36단계: 배고픔 */
+  hunger?: number;
   x: number;
   y: number;
   hp: number;
@@ -103,6 +107,8 @@ export interface SaveData {
   cores: number;
   nextBuildingId: number;
   nextResourceId: number;
+  /** 36단계: 환생 점수용 — 포탑·봇·함정·펫이 잡은 수 · 잡은 보스 수 */
+  score?: { helper: number; bosses: number };
   resources: SavedResource[];
   buildings: SavedBuilding[];
   players: SavedPlayer[];

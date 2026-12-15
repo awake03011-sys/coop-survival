@@ -102,8 +102,14 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     // 건설 모드에는 아래쪽에 건물 고르는 바(DOM)가 있으니, 그 위쪽 빈 화면에서 조이스틱을 잡는다
     const barTop = await p.evaluate(() => { const b = document.getElementById('build-bar'); return b && !b.hidden ? b.getBoundingClientRect().top : window.innerHeight; });
     // 29단계부터 건설 모드에서는 왼쪽 아래 구석만 조이스틱 (나머지 왼쪽은 설치 위치 탭)
-    const LY = Math.min(H - 120, barTop - 50);
-    await T.down(5, 70, LY); await T.move(5, 70 + 50, LY); await sleep(200);
+    let LY = Math.min(H - 120, barTop - 50), LX = 70;
+    /* 36단계: 건설 바·버튼(DOM)에 가리지 않은 조이스틱 구역(왼쪽 아래) 안의 빈 화면을 찾아서 잡음 */
+    const spot = await p.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const js = g.joystick || g.stick || null; const H = innerHeight;
+      for (let y = H - 30; y >= H - 250; y -= 10) for (let x = 40; x <= 200; x += 10) { const e = document.elementFromPoint(x, y); if (e && e.tagName === 'CANVAS' && document.elementFromPoint(x + 50, y)?.tagName === 'CANVAS' && (!js || !js.inStickZone || js.inStickZone(x, y))) return { x, y }; }
+      return null; });
+    void barTop;
+    if (spot) { LX = spot.x; LY = spot.y; }
+    await T.down(5, LX, LY); await T.move(5, LX + 50, LY); await sleep(200);
     d = await walk('건물 누른 직후 이동');
     j = await joy(p);
     check('건물을 누른 직후 조이스틱을 잡아도 바로 움직임', j.active && d > 30, `${JSON.stringify(j)} ${d.toFixed(0)}px`);

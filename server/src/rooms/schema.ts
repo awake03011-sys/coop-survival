@@ -40,6 +40,8 @@ export class Player extends Schema {
   @type(["string"]) perkOptions = new ArraySchema<string>();
   /** 이번 선택 뒤에 더 남은 선택 횟수 */
   @type("uint8") perkPending = 0;
+  /** 36단계: 배고픔 (0~100) */
+  @type("uint8") hunger = 100;
   /** 환생 "밤의 보호막": 남은 보호막 (피해를 먼저 흡수) */
   @type("uint16") shield = 0;
   /** 버프 깃발 범위 안 (공격력 증가) */

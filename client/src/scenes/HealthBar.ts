@@ -13,6 +13,11 @@ export class HealthBar {
   readonly bg: Phaser.GameObjects.Image;
   readonly fill: Phaser.GameObjects.Image;
   private ratio = -1;
+  /** 36단계: 몬스터가 많을 때 먼 것은 체력바를 숨김 (가까운 것만) */
+  private suppressed = false;
+  private always = false;
+  private owner = true;
+  private culled = false;
 
   /** fixedColor: 체력이 줄어도 색을 바꾸지 않음 (건설 진행 막대 등) */
   constructor(scene: Phaser.Scene, x: number, y: number, private width: number, private color = 0x4cd964, private fixedColor = false) {
@@ -29,13 +34,50 @@ export class HealthBar {
 
   set(ratio: number, alwaysShow = false) {
     const r = Phaser.Math.Clamp(ratio, 0, 1);
-    const show = alwaysShow || r < 1;
-    this.bg.setVisible(show);
-    this.fill.setVisible(show);
-    if (r === this.ratio) return;
+    this.always = alwaysShow;
+    const changed = r !== this.ratio;
     this.ratio = r;
+    this.apply();
+    if (!changed) return;
     this.fill.setDisplaySize(Math.max(0.01, this.width * r), 3);
     this.fill.setTint(this.fixedColor || r > 0.5 ? this.color : r > 0.25 ? 0xffcc00 : isSoftScreen() ? 0xff9f40 : 0xff3b30);
+  }
+
+  /** 보일지: 주인이 켰고 · 숨기지 않았고 · 화면 안이고 · (늘 보이기 또는 다쳤을 때) */
+  private apply() {
+    const show = this.owner && !this.suppressed && !this.culled && (this.always || (this.ratio >= 0 && this.ratio < 1));
+    this.bg.setVisible(show);
+    this.fill.setVisible(show);
+  }
+
+  /** 주인(몬스터 등)이 숨김/보임 (땅속·풀숲·보스) */
+  setOwnerVisible(on: boolean) {
+    this.owner = on;
+    this.apply();
+  }
+
+  /** 36단계: 몬스터가 많을 때 먼 것은 숨김 (숨겨도 값은 계속 받음) */
+  setSuppressed(on: boolean) {
+    this.suppressed = on;
+    this.apply();
+  }
+
+  /** 36단계: 화면 밖 (따로 그리는 체력바) */
+  setCulled(on: boolean) {
+    this.culled = on;
+    this.apply();
+  }
+
+  /** 36단계: 컨테이너 밖에서 따로 그릴 때 자리 (가운데 x, 막대 y) */
+  setPosition(x: number, y: number) {
+    this.bg.setPosition(x, y);
+    this.fill.setPosition(x - this.width / 2, y);
+  }
+
+  setDepth(d: number) {
+    this.bg.setDepth(d);
+    this.fill.setDepth(d);
+    return this;
   }
 
   destroy() {

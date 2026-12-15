@@ -39,7 +39,10 @@ const waitRoles = async (p, want, ms = 4000) => { const t = Date.now(); let r; w
     A.on('pageerror', e => errors.push(e.message));
     await A.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
     await A.goto(BASE + '?debug=1&quick=1'); await inGame(A);
-    check('혼자 → 봇 3 (건축·채집·호위)', await waitRoles(A, 'builder,gatherer,guard') === 'builder,gatherer,guard', await roles(A));
+    // 36단계: 자동 역할은 지금 직업 기준 (전사면 호위 대신 화살봇)
+    const myCls = await A.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).cls || ''; });
+    const want1 = BOTSD.botRolesFor([myCls], 3).slice().sort().join(',');
+    check(`혼자 → 봇 3 (${want1})`, await waitRoles(A, want1) === want1, await roles(A) + ' 직업 ' + myCls);
     await send(A, 'chooseClass', { cls: 'builder' }); await sleep(500); await clean(A);
     check('건축가 골라도 봇 3 그대로 (빈 역할 채집·호위 + 1)', (await bots(A)).length === 3, await roles(A));
     let bs = await bots(A);
@@ -56,8 +59,8 @@ const waitRoles = async (p, want, ms = 4000) => { const t = Date.now(); let r; w
     await B.goto(BASE + '?debug=1&quick=1&room=' + code); await inGame(B);
     await send(B, 'chooseClass', { cls: 'warrior' }); await sleep(800); await clean(B);
     const np = await A.evaluate(() => window.__game.room.state.players.size);
-    const r2 = await waitRoles(A, 'builder,gatherer');
-    check('사람 2 (건축가+전사) → 봇 2 (채집 + 건축)', r2 === 'builder,gatherer', r2 + ' players ' + np);
+    const r2 = await waitRoles(A, 'archer,gatherer');
+    check('사람 2 (건축가+전사) → 봇 2 (채집 + 화살) · 36단계: 전사가 있으면 화살봇', r2 === 'archer,gatherer', r2 + ' players ' + np);
     // 레벨: 팀 평균
     await dbg(A, { action: 'level', n: 9 }).catch(() => {});
     await A.screenshot({ path: OUT + 'bots_two_humans.png' });

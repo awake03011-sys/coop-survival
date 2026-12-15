@@ -1,6 +1,8 @@
 // 환생(영구 성장) 규칙. 클라이언트(상점 화면/예측)와 서버(적용/검증)가 함께 쓴다.
 
 import { BUILDINGS, BuildingKind, PLAYER_DAMAGE, PLAYER_MAX_HP, PLAYER_SPEED, ResourceType, Stock } from "./constants";
+import { REBIRTH_SCORE, rebirthScore, type RebirthScoreInput } from "./data/rebirthScore";
+import type { GameDifficulty } from "./data/difficulty";
 
 export type StatId =
   | "hp" | "speed" | "damage" | "gather" | "discount" | "startRes"
@@ -305,8 +307,8 @@ export function buildCost(kind: BuildingKind, discountLevel = 0, classMul = 1): 
 
 // ───────────────────────── 환생 포인트 ─────────────────────────
 
-export const POINTS_PER_DAY = 3;
-export const KILLS_PER_POINT = 3;
+export const POINTS_PER_DAY = REBIRTH_SCORE.perDay;
+export const KILLS_PER_POINT = REBIRTH_SCORE.killsPerPoint;
 
 export interface RebirthReward {
   /** 같은 보상을 두 번 받지 않도록 (방 코드 + 판 번호) */
@@ -324,16 +326,39 @@ export interface RebirthReward {
   clearBonus?: number;
   /** 22단계: 게임 중 보너스 (AI 마을 항복 등) — 게임 오버 창 대신 알림만 */
   bonus?: string;
+  /** 36단계: 점수 내역 (게임 오버 창) */
+  detail?: RebirthDetail;
+}
+
+/** 36단계: 게임 오버 점수 내역 */
+export interface RebirthDetail {
+  myKills: number;
+  mateKills: number;
+  helperKills: number;
+  bosses: number;
+  difficulty: GameDifficulty;
+  humans: number;
+  dayPoints: number;
+  killPoints: number;
+  bossPoints: number;
+  crowd: number;
+  diffMul: number;
 }
 
 /**
- * 게임 오버 보상 계산.
- * 내 레벨이 팀 평균보다 낮으면 그 차이 비율만큼(최대 +100%) 보너스.
- * 예) 팀 평균 20, 나 0 → +100% / 나 10 → +50%
+ * 게임 오버 보상 계산 (36단계: data/rebirthScore.ts).
+ * 팀 전체 처치(포탑·봇·함정·펫 포함)를 인원 보정으로 나눠서 혼자 해도 같이 할 때와 1인당 점수가 같게.
+ * 내 레벨이 팀 평균보다 낮으면 그 차이 비율만큼(최대 +100%) 따라잡기 보너스.
  */
-export function computeReward(survivedDays: number, kills: number, myLevel: number, teamAverage: number, clearBonus = 0): Omit<RebirthReward, "rewardId"> {
-  const base = 1 + survivedDays * POINTS_PER_DAY + Math.floor(kills / KILLS_PER_POINT);
+export function computeReward(input: RebirthScoreInput, myLevel: number, teamAverage: number, clearBonus = 0): Omit<RebirthReward, "rewardId"> {
+  const sc = rebirthScore(input);
+  const base = sc.base;
   const gap = teamAverage > 0 ? Math.min(1, Math.max(0, (teamAverage - myLevel) / teamAverage)) : 0;
   const catchUp = Math.round(base * gap);
-  return { survivedDays, kills, base, catchUp, total: base + catchUp + clearBonus, myLevel, teamAverage, clearBonus: clearBonus || undefined };
+  const detail: RebirthDetail = {
+    myKills: input.myKills, mateKills: input.mateKills, helperKills: input.helperKills, bosses: input.bosses,
+    difficulty: input.difficulty, humans: input.humans,
+    dayPoints: sc.dayPoints, killPoints: sc.killPoints, bossPoints: sc.bossPoints, crowd: sc.crowd, diffMul: sc.diffMul,
+  };
+  return { survivedDays: input.survivedDays, kills: input.myKills, base, catchUp, total: base + catchUp + clearBonus, myLevel, teamAverage, clearBonus: clearBonus || undefined, detail };
 }

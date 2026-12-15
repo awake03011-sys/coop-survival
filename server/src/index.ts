@@ -2,7 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import express from "express";
-import { Server } from "@colyseus/core";
+import { Server, matchMaker } from "@colyseus/core";
 import { Encoder } from "@colyseus/schema";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { GameRoom } from "./rooms/GameRoom";
@@ -33,6 +33,36 @@ app.get("/api/saves", async (req, res) => {
     res.json({ saves: await saves.list(codes) });
   } catch (err) {
     console.error("save list failed", err);
+    res.status(503).json({ error: "저장소에 연결할 수 없어요" });
+  }
+});
+
+// 36단계: 이어하기 지우기 (브라우저 목록의 🗑️ · 오래된 것 정리 · 10개 넘으면 자동 정리) — 서버(Upstash/파일) 저장도 같이 지움
+// 지금 누가 그 방에서 하고 있으면 지우지 않음
+app.options("/api/saves/delete", (_req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.sendStatus(204);
+});
+app.post("/api/saves/delete", express.json({ limit: "2kb" }), async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  const raw = (req.body as { codes?: unknown })?.codes;
+  const codes = (Array.isArray(raw) ? raw : []).map((c) => String(c).trim().toUpperCase()).filter(Boolean).slice(0, 20);
+  const removed: string[] = [];
+  const busy: string[] = [];
+  try {
+    for (const code of codes) {
+      const live = await matchMaker.query({ roomId: code }).catch(() => []);
+      if (live.length > 0 && live[0].clients > 0) {
+        busy.push(code);
+        continue;
+      }
+      await saves.remove(code).catch(() => undefined);
+      removed.push(code);
+    }
+    res.json({ removed, busy });
+  } catch (err) {
+    console.error("save delete failed", err);
     res.status(503).json({ error: "저장소에 연결할 수 없어요" });
   }
 });

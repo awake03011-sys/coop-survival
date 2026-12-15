@@ -1,6 +1,7 @@
 import { MapSchema } from "@colyseus/schema";
 import {
   BLUEPRINTS,
+  placedPartTile,
   BOT_ROLES,
   BOTS,
   BOT_PASS_ROLES,
@@ -17,6 +18,7 @@ import {
   botUpgradeLabel,
   BOT_NO_CLEAR,
   botUpgradeRank,
+  guardBotDamageTaken,
   canMerge,
   canUpgrade,
   isBlueprintId,
@@ -50,6 +52,28 @@ export interface BlueprintJob {
   p: boolean;
   /** 여러 번 막혀서 건너뛴 부분 (번호) */
   sk: number[];
+  /** 36단계: 놓은 자리 (기준 칸, 없으면 본진 칸) · 돌림 (0~3, 시계 방향 90°씩) */
+  ax?: number;
+  ay?: number;
+  r?: number;
+}
+
+/** 36단계: 배치도를 놓을 자리 */
+export interface BlueprintAt {
+  tx: number;
+  ty: number;
+  r: number;
+}
+
+/** 화면에서 온 자리 값 검사 (맵 크기는 mapTiles) */
+export function parseBlueprintAt(raw: unknown, mapTiles: number): BlueprintAt | undefined {
+  const a = raw as { tx?: unknown; ty?: unknown; r?: unknown } | null;
+  if (!a || typeof a !== "object") return undefined;
+  const tx = Number(a.tx);
+  const ty = Number(a.ty);
+  if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < -8 || ty < -8 || tx > mapTiles + 8 || ty > mapTiles + 8) return undefined;
+  const r = Number(a.r);
+  return { tx, ty, r: Number.isInteger(r) ? ((r % 4) + 4) % 4 : 0 };
 }
 
 /** 저장 형식 */
@@ -102,6 +126,10 @@ export interface BotContext {
   isLit(x: number, y: number): boolean;
   /** 가장 가까운 움직이는 적 (AI 마을 건물 제외) */
   nearestEnemy(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number } | null;
+  /** 36단계 화살봇: 범위 안 적 (pri: 2 = 건물 부수기·원거리, 1 = 보통) */
+  enemiesNear(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number; pri: number }[];
+  /** 36단계: 본진에서 몬스터가 주로 오는 쪽 (단위 벡터, 모르면 null) */
+  threatDir(): { x: number; y: number } | null;
   hitMonster(id: string, damage: number, by: string, kx: number, ky: number): void;
   /** 채집할 자원: (cx, cy) 에서 range 안, (x, y) 에서 가까운 것. prefer 가 있으면 그 자원 먼저 */
   findNode(x: number, y: number, cx: number, cy: number, range: number, prefer: ResourceType | "", ok: (x: number, y: number) => boolean, skip: Set<string>): { id: string; x: number; y: number; r: number; gives: ResourceType } | null;
@@ -136,6 +164,8 @@ export interface BotContext {
   };
   /** 30단계: 봇이 철거 (재료 100% 돌려받음) */
   demolish(id: string): boolean;
+  /** 36단계: 이 자리는 치워도 못 짓는 곳인가 (맵 밖·막힌 땅·제단·AI 건물 옆) */
+  placeBlocked(kind: BuildingKind, tx: number, ty: number): boolean;
   /** 살아 있는 사람들 */
   humans(): { id: string; x: number; y: number; cls: string; lv: number }[];
   float(x: number, y: number, text: string, color: string): void;
@@ -319,6 +349,10 @@ export class BotSystem {
     b.say = "";
     b.task = "";
     b.carry = 0;
+    // 36단계: 역할마다 최대 체력이 다름 (호위봇 ×3) — 체력 비율은 그대로
+    const frac = b.hp / Math.max(1, b.maxHp);
+    b.maxHp = botMaxHp(b.lv, role);
+    if (!b.dead) b.hp = Math.max(1, Math.round(b.maxHp * frac));
     r.role = role;
     r.goal = undefined;
     r.node = undefined;
@@ -342,7 +376,7 @@ export class BotSystem {
     b.name = def.name;
     b.cls = def.cls;
     b.lv = this.teamLevel();
-    b.maxHp = botMaxHp(b.lv);
+    b.maxHp = botMaxHp(b.lv, role);
     b.hp = b.maxHp;
     const spot = at ?? this.spawnSpot();
     b.x = Math.round(spot.x);
@@ -390,10 +424,12 @@ export class BotSystem {
     const b = this.list.get(id);
     const r = this.rt.get(id);
     if (!b || !r || b.dead) return;
+    // 36단계: 호위봇은 방어력 + 받는 피해 40% 감소
+    if (r.role === "guard") amount = guardBotDamageTaken(amount);
     b.hp = Math.max(0, b.hp - Math.max(1, Math.round(amount)));
     if (b.hp > 0) {
-      // 맞으면 (건축·채집봇) 도망
-      if (r.role !== "guard") this.startFlee(r, this.ctx.nearestEnemy(r.x, r.y, 200));
+      // 맞으면 (건축·채집봇) 도망 · 화살봇은 스스로 물러남
+      if (r.role === "builder" || r.role === "gatherer") this.startFlee(r, this.ctx.nearestEnemy(r.x, r.y, 200));
       return;
     }
     b.dead = true;
@@ -411,7 +447,8 @@ export class BotSystem {
   debugKill(role: unknown, respawnMs?: number) {
     for (const [id, b] of this.list) {
       if (b.dead || (role && b.role !== role)) continue;
-      this.damage(id, b.hp + 1);
+      // 36단계: 호위봇은 방어력·피해 감소가 있어서 넉넉히
+      this.damage(id, b.hp * 3 + 50);
       const r = this.rt.get(id);
       if (r && respawnMs !== undefined) r.respawnAt = this.ctx.now() + Math.max(0, respawnMs);
       return id;
@@ -420,11 +457,18 @@ export class BotSystem {
   }
 
   /** 디버그(34단계): 역할로 봇 하나를 (x, y) 로 보냄 — holdMs 동안 스스로 판단하지 않음 */
-  debugGoto(role: unknown, x: number, y: number, holdMs = 60000) {
+  debugGoto(role: unknown, x: number, y: number, holdMs = 60000, tp = false) {
     for (const [id, b] of this.list) {
       if (b.dead || (role && b.role !== role)) continue;
       const r = this.rt.get(id);
       if (!r) continue;
+      if (tp) {
+        // 36단계 테스트: 그 자리로 바로 옮기기
+        r.x = x;
+        r.y = y;
+        b.x = Math.round(x);
+        b.y = Math.round(y);
+      }
       r.goal = { x, y, near: 6 };
       r.step = undefined;
       r.pathKey = "";
@@ -454,12 +498,12 @@ export class BotSystem {
   // ───────────────────────── 배치도 ─────────────────────────
 
   /** 30단계: 내 배치도 (무료) — 검사는 validateCustom, 모드가 맞아야 함 */
-  buyCustom(raw: unknown, mode: CustomMode): string | null {
+  buyCustom(raw: unknown, mode: CustomMode, at?: BlueprintAt): string | null {
     const c = validateCustom(raw);
     if (!c) return "배치도가 올바르지 않아요";
     if (c.mode !== mode) return c.mode === "adventure" ? "모험용 배치도는 모험 모드에서만 쓸 수 있어요" : "생존용 배치도는 생존 모드에서만 쓸 수 있어요";
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
-    this.queue.push({ u: this.nextU++, id: "custom", c, p: false, sk: [] });
+    this.queue.push(this.placed({ u: this.nextU++, id: "custom", c, p: false, sk: [] }, at));
     this.publishQueue();
     return null;
   }
@@ -472,19 +516,42 @@ export class BotSystem {
     return j.id === "custom" ? (j.c?.name ?? "내 배치도") : BLUEPRINTS[j.id].name;
   }
 
-  buy(id: unknown): string | null {
+  buy(id: unknown, at?: BlueprintAt): string | null {
     if (!isBlueprintId(id)) return "없는 배치도예요";
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
-    this.queue.push({ u: this.nextU++, id, p: false, sk: [] });
+    this.queue.push(this.placed({ u: this.nextU++, id, p: false, sk: [] }, at));
     this.publishQueue();
     return null;
   }
 
-  control(op: unknown, u: unknown, dir?: unknown): void {
+  /**
+   * 36단계: 자리를 정하고, 놓을 수 없는 칸(맵 밖·막힌 땅·제단 등 옮길 수 없는 것)에 걸린 건물만 미리 건너뜀.
+   * 우리 건물·자원이 있는 칸은 건축봇이 치우거나(설정) 여러 번 막히면 건너뜀 (전과 같음)
+   */
+  private placed(j: BlueprintJob, at?: BlueprintAt): BlueprintJob {
+    if (at) {
+      j.ax = at.tx;
+      j.ay = at.ty;
+      j.r = at.r;
+    }
+    j.sk = [];
+    for (const k of [...this.retryAt.keys()]) if (k.startsWith(`${j.u}:`)) this.retryAt.delete(k);
+    this.jobParts(j).forEach((p, i) => {
+      const t = this.partTile(j, p);
+      if (this.ctx.placeBlocked(p.kind, t.tx, t.ty)) j.sk.push(i);
+    });
+    return j;
+  }
+
+  control(op: unknown, u: unknown, dir?: unknown, at?: BlueprintAt): void {
     const i = this.queue.findIndex((j) => j.u === u);
     if (i < 0) return;
     const j = this.queue[i];
     if (op === "pause") j.p = !j.p;
+    else if (op === "relocate") {
+      if (!at) return;
+      this.placed(j, at);
+    }
     else if (op === "cancel") this.queue.splice(i, 1);
     else if (op === "move") {
       const to = i + (dir === -1 ? -1 : 1);
@@ -499,14 +566,15 @@ export class BotSystem {
     if (ok) this.ctx.state.bots.pref = res as string;
   }
 
-  /** 본진 칸 기준 절대 칸 */
-  private partTile(p: { dx: number; dy: number }) {
-    return { tx: this.ctx.state.bots.bx + p.dx, ty: this.ctx.state.bots.by + p.dy };
+  /** 배치도 한 부분의 절대 칸 (36단계: 놓은 자리·돌림, 없으면 본진 칸 기준) */
+  private partTile(j: BlueprintJob, p: { kind: string; dx: number; dy: number }) {
+    const size = BUILDINGS[p.kind as BuildingKind]?.size ?? 1;
+    return placedPartTile(p, size, j.ax ?? this.ctx.state.bots.bx, j.ay ?? this.ctx.state.bots.by, j.r ?? 0);
   }
 
   /** 부분이 지어졌는지 (그 칸에 그 건물이 있으면) */
-  private partDone(p: { kind: string; dx: number; dy: number }) {
-    const t = this.partTile(p);
+  private partDone(j: BlueprintJob, p: { kind: string; dx: number; dy: number }) {
+    const t = this.partTile(j, p);
     return this.ctx.buildingAt(t.tx, t.ty) === p.kind;
   }
 
@@ -514,7 +582,7 @@ export class BotSystem {
     const parts = this.jobParts(j);
     let done = 0;
     const bits = parts.map((p, i) => {
-      if (this.partDone(p)) {
+      if (this.partDone(j, p)) {
         done++;
         return "1";
       }
@@ -525,7 +593,7 @@ export class BotSystem {
 
   /** 대기열을 화면용 JSON 으로 (바뀌었을 때만) + 다 지은 배치도는 빼기 */
   private publishQueue(force = false) {
-    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string }[] = [];
+    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string; ax?: number; ay?: number; r?: number }[] = [];
     for (const j of [...this.queue]) {
       const pr = this.jobProgress(j);
       if (!pr.bits.includes("0")) {
@@ -535,7 +603,14 @@ export class BotSystem {
         continue;
       }
       // 30단계: 내 배치도는 공유 코드로 (화면에서 유령 건물·이름을 그리게)
-      out.push(j.c ? { u: j.u, id: j.id, d: pr.bits, p: j.p, c: encodeCustom(j.c) } : { u: j.u, id: j.id, d: pr.bits, p: j.p });
+      const e: (typeof out)[number] = j.c ? { u: j.u, id: j.id, d: pr.bits, p: j.p, c: encodeCustom(j.c) } : { u: j.u, id: j.id, d: pr.bits, p: j.p };
+      // 36단계: 놓은 자리 · 돌림 (화면 유령 건물용)
+      if (j.ax !== undefined && j.ay !== undefined) {
+        e.ax = j.ax;
+        e.ay = j.ay;
+      }
+      if (j.r) e.r = j.r;
+      out.push(e);
     }
     const key = JSON.stringify(out);
     if (!force && key === this.queueKey) return;
@@ -549,12 +624,12 @@ export class BotSystem {
       if (j.p) continue;
       const parts = this.jobParts(j);
       let done = 0;
-      for (const p of parts) if (this.partDone(p)) done++;
+      for (const p of parts) if (this.partDone(j, p)) done++;
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i];
-        if (j.sk.includes(i) || this.partDone(p)) continue;
+        if (j.sk.includes(i) || this.partDone(j, p)) continue;
         if ((this.retryAt.get(`${j.u}:${i}`) ?? 0) > now) continue;
-        const t = this.partTile(p);
+        const t = this.partTile(j, p);
         return { job: j, index: i, kind: p.kind, tx: t.tx, ty: t.ty, done, total: parts.length };
       }
     }
@@ -611,7 +686,7 @@ export class BotSystem {
       if (o.lv === lv) return;
       const frac = o.hp / Math.max(1, o.maxHp);
       o.lv = lv;
-      o.maxHp = botMaxHp(lv);
+      o.maxHp = botMaxHp(lv, o.role as BotRole);
       o.hp = o.dead ? 0 : Math.max(1, Math.round(o.maxHp * frac));
     });
   }
@@ -619,7 +694,7 @@ export class BotSystem {
   /** 역할별 판단 (0.25초마다) */
   private think(id: string, b: Bot, r: Runtime, now: number) {
     // 도망 (건축·채집봇): 가까운 적이 있으면 본진 쪽 / 적 반대쪽으로
-    if (r.role !== "guard") {
+    if (r.role === "builder" || r.role === "gatherer") {
       const enemy = this.ctx.nearestEnemy(r.x, r.y, BOTS.fleeRadius);
       if (enemy) this.startFlee(r, enemy);
       if (now < r.fleeUntil && r.fleeFrom) {
@@ -641,6 +716,7 @@ export class BotSystem {
     }
     if (r.role === "builder") this.thinkBuilder(id, b, r, now);
     else if (r.role === "gatherer") this.thinkGatherer(id, b, r, now);
+    else if (r.role === "archer") this.thinkArcher(id, b, r, now);
     else this.thinkGuard(id, b, r, now);
   }
 
@@ -817,7 +893,7 @@ export class BotSystem {
   private inPlan(kind: string, tx: number, ty: number): boolean {
     for (const j of this.queue) {
       for (const p of this.jobParts(j)) {
-        const t = this.partTile(p);
+        const t = this.partTile(j, p);
         if (p.kind === kind && t.tx === tx && t.ty === ty) return true;
       }
     }
@@ -964,6 +1040,7 @@ export class BotSystem {
     // 가득 찼으면 (또는 밤에 빛 밖이면) 창고로
     const lit = this.ctx.isLit(r.x, r.y);
     if (carried >= BOTS.carryMax || (carried > 0 && night && !lit)) {
+      // 36단계: 본진(창고)이 멀면 가까운 저장 건물에 (dropSpot = 가까운 창고, 없으면 본진)
       const drop = this.ctx.dropSpot(r.x, r.y);
       const d = Math.hypot(drop.x - r.x, drop.y - r.y);
       b.say = "";
@@ -1017,7 +1094,8 @@ export class BotSystem {
     b.task = label;
     b.say = "";
     if (now < r.actAt) return;
-    r.actAt = now + BOTS.attackMs;
+    // 36단계: 채집은 3배 빠르게
+    r.actAt = now + BOTS.gatherMs;
     this.face(b, node.x - r.x, node.y - r.y);
     const got = this.ctx.hitNode(node.id, id);
     if (got) {
@@ -1042,7 +1120,12 @@ export class BotSystem {
     const night = this.ctx.night();
     const humans = this.ctx.humans();
     // 지킬 곳: 밤에는 본진, 낮에는 가장 가까운 사람
-    let anchor = base;
+    // 36단계: 밤에는 본진 앞쪽 (몬스터가 오는 쪽으로 guardFront 만큼)
+    let anchor: { x: number; y: number } = base;
+    if (night) {
+      const dir = this.ctx.threatDir();
+      if (dir) anchor = { x: base.x + dir.x * BOTS.guardFront, y: base.y + dir.y * BOTS.guardFront };
+    }
     let anchorName = "본진";
     if (!night && humans.length > 0) {
       // 혼자 다니는 사람 먼저 (둘레 BOTS.loneRadius 안 다른 사람이 가장 적은 사람 → 그중 가까운 사람)
@@ -1082,10 +1165,102 @@ export class BotSystem {
     }
     b.task = night ? "밤: 본진 지키는 중" : anchorName ? "본진 지키는 중" : "따라다니는 중";
     const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
-    const keep = night ? 120 : BOTS.followDist;
+    const keep = night ? 60 : BOTS.followDist;
     if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
-    else if (night) this.idleNearBase(r, now);
     else r.goal = undefined;
+  }
+
+  // ── 36단계: 화살봇 ──
+  /** 거리를 두고 쏨 · 가까이 오면 뒤로 · 호위봇 뒤 · 건물 부수기·원거리 몬스터 먼저 · 낮엔 사람 곁, 밤엔 성벽 안쪽 */
+  private thinkArcher(id: string, b: Bot, r: Runtime, now: number) {
+    const A = BOTS.archer;
+    const base = this.ctx.base();
+    const night = this.ctx.night();
+    const humans = this.ctx.humans();
+    let anchor: { x: number; y: number } = base;
+    if (!night && humans.length > 0) {
+      let best = humans[0];
+      for (const h of humans) if (Math.hypot(h.x - r.x, h.y - r.y) < Math.hypot(best.x - r.x, best.y - r.y)) best = h;
+      anchor = best;
+      r.follow = best.id;
+    } else if (night) {
+      // 성벽 안쪽: 본진에서 몬스터 오는 쪽으로 조금만
+      const dir = this.ctx.threatDir();
+      if (dir) anchor = { x: base.x + dir.x * A.nightRadius * 0.5, y: base.y + dir.y * A.nightRadius * 0.5 };
+    }
+    b.say = "";
+    // 대상: 사거리 안, 우선순위(건물 부수기·원거리) → 가까운 것
+    const list = this.ctx.enemiesNear(r.x, r.y, A.range);
+    let target: (typeof list)[number] | null = null;
+    for (const e of list) if (!target || e.pri > target.pri || (e.pri === target.pri && e.dist < target.dist)) target = e;
+    const closest = list.reduce<(typeof list)[number] | null>((a, e) => (!a || e.dist < a.dist ? e : a), null);
+    // 너무 가까우면 뒤로 (본진·사람 쪽으로 섞어서)
+    if (closest && closest.dist < A.retreat + closest.r) {
+      let ax = r.x - closest.x;
+      let ay = r.y - closest.y;
+      const al = Math.hypot(ax, ay) || 1;
+      const bx = anchor.x - r.x;
+      const by = anchor.y - r.y;
+      const bl = Math.hypot(bx, by) || 1;
+      ax = ax / al + (bx / bl) * 0.4;
+      ay = ay / al + (by / bl) * 0.4;
+      const l = Math.hypot(ax, ay) || 1;
+      r.goal = { x: r.x + (ax / l) * 90, y: r.y + (ay / l) * 90, near: 8 };
+      b.task = "거리 두는 중";
+    } else if (target) {
+      // 호위봇이 싸우고 있으면 그 뒤 (호위봇 → 나, 적 반대쪽)
+      const guard = this.nearestGuard(r.x, r.y, 400);
+      if (guard) {
+        const gx = guard.x - target.x;
+        const gy = guard.y - target.y;
+        const gl = Math.hypot(gx, gy) || 1;
+        const sx = guard.x + (gx / gl) * A.behindGuard;
+        const sy = guard.y + (gy / gl) * A.behindGuard;
+        if (Math.hypot(sx - r.x, sy - r.y) > 40 && Math.hypot(sx - target.x, sy - target.y) <= A.range - 20) r.goal = { x: sx, y: sy, near: 20 };
+        else r.goal = undefined;
+      } else r.goal = undefined;
+      b.task = night ? "성벽 안에서 쏘는 중" : "쏘는 중";
+    }
+    if (target && now >= r.actAt) {
+      r.actAt = now + A.attackMs;
+      const d = target.dist || 1;
+      const kx = (target.x - r.x) / d;
+      const ky = (target.y - r.y) / d;
+      this.face(b, kx, ky);
+      b.act = (b.act + 1) % 256;
+      this.ctx.broadcast("shot", { x1: Math.round(r.x), y1: Math.round(r.y), x2: Math.round(target.x), y2: Math.round(target.y), by: id });
+      this.ctx.hitMonster(target.id, botDamage(b.lv, "archer"), id, kx, ky);
+    }
+    if (target || (closest && closest.dist < A.retreat + closest.r)) return;
+    // 싸울 게 없으면 자리로
+    b.task = night ? "밤: 성벽 안쪽 지키는 중" : "따라다니는 중";
+    const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
+    const keep = night ? 50 : BOTS.followDist + 30;
+    if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
+    else r.goal = undefined;
+  }
+
+  private nearestGuard(x: number, y: number, range: number): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bd = range;
+    this.list.forEach((o) => {
+      if (o.dead || o.role !== "guard") return;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d < bd) {
+        bd = d;
+        best = { x: o.x, y: o.y };
+      }
+    });
+    return best;
+  }
+
+  /** 36단계: 도발하는 호위봇 (몬스터가 먼저 노림) */
+  taunters(): { id: string; x: number; y: number }[] {
+    const out: { id: string; x: number; y: number }[] = [];
+    this.list.forEach((o, id) => {
+      if (!o.dead && o.role === "guard") out.push({ id, x: o.x, y: o.y });
+    });
+    return out;
   }
 
   private face(b: Bot, dx: number, dy: number) {
@@ -1208,10 +1383,17 @@ export class BotSystem {
     this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true });
     for (const j of s.queue ?? []) {
       const sk = Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [];
-      if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk });
+      // 36단계: 놓은 자리·돌림 (옛 저장은 없음 → 본진 기준)
+      const pos: Pick<BlueprintJob, "ax" | "ay" | "r"> = {};
+      if (Number.isInteger(j.ax) && Number.isInteger(j.ay)) {
+        pos.ax = j.ax;
+        pos.ay = j.ay;
+      }
+      if (Number.isInteger(j.r)) pos.r = (((j.r as number) % 4) + 4) % 4;
+      if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk, ...pos });
       else if (j.id === "custom") {
         const c = validateCustom(j.c);
-        if (c) this.queue.push({ u: Number(j.u) || this.nextU++, id: "custom", c, p: !!j.p, sk });
+        if (c) this.queue.push({ u: Number(j.u) || this.nextU++, id: "custom", c, p: !!j.p, sk, ...pos });
       }
     }
     this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));

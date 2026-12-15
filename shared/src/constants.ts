@@ -70,6 +70,7 @@ export const RESTART_DELAY_MS = 30_000;
 // 9단계: 수호자 둥지 · 제단 · 끝판왕 / 건물 업그레이드
 export * from "./data/guardians";
 export * from "./data/upgrades";
+export * from "./data/hunger";
 export * from "./data/petgrow";
 export * from "./data/dash";
 export * from "./data/thrill";

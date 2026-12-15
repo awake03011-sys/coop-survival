@@ -108,9 +108,11 @@ const BASE = 'http://localhost:3100/';
   for (let i = 0; i < 12 && (await monsters(C)).length > 0; i++) { await A.keyboard.press('Space'); await C.keyboard.press('Space'); await sleep(380); }
 
   // ── 건축가 수리 (공격 버튼) ──
+  await send(C, 'debug', { action: 'nuke' }); await sleep(300); /* 36단계: 남은 몬스터가 있으면 공격이 몬스터로 감 */
   const damaged = (await buildings(C)).find(b => b.id === trap.id);
   const w0 = (await st(C)).wood;
-  // 함정 쪽 조준해서 공격
+  // 함정 쪽 조준해서 공격 (35단계: 바로 전 공격 쿨타임이 끝나게 잠깐 쉼)
+  await sleep(800);
   await C.evaluate((t) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); const dx = t.x - q.x, dy = t.y - q.y, d = Math.hypot(dx, dy); r.send('attack', { ax: dx / d, ay: dy / d }); }, tc);
   await sleep(300);
   const repaired = (await buildings(C)).find(b => b.id === trap.id);

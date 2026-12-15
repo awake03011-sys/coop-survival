@@ -38,7 +38,7 @@ function scanSources() {
 // 35단계: 맵이 넓어져(21단계) 둥지·제단 자리가 바뀜 → 게임 데이터에서 바로 읽음
 const GD = require(E2E.ROOT + '/server/dist/shared/src/data/guardians.js');
 const NESTS = GD.NESTS.map(n => ({ g: n.guardian, x: n.x, y: n.y }));
-const ALTAR = { x: GD.ALTAR.x, y: GD.ALTAR.y };
+const ALTAR = { x: GD.ALTAR.x, y: GD.ALTAR.y, tx: GD.ALTAR.tx, ty: GD.ALTAR.ty }; // 36단계: 칸 좌표도 (제단 칸 건설 검사)
 const S = (p) => p.evaluate(() => { const s = window.__game.room.state; const o = {}; for (const k of ['phase', 'day', 'phaseLeft', 'hostiles', 'dawnVote', 'guardiansDown', 'cores', 'finalState', 'paused', 'pausedBy', 'pauseLeft', 'victory', 'gameOver', 'readyCount', 'readyNeeded', 'wood', 'stone', 'iron', 'gold', 'crystal', 'copper']) o[k] = s[k]; o.monsters = s.monsters.size; return o; });
 const allMon = (p) => p.evaluate(() => { const out = []; window.__game.room.state.monsters.forEach((m, id) => out.push({ id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, maxHp: m.maxHp, nest: m.nest, phase: m.phase, invuln: m.invuln, elite: m.elite })); return out; });
 const bld = (p, id) => p.evaluate((id) => { const b = window.__game.room.state.buildings.get(id); return b ? { hp: b.hp, maxHp: b.maxHp, level: b.level, progress: b.progress } : null; }, id);

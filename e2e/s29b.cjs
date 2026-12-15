@@ -11,6 +11,7 @@ const SAVES = OUT + 'saves_b';
 fs.rmSync(SAVES, { recursive: true, force: true });
 const ROOT = E2E.ROOT + '/server/dist/shared/src/data/';
 const BP = require(ROOT + 'blueprints.js');
+const placeAtBase = (p) => p.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const t = window.__game.room.state.bots; const c = g.bpPlaceCenter(g.bpPlace.parts, 0); g.mouseActive = false; g.bpPlace.tile = { tx: t.bx + c.cx, ty: t.by + c.cy }; g.confirmBlueprintPlace(); });
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);
 const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$('#perk-later'); if (c && await c.isVisible()) { await c.click(); await sleep(150); } else break; } await p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); }); await sleep(200); };
@@ -65,7 +66,10 @@ const waitFor = async (fn, ms = 20000, step = 300) => { const t = Date.now(); le
     check('오른쪽 위 파티 목록 (사람 1 + 봇 3)', side.length === 4, side.join(' / '));
     await A.screenshot({ path: OUT + 'bp_panel.png' });
     // 카드 눌러서 사기
-    await A.click('#bp-panel .bp-card[data-bp="basic_line"] .bp-buy'); await sleep(600);
+    // 36단계: 누르면 유령 건물 놓기 → 본진 자리에 놓고 창 다시 열기
+    await A.click('#bp-panel .bp-card[data-bp="basic_line"] .bp-buy'); await sleep(300);
+    await placeAtBase(A); await sleep(600);
+    await A.keyboard.press('k'); await sleep(400);
     let q = await queue(A);
     let s = await st(A);
     check('사면 대기열에 + 코인 빠짐', q.length === 1 && q[0].id === 'basic_line' && s.coins === 500 - BP.BLUEPRINTS.basic_line.price, JSON.stringify(q) + ' coins ' + s.coins);

@@ -4,6 +4,7 @@ import { getStateCallbacks, Room } from "colyseus.js";
 import {
   ALTAR,
   canUpgrade,
+  buildingArmor,
   CHILL_MUL,
   FINAL,
   levelStats,
@@ -123,12 +124,12 @@ import type {
   DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2, circleIntersectsTile } from "../../../shared/src/movement";
-import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
-import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -169,12 +170,12 @@ import { ResourceView } from "./ResourceView";
 import { PetView } from "./PetView";
 import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
-import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setupPartyList, updatePartyList } from "../ui/blueprintPanel";
+import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k" | "o"
+  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k" | "o" | "x"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -269,6 +270,10 @@ export class GameScene extends Phaser.Scene {
   private dmgNumbers!: DamageNumbers;
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
   private skillReadyAt = 0;
+  /** 36단계: 두 번째 스킬 (전사 가시 함성) 쿨타임 · 사람마다 도발 끝나는 시각 */
+  private skill2ReadyAt = 0;
+  private skill2TotalMs = 0;
+  private roarUntil = new Map<string, number>();
   private skillTotalMs = 0;
   /** 이번 낮에 "곧 밤" 경고를 했는지 */
   private nightWarned = false;
@@ -460,14 +465,20 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    this.players.forEach((view) => {
+    const nowMs = performance.now();
+    this.players.forEach((view, sid) => {
       if (!view.isLocal) view.updateRemote();
+      // 36단계: 가시 함성 중인 전사 머리 위 💢
+      const until = this.roarUntil.get(sid);
+      view.setTaunt(until !== undefined && nowMs < until);
     });
     this.botViews.forEach((view, key) => {
       view.updateRemote();
       // 34단계: 건물을 통과하는 봇(건축봇)은 건물과 겹친 동안 60% 투명
       const bot = this.room.state.bots?.list?.get(key);
       view.setPassAlpha(bot && BOT_PASS_ROLES.includes(bot.role) && this.overlapsBuilding(view.container.x, view.container.y) ? BOT_PASS_ALPHA : 1);
+      // 36단계: 호위봇은 늘 도발 중 (💢)
+      view.setTaunt(!!bot && bot.role === "guard" && !bot.dead);
     });
     const now = performance.now();
     this.effects.update(this.time.now);
@@ -485,6 +496,7 @@ export class GameScene extends Phaser.Scene {
       this.crowdLite = lite;
       this.monsters.forEach((m) => m.setLite(lite));
     }
+    this.updateMonsterLod(time, onScreen);
     this.pets.forEach((p) => p.update());
     this.updateBatArrow();
     this.updateFortWarn(time);
@@ -518,6 +530,7 @@ export class GameScene extends Phaser.Scene {
     updateMainMenu();
     updatePartyList();
     this.updateBlueprintGhosts();
+    this.updateBlueprintPlace();
     setQuickbarVisible(!this.buildMode && !!this.localPlayer);
     const me = this.localView?.container;
     this.adv?.update(time, this.cameras.main, me ? { x: me.x, y: me.y } : undefined, this.buildMode);
@@ -543,6 +556,7 @@ export class GameScene extends Phaser.Scene {
       tickets: this.freeTickets(),
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
+    this.controls.setSkill2(cls.skill2 ? cls.skill2.icon : null, cls.skill2?.name ?? "", this.skill2ReadyAt - performance.now(), this.skill2TotalMs || cls.skill2?.cooldownMs || 1);
     this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
@@ -1003,7 +1017,7 @@ export class GameScene extends Phaser.Scene {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
           space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
-          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K, o: K.O,
+          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K, o: K.O, x: K.X,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -1047,6 +1061,8 @@ export class GameScene extends Phaser.Scene {
         toggleMenu();
       });
       k.q.on("down", () => this.trySkill());
+      // 36단계: X = 두 번째 스킬 (전사 가시 함성)
+      k.x.on("down", () => this.trySkill2());
       // 29단계: K = 📐 배치도 · 🤖 봇 창 (B 는 이미 건설 모드)
       k.k.on("down", () => {
         if (isBlueprintsOpen()) {
@@ -1124,6 +1140,7 @@ export class GameScene extends Phaser.Scene {
         else this.tryAttack();
       },
       onSkill: () => this.trySkill(),
+      onSkill2: () => this.trySkill2(),
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
       onGive: () => this.tryGiveMeal(),
@@ -1139,6 +1156,13 @@ export class GameScene extends Phaser.Scene {
     });
     // 20단계: 큰 메뉴 · 빠른 사용 칸
     setupPartyList(this.room);
+    // 36단계: 배치도를 누르면 유령 건물을 원하는 곳에 놓기
+    setBlueprintPlacer((req) => this.startBlueprintPlace(req));
+    this.events.once("shutdown", () => {
+      setBlueprintPlacer(undefined);
+      this.endBlueprintPlace();
+    });
+    window.addEventListener("keydown", (e) => this.onBlueprintPlaceKey(e), { capture: true });
     setupMainMenu(this.room, !!this.adv, {
       nearPetHouse: () => this.nearPetHouse(),
       setMapBig: (on) => this.minimap.setBig(on),
@@ -1159,6 +1183,22 @@ export class GameScene extends Phaser.Scene {
       this.mouseTile = this.worldToTile(p.worldX, p.worldY);
     });
     this.input.on("pointerdown", (p: Phaser.Input.Pointer) => {
+      // 36단계: 배치도 자리 고르는 중 — 마우스 클릭 = 놓기(우클릭 = 취소), 손가락 = 그 자리로 옮기기 (✓ 로 놓기)
+      if (this.bpPlace) {
+        if (p.wasTouch) {
+          if (this.touchesDown().length >= 2 || this.joystick.inStickZone(p.x, p.y)) return;
+          this.mouseActive = false;
+          this.bpPlace.tile = this.worldToTile(p.worldX, p.worldY);
+          return;
+        }
+        this.mouseActive = true;
+        if (p.rightButtonDown()) return this.endBlueprintPlace(true);
+        if (p.leftButtonDown()) {
+          this.bpPlace.tile = this.worldToTile(p.worldX, p.worldY);
+          this.confirmBlueprintPlace();
+        }
+        return;
+      }
       if (p.wasTouch) {
         // 터치: 건설 모드에서 화면 오른쪽을 탭하면 그 칸을 설치 위치로 지정 (왼쪽은 조이스틱)
         //       내 건물을 탭하면 철거 준비, 한 번 더 탭하면 철거
@@ -1895,6 +1935,21 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("skill", (e: SkillEvent) => {
       const mine = e.id === this.room.sessionId;
+      // 36단계: 두 번째 스킬 (전사 가시 함성)
+      if (e.slot === 2) {
+        const sk2 = classOf(this.room.state.players.get(e.id)?.cls).skill2;
+        if (mine) {
+          this.skill2ReadyAt = performance.now() + e.cooldownMs;
+          this.skill2TotalMs = e.cooldownMs;
+          gameEvents.emit("skill", { skill: e.skill });
+        }
+        this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
+        this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
+        sfx.skill(this.hearVolume(e.x, e.y));
+        const pv = this.players.get(e.id);
+        if (pv && sk2) this.floatText(pv.container.x, pv.container.y - 40, `${sk2.icon} ${sk2.name}!`, mine, "#ffd08a");
+        return;
+      }
       if (mine) {
         this.skillReadyAt = performance.now() + e.cooldownMs;
         this.skillTotalMs = e.cooldownMs;
@@ -2328,6 +2383,18 @@ export class GameScene extends Phaser.Scene {
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
   }
 
+  /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
+  private trySkill2() {
+    if (!this.canAct || !this.localView) return;
+    if (!classOf(this.localPlayer?.cls).skill2) return;
+    const left = this.skill2ReadyAt - performance.now();
+    if (left > 0) {
+      showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
+      return;
+    }
+    this.room.send("skill2", {});
+  }
+
   /** 직업 스킬 (Q / 모바일 버튼). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */
   private trySkill() {
     if (!this.canAct || !this.localView) return;
@@ -2562,7 +2629,7 @@ export class GameScene extends Phaser.Scene {
       classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
       mapTiles: Math.round(state.mapWidth / TILE_SIZE),
-      zoneCheck: this.adv ? (x, y) => this.adv!.zoneCheck(x, y) : undefined,
+      zoneCheck: this.adv ? (x, y) => this.advZone(x, y) : undefined,
       adventure: !!this.adv,
       hasKind: (k) => [...state.buildings.entries()].some(([id, b]: [string, any]) => b.kind === k && id !== moveId),
       free: mv ? true : this.hasFreeTicket(this.selectedKind),
@@ -2677,18 +2744,23 @@ export class GameScene extends Phaser.Scene {
   private updateBlueprintGhosts() {
     const t = this.room.state.bots;
     if (!t) return;
-    const key = `${t.queue}|${t.bx}|${t.by}`;
+    const moving = this.bpPlace?.u;
+    const key = `${t.queue}|${t.bx}|${t.by}|${moving ?? ""}`;
     if (key === this.bpGhostKey) return this.cullBlueprintGhosts(false);
     this.bpGhostKey = key;
     let n = 0;
     for (const e of parseQueue(t.queue)) {
+      if (e.u === moving) continue; // 36단계: 옮기는 중인 배치도는 따라다니는 유령으로만
       const parts = e.parts;
       parts.forEach((p, i) => {
         const bit = e.d[i];
         if (bit === "1") return;
-        const span = (BUILDINGS[p.kind].size ?? 1) * TILE_SIZE;
-        const x = (t.bx + p.dx) * TILE_SIZE + span / 2;
-        const y = (t.by + p.dy) * TILE_SIZE + span / 2;
+        const size = BUILDINGS[p.kind].size ?? 1;
+        const span = size * TILE_SIZE;
+        // 36단계: 놓은 자리 · 돌림
+        const pt = placedPartTile(p, size, e.ax ?? t.bx, e.ay ?? t.by, e.r ?? 0);
+        const x = pt.tx * TILE_SIZE + span / 2;
+        const y = pt.ty * TILE_SIZE + span / 2;
         let img = this.bpGhosts[n];
         if (!img) {
           img = this.add.image(0, 0, "building_default").setDepth(8);
@@ -2704,6 +2776,219 @@ export class GameScene extends Phaser.Scene {
     for (let i = n; i < this.bpGhosts.length; i++) this.bpGhosts[i].setVisible(false);
     this.bpGhostActive = n;
     this.cullBlueprintGhosts(true);
+  }
+
+  /** 36단계: 몬스터가 많으면 가까운 것만 체력바·정예 꾸밈 (이름표·체력바가 그리기 호출을 크게 늘림) */
+  private lodAt = 0;
+  private lodOn = false;
+  /** 확인용: 지금 체력바·자세히 그리는 수 */
+  lodStats = { on: false, bars: 0, detail: 0, hidden: 0 };
+  private updateMonsterLod(time: number, onScreen: number) {
+    if (time - this.lodAt < MONSTER_LOD.everyMs) return;
+    this.lodAt = time;
+    const me = this.localView?.container;
+    const on = !!me && onScreen > MONSTER_LOD.lodOn;
+    if (!on) {
+      if (this.lodOn) this.monsters.forEach((m) => m.setDetail(true, true));
+      this.lodOn = false;
+      this.lodStats = { on: false, bars: 0, detail: 0, hidden: 0 };
+      return;
+    }
+    this.lodOn = true;
+    const list: { m: MonsterView; d: number }[] = [];
+    this.monsters.forEach((m) => {
+      if (!m.onScreen || m.boss) return m.setDetail(true, true);
+      list.push({ m, d: (m.x - me!.x) ** 2 + (m.y - me!.y) ** 2 });
+    });
+    list.sort((a, b) => a.d - b.d);
+    let bars = 0;
+    let elites = 0;
+    let hidden = 0;
+    for (const { m } of list) {
+      const bar = bars++ < MONSTER_LOD.bars;
+      const detail = !m.elite || elites++ < MONSTER_LOD.elites;
+      if (!bar || !detail) hidden++;
+      m.setDetail(detail, bar);
+    }
+    this.lodStats = { on: true, bars: Math.min(bars, MONSTER_LOD.bars), detail: Math.min(elites, MONSTER_LOD.elites), hidden };
+  }
+
+  // ───────── 36단계: 배치도 자유 배치 (유령 건물 전체가 마우스·손가락을 따라다님) ─────────
+  private bpPlace?: BlueprintPlaceRequest & { r: number; tile?: Tile };
+  private bpPlaceImgs: Phaser.GameObjects.Image[] = [];
+  private bpPlaceKey = "";
+  private bpPlaceBar?: HTMLDivElement;
+
+  /** 돌린 모양의 가운데 칸 (기준 칸에서 얼마나 떨어졌나) */
+  private bpPlaceCenter(parts: readonly { kind: BuildingKind; dx: number; dy: number }[], r: number) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of parts) {
+      const size = BUILDINGS[p.kind].size ?? 1;
+      const t = placedPartTile(p, size, 0, 0, r);
+      x0 = Math.min(x0, t.tx);
+      y0 = Math.min(y0, t.ty);
+      x1 = Math.max(x1, t.tx + size - 1);
+      y1 = Math.max(y1, t.ty + size - 1);
+    }
+    if (!Number.isFinite(x0)) return { cx: 0, cy: 0 };
+    return { cx: Math.floor((x0 + x1) / 2), cy: Math.floor((y0 + y1) / 2) };
+  }
+
+  /** 지금 가리킨 칸 → 기준 칸 (가리킨 칸이 모양 가운데) */
+  private bpPlaceAnchor(): { tx: number; ty: number; r: number } | undefined {
+    const pl = this.bpPlace;
+    if (!pl?.tile) return;
+    const c = this.bpPlaceCenter(pl.parts, pl.r);
+    return { tx: pl.tile.tx - c.cx, ty: pl.tile.ty - c.cy, r: pl.r };
+  }
+
+  /** 놓을 수 없는 칸 (맵 밖 · 제단 · 모험 막힌 땅 · AI 건물 바로 위·옆) — 서버 blueprintSpotBlocked 와 같은 규칙 */
+  private bpSpotBlocked(kind: BuildingKind, tx: number, ty: number): boolean {
+    const mapTiles = Math.round(this.room.state.mapWidth / TILE_SIZE);
+    return blueprintSpotBlocked(kind, tx, ty, mapTiles, (x, y) => {
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (this.rivalTiles.has(`${x + dx},${y + dy}`)) return "AI";
+      return this.adv ? this.advZone(x, y) : null;
+    });
+  }
+
+  /** 36단계: 모험 건설 구역 (서버와 같은 규칙) — 우리 마을 둘레 밖이라도 AI 마을 땅 안이면 지을 수 있음 */
+  private advZone(tx: number, ty: number): string | null {
+    const z = this.adv ? this.adv.zoneCheck(tx, ty) : null;
+    if (!z || !z.startsWith("마을 건설 구역 밖")) return z;
+    const x = (tx + 0.5) * TILE_SIZE, y = (ty + 0.5) * TILE_SIZE;
+    let inRival = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.rivals?.forEach((r: any) => {
+      const R = (r.territory || RIVAL.territoryTiles) * TILE_SIZE;
+      if (!inRival && Math.hypot(r.x - x, r.y - y) < R) inRival = true;
+    });
+    return inRival ? null : z;
+  }
+
+  private startBlueprintPlace(req: BlueprintPlaceRequest) {
+    if (this.buildMode) this.setBuildMode(false);
+    this.endBlueprintPlace();
+    const r = req.at?.r ?? 0;
+    let tile: Tile | undefined;
+    if (req.at) {
+      // 위치 옮기기: 지금 자리에서 시작
+      const c = this.bpPlaceCenter(req.parts, r);
+      tile = { tx: req.at.tx + c.cx, ty: req.at.ty + c.cy };
+    } else if (this.mouseActive && this.mouseTile) tile = this.mouseTile;
+    else if (this.prediction) tile = this.worldToTile(this.prediction.position.x, this.prediction.position.y - TILE_SIZE * 4);
+    this.bpPlace = { ...req, r, tile };
+    this.bpPlaceKey = "";
+    this.bpGhostKey = "";
+    this.showBlueprintPlaceBar();
+  }
+
+  /** 끝내기 (cancel = 취소 알림) */
+  private endBlueprintPlace(cancel = false) {
+    if (!this.bpPlace) return;
+    this.bpPlace = undefined;
+    this.bpGhostKey = "";
+    for (const img of this.bpPlaceImgs) img.setVisible(false);
+    if (this.bpPlaceBar) this.bpPlaceBar.hidden = true;
+    if (cancel) showToast("배치도 놓기를 취소했어요");
+  }
+
+  private rotateBlueprintPlace() {
+    if (!this.bpPlace) return;
+    sfx.click();
+    this.bpPlace.r = (this.bpPlace.r + 1) % 4;
+  }
+
+  private confirmBlueprintPlace() {
+    const pl = this.bpPlace;
+    const at = this.bpPlaceAnchor();
+    if (!pl || !at) return showToast("놓을 곳을 먼저 눌러 주세요");
+    let blocked = 0;
+    for (const p of pl.parts) {
+      const t = placedPartTile(p, BUILDINGS[p.kind].size ?? 1, at.tx, at.ty, at.r);
+      if (this.bpSpotBlocked(p.kind, t.tx, t.ty)) blocked++;
+    }
+    if (blocked >= pl.parts.length) return showToast("여기에는 하나도 지을 수 없어요. 다른 곳을 골라 주세요");
+    sfx.click();
+    pl.send(at);
+    this.endBlueprintPlace();
+    showToast(`📐 ${pl.u !== undefined ? "배치도 위치를 옮겼어요" : "배치도를 놓았어요"}${blocked ? ` · 못 짓는 곳 ${blocked}개는 건너뛰어요` : ""}`);
+  }
+
+  private onBlueprintPlaceKey(e: KeyboardEvent) {
+    if (!this.bpPlace || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (e.code === "KeyR") this.rotateBlueprintPlace();
+    else if (e.code === "Enter" || e.code === "NumpadEnter") this.confirmBlueprintPlace();
+    else return;
+    // 놓는 동안 R · Enter 는 다른 일(밤 준비 · 채팅)을 하지 않음
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+
+  /** 폰·PC 공용 아래쪽 막대: ↻ 돌리기 · ✓ 여기에 놓기 · ✕ 취소 */
+  private showBlueprintPlaceBar() {
+    let bar = this.bpPlaceBar;
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "bp-place-bar";
+      bar.innerHTML = `<div class="bpp-head"><b class="bpp-name"></b><small class="bpp-tip"></small></div>
+        <div class="bpp-btns"><button type="button" data-bpp="rot">↻ 돌리기 <kbd>R</kbd></button><button type="button" data-bpp="ok">✓ 여기에 놓기</button><button type="button" data-bpp="no">✕ 취소 <kbd>Esc</kbd></button></div>`;
+      bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      bar.querySelector('[data-bpp="rot"]')!.addEventListener("click", () => this.rotateBlueprintPlace());
+      bar.querySelector('[data-bpp="ok"]')!.addEventListener("click", () => this.confirmBlueprintPlace());
+      bar.querySelector('[data-bpp="no"]')!.addEventListener("click", () => this.endBlueprintPlace(true));
+      document.body.append(bar);
+      this.bpPlaceBar = bar;
+    }
+    const pl = this.bpPlace!;
+    bar.querySelector(".bpp-name")!.textContent = `📐 ${pl.name}${pl.u !== undefined ? " · 위치 옮기기" : ""}`;
+    bar.hidden = false;
+    // 폰: 위쪽 정보 창 바로 아래 (조이스틱·버튼과 겹치지 않게)
+    if (document.body.classList.contains("touch")) {
+      const hud = document.getElementById("hud");
+      const r = hud && !hud.hidden ? hud.getBoundingClientRect() : undefined;
+      bar.style.top = `${Math.round((r?.bottom ?? 120) + 8)}px`;
+    } else bar.style.top = "";
+  }
+
+  /** 매 프레임: 따라다니는 유령 건물 (칸이나 돌림이 바뀔 때만 다시 그림) */
+  private updateBlueprintPlace() {
+    const pl = this.bpPlace;
+    if (!pl) return;
+    if (this.mouseActive && this.mouseTile) pl.tile = this.mouseTile;
+    const at = this.bpPlaceAnchor();
+    const key = at ? `${at.tx},${at.ty},${at.r}|${this.rivalTiles.size}` : "";
+    if (key === this.bpPlaceKey) return;
+    this.bpPlaceKey = key;
+    let n = 0;
+    let blocked = 0;
+    if (at) {
+      for (const p of pl.parts) {
+        const size = BUILDINGS[p.kind].size ?? 1;
+        const span = size * TILE_SIZE;
+        const t = placedPartTile(p, size, at.tx, at.ty, at.r);
+        const bad = this.bpSpotBlocked(p.kind, t.tx, t.ty);
+        if (bad) blocked++;
+        let img = this.bpPlaceImgs[n];
+        if (!img) {
+          img = this.add.image(0, 0, "building_default").setDepth(21);
+          this.bpPlaceImgs.push(img);
+        }
+        n++;
+        const tex = this.textures.exists(p.kind) ? p.kind : "building_default";
+        img.setTexture(tex, 0).setOrigin(0.5).setPosition(t.tx * TILE_SIZE + span / 2, t.ty * TILE_SIZE + span / 2).setDisplaySize(span, span).setVisible(true);
+        // 놓을 수 없는 칸은 회색 (그 건물만 건너뜀)
+        img.setAlpha(bad ? 0.45 : 0.62);
+        img.setTint(bad ? 0x6e6e6e : 0xc8ffd2);
+      }
+    }
+    for (let i = n; i < this.bpPlaceImgs.length; i++) this.bpPlaceImgs[i].setVisible(false);
+    const tip = this.bpPlaceBar?.querySelector(".bpp-tip");
+    if (tip) {
+      const how = this.mouseActive ? "마우스로 자리를 고르고 클릭해서 놓아요 · 우클릭 취소" : "놓을 곳을 누른 뒤 ✓ 를 눌러요";
+      tip.textContent = `${how}${blocked ? ` · 회색 ${blocked}개는 못 지어서 건너뛰어요` : ""}`;
+    }
   }
 
   private createBuildPreview() {
@@ -2991,7 +3276,7 @@ export class GameScene extends Phaser.Scene {
         if (o.kind === b.kind && (o.merged || 0) === (b.merged || 0) && o.progress >= 100) sameCount++;
       });
     }
-    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}:${b.merged}:${sameCount}`;
+    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${b.hp}:${tile!.tx},${tile!.ty}:${b.merged}:${sameCount}`;
     panel.hidden = false;
     if (key === this.upgradeKey) return;
     this.upgradeKey = key;
@@ -2999,6 +3284,11 @@ export class GameScene extends Phaser.Scene {
     const btn = document.getElementById("btn-upgrade") as HTMLButtonElement;
     const lines: string[] = [`<b>${def.icon ?? ""} ${def.name}</b> <span class="lv">Lv${level}${level >= UPGRADE_MAX_LEVEL ? " (최고)" : ""}</span>`];
     lines.push(`<small class="help">${BUILDING_HELP[kind]}</small>`);
+    // 36단계: 체력 (숫자 + 막대) · 방어력 · 레벨
+    const hpFrac = Math.max(0, Math.min(1, (b.hp || 0) / Math.max(1, b.maxHp || 1)));
+    const hpCol = hpFrac > 0.6 ? "#6fd36a" : hpFrac > 0.3 ? "#f2c94c" : "#f08a5d";
+    lines.push(`<span class="bhp" data-hp="${b.hp}" data-max="${b.maxHp}">❤️ 체력 ${b.hp}/${b.maxHp}<span class="bhp-bar"><span style="width:${Math.round(hpFrac * 100)}%;background:${hpCol}"></span></span></span>`);
+    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%` : ""}</small>`);
     if (!upgradable) {
       lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
     } else if (cost) {
@@ -3099,6 +3389,7 @@ export class GameScene extends Phaser.Scene {
     // 18단계: 상점 · 가방 창
     if (isShopOpen()) return closeShop();
     if (isBlueprintsOpen()) return closeBlueprints();
+    if (this.bpPlace) return this.endBlueprintPlace(true);
     if (isBagOpen()) return closeBag();
     if (isPetPanelOpen()) return closePetPanel();
     if (this.moving) {
@@ -3470,6 +3761,11 @@ export class GameScene extends Phaser.Scene {
 
 /** 28단계: 화면 안 몬스터가 이만큼 넘으면 몬스터 그림자를 뺌 (이만큼 아래로 내려오면 다시) */
 const CROWD = { liteOn: 60, liteOff: 45 };
+/**
+ * 36단계: 화면 안 몬스터가 많을 때(lodOn 넘게) 가까운 것만 자세히 그림 (0.25초마다 고름)
+ * - 체력바: 내 캐릭터에서 가까운 bars 마리만 · 정예 후광·특성 이름표: 가까운 elites 마리만
+ */
+const MONSTER_LOD = { lodOn: 24, bars: 20, elites: 4, everyMs: 250 };
 
 /** 28단계: 고정한 건물 창은 이만큼 멀어지면 풀림 (px) */
 const PIN_KEEP_DIST = TILE_SIZE * 6;

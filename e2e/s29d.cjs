@@ -29,6 +29,8 @@ const snap = (p) => p.evaluate(() => { const s = window.__game.room.state; const
     await A.goto(BASE + '?debug=1&quick=1'); await inGame(A);
     await send(A, 'chooseClass', { cls: 'warrior' }); await sleep(500); await clean(A);
     await dbg(A, { action: 'god' });
+    // 36단계: 전사 혼자면 자동은 화살봇 → 호위봇 저장을 보려고 역할을 정해 줌 (고른 역할도 저장됨)
+    await send(A, 'botRoles', { roles: ['builder', 'gatherer', 'guard'] }); await sleep(500);
     // 새벽 코인 (생존): 1일째 밤 → 2일째 아침
     await A.evaluate(() => { window.__dc = null; window.__game.room.onMessage('dawnCoins', (e) => (window.__dc = e)); });
     await dbg(A, { action: 'coins', n: 0 });

@@ -57,6 +57,8 @@ export class Controls {
   private dashBtn = $id<HTMLButtonElement>("btn-dash");
   private lastDashKey = "";
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
+  /** 36단계: 두 번째 스킬 (전사 가시 함성, X) */
+  private skill2Btn = $id<HTMLButtonElement>("btn-skill2");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
   private giveBtn = $id<HTMLButtonElement>("btn-give");
@@ -91,6 +93,7 @@ export class Controls {
       onSelectKind: (kind: BuildingKind, fromHotkey?: boolean) => void;
       onActionPress: () => void;
       onSkill: () => void;
+      onSkill2: () => void;
       onEat: () => void;
       onCook: () => void;
       onGive: () => void;
@@ -110,6 +113,7 @@ export class Controls {
 
     press(this.buildBtn, handlers.onToggleBuild);
     press(this.skillBtn, handlers.onSkill);
+    press(this.skill2Btn, handlers.onSkill2);
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
     press(this.giveBtn, handlers.onGive);
@@ -242,6 +246,27 @@ export class Controls {
     this.skillBtn.style.setProperty("--cd", String(ratio));
     this.skillBtn.classList.toggle("cooling", ratio > 0);
     const sec = this.skillBtn.querySelector(".cd-text")!;
+    const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
+    if (sec.textContent !== text) sec.textContent = text;
+  }
+
+  /** 36단계: 두 번째 스킬 버튼 (없는 직업이면 숨김) */
+  setSkill2(icon: string | null, name: string, remainingMs: number, totalMs: number) {
+    const b = this.skill2Btn;
+    if (!icon) {
+      if (!b.hidden) b.hidden = true;
+      return;
+    }
+    if (b.hidden) b.hidden = false;
+    if (b.dataset.icon !== icon) {
+      b.dataset.icon = icon;
+      b.querySelector(".icon")!.textContent = icon;
+      b.title = `${name} (X)`;
+    }
+    const ratio = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    b.style.setProperty("--cd", String(ratio));
+    b.classList.toggle("cooling", ratio > 0);
+    const sec = b.querySelector(".cd-text")!;
     const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
     if (sec.textContent !== text) sec.textContent = text;
   }

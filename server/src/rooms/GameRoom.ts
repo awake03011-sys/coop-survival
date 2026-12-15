@@ -52,6 +52,7 @@ import {
   PETS,
   type PetKind,
   isGameDifficulty,
+  type GameDifficulty,
   ADV,
   isGameMode,
   sanitizeVillageName,
@@ -174,7 +175,7 @@ import type {
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
-import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
 import { MoonBoss, MoonEndingEvent } from "../adventure/MoonBoss";
 import {
@@ -196,14 +197,14 @@ import {
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { config } from "../config";
 import { FlowField } from "../game/FlowField";
-import { MonsterSystem } from "../game/MonsterSystem";
+import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId } from "../../../shared/src/constants";
+import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMinute } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
-import { BotSystem, type BotSave, type CareInfo } from "../game/BotSystem";
+import { BotSystem, parseBlueprintAt, type BlueprintAt, type BotSave, type CareInfo } from "../game/BotSystem";
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
 import { Outpost, RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
@@ -225,6 +226,11 @@ const MAX_QUEUED_INPUTS = 10;
 /** 21단계: d = 이번 입력에서 대시 시작 (dx,dy 방향) / b = 대시 중인 입력 */
 type QueuedInput = { seq: number; x: number; y: number; d?: { x: number; y: number }; b?: boolean };
 type PlayerRuntime = {
+  /** 36단계: 직접 잡은 수 (환생 점수 내역 · 보스 보너스 처치 빼고) */
+  directKills?: number;
+  /** 36단계: 배고픔 소수점 누적 · 굶주림 피해 타이머 */
+  hungerFrac?: number;
+  starveMs?: number;
   queue: QueuedInput[];
   lastQueuedSeq: number;
   lastAttackAt: number;
@@ -237,6 +243,10 @@ type PlayerRuntime = {
   gatherFrac: number;
   /** 스킬을 다시 쓸 수 있는 시각 */
   skillReadyAt: number;
+  /** 36단계: 두 번째 스킬 (전사 가시 함성) · 도발 시작/끝 시각 */
+  skill2ReadyAt?: number;
+  roarSince?: number;
+  roarUntil?: number;
   /** 디버그: 피해 안 받음 */
   god?: boolean;
   /** 능력(레벨업 보상) 합산 효과 */
@@ -466,6 +476,20 @@ export class GameRoom extends Room<GameState> {
     hitMonster: (id, damage, by, kx, ky) => {
       this.monsters.damage(id, damage, by, kx, ky);
     },
+    enemiesNear: (x, y, range) => {
+      const out: { id: string; x: number; y: number; r: number; dist: number; pri: number }[] = [];
+      this.monsters.forEachNear(x, y, range, (id, m) => {
+        const info = this.monsters.info(id);
+        const def = info && MONSTERS[info.kind];
+        if (!info || !def || def.rival || def.structure || info.kind === "camp") return;
+        if (this.monsters.tameable(id) && this.someoneTaming(m.x, m.y)) return;
+        const d = Math.hypot(m.x - x, m.y - y);
+        if (d > range + m.radius) return;
+        out.push({ id, x: m.x, y: m.y, r: m.radius, dist: d, pri: def.siege || def.ranged || def.bomb ? 2 : 1 });
+      });
+      return out;
+    },
+    threatDir: () => this.threatDir(),
     findNode: (x, y, cx, cy, range, prefer, ok, skip) => {
       let best: ResourceEntry | null = null;
       let bd = Infinity;
@@ -490,8 +514,10 @@ export class GameRoom extends Room<GameState> {
     hitNode: (id, by) => this.botHitNode(id, by),
     deposit: (res, amount) => this.gain({ [res]: amount })[res] ?? 0,
     dropSpot: (x, y) => {
-      let best: { x: number; y: number } | null = null;
-      let bd = Infinity;
+      // 36단계: 본진과 저장 건물(창고) 중 가까운 곳
+      const home = this.botBase();
+      let best: { x: number; y: number } | null = home;
+      let bd = Math.hypot(home.x - x, home.y - y);
       this.state.buildings.forEach((b) => {
         if (b.kind !== "storage" || b.progress < 100) return;
         const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
@@ -501,13 +527,14 @@ export class GameRoom extends Room<GameState> {
           best = c;
         }
       });
-      return best ?? this.botBase();
+      return best ?? home;
     },
     stock: () => this.stock(),
     buildingAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.kind,
     tryBuild: (kind, tx, ty, bot) => this.botBuild(kind, tx, ty, bot),
     blockers: (kind, tx, ty) => this.botBlockers(kind, tx, ty),
     demolish: (id) => this.botDemolish(id),
+    placeBlocked: (kind, tx, ty) => blueprintSpotBlocked(kind, tx, ty, this.mapTiles, this.buildZoneCheck()),
     care: (range) => {
       const base = this.botBase();
       const out: CareInfo[] = [];
@@ -610,6 +637,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
+    this.onMessage("skill2", act((client) => this.handleSkill2(client)));
     this.onMessage("cook", act((client, msg) => this.handleCook(client, msg)));
     this.onMessage("takeMail", act((client) => this.handleTakeMail(client)));
     this.onMessage("shopBuyMeal", act((client, msg) => this.handleShopBuyMeal(client, msg)));
@@ -662,8 +690,8 @@ export class GameRoom extends Room<GameState> {
     // 29단계: 배치도 · 봇
     this.onMessage("bpBuy", (client, msg: unknown) => this.handleBlueprintBuy(client, msg));
     this.onMessage("bpCtl", (client, msg: unknown) => {
-      const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown };
-      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir);
+      const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown; at?: unknown };
+      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir, parseBlueprintAt(m.at, this.mapTiles));
     });
     this.onMessage("botPref", (client, msg: unknown) => {
       if (this.state.players.has(client.sessionId)) this.bots.setPref((msg as { res?: unknown } | null)?.res);
@@ -894,6 +922,8 @@ export class GameRoom extends Room<GameState> {
     }
 
     // 4) 몬스터 / 건물 (건설, 함정, 포탑, 생산, 치료)
+    this.updateTaunts(now);
+    this.updateHunger(TICK_MS);
     this.monsters.update(TICK_MS, now);
     this.fieldEvents.update(TICK_MS);
     this.pets.update(TICK_MS, this.state.phase === "night");
@@ -914,6 +944,8 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
       if (!rt || p.dead || p.hp >= p.maxHp) return;
+      // 36단계: 배고픔 0 이면 저절로 회복하지 않음 (낮 기본 회복·끈기 모두) → 먹어야 다시 회복
+      if (p.hunger <= 0) return;
       const perSec = (day ? DAY_REGEN_PER_SEC : 0) + rt.perk.regen;
       if (perSec <= 0) return;
       rt.regen += perSec * TICK_DT;
@@ -1042,6 +1074,10 @@ export class GameRoom extends Room<GameState> {
     this.recentDemolish.clear();
 
     this.gameNumber++;
+    this.scoreHelper = 0;
+    this.scoreBosses = 0;
+    this.runtime.forEach((rt) => (rt.directKills = 0));
+    this.state.players.forEach((p) => (p.hunger = HUNGER.max));
     // 21단계: 게임이 끝난 화면에서 고른 다음 판 난이도
     if (isGameDifficulty(this.state.nextDifficulty)) this.state.difficulty = this.state.nextDifficulty;
     this.state.nextDifficulty = "";
@@ -1180,6 +1216,7 @@ export class GameRoom extends Room<GameState> {
       if (id && this.rivals) this.rivals.onKilled(id, by);
       if (part && part.role === "part" && this.state.players.has(by)) this.dropGearAll(x, y, part.v.mult, 0, GEAR_DROP.rivalPart);
       const p = this.state.players.get(by);
+      if (!MONSTERS[kind].structure) this.countScoreKill(by);
       if (p && !MONSTERS[kind].structure) {
         p.kills++;
         this.addXp(by, Math.round(RIVAL_XP.resident * mult + RIVAL_XP.perAiLevel * (lv - 1)));
@@ -1210,6 +1247,7 @@ export class GameRoom extends Room<GameState> {
     }
     const p = this.state.players.get(by);
     if (p) p.kills++;
+    this.countScoreKill(by);
     // 26단계: 연속 처치 콤보
     if (p) this.comboKill(by, kind, elite);
     // 27단계 전설 "생명": 처치하면 체력 회복
@@ -1287,6 +1325,7 @@ export class GameRoom extends Room<GameState> {
     if (index < 0 || this.state.guardiansDown & (1 << index)) return;
     this.state.guardiansDown |= 1 << index;
     this.state.cores++;
+    this.scoreBosses++;
     for (const [id, amount] of Object.entries(GUARDIAN_REWARD.stock) as [keyof Stock, number][]) this.state[id] += amount;
     this.state.players.forEach((p) => {
       p.kills += GUARDIAN_REWARD.bonusKills;
@@ -1332,6 +1371,7 @@ export class GameRoom extends Room<GameState> {
   /** 보스 처치: 팀 창고에 희귀 자원(보관 한도 무시) + 모두 처치 수 + 능력 선택 하나 더 */
   private onBossKilled(kind: keyof typeof BOSSES, x: number, y: number) {
     const def = BOSSES[kind];
+    this.scoreBosses++;
     for (const [id, amount] of Object.entries(def.reward) as [keyof Stock, number][]) this.state[id] += amount;
     this.state.players.forEach((p) => {
       p.kills += def.bonusKills;
@@ -1362,18 +1402,36 @@ export class GameRoom extends Room<GameState> {
     this.sendRewards();
   }
 
-  /** 게임 오버: 생존 일수 · 처치 수에 따라 환생 포인트 지급 (저장은 각 클라이언트가) */
+  /** 36단계: 환생 점수 — 포탑·봇·함정·펫이 잡은 수 · 잡은 보스 수 (판마다 0 부터) */
+  private scoreHelper = 0;
+  private scoreBosses = 0;
+
+  /** 36단계: 우리 팀이 잡은 몬스터 한 마리 (사람이면 그 사람 직접 처치, 아니면 포탑·봇·함정·펫) */
+  private countScoreKill(by: string) {
+    const rt = this.state.players.has(by) ? this.runtime.get(by) : undefined;
+    if (rt) rt.directKills = (rt.directKills ?? 0) + 1;
+    else if (by && !/^m\d/.test(by)) this.scoreHelper++; // 몬스터(AI 마을 포탑 등)가 잡은 건 빼고
+  }
+
+  /** 게임 오버: 생존 일수 · 팀 처치 · 보스 · 난이도 · 인원 보정으로 환생 포인트 (36단계, 저장은 각 클라이언트가) */
   private sendRewards(clearBonus = 0) {
     // 끝난 판(전멸·클리어)은 이어할 수 없음
     this.saving = this.saving.then(() => saves.remove(this.roomId)).catch((err) => console.error(`[room ${this.roomId}] save remove failed`, err));
     const players = [...this.state.players.values()];
     const teamAverage = players.reduce((sum, p) => sum + p.level, 0) / Math.max(1, players.length);
+    let humanKills = 0;
+    this.state.players.forEach((_p, sid) => (humanKills += this.runtime.get(sid)?.directKills ?? 0));
+    for (const a of this.absent.values()) humanKills += a.direct ?? 0;
     for (const client of this.clients) {
       const p = this.state.players.get(client.sessionId);
       if (!p) continue;
+      const mine = this.runtime.get(client.sessionId)?.directKills ?? 0;
       const reward: RebirthReward = {
         rewardId: `${this.roomId}-${this.gameNumber}-${client.sessionId}`,
-        ...computeReward(this.state.survivedDays, p.kills, p.level, Math.round(teamAverage * 10) / 10, clearBonus),
+        ...computeReward(
+          { survivedDays: this.state.survivedDays, myKills: mine, mateKills: Math.max(0, humanKills - mine), helperKills: this.scoreHelper, bosses: this.scoreBosses, difficulty: this.state.difficulty as GameDifficulty, humans: Math.max(1, players.length) },
+          p.level, Math.round(teamAverage * 10) / 10, clearBonus,
+        ),
       };
       client.send("rebirthReward", reward);
     }
@@ -1399,6 +1457,30 @@ export class GameRoom extends Room<GameState> {
     return { x: this.mapPx / 2, y: this.mapPx / 2 + 4 * TILE_SIZE };
   }
 
+  /** 36단계: 본진에서 몬스터가 주로 오는 쪽 (0.5초마다 다시 셈, 둘레에 없으면 null) */
+  private threatCache: { at: number; dir: { x: number; y: number } | null } = { at: -1, dir: null };
+  private threatDir(): { x: number; y: number } | null {
+    const now = this.gameTime;
+    if (now - this.threatCache.at < 500 && this.threatCache.at >= 0) return this.threatCache.dir;
+    const base = this.botBase();
+    let sx = 0;
+    let sy = 0;
+    this.monsters.forEachNear(base.x, base.y, 32 * 30, (id, m) => {
+      const info = this.monsters.info(id);
+      if (!info || MONSTERS[info.kind]?.rival || MONSTERS[info.kind]?.structure) return;
+      const dx = m.x - base.x;
+      const dy = m.y - base.y;
+      const d = Math.hypot(dx, dy) || 1;
+      // 가까운 몬스터일수록 크게
+      sx += dx / d / Math.max(1, d / 200);
+      sy += dy / d / Math.max(1, d / 200);
+    });
+    const l = Math.hypot(sx, sy);
+    const dir = l > 0.05 ? { x: sx / l, y: sy / l } : null;
+    this.threatCache = { at: now, dir };
+    return dir;
+  }
+
   /** 생존 밤 규칙: 빛(모닥불·조명탑·가로등) 안인가. 모험·낮이면 늘 true */
   private litAt(x: number, y: number): boolean {
     if ((DARKNESS.survivalOnly && this.adv) || this.state.phase !== "night") return true;
@@ -1413,12 +1495,12 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 30단계: 내 배치도 — 무료, 봇 대기열에 */
-  private handleCustomBlueprint(client: Client, bp: unknown) {
+  private handleCustomBlueprint(client: Client, bp: unknown, at?: BlueprintAt) {
     if (!this.state.bots.unlocked) return client.send("buildError", { reason: `🔒 ${BOT_LOCK_HINT}` });
     if (this.state.bots.list.size === 0) {
       return client.send("buildError", { reason: this.state.bots.owned > 0 ? (this.state.noRebirth ? "환생 능력 끄고 시작한 판이라 봇이 없어요" : "사람이 4명이라 봇 자리가 없어요") : `🔒 ${BOT_LOCK_HINT}` });
     }
-    const err = this.bots.buyCustom(bp, this.adv ? "adventure" : "survival");
+    const err = this.bots.buyCustom(bp, this.adv ? "adventure" : "survival", at);
     if (err) return client.send("buildError", { reason: err });
     const name = (bp as { name?: unknown })?.name;
     client.send("bpQueued", { name: typeof name === "string" ? name : "" });
@@ -1427,7 +1509,9 @@ export class GameRoom extends Room<GameState> {
   private handleBlueprintBuy(client: Client, msg: unknown) {
     if (!this.state.players.has(client.sessionId) || this.state.gameOver) return;
     const id = (msg as { id?: unknown } | null)?.id;
-    if (id === "custom") return this.handleCustomBlueprint(client, (msg as { bp?: unknown }).bp);
+    // 36단계: 놓을 자리 · 돌림 (없으면 본진 기준 — 예전처럼)
+    const at = parseBlueprintAt((msg as { at?: unknown }).at, this.mapTiles);
+    if (id === "custom") return this.handleCustomBlueprint(client, (msg as { bp?: unknown }).bp, at);
     if (!isBlueprintId(id)) return;
     const def = BLUEPRINTS[id];
     // 배치도는 봇이 있어야 (봇이 없으면 지을 사람이 없음). 33단계: 봇은 판 시작부터 옴
@@ -1436,7 +1520,7 @@ export class GameRoom extends Room<GameState> {
       return client.send("buildError", { reason: this.state.bots.owned > 0 ? (this.state.noRebirth ? "환생 능력 끄고 시작한 판이라 봇이 없어요" : "사람이 4명이라 봇 자리가 없어요") : `🔒 ${BOT_LOCK_HINT}` });
     }
     if (this.state.coins < def.price) return client.send("buildError", { reason: `별사탕 코인이 모자라요 (${def.price}개 필요)` });
-    const err = this.bots.buy(id);
+    const err = this.bots.buy(id, at);
     if (err) return client.send("buildError", { reason: err });
     this.state.coins -= def.price;
     this.broadcast("blueprintBought", { id, name: def.name, by: this.state.players.get(client.sessionId)?.name ?? "" });
@@ -1450,7 +1534,7 @@ export class GameRoom extends Room<GameState> {
     const { node } = entry;
     const def = RESOURCES[node.kind as ResourceKind];
     node.hp = Math.max(0, node.hp - 1);
-    this.botFrac.gatherFrac += def.perHit * classOf("gatherer").gatherMul;
+    this.botFrac.gatherFrac += def.perHit * classOf("gatherer").gatherMul * BOTS.gatherAmountMul;
     const amount = Math.floor(this.botFrac.gatherFrac + 1e-9);
     this.botFrac.gatherFrac -= amount;
     const event: HarvestEvent = { nodeId: id, by, resource: def.gives, amount: 0 };
@@ -1572,6 +1656,8 @@ export class GameRoom extends Room<GameState> {
     // 13-B 무지개 유니콘: 받는 피해 50% 감소
     const classMul = classOf(p.cls).damageTakenMul;
     if (!plain && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
+    // 36단계: 전사 "가시 함성" 동안 받는 피해 -50%
+    if (!plain && rt?.roarUntil && this.gameTime < rt.roarUntil) amount = Math.max(1, Math.round(amount * (classOf(p.cls).skill2?.takenMul ?? 1)));
     // 14단계: 능력 "살랑 피하기" (통째로 피함) / 전사 레벨업 보너스 "방어력" (고정값, 최소 1)
     if (!plain && rt && rt.perk.dodge > 0 && Math.random() < rt.perk.dodge) {
       this.floatAt(p.x, p.y - 30, "🍃 피함!", "#b8ffb0", sessionId);
@@ -1613,6 +1699,9 @@ export class GameRoom extends Room<GameState> {
     const b = this.state.buildings.get(id);
     if (!b) return;
     if (by) this.structures.hitBy(id, by, this.gameTime);
+    // 36단계: 건물 방어력 (업그레이드 레벨마다, 최소 1은 들어감)
+    const armor = buildingArmor(b.level);
+    if (armor > 0 && amount > 0) amount = Math.max(1, amount - armor);
     b.hp = Math.max(0, b.hp - amount);
     this.buildingHitAt.set(id, this.gameTime);
     if (b.hp === 0) this.removeBuilding(id);
@@ -2229,6 +2318,62 @@ export class GameRoom extends Room<GameState> {
     if (fresh) player.hp = player.maxHp;
   }
 
+  /** 36단계: 두 번째 스킬 (X) — 전사 "가시 함성": 주변 몬스터를 끌어오고 받는 피해 감소 */
+  private handleSkill2(client: Client) {
+    const player = this.state.players.get(client.sessionId);
+    const rt = this.runtime.get(client.sessionId);
+    if (!player || !rt || player.dead || this.state.gameOver) return;
+    const skill = classOf(player.cls).skill2;
+    if (!skill) return;
+    const now = this.gameTime;
+    if (now < (rt.skill2ReadyAt ?? 0) - 150) {
+      return client.send("skillError", { reason: `${Math.ceil(((rt.skill2ReadyAt ?? 0) - now) / 1000)}초 뒤에 쓸 수 있어요` });
+    }
+    rt.roarSince = now;
+    rt.roarUntil = now + (skill.durationMs ?? 5000);
+    const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
+    rt.skill2ReadyAt = now + cooldownMs;
+    const event: SkillEvent = { id: client.sessionId, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 2 };
+    this.broadcast("skill", event);
+  }
+
+  /** 36단계: 배고픔 — 시간이 지나면 줄고, 0이면 체력이 천천히 닳음 (체력 1 까지만) */
+  private updateHunger(dtMs: number) {
+    if (this.state.gameOver || this.state.paused) return;
+    const per = hungerPerMinute(this.state.difficulty) * (dtMs / 60_000);
+    this.state.players.forEach((p, id) => {
+      const rt = this.runtime.get(id);
+      if (!rt || p.dead || p.picking) return;
+      if (p.hunger > 0) {
+        rt.hungerFrac = (rt.hungerFrac ?? 0) + per;
+        if (rt.hungerFrac >= 1) {
+          const n = Math.floor(rt.hungerFrac);
+          rt.hungerFrac -= n;
+          p.hunger = Math.max(0, p.hunger - n);
+        }
+        rt.starveMs = 0;
+        return;
+      }
+      rt.starveMs = (rt.starveMs ?? 0) + dtMs;
+      if (rt.starveMs < HUNGER.starveEveryMs) return;
+      rt.starveMs -= HUNGER.starveEveryMs;
+      if (p.hp > HUNGER.starveMinHp) p.hp = Math.max(HUNGER.starveMinHp, p.hp - HUNGER.starveDamage);
+    });
+  }
+
+  /** 36단계: 도발 목록 (호위봇 + 가시 함성 중인 전사) → 몬스터가 1순위로 노림 */
+  private updateTaunts(now: number) {
+    const out: Taunt[] = [];
+    for (const g of this.bots.taunters()) out.push({ id: g.id, x: g.x, y: g.y, r: BOTS.taunt.radius, bossChance: BOTS.taunt.bossChance, bossMs: Infinity, rollMs: BOTS.taunt.rollMs, since: 0 });
+    this.state.players.forEach((p, id) => {
+      const rt = this.runtime.get(id);
+      if (p.dead || !rt?.roarUntil || now >= rt.roarUntil) return;
+      const sk = classOf(p.cls).skill2;
+      out.push({ id, x: p.x, y: p.y, r: sk?.radius ?? 220, bossChance: 1, bossMs: sk?.bossMs ?? 1500, rollMs: 60_000, since: rt.roarSince ?? now });
+    });
+    this.monsters.taunts = out;
+  }
+
   /** 직업 스킬 (Q) */
   private handleSkill(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
@@ -2354,7 +2499,8 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     if (!player || player.dead || this.state.gameOver) return;
     if (this.state.meal <= 0) return client.send("buildError", { reason: "회복식이 없어요" });
-    if (player.hp >= player.maxHp) return client.send("buildError", { reason: "체력이 가득 찼어요" });
+    // 36단계: 체력이 가득해도 배가 고프면 먹을 수 있음
+    if (player.hp >= player.maxHp && player.hunger >= HUNGER.max - 5) return client.send("buildError", { reason: "체력도 배도 가득 찼어요" });
     // 21단계: 먹기 쿨타임 3초
     const now = Date.now();
     const wait = (this.lastEatAt.get(client.sessionId) ?? 0) + EAT_COOLDOWN_MS - now;
@@ -2365,7 +2511,8 @@ export class GameRoom extends Room<GameState> {
     // 21단계 환생 "든든한 밥"
     const healed = Math.min(Math.round(MEAL_HEAL * (1 + (this.runtime.get(client.sessionId)?.levels.hearty ?? 0) * SPECIAL.heartyPerLv)), player.maxHp - player.hp);
     player.hp += healed;
-    this.floatAt(player.x, player.y - 30, `🍲 +${healed}`, "#5cff8a", client.sessionId);
+    player.hunger = Math.min(HUNGER.max, player.hunger + HUNGER.mealFill);
+    this.floatAt(player.x, player.y - 30, healed > 0 ? `🍲 +${healed} · 🍙 배불러요` : "🍙 배불러요", "#5cff8a", client.sessionId);
   }
 
   /** 13-A: 가까운 동료에게 회복식 건네주기 (창고의 회복식 1개로 그 사람 체력을 채워 줌) */
@@ -2774,8 +2921,9 @@ export class GameRoom extends Room<GameState> {
     if (!target) return client.send("buildError", { reason: "가까이에 동료가 없어요" });
     const t: Player = target;
     if (this.state.meal <= 0) return client.send("buildError", { reason: "회복식이 없어요" });
-    if (t.hp >= t.maxHp) return client.send("buildError", { reason: `${t.name}님은 체력이 가득 찼어요` });
+    if (t.hp >= t.maxHp && t.hunger >= HUNGER.max - 5) return client.send("buildError", { reason: `${t.name}님은 체력도 배도 가득 찼어요` });
     this.state.meal--;
+    t.hunger = Math.min(HUNGER.max, t.hunger + HUNGER.mealFill);
     const healed = Math.min(Math.round(MEAL_HEAL * (1 + (this.runtime.get(targetId)?.levels.hearty ?? 0) * SPECIAL.heartyPerLv)), t.maxHp - t.hp);
     t.hp += healed;
     this.floatAt(t.x, t.y - 30, `🍲 +${healed}`, "#5cff8a", targetId);
@@ -2834,8 +2982,8 @@ export class GameRoom extends Room<GameState> {
     }
     if (action === "botGoto") {
       // { action: "botGoto", role, x, y, holdMs? } — 34단계: 봇 하나를 그 자리로 (길찾기 확인)
-      const m = msg as { role?: unknown; x?: unknown; y?: unknown; holdMs?: unknown };
-      this.bots.debugGoto(m.role, Number(m.x) || 0, Number(m.y) || 0, Number(m.holdMs) || 60000);
+      const m = msg as { role?: unknown; x?: unknown; y?: unknown; holdMs?: unknown; tp?: unknown };
+      this.bots.debugGoto(m.role, Number(m.x) || 0, Number(m.y) || 0, Number(m.holdMs) || 60000, m.tp === true);
       return;
     }
     if (action === "botKill") {
@@ -2853,6 +3001,10 @@ export class GameRoom extends Room<GameState> {
       // 테스트용: 새로 들어옴·부활 무적 바로 끄기
       const rt = this.runtime.get(client.sessionId);
       if (rt) rt.safeUntil = 0;
+    } else if (action === "hunger") {
+      // 36단계 테스트: { action: "hunger", value: 0 } — 내 배고픔 정하기
+      const p = this.state.players.get(client.sessionId);
+      if (p) p.hunger = Math.max(0, Math.min(HUNGER.max, Math.round(Number((msg as { value?: unknown }).value) || 0)));
     } else if (action === "god") {
       // 테스트용: 피해 안 받기 켜기/끄기 (suicide 는 그대로 됨)
       const rt = this.runtime.get(client.sessionId);
@@ -4440,13 +4592,16 @@ export class GameRoom extends Room<GameState> {
     const rivals = this.rivals;
     if (!adv && !rivals) return undefined;
     return (tx, ty) => {
-      if (rivals) {
-        const x = (tx + 0.5) * TILE_SIZE;
-        const y = (ty + 0.5) * TILE_SIZE;
-        const v = rivals.territoryOf(x, y);
-        if (v) return `${RIVALS[v.key].name} 땅이에요 (지을 수 없어요)`;
+      // 36단계: AI 마을 땅에도 지을 수 있음 — AI 건물 바로 위와 바로 옆 1칸만 막음
+      if (rivals && rivals.buildingNear(tx, ty, 1)) {
+        const v = rivals.territoryOf((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE);
+        return `${v ? RIVALS[v.key].name : "AI 마을"} 건물 바로 옆이라 지을 수 없어요`;
       }
-      return adv ? adv.zoneCheck(tx, ty) : null;
+      if (!adv) return null;
+      // 모험: 원래는 우리 마을 둘레에만 지을 수 있지만, AI 마을 땅 안이면 (옆 1칸 밖) 지을 수 있음
+      const z = adv.zoneCheck(tx, ty);
+      if (z && rivals?.territoryOf((tx + 0.5) * TILE_SIZE, (ty + 0.5) * TILE_SIZE) && z.startsWith("마을 건설 구역 밖")) return null;
+      return z;
     };
   }
 
@@ -4889,6 +5044,8 @@ export class GameRoom extends Room<GameState> {
       perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
       kills: p.kills,
+      direct: rt.directKills || undefined,
+      hunger: p.hunger,
       x: Math.round(p.x),
       y: Math.round(p.y),
       hp: p.dead ? p.maxHp : p.hp,
@@ -4930,6 +5087,7 @@ export class GameRoom extends Room<GameState> {
       cores: this.state.cores,
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
+      score: { helper: this.scoreHelper, bosses: this.scoreBosses },
       // 16단계 모험 모드: 자원은 씨앗으로 다시 만들 수 있어서 adventure 에 바뀐 것만
       resources: this.adv ? [] : [...this.state.resources.entries()].map(([id, n]) => ({ id, kind: n.kind, x: n.x, y: n.y, hp: n.hp, alive: n.alive })),
       adventure: this.adv
@@ -5088,6 +5246,8 @@ export class GameRoom extends Room<GameState> {
     this.state.difficulty = isGameDifficulty(data.difficulty) ? data.difficulty : "normal";
     this.state.noRebirth = data.noRebirth === true;
     this.state.guardiansDown = data.guardiansDown & 0x0f;
+    this.scoreHelper = Math.max(0, Number(data.score?.helper) || 0);
+    this.scoreBosses = Math.max(0, Number(data.score?.bosses) || 0);
     this.state.cores = Math.max(0, Math.min(FINAL.coresNeeded, data.cores | 0));
     // 끝판왕은 저장하지 않음: 핵이 남아 있으니 제단에서 다시 소환
     this.state.finalState = 0;
@@ -5139,6 +5299,8 @@ export class GameRoom extends Room<GameState> {
     this.refreshMaxHp(p, rt);
     p.hp = Math.max(1, Math.min(p.maxHp, saved.hp || p.maxHp));
     p.kills = Math.max(0, saved.kills | 0);
+    rt.directKills = Math.max(0, Number(saved.direct) || 0);
+    p.hunger = Number.isFinite(Number(saved.hunger)) && saved.hunger !== undefined ? Math.max(0, Math.min(HUNGER.max, Math.round(Number(saved.hunger)))) : HUNGER.max;
     p.secondLife = saved.secondLife && rt.levels.second_life > 0;
     p.x = saved.x;
     p.y = saved.y;

@@ -4,7 +4,7 @@ import { audio } from "../audio/engine";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { getNickname, setNickname } from "../settings";
-import { fetchSaves, savedAgo } from "../progress/savedGames";
+import { deleteSaves, fetchSaves, oldSaveCodes, savedAgo, SAVE_KEEP_RECENT } from "../progress/savedGames";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -190,7 +190,42 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
           codeInput.value = m.code;
           done({ mode: "join", code: m.code });
         });
-        list.append(btn);
+        // 36단계: 🗑️ 지우기 (확인 창)
+        const row = document.createElement("div");
+        row.className = "save-row";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "save-del";
+        del.title = "이 판 지우기";
+        del.setAttribute("aria-label", `${m.code} 지우기`);
+        del.textContent = "🗑️";
+        del.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (!window.confirm(`${head.textContent}\n이 판을 지울까요? 지우면 다시 이어할 수 없어요.`)) return;
+          const r = await deleteSaves([m.code]);
+          if (r.busy.length) note.textContent = "(지금 누가 하고 있는 판은 서버에서 지우지 않았어요)";
+          allSaves = allSaves.filter((x) => x.code !== m.code);
+          renderSaves();
+        });
+        row.append(btn, del);
+        list.append(row);
+      }
+      // 36단계: 오래된 것 모두 삭제 (최근 3개는 남김)
+      const old = oldSaveCodes(saves);
+      if (old.length > 0) {
+        const clean = document.createElement("button");
+        clean.type = "button";
+        clean.className = "save-clean";
+        clean.textContent = `🧹 오래된 것 모두 삭제 (${old.length}개 · 최근 ${SAVE_KEEP_RECENT}개는 남겨요)`;
+        clean.addEventListener("click", async () => {
+          if (!window.confirm(`오래된 판 ${old.length}개를 지울까요?\n최근 ${SAVE_KEEP_RECENT}개는 남겨요. 지우면 다시 이어할 수 없어요.`)) return;
+          const r = await deleteSaves(old);
+          if (r.busy.length) note.textContent = "(지금 누가 하고 있는 판은 서버에서 지우지 않았어요)";
+          const gone = new Set(old.filter((c) => !r.busy.includes(c)));
+          allSaves = allSaves.filter((x) => !gone.has(x.code));
+          renderSaves();
+        });
+        list.append(clean);
       }
     };
     renderMode();

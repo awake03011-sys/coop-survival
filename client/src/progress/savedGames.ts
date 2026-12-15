@@ -7,7 +7,10 @@ import { getServerUrl } from "../config";
  * (다른 사람 방 목록은 서버가 보여주지 않음)
  */
 const KEY = "coop-survival.saves";
-const MAX = 8;
+/** 36단계: 이어하기는 최대 10개 (넘으면 가장 오래된 것부터 자동으로 지움 — 서버 저장도 같이) */
+export const SAVE_MAX = 10;
+/** "오래된 것 모두 삭제" 를 눌러도 남기는 최근 판 수 */
+export const SAVE_KEEP_RECENT = 3;
 
 export function localSaves(): SaveMeta[] {
   try {
@@ -19,11 +22,45 @@ export function localSaves(): SaveMeta[] {
 }
 
 function write(list: SaveMeta[]) {
+  const sorted = list.sort((a, b) => b.savedAt - a.savedAt);
+  const dropped = sorted.slice(SAVE_MAX).map((m) => m.code);
   try {
-    window.localStorage.setItem(KEY, JSON.stringify(list.sort((a, b) => b.savedAt - a.savedAt).slice(0, MAX)));
+    window.localStorage.setItem(KEY, JSON.stringify(sorted.slice(0, SAVE_MAX)));
   } catch {
     // 저장 못 해도 게임에는 지장 없음
   }
+  // 36단계: 10개를 넘어서 밀려난 판은 서버 저장도 지움
+  if (dropped.length) void deleteOnServer(dropped);
+}
+
+/** 36단계: 서버(Upstash/파일)에서 저장 지우기 → 지운 코드 (지금 누가 하고 있는 방은 안 지워짐) */
+async function deleteOnServer(codes: string[]): Promise<{ removed: string[]; busy: string[] } | null> {
+  try {
+    const base = getServerUrl().replace(/^ws/, "http");
+    const res = await fetch(`${base}/api/saves/delete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codes }) });
+    if (!res.ok) return null;
+    return (await res.json()) as { removed: string[]; busy: string[] };
+  } catch {
+    return null;
+  }
+}
+
+/** 36단계: 이어하기 지우기 (브라우저 목록 + 서버 저장). 지금 누가 하고 있는 방은 목록에서만 남김 */
+export async function deleteSaves(codes: string[]): Promise<{ removed: string[]; busy: string[]; offline: boolean }> {
+  const r = await deleteOnServer(codes);
+  const busy = r?.busy ?? [];
+  const gone = new Set(codes.filter((c) => !busy.includes(c)));
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(localSaves().filter((m) => !gone.has(m.code))));
+  } catch {
+    /* 무시 */
+  }
+  return { removed: r?.removed ?? [], busy, offline: !r };
+}
+
+/** 36단계: 오래된 것 (최근 SAVE_KEEP_RECENT 개를 뺀 나머지) */
+export function oldSaveCodes(list: SaveMeta[]): string[] {
+  return [...list].sort((a, b) => b.savedAt - a.savedAt).slice(SAVE_KEEP_RECENT).map((m) => m.code);
 }
 
 export function rememberSave(meta: SaveMeta) {

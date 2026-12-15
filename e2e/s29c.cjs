@@ -42,6 +42,8 @@ async function join(ctx, url, cls, errors) {
     // ───── 생존 혼자 ─────
     const A = await join(ctx, '?debug=1&quick=1', 'warrior', errors);
     await dbg(A, { action: 'god' });
+    // 36단계: 전사 혼자면 자동은 화살봇 → 이 테스트는 호위봇을 보므로 역할을 정해 줌
+    await send(A, 'botRoles', { roles: ['builder', 'gatherer', 'guard'] }); await sleep(500);
     // 채집봇: 캐서 창고로
     const s0 = await st(A);
     const dep = await waitFor(async () => { const g = await bot(A, 'gatherer'); const s = await st(A); return (s.wood + s.stone + s.ore > s0.wood + s0.stone + s0.ore + 5) ? { g, s } : null; }, 60000, 500);
@@ -89,8 +91,10 @@ async function join(ctx, url, cls, errors) {
     for (const e of await A.evaluate(() => JSON.parse(window.__game.room.state.bots.queue))) await send(A, 'bpCtl', { op: 'cancel', u: e.u });
     await send(A, 'botSet', { allowClear: false }); // 30단계: 기본은 막은 건물을 철거하므로 예전 동작 확인은 끄고
     await dbg(A, { action: 'give', res: { wood: -9999, stone: -9999 } }); await sleep(300);
+    await dbg(A, { action: 'coins', n: 999 }); await sleep(200);
     await send(A, 'bpBuy', { id: 'ring_wall' }); await sleep(400);
     let q = await A.evaluate(() => JSON.parse(window.__game.room.state.bots.queue));
+    console.log('queue after buy', JSON.stringify(q).slice(0, 200));
     const t = await A.evaluate(() => ({ bx: window.__game.room.state.bots.bx, by: window.__game.room.state.bots.by }));
     const parts = BP.BLUEPRINTS.ring_wall.parts;
     const LI = parts.length - 1;
@@ -152,7 +156,7 @@ async function join(ctx, url, cls, errors) {
     const V = await join(ctx, '?debug=1&quick=1&adv=1', 'warrior', errors);
     await sleep(800);
     const vr = (await info(V)).bots.map(b => b.role).sort().join(',');
-    check('모험 모드도 봇 3', vr === 'builder,gatherer,guard', vr);
+    check('모험 모드도 봇 3 (전사 혼자 → 건축·채집·화살)', vr === 'archer,builder,gatherer', vr);
     const vi = await info(V);
     const vb = vi.base;
     check('모험 봇은 마을 근처', vi.bots.every(b => Math.hypot(b.x - vb.x, b.y - vb.y) < 900), JSON.stringify(vi.bots.map(b => [b.x, b.y])) + ' base ' + JSON.stringify(vb));

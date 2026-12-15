@@ -73,6 +73,30 @@ export interface QueueEntry {
   /** 부분마다 0 = 아직 · 1 = 지음 · 2 = 막혀서 건너뜀 */
   d: string;
   p: boolean;
+  /** 36단계: 놓은 자리 (없으면 본진 칸) · 돌림 0~3 */
+  ax?: number;
+  ay?: number;
+  r?: number;
+}
+
+/** 36단계: 배치도 자유 배치 — 게임 화면이 받아서 유령 건물을 마우스·손가락에 붙임 */
+export interface BlueprintPlaceRequest {
+  name: string;
+  parts: readonly BlueprintPart[];
+  /** 위치 옮기기: 옮기는 배치도 번호 · 지금 자리 */
+  u?: number;
+  at?: { tx: number; ty: number; r: number };
+  send(at: { tx: number; ty: number; r: number }): void;
+}
+let placer: ((req: BlueprintPlaceRequest) => void) | undefined;
+export function setBlueprintPlacer(fn: ((req: BlueprintPlaceRequest) => void) | undefined) {
+  placer = fn;
+}
+/** 자리 고르기로 넘기기 (게임 화면이 없으면 예전처럼 본진 기준으로 바로) */
+function startPlace(req: BlueprintPlaceRequest, fallback: () => void) {
+  if (!placer) return fallback();
+  closeBlueprints();
+  placer(req);
 }
 
 export function parseQueue(raw: string | undefined): QueueEntry[] {
@@ -207,7 +231,8 @@ export function renderBlueprintCards(list: HTMLElement, room: Room) {
     buy.title = lock ? lock.title : qn >= BLUEPRINT_QUEUE_MAX ? `대기열은 ${BLUEPRINT_QUEUE_MAX}장까지` : coins < def.price ? "별사탕 코인이 모자라요" : "사서 대기열에 넣기";
     buy.addEventListener("click", () => {
       sfx.click();
-      room.send("bpBuy", { id });
+      // 36단계: 누르면 유령 건물을 원하는 곳에 놓기
+      startPlace({ name: `${def.icon} ${def.name}`, parts: def.parts, send: (at) => room.send("bpBuy", { id, at }) }, () => room.send("bpBuy", { id }));
     });
     info.append(buy);
     card.append(info);
@@ -385,7 +410,7 @@ function renderMine(list: HTMLElement, r: Room) {
     add.title = lock ? lock.title : wrong ? (bp.mode === "adventure" ? "모험용 배치도예요" : "생존용 배치도예요") : qn >= BLUEPRINT_QUEUE_MAX ? `대기열은 ${BLUEPRINT_QUEUE_MAX}장까지` : "대기열에 넣기";
     add.addEventListener("click", () => {
       sfx.click();
-      r.send("bpBuy", { id: "custom", bp });
+      startPlace({ name: `📁 ${bp.name}`, parts: bp.parts, send: (at) => r.send("bpBuy", { id: "custom", bp, at }) }, () => r.send("bpBuy", { id: "custom", bp }));
     });
     if (wrong) {
       const w = document.createElement("small");
@@ -435,6 +460,21 @@ function renderQueue(el: HTMLElement, r: Room) {
     btn("▼", "나중에 짓기", "move", 1, i === q.length - 1);
     btn(e.p ? "▶" : "⏸", e.p ? "다시 짓기" : "일시정지", "pause");
     btn("✕", "취소 (이미 지은 건물은 그대로)", "cancel");
+    // 36단계: 이미 놓은 배치도 위치 옮기기
+    const mv = document.createElement("button");
+    mv.type = "button";
+    mv.className = "bp-relocate";
+    mv.textContent = "📍 위치 옮기기";
+    mv.title = "유령 건물을 원하는 곳으로 옮겨요 (이미 지은 건물은 그대로)";
+    mv.addEventListener("click", () => {
+      sfx.click();
+      const t = r.state.bots;
+      startPlace(
+        { name: `${e.icon} ${e.name}`, parts: e.parts, u: e.u, at: { tx: e.ax ?? t?.bx ?? 0, ty: e.ay ?? t?.by ?? 0, r: e.r ?? 0 }, send: (at) => r.send("bpCtl", { op: "relocate", u: e.u, at }) },
+        () => undefined,
+      );
+    });
+    row.append(mv);
     el.append(row);
   });
 }
@@ -550,7 +590,7 @@ export function openRolePicker(r: Room, arrived: boolean, roles?: string[]) {
         b.type = "button";
         b.dataset.role = role;
         b.className = chosen[i] === role ? "on" : "";
-        b.innerHTML = `${def.icon} ${role === "builder" ? "건축" : role === "gatherer" ? "채집" : "호위"}`;
+        b.innerHTML = `${def.icon} ${role === "builder" ? "건축" : role === "gatherer" ? "채집" : role === "guard" ? "호위" : "화살"}`;
         b.title = def.name;
         b.addEventListener("click", () => {
           sfx.click();

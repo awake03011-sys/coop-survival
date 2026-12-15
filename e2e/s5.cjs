@@ -122,6 +122,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   await send(A, 'debug', { action: 'skipPhase' });
   await sleep(1000);
   console.log('   night', JSON.stringify(await st(A)));
+  /* 36단계: 밤 웨이브가 작업대를 부수거나 사람을 쓰러뜨리면 뒤 검사가 엉뚱하게 실패 → 첫 웨이브는 치우고, 필요한 몬스터만 불러서 씀 */
+  await send(A, 'debug', { action: 'nuke' }); await sleep(200);
 
   // 포탑/함정은 B 주변에 (B: 전사)
   await send(B, 'debug', { action: 'give', res: { iron: 20, wood: 50, stone: 50 } });
@@ -135,6 +137,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   // 사냥꾼 D
   const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
   await D.click('.class-card[data-cls=hunter]'); await sleep(300);
+  await send(D, 'debug', { action: 'god' }); await send(A, 'debug', { action: 'nuke' }); /* 36단계: 사냥꾼이 밤 몬스터에게 쓰러지지 않게 */
   await D.evaluate(() => { window.__arrows = 0; window.__hits = []; const mine = (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }; window.__game.room.onMessage('shot', mine); window.__game.room.onMessage('projectile', mine); window.__game.room.onMessage('projectiles', (arr) => arr.forEach(mine)); /* 25단계: 화살은 projectile(s) 로 옴 */ window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
 
   await D.evaluate(() => { window.__errs = []; window.__game.room.onMessage('buildError', (e) => window.__errs.push(e.reason)); });
@@ -201,6 +204,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   await B.screenshot({ path: E2E.outDir() + 's5_night_m.png' });
 
   // ── 7. 침대 부활 ──
+  await send(A, 'debug', { action: 'nuke' }); await sleep(200); /* 36단계: 남은 밤 몬스터 치우기 (작업대가 부서지면 침대·치료소를 못 지음) */
   await send(D, 'debug', { action: 'give', res: { wood: 30 } });
   const bed = await place(D, 'bed', [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2], [-2, -2]]);
   await send(D, 'debug', { action: 'finishBuilds' }); await sleep(200);
