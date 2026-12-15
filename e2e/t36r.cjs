@@ -48,5 +48,29 @@ check('같이 할 때 1인당이 예전 공식보다 줄지 않음 (모든 경�
 check('인원 보정 표 1·1.8·2.4·3.0', [1, 2, 3, 4].map(crowdMul).join() === '1,1.8,2.4,3', [1, 2, 3, 4].map(crowdMul).join());
 check('실제 인원 보정은 표보다 작거나 같음 (악몽 7일 4명)', crowdFor(7, 4, 'nightmare') <= 3 && crowdFor(7, 4, 'nightmare') > 2, String(crowdFor(7, 4, 'nightmare')));
 check('악몽 배율 > 1', REBIRTH_SCORE.difficultyMul.nightmare > 1);
-console.log(fails ? `FAILS ${fails}` : 'ALL PASS');
-process.exit(fails ? 1 : 0);
+// ── 게임이 끝나면 점수 내역 (화면) ──
+(async () => {
+  const { chromium } = require('playwright');
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const PORT = 3373;
+  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1' });
+  const browser = await chromium.launch();
+  try {
+    const A = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
+    await A.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
+    await A.goto(`http://localhost:${PORT}/?debug=1&quick=1&diff=hard`);
+    await A.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
+    const send = (t, m) => A.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
+    await send('chooseClass', { cls: 'hunter' }); await sleep(500);
+    await send('debug', { action: 'kills', n: 30 }); await send('debug', { action: 'safeOff' }); await sleep(300);
+    await send('debug', { action: 'suicide' });
+    await A.waitForFunction(() => { const e = document.getElementById('reward'); return e && !e.hidden && e.textContent.includes('환생 포인트'); }, null, { timeout: 20000 }).catch(() => {});
+    const t = await A.evaluate(() => document.getElementById('reward')?.innerText ?? '');
+    check('게임 끝: 점수 내역 (날짜 · 직접 처치 · 포탑·봇 · 인원 보정 · 난이도)', ['생존', '직접 처치', '포탑·봇·함정', '인원 보정', '난이도'].every(k => t.includes(k)), t.replace(/\n/g, ' | '));
+    await A.screenshot({ path: E2E.outDir('s36') + '/rebirth_breakdown.png' });
+  } finally {
+    await browser.close();
+  }
+  console.log(fails ? `FAILS ${fails}` : 'ALL PASS');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
