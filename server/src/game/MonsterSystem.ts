@@ -237,6 +237,24 @@ interface MonsterRuntime {
   affix?: AffixRuntime;
   /** 26단계: 필드 이벤트 몬스터 (몰이 · 별똥별 · 저주받은 상자) — 남은 수를 셈 */
   tag?: string;
+  /** 36단계: 보스가 도발에 걸렸는지 (도발 id · 다시 정하는 시각 · 걸림) */
+  tauntRoll?: { key: string; until: number; ok: boolean };
+}
+
+/** 36단계: AI 근접 직업(전사 등)이 일하다가 알아채는 거리 (사냥꾼은 활 사거리) */
+const AI_SIGHT = 200;
+
+/** 36단계: 도발 (호위봇 · 전사 "가시 함성") — 반경 안 몬스터가 이 대상을 1순위로 노림 */
+export interface Taunt {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  /** 보스가 걸릴 확률 (1 = 항상) · 보스가 끌려오는 시간 (도발 시작부터, ms) · 확률을 다시 굴리는 간격 */
+  bossChance: number;
+  bossMs: number;
+  rollMs: number;
+  since: number;
 }
 
 /** 26단계: 정예 특성 상태 */
@@ -773,27 +791,38 @@ export class MonsterSystem {
       return this.thinkSiege(m, all, dt, now);
     }
     const fromHome = Math.hypot(m.x - h.x, m.y - h.y);
+    // 36단계 버그 수정: 예전엔 "마을 둘레(aggro) 안"의 대상만 봤는데, AI 는 그보다 먼 곳(ai.work)까지 일하러 나가서
+    //   일하는 AI 바로 옆(사정거리 안)에 플레이어·봇이 와도 공격하지 않았음 → AI 자기 시야(사냥꾼은 활 사거리)도 봄
+    const sight = ai.cls === "hunter" ? st.bowRange : AI_SIGHT;
+    const roam = Math.max(h.leash, ai.work);
     let foe: { id: string; p: Player } | null = null;
     let fd = Infinity;
     for (const t of all) {
-      if (Math.abs(t.p.x - h.x) > h.aggro || Math.abs(t.p.y - h.y) > h.aggro) continue;
-      if (Math.hypot(t.p.x - h.x, t.p.y - h.y) > h.aggro) continue;
       const d = Math.hypot(t.p.x - m.x, t.p.y - m.y);
-      if (d < fd) {
-        fd = d;
-        foe = t;
-      }
+      if (d >= fd) continue;
+      const nearMe = d <= sight;
+      if (!nearMe && Math.hypot(t.p.x - h.x, t.p.y - h.y) > h.aggro) continue;
+      fd = d;
+      foe = t;
     }
-    if (foe && fromHome <= h.leash + 40) {
+    if (foe && fromHome <= roam + 40) {
       h.seenAt = now;
       this.aiFight(m, ai, foe, fd, all, dt, now, false);
       const d = Math.hypot(m.x - h.x, m.y - h.y);
-      if (d > h.leash) {
-        m.x = h.x + ((m.x - h.x) / d) * h.leash;
-        m.y = h.y + ((m.y - h.y) / d) * h.leash;
+      if (d > roam) {
+        m.x = h.x + ((m.x - h.x) / d) * roam;
+        m.y = h.y + ((m.y - h.y) / d) * roam;
         this.syncPosition(m);
       }
       return;
+    }
+    // 36단계: 우리 건물이 AI 시야 안에 있으면 부수러 감 (AI 마을 땅에 지은 건물 포함)
+    if (fromHome <= roam + 40) {
+      const b = this.nearbyBuilding(m, now);
+      if (b && Math.hypot(b.x - m.x, b.y - m.y) <= sight && Math.hypot(b.x - h.x, b.y - h.y) <= roam) {
+        h.seenAt = now;
+        return void this.goHitBuilding(m, b, all, dt, now);
+      }
     }
     if (fromHome > ai.work + 60) {
       // 멀리 나왔음 (습격 끝) → 집으로
@@ -2052,7 +2081,8 @@ export class MonsterSystem {
       else if (m.boss) this.thinkBoss(m, targets, dt, now);
       else if (m.burrow) this.thinkBurrow(m, targets, dt, now);
       else if (m.def.bomb) this.thinkBomb(m, targets, dt, now);
-      else if (m.def.siege) this.thinkSiege(m, targets, dt, now);
+      // 36단계: 도발에 걸린 건물 부수기 몬스터는 도발한 쪽으로
+      else if (m.def.siege && !(this.taunts.length > 0 && this.tauntTarget(m, targets))) this.thinkSiege(m, targets, dt, now);
       else this.think(m, targets, dt, now);
     });
   }
@@ -2274,7 +2304,37 @@ export class MonsterSystem {
 
   // ───────────────────────── 일반 몬스터 ─────────────────────────
 
+  /** 36단계: 지금 걸린 도발 (GameRoom 이 매 틱 채움) */
+  taunts: Taunt[] = [];
+
+  /** 36단계: 도발 대상 (반경 안 · 대상 목록에 있는 것만). 끝판왕(페이즈 보스·달님)은 제외, 보스는 확률·짧게 */
+  private tauntTarget(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
+    if (m.external || m.boss?.def.phases || m.rival || m.ai || m.def.structure) return null;
+    const now = this.ctx.now();
+    let best: { id: string; p: Player } | null = null;
+    let bd = Infinity;
+    for (const t of this.taunts) {
+      const d = Math.hypot(t.x - m.x, t.y - m.y);
+      if (d > t.r + m.def.radius || d >= bd) continue;
+      if (m.boss || m.def.boss) {
+        if (now - t.since > t.bossMs) continue;
+        const key = `${t.id}:${t.since}`;
+        if (!m.tauntRoll || m.tauntRoll.key !== key || now >= m.tauntRoll.until) m.tauntRoll = { key, until: now + t.rollMs, ok: Math.random() < t.bossChance };
+        if (!m.tauntRoll.ok) continue;
+      }
+      const hit = targets.find((x) => x.id === t.id);
+      if (!hit) continue;
+      best = hit;
+      bd = d;
+    }
+    return best;
+  }
+
   private nearestTarget(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
+    if (this.taunts.length > 0) {
+      const t = this.tauntTarget(m, targets);
+      if (t) return { target: t, dist: Math.hypot(t.p.x - m.x, t.p.y - m.y) };
+    }
     let target = targets[0];
     let dist = Infinity;
     for (const t of targets) {
@@ -2495,6 +2555,8 @@ export class MonsterSystem {
     this.ctx.state.players.forEach((p, id) => {
       if (!p.dead) alive.push({ id, p });
     });
+    // 36단계: 화살·투사체가 도우미 봇에도 맞음 (예전엔 사람만)
+    if (this.ctx.extraTargets) for (const t of this.ctx.extraTargets()) alive.push(t as { id: string; p: Player });
     // 25단계: 새 배열을 만들지 않고 제자리에서 (끝난 것은 돌려 쓰기)
     const step = (pr: Projectile): boolean => {
       const speed = Math.hypot(pr.vx, pr.vy);

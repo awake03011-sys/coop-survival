@@ -235,6 +235,8 @@ export interface SkillEvent {
   cooldownMs: number;
   /** 24단계: AI 플레이어 스킬 (id 가 몬스터 id) */
   cls?: string;
+  /** 36단계: 두 번째 스킬 (전사 가시 함성) */
+  slot?: 2;
 }
 /** 수리/치료 같은 숫자 띄우기 */
 export interface FloatEvent {

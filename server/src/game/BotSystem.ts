@@ -17,6 +17,7 @@ import {
   botUpgradeLabel,
   BOT_NO_CLEAR,
   botUpgradeRank,
+  guardBotDamageTaken,
   canMerge,
   canUpgrade,
   isBlueprintId,
@@ -102,6 +103,10 @@ export interface BotContext {
   isLit(x: number, y: number): boolean;
   /** 가장 가까운 움직이는 적 (AI 마을 건물 제외) */
   nearestEnemy(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number } | null;
+  /** 36단계 화살봇: 범위 안 적 (pri: 2 = 건물 부수기·원거리, 1 = 보통) */
+  enemiesNear(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number; pri: number }[];
+  /** 36단계: 본진에서 몬스터가 주로 오는 쪽 (단위 벡터, 모르면 null) */
+  threatDir(): { x: number; y: number } | null;
   hitMonster(id: string, damage: number, by: string, kx: number, ky: number): void;
   /** 채집할 자원: (cx, cy) 에서 range 안, (x, y) 에서 가까운 것. prefer 가 있으면 그 자원 먼저 */
   findNode(x: number, y: number, cx: number, cy: number, range: number, prefer: ResourceType | "", ok: (x: number, y: number) => boolean, skip: Set<string>): { id: string; x: number; y: number; r: number; gives: ResourceType } | null;
@@ -319,6 +324,10 @@ export class BotSystem {
     b.say = "";
     b.task = "";
     b.carry = 0;
+    // 36단계: 역할마다 최대 체력이 다름 (호위봇 ×3) — 체력 비율은 그대로
+    const frac = b.hp / Math.max(1, b.maxHp);
+    b.maxHp = botMaxHp(b.lv, role);
+    if (!b.dead) b.hp = Math.max(1, Math.round(b.maxHp * frac));
     r.role = role;
     r.goal = undefined;
     r.node = undefined;
@@ -342,7 +351,7 @@ export class BotSystem {
     b.name = def.name;
     b.cls = def.cls;
     b.lv = this.teamLevel();
-    b.maxHp = botMaxHp(b.lv);
+    b.maxHp = botMaxHp(b.lv, role);
     b.hp = b.maxHp;
     const spot = at ?? this.spawnSpot();
     b.x = Math.round(spot.x);
@@ -390,10 +399,12 @@ export class BotSystem {
     const b = this.list.get(id);
     const r = this.rt.get(id);
     if (!b || !r || b.dead) return;
+    // 36단계: 호위봇은 방어력 + 받는 피해 40% 감소
+    if (r.role === "guard") amount = guardBotDamageTaken(amount);
     b.hp = Math.max(0, b.hp - Math.max(1, Math.round(amount)));
     if (b.hp > 0) {
-      // 맞으면 (건축·채집봇) 도망
-      if (r.role !== "guard") this.startFlee(r, this.ctx.nearestEnemy(r.x, r.y, 200));
+      // 맞으면 (건축·채집봇) 도망 · 화살봇은 스스로 물러남
+      if (r.role === "builder" || r.role === "gatherer") this.startFlee(r, this.ctx.nearestEnemy(r.x, r.y, 200));
       return;
     }
     b.dead = true;
@@ -611,7 +622,7 @@ export class BotSystem {
       if (o.lv === lv) return;
       const frac = o.hp / Math.max(1, o.maxHp);
       o.lv = lv;
-      o.maxHp = botMaxHp(lv);
+      o.maxHp = botMaxHp(lv, o.role as BotRole);
       o.hp = o.dead ? 0 : Math.max(1, Math.round(o.maxHp * frac));
     });
   }
@@ -619,7 +630,7 @@ export class BotSystem {
   /** 역할별 판단 (0.25초마다) */
   private think(id: string, b: Bot, r: Runtime, now: number) {
     // 도망 (건축·채집봇): 가까운 적이 있으면 본진 쪽 / 적 반대쪽으로
-    if (r.role !== "guard") {
+    if (r.role === "builder" || r.role === "gatherer") {
       const enemy = this.ctx.nearestEnemy(r.x, r.y, BOTS.fleeRadius);
       if (enemy) this.startFlee(r, enemy);
       if (now < r.fleeUntil && r.fleeFrom) {
@@ -641,6 +652,7 @@ export class BotSystem {
     }
     if (r.role === "builder") this.thinkBuilder(id, b, r, now);
     else if (r.role === "gatherer") this.thinkGatherer(id, b, r, now);
+    else if (r.role === "archer") this.thinkArcher(id, b, r, now);
     else this.thinkGuard(id, b, r, now);
   }
 
@@ -964,6 +976,7 @@ export class BotSystem {
     // 가득 찼으면 (또는 밤에 빛 밖이면) 창고로
     const lit = this.ctx.isLit(r.x, r.y);
     if (carried >= BOTS.carryMax || (carried > 0 && night && !lit)) {
+      // 36단계: 본진(창고)이 멀면 가까운 저장 건물에 (dropSpot = 가까운 창고, 없으면 본진)
       const drop = this.ctx.dropSpot(r.x, r.y);
       const d = Math.hypot(drop.x - r.x, drop.y - r.y);
       b.say = "";
@@ -1017,7 +1030,8 @@ export class BotSystem {
     b.task = label;
     b.say = "";
     if (now < r.actAt) return;
-    r.actAt = now + BOTS.attackMs;
+    // 36단계: 채집은 3배 빠르게
+    r.actAt = now + BOTS.gatherMs;
     this.face(b, node.x - r.x, node.y - r.y);
     const got = this.ctx.hitNode(node.id, id);
     if (got) {
@@ -1042,7 +1056,12 @@ export class BotSystem {
     const night = this.ctx.night();
     const humans = this.ctx.humans();
     // 지킬 곳: 밤에는 본진, 낮에는 가장 가까운 사람
-    let anchor = base;
+    // 36단계: 밤에는 본진 앞쪽 (몬스터가 오는 쪽으로 guardFront 만큼)
+    let anchor: { x: number; y: number } = base;
+    if (night) {
+      const dir = this.ctx.threatDir();
+      if (dir) anchor = { x: base.x + dir.x * BOTS.guardFront, y: base.y + dir.y * BOTS.guardFront };
+    }
     let anchorName = "본진";
     if (!night && humans.length > 0) {
       // 혼자 다니는 사람 먼저 (둘레 BOTS.loneRadius 안 다른 사람이 가장 적은 사람 → 그중 가까운 사람)
@@ -1082,10 +1101,102 @@ export class BotSystem {
     }
     b.task = night ? "밤: 본진 지키는 중" : anchorName ? "본진 지키는 중" : "따라다니는 중";
     const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
-    const keep = night ? 120 : BOTS.followDist;
+    const keep = night ? 60 : BOTS.followDist;
     if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
-    else if (night) this.idleNearBase(r, now);
     else r.goal = undefined;
+  }
+
+  // ── 36단계: 화살봇 ──
+  /** 거리를 두고 쏨 · 가까이 오면 뒤로 · 호위봇 뒤 · 건물 부수기·원거리 몬스터 먼저 · 낮엔 사람 곁, 밤엔 성벽 안쪽 */
+  private thinkArcher(id: string, b: Bot, r: Runtime, now: number) {
+    const A = BOTS.archer;
+    const base = this.ctx.base();
+    const night = this.ctx.night();
+    const humans = this.ctx.humans();
+    let anchor: { x: number; y: number } = base;
+    if (!night && humans.length > 0) {
+      let best = humans[0];
+      for (const h of humans) if (Math.hypot(h.x - r.x, h.y - r.y) < Math.hypot(best.x - r.x, best.y - r.y)) best = h;
+      anchor = best;
+      r.follow = best.id;
+    } else if (night) {
+      // 성벽 안쪽: 본진에서 몬스터 오는 쪽으로 조금만
+      const dir = this.ctx.threatDir();
+      if (dir) anchor = { x: base.x + dir.x * A.nightRadius * 0.5, y: base.y + dir.y * A.nightRadius * 0.5 };
+    }
+    b.say = "";
+    // 대상: 사거리 안, 우선순위(건물 부수기·원거리) → 가까운 것
+    const list = this.ctx.enemiesNear(r.x, r.y, A.range);
+    let target: (typeof list)[number] | null = null;
+    for (const e of list) if (!target || e.pri > target.pri || (e.pri === target.pri && e.dist < target.dist)) target = e;
+    const closest = list.reduce<(typeof list)[number] | null>((a, e) => (!a || e.dist < a.dist ? e : a), null);
+    // 너무 가까우면 뒤로 (본진·사람 쪽으로 섞어서)
+    if (closest && closest.dist < A.retreat + closest.r) {
+      let ax = r.x - closest.x;
+      let ay = r.y - closest.y;
+      const al = Math.hypot(ax, ay) || 1;
+      const bx = anchor.x - r.x;
+      const by = anchor.y - r.y;
+      const bl = Math.hypot(bx, by) || 1;
+      ax = ax / al + (bx / bl) * 0.4;
+      ay = ay / al + (by / bl) * 0.4;
+      const l = Math.hypot(ax, ay) || 1;
+      r.goal = { x: r.x + (ax / l) * 90, y: r.y + (ay / l) * 90, near: 8 };
+      b.task = "거리 두는 중";
+    } else if (target) {
+      // 호위봇이 싸우고 있으면 그 뒤 (호위봇 → 나, 적 반대쪽)
+      const guard = this.nearestGuard(r.x, r.y, 400);
+      if (guard) {
+        const gx = guard.x - target.x;
+        const gy = guard.y - target.y;
+        const gl = Math.hypot(gx, gy) || 1;
+        const sx = guard.x + (gx / gl) * A.behindGuard;
+        const sy = guard.y + (gy / gl) * A.behindGuard;
+        if (Math.hypot(sx - r.x, sy - r.y) > 40 && Math.hypot(sx - target.x, sy - target.y) <= A.range - 20) r.goal = { x: sx, y: sy, near: 20 };
+        else r.goal = undefined;
+      } else r.goal = undefined;
+      b.task = night ? "성벽 안에서 쏘는 중" : "쏘는 중";
+    }
+    if (target && now >= r.actAt) {
+      r.actAt = now + A.attackMs;
+      const d = target.dist || 1;
+      const kx = (target.x - r.x) / d;
+      const ky = (target.y - r.y) / d;
+      this.face(b, kx, ky);
+      b.act = (b.act + 1) % 256;
+      this.ctx.broadcast("shot", { x1: Math.round(r.x), y1: Math.round(r.y), x2: Math.round(target.x), y2: Math.round(target.y), by: id });
+      this.ctx.hitMonster(target.id, botDamage(b.lv, "archer"), id, kx, ky);
+    }
+    if (target || (closest && closest.dist < A.retreat + closest.r)) return;
+    // 싸울 게 없으면 자리로
+    b.task = night ? "밤: 성벽 안쪽 지키는 중" : "따라다니는 중";
+    const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
+    const keep = night ? 50 : BOTS.followDist + 30;
+    if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
+    else r.goal = undefined;
+  }
+
+  private nearestGuard(x: number, y: number, range: number): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null;
+    let bd = range;
+    this.list.forEach((o) => {
+      if (o.dead || o.role !== "guard") return;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d < bd) {
+        bd = d;
+        best = { x: o.x, y: o.y };
+      }
+    });
+    return best;
+  }
+
+  /** 36단계: 도발하는 호위봇 (몬스터가 먼저 노림) */
+  taunters(): { id: string; x: number; y: number }[] {
+    const out: { id: string; x: number; y: number }[] = [];
+    this.list.forEach((o, id) => {
+      if (!o.dead && o.role === "guard") out.push({ id, x: o.x, y: o.y });
+    });
+    return out;
   }
 
   private face(b: Bot, dx: number, dy: number) {

@@ -4,6 +4,7 @@ import { getStateCallbacks, Room } from "colyseus.js";
 import {
   ALTAR,
   canUpgrade,
+  buildingArmor,
   CHILL_MUL,
   FINAL,
   levelStats,
@@ -174,7 +175,7 @@ import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicke
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k" | "o"
+  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k" | "o" | "x"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -269,6 +270,10 @@ export class GameScene extends Phaser.Scene {
   private dmgNumbers!: DamageNumbers;
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
   private skillReadyAt = 0;
+  /** 36단계: 두 번째 스킬 (전사 가시 함성) 쿨타임 · 사람마다 도발 끝나는 시각 */
+  private skill2ReadyAt = 0;
+  private skill2TotalMs = 0;
+  private roarUntil = new Map<string, number>();
   private skillTotalMs = 0;
   /** 이번 낮에 "곧 밤" 경고를 했는지 */
   private nightWarned = false;
@@ -460,14 +465,20 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    this.players.forEach((view) => {
+    const nowMs = performance.now();
+    this.players.forEach((view, sid) => {
       if (!view.isLocal) view.updateRemote();
+      // 36단계: 가시 함성 중인 전사 머리 위 💢
+      const until = this.roarUntil.get(sid);
+      view.setTaunt(until !== undefined && nowMs < until);
     });
     this.botViews.forEach((view, key) => {
       view.updateRemote();
       // 34단계: 건물을 통과하는 봇(건축봇)은 건물과 겹친 동안 60% 투명
       const bot = this.room.state.bots?.list?.get(key);
       view.setPassAlpha(bot && BOT_PASS_ROLES.includes(bot.role) && this.overlapsBuilding(view.container.x, view.container.y) ? BOT_PASS_ALPHA : 1);
+      // 36단계: 호위봇은 늘 도발 중 (💢)
+      view.setTaunt(!!bot && bot.role === "guard" && !bot.dead);
     });
     const now = performance.now();
     this.effects.update(this.time.now);
@@ -543,6 +554,7 @@ export class GameScene extends Phaser.Scene {
       tickets: this.freeTickets(),
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
+    this.controls.setSkill2(cls.skill2 ? cls.skill2.icon : null, cls.skill2?.name ?? "", this.skill2ReadyAt - performance.now(), this.skill2TotalMs || cls.skill2?.cooldownMs || 1);
     this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
@@ -1003,7 +1015,7 @@ export class GameScene extends Phaser.Scene {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
           space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
-          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K, o: K.O,
+          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K, o: K.O, x: K.X,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
@@ -1047,6 +1059,8 @@ export class GameScene extends Phaser.Scene {
         toggleMenu();
       });
       k.q.on("down", () => this.trySkill());
+      // 36단계: X = 두 번째 스킬 (전사 가시 함성)
+      k.x.on("down", () => this.trySkill2());
       // 29단계: K = 📐 배치도 · 🤖 봇 창 (B 는 이미 건설 모드)
       k.k.on("down", () => {
         if (isBlueprintsOpen()) {
@@ -1124,6 +1138,7 @@ export class GameScene extends Phaser.Scene {
         else this.tryAttack();
       },
       onSkill: () => this.trySkill(),
+      onSkill2: () => this.trySkill2(),
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
       onGive: () => this.tryGiveMeal(),
@@ -1895,6 +1910,21 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("skill", (e: SkillEvent) => {
       const mine = e.id === this.room.sessionId;
+      // 36단계: 두 번째 스킬 (전사 가시 함성)
+      if (e.slot === 2) {
+        const sk2 = classOf(this.room.state.players.get(e.id)?.cls).skill2;
+        if (mine) {
+          this.skill2ReadyAt = performance.now() + e.cooldownMs;
+          this.skill2TotalMs = e.cooldownMs;
+          gameEvents.emit("skill", { skill: e.skill });
+        }
+        this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
+        this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
+        sfx.skill(this.hearVolume(e.x, e.y));
+        const pv = this.players.get(e.id);
+        if (pv && sk2) this.floatText(pv.container.x, pv.container.y - 40, `${sk2.icon} ${sk2.name}!`, mine, "#ffd08a");
+        return;
+      }
       if (mine) {
         this.skillReadyAt = performance.now() + e.cooldownMs;
         this.skillTotalMs = e.cooldownMs;
@@ -2326,6 +2356,18 @@ export class GameScene extends Phaser.Scene {
     this.localView.swing(aim.x, aim.y);
     sfx.swing();
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
+  }
+
+  /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
+  private trySkill2() {
+    if (!this.canAct || !this.localView) return;
+    if (!classOf(this.localPlayer?.cls).skill2) return;
+    const left = this.skill2ReadyAt - performance.now();
+    if (left > 0) {
+      showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
+      return;
+    }
+    this.room.send("skill2", {});
   }
 
   /** 직업 스킬 (Q / 모바일 버튼). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */
@@ -2991,7 +3033,7 @@ export class GameScene extends Phaser.Scene {
         if (o.kind === b.kind && (o.merged || 0) === (b.merged || 0) && o.progress >= 100) sameCount++;
       });
     }
-    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${tile!.tx},${tile!.ty}:${b.merged}:${sameCount}`;
+    const key = `${b.kind}:${level}:${b.progress >= 100}:${affordable}:${b.maxHp}:${b.hp}:${tile!.tx},${tile!.ty}:${b.merged}:${sameCount}`;
     panel.hidden = false;
     if (key === this.upgradeKey) return;
     this.upgradeKey = key;
@@ -2999,6 +3041,11 @@ export class GameScene extends Phaser.Scene {
     const btn = document.getElementById("btn-upgrade") as HTMLButtonElement;
     const lines: string[] = [`<b>${def.icon ?? ""} ${def.name}</b> <span class="lv">Lv${level}${level >= UPGRADE_MAX_LEVEL ? " (최고)" : ""}</span>`];
     lines.push(`<small class="help">${BUILDING_HELP[kind]}</small>`);
+    // 36단계: 체력 (숫자 + 막대) · 방어력 · 레벨
+    const hpFrac = Math.max(0, Math.min(1, (b.hp || 0) / Math.max(1, b.maxHp || 1)));
+    const hpCol = hpFrac > 0.6 ? "#6fd36a" : hpFrac > 0.3 ? "#f2c94c" : "#f08a5d";
+    lines.push(`<span class="bhp" data-hp="${b.hp}" data-max="${b.maxHp}">❤️ 체력 ${b.hp}/${b.maxHp}<span class="bhp-bar"><span style="width:${Math.round(hpFrac * 100)}%;background:${hpCol}"></span></span></span>`);
+    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%` : ""}</small>`);
     if (!upgradable) {
       lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
     } else if (cost) {

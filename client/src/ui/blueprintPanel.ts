@@ -550,7 +550,7 @@ export function openRolePicker(r: Room, arrived: boolean, roles?: string[]) {
         b.type = "button";
         b.dataset.role = role;
         b.className = chosen[i] === role ? "on" : "";
-        b.innerHTML = `${def.icon} ${role === "builder" ? "건축" : role === "gatherer" ? "채집" : "호위"}`;
+        b.innerHTML = `${def.icon} ${role === "builder" ? "건축" : role === "gatherer" ? "채집" : role === "guard" ? "호위" : "화살"}`;
         b.title = def.name;
         b.addEventListener("click", () => {
           sfx.click();

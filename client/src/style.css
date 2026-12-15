@@ -308,6 +308,36 @@ body {
   border-color: #ffd34d;
 }
 
+#btn-skill2 {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+  overflow: hidden;
+  border-color: #ffc07a !important;
+}
+#btn-skill2[hidden] { display: none !important; }
+#btn-skill2::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--cd, 0) * 100%);
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+#btn-skill2 .cd-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px #000;
+  z-index: 1;
+}
+
 #btn-skill {
   width: 64px;
   height: 64px;
@@ -3968,6 +3998,14 @@ body.touch #btn-skill {
   height: 54px;
   font-size: 24px;
 }
+body.touch #btn-skill2 {
+  position: absolute;
+  right: 70px;
+  bottom: 92px;
+  width: 46px;
+  height: 46px;
+  font-size: 20px;
+}
 body.touch #btn-interact {
   right: 80px;
   bottom: 18px;
@@ -5436,3 +5474,13 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
 
 /* 35단계: 폰 가로 건설 모드처럼 💬·😊 줄을 둘 곳이 없을 때 (layout.ts 가 붙였다 뗌) */
 .layout-hidden { display: none !important; }
+
+/* 36단계: 건물 정보 창 체력 막대 */
+#upgrade-info .bhp { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+#upgrade-info .bhp-bar { display: inline-block; width: 110px; height: 9px; border-radius: 5px; background: rgba(0, 0, 0, 0.45); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
+#upgrade-info .bhp-bar > span { display: block; height: 100%; border-radius: 5px; }
+
+/* 36단계: 배고픔 아이콘 (체력바 옆) — 통통 부드럽게, 깜박임 없음 */
+#hunger-icon { font-size: 16px; margin-left: 2px; animation: hunger-bob 1.6s ease-in-out infinite; }
+#hunger-icon.empty { filter: saturate(0.6); }
+@keyframes hunger-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }

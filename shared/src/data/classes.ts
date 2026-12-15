@@ -3,7 +3,7 @@
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
 export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar";
 
 export interface SkillDef {
   id: SkillId;
@@ -24,6 +24,10 @@ export interface SkillDef {
   /** 별똥별 비: 기절 시간 / 팀 창고에 모든 자원 이만큼씩 추가 */
   stunMs?: number;
   grantEach?: number;
+  /** 36단계 가시 함성: 도발 시간 · 그동안 받는 피해 배율 · 보스가 끌려오는 시간 (ms) */
+  durationMs?: number;
+  takenMul?: number;
+  bossMs?: number;
 }
 
 export interface ClassDef {
@@ -57,6 +61,8 @@ export interface ClassDef {
   /** 이동 속도 배율 (기본 1) */
   speedMul?: number;
   skill: SkillDef;
+  /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
+  skill2?: SkillDef;
 }
 
 export const CLASSES: Record<ClassId, ClassDef> = {
@@ -66,6 +72,11 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     skill: {
       id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터 모두에게 큰 피해 + 밀쳐내기",
       cooldownMs: 8000, radius: 80, damage: 30,
+    },
+    // 36단계: 가시 함성 — 주변 몬스터를 5초 동안 나에게 끌어오고, 그동안 받는 피해 -50%
+    skill2: {
+      id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고, 그동안 받는 피해 -50% (보스는 잠깐만)",
+      cooldownMs: 15000, radius: 220, durationMs: 5000, takenMul: 0.5, bossMs: 1500,
     },
   },
   hunter: {

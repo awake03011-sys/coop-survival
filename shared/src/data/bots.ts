@@ -2,12 +2,12 @@
  * 29단계: 도우미 봇 (29-2단계: 환생 상점에서 사야 나오고, 판 후반에 도착)
  * - 봇 수 = min(사람들이 산 봇 수의 합, 4 - 접속한 사람 수)
  * - "환생 능력 끄고 시작" 방에는 봇이 없음
- * - 역할은 사람이 맡지 않은 역할부터: 건축봇(건축가 없으면) → 채집봇(채집가 없으면) → 호위봇(전사·사냥꾼 없으면)
+ * - 역할은 사람이 맡지 않은 역할부터: 건축봇(건축가 없으면) → 채집봇(채집가 없으면) → 전투(36단계: 전사 있으면 화살봇, 사냥꾼 있으면 호위봇, 둘 다 없으면 호위봇 → 화살봇)
  * - 생존·모험 모두. 난이도 계산 인원수에는 넣지 않음
  * 수치는 여기서 조정합니다.
  */
 
-export type BotRole = "builder" | "gatherer" | "guard";
+export type BotRole = "builder" | "gatherer" | "guard" | "archer";
 
 export interface BotRoleDef {
   /** 이름표 ("⚙️ 건축봇") */
@@ -22,10 +22,12 @@ export const BOT_ROLES: Record<BotRole, BotRoleDef> = {
   builder: { name: "건축봇", cls: "builder", icon: "🔨" },
   gatherer: { name: "채집봇", cls: "gatherer", icon: "🌿" },
   guard: { name: "호위봇", cls: "warrior", icon: "🛡️" },
+  // 36단계: 원거리 봇 (사냥꾼 모습)
+  archer: { name: "화살봇", cls: "hunter", icon: "🏹" },
 };
 
 /** 역할을 채우는 순서 (사람이 맡은 역할은 뒤로) */
-export const BOT_ROLE_ORDER: BotRole[] = ["builder", "gatherer", "guard"];
+export const BOT_ROLE_ORDER: BotRole[] = ["builder", "gatherer", "guard", "archer"];
 
 /** 34단계: 건물을 통과해서 다니는 봇 역할 (건축봇만). 나무·돌·맵 가장자리는 그대로 막힘 */
 export const BOT_PASS_ROLES: readonly string[] = ["builder"];
@@ -43,8 +45,8 @@ export const BOTS = {
   scale: 0.8,
   /** 이동 속도 (px/초) */
   speed: 165,
-  /** 체력: 기본 + 레벨마다 */
-  hp: { base: 90, perLv: 12 },
+  /** 체력: 기본 + 레벨마다 (36단계: 호위봇은 ×guardMul) */
+  hp: { base: 90, perLv: 12, guardMul: 3 },
   /** 공격 피해: 기본 + 레벨마다 (호위봇은 ×guardMul) */
   damage: { base: 7, perLv: 1.5, guardMul: 1.6 },
   /** 공격·채집 간격 (ms) */
@@ -55,8 +57,12 @@ export const BOTS = {
   regenFrac: 0.01,
 
   // ── 채집봇 ──
-  /** 한 번에 들고 다니는 양 (가득 차면 본진 창고로) */
-  carryMax: 20,
+  /** 한 번에 들고 다니는 양 (가득 차면 창고로) · 36단계: 20 → 60 (3배) */
+  carryMax: 60,
+  /** 36단계: 채집 간격 (ms) · 650 → 217 (3배 빠르게) */
+  gatherMs: 217,
+  /** 36단계: 창고(본진)까지 이보다 멀면 가까운 저장 건물에 내려놓음 (px) */
+  farDrop: 32 * 12,
   /** 채집할 자원을 찾는 범위 (본진에서, px) */
   gatherRange: 1400,
   /** 이 거리 안에 몬스터가 오면 도망 (px) */
@@ -85,6 +91,30 @@ export const BOTS = {
   engage: 260,
   /** 밤에는 본진 이 거리 안에서 지킴 (px) */
   defendRadius: 32 * 10,
+  /** 36단계 호위봇: 방어력 (받는 피해에서 빼는 값) · 받는 피해 배율 (0.6 = 40% 감소) */
+  guardArmor: 4,
+  guardDamageTakenMul: 0.6,
+  /** 36단계 호위봇 도발: 이 거리 안 몬스터는 호위봇을 먼저 노림 (보스는 bossChance 확률, 끝판왕은 제외) */
+  taunt: { radius: 200, bossChance: 0.5, rollMs: 4000 },
+  /** 36단계 호위봇: 밤에 본진에서 바깥쪽(몬스터가 오는 쪽)으로 이만큼 앞에 섬 (px) */
+  guardFront: 32 * 5,
+
+  // ── 36단계: 화살봇 (사냥꾼 활: 사거리 300, 피해 10) ──
+  archer: {
+    /** 피해 = 사냥꾼 활 피해 × 2.5 (레벨에 따라 조금씩 오름) */
+    damageMul: 2.5,
+    /** 사거리 (px) · 쏘는 간격 (ms) */
+    range: 420,
+    attackMs: 420,
+    /** 몬스터가 이보다 가까우면 뒤로 물러남 (px) */
+    retreat: 150,
+    /** 호위봇 뒤 이만큼 (px) */
+    behindGuard: 70,
+    /** 밤: 본진에서 이만큼 안쪽 (성벽 안, px) */
+    nightRadius: 32 * 4,
+    /** 화살 속도 (px/초) */
+    speed: 640,
+  },
 
   // ── 29-2단계: 건축봇 판단 ──
   /** 이 체력 비율 이하인 방어 건물은 긴급 수리 */
@@ -152,12 +182,21 @@ export function botLevel(humanLevels: number[]): number {
   return Math.max(1, Math.round(humanLevels.reduce((a, b) => a + b, 0) / humanLevels.length));
 }
 
-export function botMaxHp(lv: number): number {
-  return Math.round(BOTS.hp.base + BOTS.hp.perLv * (lv - 1));
+export function botMaxHp(lv: number, role?: BotRole): number {
+  return Math.round((BOTS.hp.base + BOTS.hp.perLv * (lv - 1)) * (role === "guard" ? BOTS.hp.guardMul : 1));
 }
 
+/** 36단계: 화살봇 피해의 기준 (사냥꾼 활 피해) */
+export const ARCHER_BOT_BASE = 10;
+
 export function botDamage(lv: number, role: BotRole): number {
+  if (role === "archer") return Math.round(ARCHER_BOT_BASE * BOTS.archer.damageMul * (1 + 0.06 * (lv - 1)));
   return Math.round((BOTS.damage.base + BOTS.damage.perLv * (lv - 1)) * (role === "guard" ? BOTS.damage.guardMul : 1));
+}
+
+/** 36단계: 호위봇이 받는 피해 (방어력 빼고 × 배율, 최소 1) */
+export function guardBotDamageTaken(amount: number): number {
+  return Math.max(1, Math.round(Math.max(1, amount - BOTS.guardArmor) * BOTS.guardDamageTakenMul));
 }
 
 /**
@@ -170,7 +209,12 @@ export function botRolesFor(humanClasses: string[], cap: number = BOTS.teamSize)
   const missing: BotRole[] = [];
   if (!has(["builder"])) missing.push("builder");
   if (!has(["gatherer"])) missing.push("gatherer");
-  if (!has(["warrior", "hunter"])) missing.push("guard");
+  // 36단계: 전투 — 사람 중 전사가 있으면 화살봇, 사냥꾼이 있으면 호위봇, 둘 다 없으면 호위봇 먼저 (그다음 화살봇)
+  const war = has(["warrior"]);
+  const hun = has(["hunter"]);
+  if (war && !hun) missing.push("archer");
+  else if (hun && !war) missing.push("guard");
+  else if (!war && !hun) missing.push("guard", "archer");
   const rest = BOT_ROLE_ORDER.filter((r) => !missing.includes(r));
   const order = [...missing, ...rest];
   const out: BotRole[] = [];
@@ -191,5 +235,5 @@ export function pickBotRoles(chosen: BotRole[], auto: BotRole[], n: number): Bot
 }
 
 export function isBotRole(v: unknown): v is BotRole {
-  return v === "builder" || v === "gatherer" || v === "guard";
+  return v === "builder" || v === "gatherer" || v === "guard" || v === "archer";
 }

@@ -114,6 +114,8 @@ export function createTextures(scene: Phaser.Scene) {
 
 // ───────── 33단계: 광석 바위 색 = 자원 아이콘 색 ─────────
 
+import { drawOreShape } from "./oreShapes";
+
 /** 광석 바위 그림(ore_vein.png)의 색 → 바꿀 자리 */
 const ORE_SRC = {
   rock: ["#5f7160", "#8d977f", "#4e484a"], // 몸통 · 밝은 쪽 · 그늘
@@ -162,7 +164,13 @@ function recolorOres(scene: Phaser.Scene) {
   };
   for (const [node, type] of Object.entries(ORE_NODES)) {
     const k = ORE_COLORS[type];
-    make(node, src, [k.mid, k.dark, k.light, k.shine].map(hex));
+    // 36단계: 원래 점(광석 색)은 바위 색으로 지우고, 그 위에 광석마다 다른 모양을 그림 (철 네모 · 구리 동글 · 수정 뾰족 · 금 별)
+    make(node, src, [ORE_ROCK.light, ORE_ROCK.shade, ORE_ROCK.light, ORE_ROCK.light].map(hex));
+    const tex = scene.textures.get(node) as Phaser.Textures.CanvasTexture;
+    const ctx = tex.getContext();
+    const sc = src.width / 48;
+    for (const [x, y, r] of [[17, 22, 5.5], [31, 17, 4.5], [29, 29, 4]] as [number, number, number][]) drawOreShape(ctx, type, x * sc, y * sc, r * sc, k, "rgba(20,18,28,0.95)", Math.max(1, sc));
+    tex.refresh();
     make(`${node}_remains`, srcRem, null);
   }
 }

@@ -276,6 +276,12 @@ export class RivalSystem {
     return mover === "player" || !door;
   }
 
+  /** 36단계: 이 칸이나 바로 옆(pad 칸)에 AI 마을 건물이 있나 (그 땅에 지을 때 막는 곳) */
+  buildingNear(tx: number, ty: number, pad = 1): boolean {
+    for (let dy = -pad; dy <= pad; dy++) for (let dx = -pad; dx <= pad; dx++) if (this.solid.has(`${tx + dx},${ty + dy}`)) return true;
+    return false;
+  }
+
   /** 길찾기용 막힌 칸 */
   *blockedCells(mapTiles: number): Iterable<number> {
     for (const [k, door] of this.solid) {

@@ -143,7 +143,10 @@ function scanSources() {
   const hh = (await ev(A, 'harvest')).filter(h => hvB && h.by === hvB.id);
   if (!hh.length) console.log('   diag', JSON.stringify({ hvB, me: await me(A), near: hvB && await aliveNear((hvB.tx + 0.5) * 32, (hvB.ty + 0.5) * 32, 120), trees: trees.slice(0, 3), all: await buildingsOf(A), err: await ev(A, 'buildError'), st: await st(A) }));
   const hhSum = hh.reduce((a, h) => a + h.amount, 0);
-  check('자동 채집기: 6초마다 한 번, 25초에 자원 ≤4 (원래 3초마다 ×2 ≈ 16)', !!hvB && hh.length >= 3 && hh.length <= 5 && hhSum >= 1 && hhSum <= 4, `${hh.length}번, ${hhSum}개`);
+  /* 36단계: 기대값은 지금 게임 데이터(간격·양)에서 계산 (옛 기준 "6초마다"는 바뀜) */
+  const HV = require(E2E.ROOT + '/server/dist/shared/src/data/buildings.js').BUILDINGS.auto_harvester.harvester;
+  const hvN = Math.floor(25000 / HV.intervalMs);
+  check(`자동 채집기: ${HV.intervalMs / 1000}초마다 ${HV.amount}개, 25초에 ${hvN}번 안팎`, !!hvB && Math.abs(hh.length - hvN) <= 1 && Math.abs(hhSum - hh.length * HV.amount) <= 1, `${hh.length}번, ${hhSum}개`);
   // 보관 한도: 한도를 넘게는 안 쌓임
   await dbg(A, { action: 'give', res: { stone: 0 } });
 

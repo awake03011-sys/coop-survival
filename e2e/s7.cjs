@@ -87,13 +87,16 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   }
   const rock2 = await A.evaluate((id) => { const r = window.__game.room; const n = r.state.resources.get(id); const m = r.state.players.get(r.sessionId); return { hp: n.hp, dist: Math.round(Math.hypot(n.x - m.x, n.y - m.y)) }; }, rock.id);
   console.log('   rock', JSON.stringify(rock2));
+  /* 36단계: 돌 바로 옆에 서 있으면 내 몸이 그 칸에 걸쳐 건설이 막힘 → 조금 물러나서 짓기 */
+  { const m = await me(A); const d = Math.hypot(m.x - rock.x, m.y - rock.y) || 1; await walkTo(A, rock.x + (m.x - rock.x) / d * 70, rock.y + (m.y - rock.y) / d * 70, 6); }
+  await A.evaluate(() => (window.__berr = ''));
   const b2 = await st(A);
   await A.evaluate(() => (window.__harv.length = 0));
   await send(A, 'build', { kind: 'wood_wall', tx: Math.floor(rock.x / 32), ty: Math.floor(rock.y / 32) });
   await sleep(400);
   const a2 = await st(A);
   const h2 = await A.evaluate(() => window.__harv.filter(h => h.cleared));
-  check('돌 자리에 건설: 남은 체력만큼 돌 획득 후 치움', h2.length === 1 && Math.abs(a2.stone - b2.stone - rock2.hp * 1.2) < 1, `hp ${rock2.hp}, stone ${b2.stone}→${a2.stone}`);
+  check('돌 자리에 건설: 남은 체력만큼 돌 획득 후 치움', h2.length === 1 && Math.abs(a2.stone - b2.stone - rock2.hp * 1.2) < 1, `hp ${rock2.hp}, stone ${b2.stone}→${a2.stone}, err=${await A.evaluate(() => window.__berr)}`);
   // 그루터기 자리
   const stump = await A.evaluate(() => { let out = null; const r = window.__game.room; const m = r.state.players.get(r.sessionId);
     r.state.resources.forEach((n, id) => { if (!n.alive && !out && Math.hypot(n.x - m.x, n.y - m.y) < 600) out = { id, x: n.x, y: n.y }; }); return out; });

@@ -17,6 +17,12 @@ export const UPGRADE_LEVELS: { hp: number; damage: number; range: number }[] = [
   { hp: 4.3, damage: 2.8, range: 1.35 },
 ];
 
+/** 36단계: 건물 방어력 (받는 피해에서 빼는 값, 최소 1은 들어감) = 레벨마다 armorPerLevel (1레벨은 0) */
+export const BUILDING_ARMOR = { perLevel: 2 };
+export function buildingArmor(level: number): number {
+  return Math.max(0, Math.min(UPGRADE_MAX_LEVEL, level || 1) - 1) * BUILDING_ARMOR.perLevel;
+}
+
 /**
  * n레벨 → n+1레벨 비용 = 건물 원래 비용 × costMul[n-1] + extra[n-1] (상위 레벨은 상위 재료).
  * index 0 = 1→2, 3 = 4→5

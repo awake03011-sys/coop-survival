@@ -6,6 +6,8 @@ import { notifyHatChange } from "./collectionPanel";
 import { Progression } from "../progress/Progression";
 import { showToast } from "./hud";
 import { butterflyHtml } from "./resIcons";
+import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
+import { GAME_DIFFICULTIES } from "../../../shared/src/data/difficulty";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -72,7 +74,17 @@ export function setupRebirth(room: Room, progression: Progression) {
       rewardEl.append(div);
     };
     line(`${butterflyHtml(true)} 환생 포인트 <b>+${r.total}</b>`);
-    line(`<small>참가 1 + 생존 ${r.survivedDays}일 × 3 + 처치 ${r.kills} ÷ 3 = ${r.base}</small>`);
+    const d = r.detail;
+    if (d) {
+      // 36단계: 점수 내역
+      const diffName = GAME_DIFFICULTIES[d.difficulty]?.name ?? d.difficulty;
+      const killsAll = d.myKills + d.mateKills + d.helperKills;
+      line(`<small>📅 생존 ${r.survivedDays}일 × ${REBIRTH_SCORE.perDay} = ${d.dayPoints}</small>`);
+      line(`<small>⚔️ 직접 처치 ${d.myKills}${d.humans > 1 ? ` · 🤝 동료 ${d.mateKills}` : ""} · 🏹 포탑·봇·함정 ${d.helperKills}</small>`);
+      line(`<small>👥 인원 보정 ${d.humans}명 (÷${d.crowd}) → 처치 ${killsAll} ÷ ${d.crowd} ÷ ${REBIRTH_SCORE.killsPerPoint} = ${d.killPoints}</small>`);
+      if (d.bosses > 0) line(`<small>👑 보스 ${d.bosses} × ${REBIRTH_SCORE.perBoss} = ${d.bossPoints}</small>`);
+      line(`<small>🎚️ 난이도 ${diffName} ×${d.diffMul} → (참가 ${REBIRTH_SCORE.join} + ${d.dayPoints} + ${d.killPoints} + ${d.bossPoints}) × ${d.diffMul} = ${r.base}</small>`);
+    } else line(`<small>참가 1 + 생존 ${r.survivedDays}일 × 3 + 처치 ${r.kills} ÷ 3 = ${r.base}</small>`);
     if (r.clearBonus) line(`<small>🏆 게임 클리어 보너스 +${r.clearBonus}</small>`);
     if (r.catchUp > 0) {
       line(`<small>🤝 따라잡기 보너스 +${r.catchUp} (내 레벨 ${r.myLevel} &lt; 팀 평균 ${r.teamAverage})</small>`);

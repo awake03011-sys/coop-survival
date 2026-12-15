@@ -1,3 +1,4 @@
+import { drawOreShape } from "../assets/oreShapes";
 import { ORE_COLORS, ORE_ROCK, RESOURCE_TYPES, RESOURCE_TYPE_IDS, type OreType, type ResourceType, type Stock } from "../../../shared/src/constants";
 
 /**
@@ -54,17 +55,9 @@ function outline(c: Ctx, draw: () => void, width = 4, color = "rgba(10,14,30,0.8
 function ore(c: Ctx, type: OreType) {
   const k = ORE_COLORS[type];
   rockShape(c, ORE_ROCK.body, ORE_ROCK.shade, ORE_ROCK.light);
-  const dots: [number, number, number][] = [[24, 36, 7], [41, 30, 6], [37, 45, 5], [20, 47, 4]];
-  for (const [x, y, r] of dots) {
-    c.fillStyle = k.dark;
-    c.beginPath(); c.arc(x + 0.8, y + 0.8, r, 0, Math.PI * 2); c.fill();
-    c.fillStyle = k.mid;
-    c.beginPath(); c.arc(x, y, r * 0.85, 0, Math.PI * 2); c.fill();
-    c.fillStyle = k.light;
-    c.beginPath(); c.arc(x - r * 0.3, y - r * 0.3, r * 0.45, 0, Math.PI * 2); c.fill();
-    c.fillStyle = k.shine;
-    c.beginPath(); c.arc(x - r * 0.4, y - r * 0.45, r * 0.18, 0, Math.PI * 2); c.fill();
-  }
+  // 36단계: 광석마다 모양이 다름 (철 네모 · 구리 동글 · 수정 뾰족 · 금 별)
+  const spots: [number, number, number][] = [[25, 38, 9], [42, 33, 7]];
+  for (const [x, y, r] of spots) drawOreShape(c, type, x, y, r, k);
 }
 
 function ingot(c: Ctx, top: string, front: string, side: string, shine: string) {
@@ -87,6 +80,8 @@ function ingot(c: Ctx, top: string, front: string, side: string, shine: string) 
 function oreIngot(c: Ctx, type: OreType) {
   const k = ORE_COLORS[type];
   ingot(c, k.light, k.mid, k.dark, k.shine);
+  // 36단계: 주괴에도 광석 모양 도장 (흑백에서도 구분)
+  drawOreShape(c, type, 33, 37, 5, k);
 }
 
 function gem(c: Ctx, x: number, y: number, s: number, base: string, light: string, dark: string) {

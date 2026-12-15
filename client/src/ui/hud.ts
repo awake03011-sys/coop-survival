@@ -2,7 +2,7 @@ import { isSoftScreen } from "../settings";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, isGameDifficulty, difficultyOf, daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 import type { GameClearEvent } from "../../../shared/src/messages";
-import { classOf } from "../../../shared/src/constants";
+import { classOf, HUNGER } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 
 const $id = (id: string) => document.getElementById(id)!;
@@ -254,6 +254,17 @@ export function setupHud(room: Room) {
     $(player).listen("hp", (hp: number, prev: number | undefined) => {
       setHp(hp, player.maxHp);
       if (prev !== undefined && hp < prev) hurtFlash();
+    });
+    // 36단계: 배고픔 — 20 이하면 체력바 옆 🍙 + 위쪽에 노란 알림 (빨강·깜박임 없음)
+    $(player).listen("hunger", (h: number, prev: number | undefined) => {
+      const icon = $id("hunger-icon");
+      const low = h <= HUNGER.alertAt;
+      icon.hidden = !low;
+      icon.title = `배고픔 ${h}/${HUNGER.max} — 회복식을 먹어요`;
+      icon.classList.toggle("empty", h === 0);
+      if (prev === undefined) return;
+      if (low && prev > HUNGER.alertAt) showSoftNotice("🍙 배가 고파요! 뭔가 먹어요", "회복식을 먹으면 배가 불러요");
+      else if (h === 0 && prev > 0) showSoftNotice("🍙 배가 고파요! 뭔가 먹어요", "배가 너무 고파서 체력이 조금씩 줄어요");
     });
     $(player).listen("dead", (dead: boolean) => {
       $id("ghost-banner").hidden = !dead || state.gameOver;

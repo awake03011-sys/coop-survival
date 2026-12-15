@@ -293,6 +293,23 @@ export class PlayerView {
     else this.body.clearTint();
   }
 
+  /** 36단계: 도발 중 (호위봇 · 전사 가시 함성) — 머리 위 귀여운 💢 가 통통 튐 */
+  private tauntIcon?: Phaser.GameObjects.Text;
+  private tauntTween?: Phaser.Tweens.Tween;
+  setTaunt(on: boolean) {
+    const show = on && !this.ghost;
+    if (!show) {
+      if (this.tauntIcon?.visible) this.tauntIcon.setVisible(false);
+      return;
+    }
+    if (!this.tauntIcon) {
+      this.tauntIcon = this.scene.add.text(16, this.spec.top - 22, "💢", { fontSize: "16px" }).setOrigin(0.5, 1);
+      this.container.add(this.tauntIcon);
+      this.tauntTween = this.scene.tweens.add({ targets: this.tauntIcon, scale: { from: 0.85, to: 1.15 }, y: this.spec.top - 26, duration: 420, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    }
+    if (!this.tauntIcon.visible) this.tauntIcon.setVisible(true);
+  }
+
   /** 34단계: 건물을 통과 중인 봇 (건물과 겹친 동안 반투명). 유령이면 유령 투명도가 우선 */
   passAlpha = 1;
   setPassAlpha(a: number) {
@@ -429,6 +446,7 @@ export class PlayerView {
   destroy() {
     this.speechTimer?.remove();
     this.safeTween?.stop();
+    this.tauntTween?.stop();
     this.container.destroy();
   }
 
