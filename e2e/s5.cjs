@@ -199,8 +199,8 @@ const BASE = 'http://localhost:3100/';
   const repairFloats = await A.evaluate(() => window.__floats);
   check('건축가 긴급 보수 사용', (await A.evaluate(() => document.querySelector('#btn-skill .cd-text').textContent)) !== '', JSON.stringify(repairFloats));
 
-  await A.screenshot({ path: '../s5_night_pc.png' });
-  await B.screenshot({ path: '../s5_night_m.png' });
+  await A.screenshot({ path: E2E.outDir() + 's5_night_pc.png' });
+  await B.screenshot({ path: E2E.outDir() + 's5_night_m.png' });
 
   // ── 7. 침대 부활 ──
   await send(D, 'debug', { action: 'give', res: { wood: 30 } });
@@ -227,7 +227,7 @@ const BASE = 'http://localhost:3100/';
   const goRow = await B.evaluate(() => getComputedStyle(document.getElementById('gameover-class')).display !== 'none' && !document.getElementById('gameover').hidden);
   await B.tap('#gameover-class button[data-cls=hunter]'); await sleep(300);
   check('게임 오버 화면에서 다음 판 직업 변경', goRow && (await me(B)).cls === 'hunter');
-  await B.screenshot({ path: '../s5_gameover_m.png' });
+  await B.screenshot({ path: E2E.outDir() + 's5_gameover_m.png' });
   for (const p of [A, B, C, D]) await send(p, 'ready');
   await sleep(800);
   const ng = await me(B);

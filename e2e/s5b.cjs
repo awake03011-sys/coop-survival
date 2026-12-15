@@ -156,13 +156,13 @@ const BASE = 'http://localhost:3100/';
   const rev = await me(D);
   const bp = { x: (bed.tx + 0.5) * 32, y: (bed.ty + 0.5) * 32 };
   check('침대에서 부활', !rev.dead && Math.hypot(rev.x - bp.x, rev.y - bp.y) < 20, `유령 (${ghost.x.toFixed(0)},${ghost.y.toFixed(0)}) → (${rev.x.toFixed(0)},${rev.y.toFixed(0)}), 침대 (${bp.x},${bp.y})`);
-  await D.screenshot({ path: '../s5_day_pc.png' });
+  await D.screenshot({ path: E2E.outDir() + 's5_day_pc.png' });
 
   // ── 게임 오버 → 직업 변경 ──
   for (const p of [A, B, C, D]) await send(p, 'debug', { action: 'suicide' });
   await sleep(700);
   await B.tap('#gameover-class button[data-cls=warrior]'); await sleep(300);
-  await B.screenshot({ path: '../s5_gameover_m.png' });
+  await B.screenshot({ path: E2E.outDir() + 's5_gameover_m.png' });
   check('게임 오버 화면에서 다음 판 직업 변경', (await me(B)).cls === 'warrior');
   for (const p of [A, B, C, D]) await send(p, 'ready');
   await sleep(800);
