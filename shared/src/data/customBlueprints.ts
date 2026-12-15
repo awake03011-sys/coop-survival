@@ -14,8 +14,8 @@ export const CUSTOM_BP_VERSION = 1;
 export const CUSTOM_BP_MAX = 10;
 /** 이름 최대 글자 수 */
 export const CUSTOM_NAME_MAX = 12;
-/** 건물 최대 개수 */
-export const CUSTOM_PARTS_MAX = 80;
+/** 건물 최대 개수 (32단계: 80 → 200). 편집기·서버 검사·공유 코드·장터가 모두 이 값 하나를 쓴다 */
+export const CUSTOM_PARTS_MAX = 200;
 /** 본진에서 가로·세로로 이만큼까지 (격자 25×25) */
 export const CUSTOM_RANGE = 12;
 /** 본진 둘레 (|dx|,|dy| ≤ 이 값) 는 비워 둠 (모두가 나타나는 자리) */
@@ -190,11 +190,14 @@ export function encodeCustom(bp: CustomBlueprint): string {
   return `${head}.${check2(head)}`;
 }
 
+/** 공유 코드 최대 길이: 건물 하나가 4글자 + 이름(base64, 12자·글자당 최대 3바이트) + 머리말·검사 글자 + 여유 */
+const CODE_MAX_LEN = CUSTOM_PARTS_MAX * 4 + 160;
+
 /** 공유 코드 → 배치도 (잘못된 코드면 null) */
 export function decodeCustom(code: unknown): CustomBlueprint | null {
   if (typeof code !== "string") return null;
   const s = code.replace(/\s+/g, "");
-  if (s.length > 1000) return null;
+  if (s.length > CODE_MAX_LEN) return null;
   const m = /^BP(\d+)\.([A-Za-z0-9_-]+)\.([as])([0-9a-z]*)\.([0-9a-z]{2})$/.exec(s);
   if (!m) return null;
   const head = s.slice(0, s.lastIndexOf("."));

@@ -2522,12 +2522,30 @@ export class GameScene extends Phaser.Scene {
   // ───────── 29단계: 산 배치도 = 본진 둘레 반투명 유령 건물 ─────────
   private bpGhosts: Phaser.GameObjects.Image[] = [];
   private bpGhostKey = "";
+  /** 지금 쓰는 유령 건물 수 (나머지는 풀에서 쉬는 중) */
+  private bpGhostActive = 0;
+  private bpGhostView = "";
+
+  /** 32단계: 배치도가 200개까지 커져서, 화면 밖 유령 건물은 그리지 않는다 (카메라가 움직일 때만 다시 계산) */
+  private cullBlueprintGhosts(force: boolean) {
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const key = `${Math.round(v.x)}|${Math.round(v.y)}|${Math.round(v.width)}|${Math.round(v.height)}`;
+    if (!force && key === this.bpGhostView) return;
+    this.bpGhostView = key;
+    const m = TILE_SIZE * 2;
+    const x0 = v.x - m, y0 = v.y - m, x1 = v.right + m, y1 = v.bottom + m;
+    for (let i = 0; i < this.bpGhostActive; i++) {
+      const g = this.bpGhosts[i];
+      g.setVisible(g.x >= x0 && g.x <= x1 && g.y >= y0 && g.y <= y1);
+    }
+  }
 
   private updateBlueprintGhosts() {
     const t = this.room.state.bots;
     if (!t) return;
     const key = `${t.queue}|${t.bx}|${t.by}`;
-    if (key === this.bpGhostKey) return;
+    if (key === this.bpGhostKey) return this.cullBlueprintGhosts(false);
     this.bpGhostKey = key;
     let n = 0;
     for (const e of parseQueue(t.queue)) {
@@ -2551,6 +2569,8 @@ export class GameScene extends Phaser.Scene {
       });
     }
     for (let i = n; i < this.bpGhosts.length; i++) this.bpGhosts[i].setVisible(false);
+    this.bpGhostActive = n;
+    this.cullBlueprintGhosts(true);
   }
 
   private createBuildPreview() {
