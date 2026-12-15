@@ -20,6 +20,9 @@ import type { Building, GameState } from "../rooms/schema";
 import type { MonsterSystem } from "./MonsterSystem";
 
 /** GameRoom 이 건물 시스템에 제공하는 기능 */
+/** 36단계: 쏠 몬스터가 없을 때 다시 찾기까지 (ms) */
+const TURRET_IDLE_MS = 150;
+
 export interface StructureContext {
   state: GameState;
   monsters: MonsterSystem;
@@ -465,7 +468,11 @@ export class Structures {
     const range = turret.range * lv.range;
     // 33단계: 자기를 때린 몬스터가 사거리 안이면 그놈부터
     const t = this.revengeTarget(s, range, now) ?? this.nearestMonster(s.cx, s.cy, range);
-    if (!t) return;
+    // 36단계: 쏠 게 없으면 0.15초 뒤에 다시 찾음 (매 틱 찾지 않게)
+    if (!t) {
+      s.timer = TURRET_IDLE_MS;
+      return;
+    }
     s.timer = turret.cooldownMs;
     const kind = turret.projectile ?? "arrow";
     const fromY = s.cy - 14;

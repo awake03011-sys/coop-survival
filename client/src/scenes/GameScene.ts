@@ -496,6 +496,7 @@ export class GameScene extends Phaser.Scene {
       this.crowdLite = lite;
       this.monsters.forEach((m) => m.setLite(lite));
     }
+    this.updateMonsterLod(time, onScreen);
     this.pets.forEach((p) => p.update());
     this.updateBatArrow();
     this.updateFortWarn(time);
@@ -2777,6 +2778,41 @@ export class GameScene extends Phaser.Scene {
     this.cullBlueprintGhosts(true);
   }
 
+  /** 36단계: 몬스터가 많으면 가까운 것만 체력바·정예 꾸밈 (이름표·체력바가 그리기 호출을 크게 늘림) */
+  private lodAt = 0;
+  private lodOn = false;
+  /** 확인용: 지금 체력바·자세히 그리는 수 */
+  lodStats = { on: false, bars: 0, detail: 0, hidden: 0 };
+  private updateMonsterLod(time: number, onScreen: number) {
+    if (time - this.lodAt < MONSTER_LOD.everyMs) return;
+    this.lodAt = time;
+    const me = this.localView?.container;
+    const on = !!me && onScreen > MONSTER_LOD.lodOn;
+    if (!on) {
+      if (this.lodOn) this.monsters.forEach((m) => m.setDetail(true, true));
+      this.lodOn = false;
+      this.lodStats = { on: false, bars: 0, detail: 0, hidden: 0 };
+      return;
+    }
+    this.lodOn = true;
+    const list: { m: MonsterView; d: number }[] = [];
+    this.monsters.forEach((m) => {
+      if (!m.onScreen || m.boss) return m.setDetail(true, true);
+      list.push({ m, d: (m.x - me!.x) ** 2 + (m.y - me!.y) ** 2 });
+    });
+    list.sort((a, b) => a.d - b.d);
+    let bars = 0;
+    let elites = 0;
+    let hidden = 0;
+    for (const { m } of list) {
+      const bar = bars++ < MONSTER_LOD.bars;
+      const detail = !m.elite || elites++ < MONSTER_LOD.elites;
+      if (!bar || !detail) hidden++;
+      m.setDetail(detail, bar);
+    }
+    this.lodStats = { on: true, bars: Math.min(bars, MONSTER_LOD.bars), detail: Math.min(elites, MONSTER_LOD.elites), hidden };
+  }
+
   // ───────── 36단계: 배치도 자유 배치 (유령 건물 전체가 마우스·손가락을 따라다님) ─────────
   private bpPlace?: BlueprintPlaceRequest & { r: number; tile?: Tile };
   private bpPlaceImgs: Phaser.GameObjects.Image[] = [];
@@ -3711,6 +3747,11 @@ export class GameScene extends Phaser.Scene {
 
 /** 28단계: 화면 안 몬스터가 이만큼 넘으면 몬스터 그림자를 뺌 (이만큼 아래로 내려오면 다시) */
 const CROWD = { liteOn: 60, liteOff: 45 };
+/**
+ * 36단계: 화면 안 몬스터가 많을 때(lodOn 넘게) 가까운 것만 자세히 그림 (0.25초마다 고름)
+ * - 체력바: 내 캐릭터에서 가까운 bars 마리만 · 정예 후광·특성 이름표: 가까운 elites 마리만
+ */
+const MONSTER_LOD = { lodOn: 24, bars: 20, elites: 4, everyMs: 250 };
 
 /** 28단계: 고정한 건물 창은 이만큼 멀어지면 풀림 (px) */
 const PIN_KEEP_DIST = TILE_SIZE * 6;

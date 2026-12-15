@@ -178,6 +178,9 @@ async function start() {
     // 터치 5개까지 (왼손 조이스틱 + 오른손 버튼·탭 + 손바닥 닿는 경우 대비)
     // 20단계: windowEvents 끄기 — 화면 위 창·버튼(DOM)을 누른 게 뒤의 게임(표지판·공격·건설)으로 새지 않게
     input: { activePointers: 5, windowEvents: false },
+    // 36단계: 폰도 여러 그림을 한 번에 묶어 그리는 방식으로 (폰 기본값인 "한 번에 그림 1장" 방식은
+    //         몬스터 종류가 섞이면 몬스터마다 그리기 호출이 생겨 악몽 밤에 한 프레임 200번이 넘었음)
+    render: { autoMobilePipeline: false },
     scene: [new GameScene(room)],
   });
   registerGame(game);

@@ -181,6 +181,9 @@ interface HomeInfo {
 interface MonsterRuntime {
   id: string;
   kind: MonsterKind;
+  /** 36단계: 멀리 있을 때 몇 번째 틱에 움직이나 (0~2) · 건너뛴 시간 (ms) */
+  farPhase?: number;
+  farAcc?: number;
   /** 25단계 모험 스릴: 풀숲에 숨은 매복 무리 (무리 번호) · 끝까지 쫓아오는 사냥꾼 (지역 번호) */
   lurk?: number;
   hunter?: number;
@@ -335,6 +338,9 @@ interface Projectile {
 }
 
 const FLOW_INTERVAL_MS = 400;
+/** 36단계: 모든 플레이어·봇에서 이만큼(px) 넘게 떨어진 몬스터는 FAR_EVERY 틱에 한 번만 생각·이동 (안 보이는 곳 · 서버 계산·보내는 데이터 줄이기) */
+const FAR_PX = 1000;
+const FAR_EVERY = 3;
 /** 16단계: 들판 몬스터가 플레이어를 알아채는 거리 */
 const WILD_AGGRO = 1000;
 /** 이 거리 안이면 길찾기 대신 플레이어에게 곧장 */
@@ -2039,6 +2045,7 @@ export class MonsterSystem {
     // ── 공간 분할 갱신 (몬스터끼리 밀어내기용) ──
     this.grid.clear();
     this.monsters.forEach((m) => this.grid.insert(m));
+    this.tickNo++;
 
     this.monsters.forEach((m) => {
       if (m.slowUntil && now >= m.slowUntil) {
@@ -2076,15 +2083,33 @@ export class MonsterSystem {
         if (b) return void this.goHitBuilding(m, b, targets, dt, now);
         return void this.move(m, 0, 0, dt, now, targets, false);
       }
-      if (m.ai) this.thinkAi(m, targets, dt, now);
-      else if (m.home) this.thinkHome(m, targets, dt, now);
-      else if (m.boss) this.thinkBoss(m, targets, dt, now);
-      else if (m.burrow) this.thinkBurrow(m, targets, dt, now);
-      else if (m.def.bomb) this.thinkBomb(m, targets, dt, now);
+      // 36단계: 멀리 있는 보통 몬스터는 3틱에 한 번 (그만큼 길게 움직임) — 몬스터마다 틱을 엇갈려 고르게
+      let mdt = dt;
+      if (!m.ai && !m.home && !m.boss && !m.hunter && this.farFromAll(m, targets)) {
+        m.farPhase ??= Math.floor(Math.random() * FAR_EVERY);
+        m.farAcc = (m.farAcc ?? 0) + dtMs;
+        if ((this.tickNo + m.farPhase) % FAR_EVERY !== 0) return;
+        mdt = Math.min(m.farAcc, dtMs * FAR_EVERY) / 1000;
+        m.farAcc = 0;
+        this.farTicks++;
+      } else m.farAcc = 0;
+      if (m.ai) this.thinkAi(m, targets, mdt, now);
+      else if (m.home) this.thinkHome(m, targets, mdt, now);
+      else if (m.boss) this.thinkBoss(m, targets, mdt, now);
+      else if (m.burrow) this.thinkBurrow(m, targets, mdt, now);
+      else if (m.def.bomb) this.thinkBomb(m, targets, mdt, now);
       // 36단계: 도발에 걸린 건물 부수기 몬스터는 도발한 쪽으로
-      else if (m.def.siege && !(this.taunts.length > 0 && this.tauntTarget(m, targets))) this.thinkSiege(m, targets, dt, now);
-      else this.think(m, targets, dt, now);
+      else if (m.def.siege && !(this.taunts.length > 0 && this.tauntTarget(m, targets))) this.thinkSiege(m, targets, mdt, now);
+      else this.think(m, targets, mdt, now);
     });
+  }
+
+  /** 36단계: 틱 번호 · 멀어서 몰아서 움직인 횟수 (확인용) */
+  private tickNo = 0;
+  farTicks = 0;
+  private farFromAll(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
+    for (const t of targets) if (Math.abs(t.p.x - m.x) < FAR_PX && Math.abs(t.p.y - m.y) < FAR_PX) return false;
+    return true;
   }
 
   /** 16단계: 들판 몬스터는 가까운(WILD_AGGRO) 플레이어가 있을 때만 움직임 */

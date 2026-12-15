@@ -83,7 +83,10 @@ export class MonsterView {
   /** 엘리트 변종: 크고 금빛으로 빛남 */
   elite = false;
   private aura?: Phaser.GameObjects.Image;
-  private ring?: Phaser.GameObjects.Graphics;
+  private ring?: Phaser.GameObjects.Image;
+  /** 36단계: 체력바를 컨테이너 밖에 따로 그리나 · 몸 기준 막대 높이 */
+  private floatBar = false;
+  private barY = 0;
   readonly flying: boolean;
   /** 17단계: 몬스터 진지 (구조물) */
   readonly structure: boolean;
@@ -146,8 +149,13 @@ export class MonsterView {
     // AI 마을 건물: 다치기 전에는 체력바를 숨김 (벽이 많아서)
     if (this.rivalBuilding) this.showBar(false);
     // 보스는 화면 위 큰 체력바로 표시
-    if (this.boss) this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false));
-    this.container = scene.add.container(x, y, [this.body, ...this.bar.objects]);
+    if (this.boss) this.bar.setOwnerVisible(false);
+    // 36단계: 움직이는 보통 몬스터의 체력바는 컨테이너 밖 한 층(위)에 모아 그림 → 체력바끼리 한 번에 묶여 그려짐
+    //         (몬스터 그림 사이사이에 끼어 있으면 폰에서는 몬스터마다 그리기 호출이 2번씩 늘어남)
+    this.floatBar = !this.boss && !this.rivalBuilding && !this.structure;
+    this.barY = this.topY;
+    if (this.floatBar) this.bar.setDepth(BAR_DEPTH).setPosition(x, y + this.barY);
+    this.container = scene.add.container(x, y, this.floatBar ? [this.body] : [this.body, ...this.bar.objects]);
     if (kind === "rv_hall") {
       // 업그레이드 단계 (작은 숫자) — 25단계: 벽·탑이 많아져서 촌장 집에만
       this.lvText = scene.add.text(kind === "rv_hall" ? 26 : 11, kind === "rv_hall" ? 22 : 9, "", { fontSize: "10px", fontStyle: "bold", color: "#ffffff", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5);
@@ -219,6 +227,7 @@ export class MonsterView {
       this.container.each((o: Phaser.GameObjects.GameObject) => {
         if (o !== this.bush) (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(false);
       });
+      this.showBar(false);
       this.scene.tweens.add({ targets: this.bush, angle: { from: -4, to: 4 }, duration: 380 + Math.random() * 200, yoyo: true, repeat: -1, ease: "Sine.InOut" });
       return;
     }
@@ -239,9 +248,13 @@ export class MonsterView {
       // 34단계: 부드러운 화면이면 빨강 대신 연한 주황, 깜박이지 않음
       const soft = isSoftScreen();
       const rc = soft ? 0xffa040 : 0xff3b30;
-      const ring = this.scene.add.graphics();
-      ring.lineStyle(3, rc, 0.95).strokeEllipse(0, r * 0.55, r * 2.6, r * 1.1);
-      ring.fillStyle(rc, 0.22).fillEllipse(0, r * 0.55, r * 2.6, r * 1.1);
+      // 36단계: 한 번 그려 둔 그림으로 (Graphics 대신)
+      const rw = Math.round(r * 2.6);
+      const rh = Math.round(r * 1.1);
+      const ring = this.scene.add.image(0, r * 0.55, ringTexture(this.scene, `hunter_ring_${rw}_${rh}_${rc}`, rw + 8, rh + 8, (g, cx, cy) => {
+        g.lineStyle(3, rc, 0.95).strokeEllipse(cx, cy, rw, rh);
+        g.fillStyle(rc, 0.22).fillEllipse(cx, cy, rw, rh);
+      }));
       const label = this.scene.add
         .text(0, this.topY - 6, `🎯 사냥꾼 ${MONSTERS[this.kind].name}`, { fontSize: "12px", fontStyle: "bold", color: soft ? "#ffb14a" : "#ff6a5a", stroke: "#000000", strokeThickness: 4 })
         .setOrigin(0.5, 1);
@@ -268,7 +281,8 @@ export class MonsterView {
     if (!this.affixTag) {
       this.affixTag = this.scene.add
         .text(0, 0, "", { fontSize: "11px", fontStyle: "bold", color, stroke: "#000000", strokeThickness: 4 })
-        .setOrigin(0.5, 1);
+        .setOrigin(0.5, 1)
+        .setVisible(this.detail);
       this.container.add(this.affixTag);
     }
     this.affixTag.setText(text).setColor(color);
@@ -320,7 +334,7 @@ export class MonsterView {
   private showBar(on: boolean) {
     if (on === this.hpShown) return;
     this.hpShown = on;
-    this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(on));
+    this.bar.setOwnerVisible(on);
   }
 
   /** 22단계: AI 마을 건물 그림 (업그레이드되면 바뀜: 나무 벽 → 돌 벽 …) */
@@ -379,6 +393,24 @@ export class MonsterView {
     this.shadow?.setVisible(!on);
   }
 
+  /** 36단계: 몬스터가 많을 때 가까운 것만 자세히 — detail = 정예 후광·특성 이름표, bar = 체력바 */
+  private detail = true;
+  private barAllowed = true;
+  setDetail(detail: boolean, bar: boolean) {
+    if (detail !== this.detail) {
+      this.detail = detail;
+      this.aura?.setVisible(detail);
+      this.affixTag?.setVisible(detail);
+    }
+    if (bar !== this.barAllowed) {
+      this.barAllowed = bar;
+      this.bar.setSuppressed(!bar);
+    }
+  }
+  get detailOn() {
+    return this.detail;
+  }
+
   update(now: number, darkness = 0) {
     // 25단계: AI 요새 건물은 움직이지 않음 → 효과가 없으면 화면 안/밖만 보고 끝 (벽·탑이 수백 개여도 가볍게)
     if (this.settled && this.flashUntil === 0 && !this.squashing && this.lungeT0 === 0 && Math.abs(darkness - this.darkness) <= 0.02 && !(darkness === 0 && this.darkness !== 0)) {
@@ -422,6 +454,7 @@ export class MonsterView {
         this.container.setVisible(false);
         this.eyes?.setVisible(false);
         this.halo?.setVisible(false);
+        if (this.floatBar) this.bar.setCulled(true);
       }
       this.container.setPosition(x, y);
       this.halo?.setPosition(x, y);
@@ -437,6 +470,7 @@ export class MonsterView {
       this.container.setVisible(true);
       this.setListed(true);
       this.halo?.setVisible(true);
+      if (this.floatBar) this.bar.setCulled(false);
       this.darkness = -1; // 어둠 색을 다시 입힘
     }
     // 피격 번쩍임 / 움찔 끝내기 (트윈·delayedCall 대신)
@@ -457,6 +491,7 @@ export class MonsterView {
     // 날아다니는 몹은 벽·사람 위에 그림 (어둠 아래)
     this.container.setPosition(x, y).setDepth((this.flying ? 600 : this.burrowed || this.kind === "rv_trap" ? 4 : 10) + (this.rivalBuilding ? TILE_SIZE / 2 : 0) / 10000 + y / 10000);
     if (this.flying) this.body.setY(-FLY_HEIGHT + Math.sin(now / 180) * 3);
+    if (this.floatBar) this.bar.setPosition(x, y + this.barY);
 
     const t = this.scene.time.now;
     const dx = x - prevX;
@@ -625,7 +660,7 @@ export class MonsterView {
     else if (this.sprite) this.body.setTexture(animKey(this.sprite.base, "walk"), 0).setOrigin(0.5, this.sprite.originY);
     else this.body.setTexture(this.kind);
     this.eyes?.setVisible(!burrowed);
-    this.bar.objects.forEach((o) => (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(!burrowed && !this.boss));
+    this.bar.setOwnerVisible(!burrowed && !this.boss);
     if (!burrowed) {
       const sc = this.currentScale();
       this.body.setScale(sc * 0.4);
@@ -644,14 +679,18 @@ export class MonsterView {
     this.eyes?.setScale((this.look.eyeScale ?? 1) * (elite ? 1.25 : 1)).setTint(elite ? 0xffd040 : 0xffffff);
     const r = MONSTERS[this.kind].radius;
     // 체력바를 커진 몸 위로
-    this.bar.objects.forEach((o) => ((o as unknown as Phaser.GameObjects.Components.Transform).y = this.topY * s));
+    this.barY = this.topY * s;
+    if (this.floatBar) this.bar.setPosition(this.container.x, this.container.y + this.barY);
+    else this.bar.objects.forEach((o) => ((o as unknown as Phaser.GameObjects.Components.Transform).y = this.barY));
     if (elite && !this.aura) {
       // 금빛 후광 (밝은 곳에서도 보이게 진하게) + 발밑 금색 고리
-      this.aura = this.scene.add.image(0, 0, "glow").setTint(0xffb020).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 5.5, r * 5.5).setAlpha(1);
-      const ring = this.scene.add.graphics();
-      const rr = r * s + 5;
-      ring.lineStyle(5, 0x8a5a00, 0.6).strokeCircle(0, 0, rr);
-      ring.lineStyle(2.5, 0xffd84a, 1).strokeCircle(0, 0, rr);
+      this.aura = this.scene.add.image(0, 0, "glow").setTint(0xffb020).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 5.5, r * 5.5).setAlpha(1).setVisible(this.detail);
+      // 36단계: 고리는 한 번 그려 둔 그림으로 (Graphics 는 매 프레임 다시 그려서 몬스터가 많으면 무거움)
+      const rr = Math.round(r * s + 5);
+      const ring = this.scene.add.image(0, 0, ringTexture(this.scene, `elite_ring_${rr}`, rr * 2 + 8, rr * 2 + 8, (g, cx, cy) => {
+        g.lineStyle(5, 0x8a5a00, 0.6).strokeCircle(cx, cy, rr);
+        g.lineStyle(2.5, 0xffd84a, 1).strokeCircle(cx, cy, rr);
+      }));
       this.ring = ring;
       this.container.addAt(this.aura, 0);
       this.container.addAt(ring, 1);
@@ -737,6 +776,7 @@ export class MonsterView {
     const puff = this.scene.add.image(this.container.x, this.container.y, "puff").setDepth(this.container.depth);
     this.scene.tweens.add({ targets: puff, scale: 2.2, alpha: 0, duration: 400, onComplete: () => puff.destroy() });
     this.container.destroy();
+    if (this.floatBar) this.bar.destroy();
     this.eyes?.destroy();
   }
 }
@@ -768,4 +808,17 @@ function makeBushTexture(scene: Phaser.Scene) {
   g.fillCircle(21, 20, 1.6);
   g.generateTexture("ambush_bush", 42, 34);
   g.destroy();
+}
+
+/** 36단계: 따로 그리는 몬스터 체력바 층 (몬스터·사람 위, 밤 어둠 위) */
+const BAR_DEPTH = 949;
+
+/** 36단계: 고리·테두리 그림을 한 번만 그려 텍스처로 (같은 크기는 같이 씀) */
+function ringTexture(scene: Phaser.Scene, key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics, cx: number, cy: number) => void): string {
+  if (scene.textures.exists(key)) return key;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  draw(g, w / 2, h / 2);
+  g.generateTexture(key, w, h);
+  g.destroy();
+  return key;
 }
