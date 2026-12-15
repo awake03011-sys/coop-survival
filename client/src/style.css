@@ -5484,3 +5484,10 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
 #hunger-icon { font-size: 16px; margin-left: 2px; animation: hunger-bob 1.6s ease-in-out infinite; }
 #hunger-icon.empty { filter: saturate(0.6); }
 @keyframes hunger-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+
+/* 36단계: 이어하기 목록 🗑️ · 오래된 것 모두 삭제 */
+#title-save-list .save-row { display: flex; gap: 6px; align-items: stretch; }
+#title-save-list .save-row .save-item { flex: 1; min-width: 0; }
+#title-save-list .save-del { flex: none; width: 44px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.25); font-size: 18px; cursor: pointer; }
+#title-save-list .save-del:hover { background: rgba(255, 200, 120, 0.25); }
+#title-save-list .save-clean { margin-top: 4px; width: 100%; border-radius: 10px; border: 1px dashed rgba(255, 255, 255, 0.35); background: transparent; color: inherit; padding: 6px; font-size: 13px; cursor: pointer; }
