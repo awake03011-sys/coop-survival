@@ -1532,7 +1532,7 @@ export class GameRoom extends Room<GameState> {
     const { node } = entry;
     const def = RESOURCES[node.kind as ResourceKind];
     node.hp = Math.max(0, node.hp - 1);
-    this.botFrac.gatherFrac += def.perHit * classOf("gatherer").gatherMul;
+    this.botFrac.gatherFrac += def.perHit * classOf("gatherer").gatherMul * BOTS.gatherAmountMul;
     const amount = Math.floor(this.botFrac.gatherFrac + 1e-9);
     this.botFrac.gatherFrac -= amount;
     const event: HarvestEvent = { nodeId: id, by, resource: def.gives, amount: 0 };
