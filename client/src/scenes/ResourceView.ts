@@ -1,5 +1,6 @@
 import Phaser from "phaser";
-import { ASSET_FILES } from "../assets";
+import { ASSET_FILES, ORE_NODES } from "../assets";
+import { ORE_COLORS, RESOURCE_TYPES } from "../../../shared/src/constants";
 
 /** 자원 종류별 텍스처 (살아있을 때 / 캐낸 뒤) */
 const LOOKS: Record<string, { main: string; remains: string }> = {
@@ -17,6 +18,9 @@ export class ResourceView {
   private remains: Phaser.GameObjects.Image;
   private shakeTween?: Phaser.Tweens.Tween;
   private baseScale = 1;
+  /** 33단계: 광석이면 이름 · 색 (가까이 가거나 마우스를 올리면 작게 보여 줌) */
+  readonly oreName: string | null;
+  readonly oreColor: string | null;
 
   constructor(
     private scene: Phaser.Scene,
@@ -27,6 +31,9 @@ export class ResourceView {
     /** 17단계 모험 모드: 지역 나무 그림 키 (32x48, 밑동이 아래쪽 가운데) */
     skin?: string,
   ) {
+    const ore = ORE_NODES[kind];
+    this.oreName = ore ? RESOURCE_TYPES[ore].label : null;
+    this.oreColor = ore ? ORE_COLORS[ore].light : null;
     const isTree = kind === "tree";
     const look = LOOKS[kind] ?? LOOKS.rock;
     let main = look.main;
@@ -37,7 +44,8 @@ export class ResourceView {
       if (scene.textures.exists(variant)) main = variant;
     }
     // 원점을 밑동에 맞춰 y 정렬(깊이)이 자연스럽게. 팩 그림은 아래쪽 끝이 밑동
-    const packed = !!ASSET_FILES[main];
+    // 33단계: 광석 바위는 모두 팩 그림(ore_vein.png)에서 만듦 (금 포함)
+    const packed = !!ASSET_FILES[main] || main in ORE_NODES;
     const advTree = isTree && skin && scene.textures.exists(skin);
     this.main = advTree
       ? scene.add.image(x, y + 8, skin).setOrigin(0.5, 0.97).setScale(1.5)
@@ -45,12 +53,16 @@ export class ResourceView {
           .image(x, y + (isTree ? 6 : 10), main)
           .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40);
     this.baseScale = this.main.scaleX;
-    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] ? 0.9 : 20 / 24);
+    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] || kind in ORE_NODES ? 0.9 : 20 / 24);
 
     const depth = 10 + y / 10000;
     this.main.setDepth(depth);
     this.remains.setDepth(depth);
     this.setAlive(alive, false);
+  }
+
+  get alive() {
+    return this.main.visible;
   }
 
   setAlive(alive: boolean, animate = true) {
@@ -82,6 +94,11 @@ export class ResourceView {
   }
 
   setHighlight(on: boolean) {
+    // 33단계: 광석은 노란 물들이기 대신 살짝 키움 (물들이면 철이 금처럼 보여서 색이 헷갈림)
+    if (this.oreName) {
+      if (this.main.scaleX >= this.baseScale * 0.95) this.main.setScale(on ? this.baseScale * 1.08 : this.baseScale);
+      return;
+    }
     if (on) this.main.setTint(0xfff2b0);
     else this.main.clearTint();
   }

@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { CANVAS_TEXTURES, SHAPE_TEXTURES } from "./textures";
 import { createAnimations, preloadSprites } from "./sprites";
-import { REGIONS } from "../../../shared/src/constants";
+import { ORE_COLORS, ORE_ROCK, REGIONS, type OreType } from "../../../shared/src/constants";
 
 export { GRASS_VARIANTS } from "./textures";
 
@@ -69,6 +69,7 @@ const ADV_KEYS = ["portal_blue", "portal_orange", "adv_ground", "adv_props", "ad
 
 /** Scene.create 에서 호출: 파일로 불러오지 않은 텍스처를 코드로 그린다 */
 export function createTextures(scene: Phaser.Scene) {
+  recolorOres(scene);
   // 픽셀 그림은 확대해도 번지지 않게
   for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
@@ -108,5 +109,60 @@ export function createTextures(scene: Phaser.Scene) {
     const canvas = scene.textures.createCanvas(key, tex.width, tex.height)!;
     tex.draw(canvas.getContext());
     canvas.refresh();
+  }
+}
+
+// ───────── 33단계: 광석 바위 색 = 자원 아이콘 색 ─────────
+
+/** 광석 바위 그림(ore_vein.png)의 색 → 바꿀 자리 */
+const ORE_SRC = {
+  rock: ["#5f7160", "#8d977f", "#4e484a"], // 몸통 · 밝은 쪽 · 그늘
+  speck: ["#ef914f", "#d14b34", "#f1c471", "#f2eaf1"], // 가운데 · 그늘 · 밝은 쪽 · 반짝임
+};
+/** 노드 종류 → 광석 */
+export const ORE_NODES: Record<string, OreType> = { ore_vein: "ore", copper_vein: "copper_ore", gold_vein: "gold_ore", crystal_node: "crystal_ore" };
+
+const hex = (c: string) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+
+/**
+ * 모든 광석 바위를 같은 바위 그림(ore_vein.png)에서 만든다: 바위는 ORE_ROCK, 박힌 광석은 ORE_COLORS (자원 아이콘과 같은 색).
+ * 예전에는 구리 바위가 주황 바위에 초록 점, 수정이 청록 바위에 분홍 결정이라 아이콘과 달라 헷갈렸다.
+ */
+function recolorOres(scene: Phaser.Scene) {
+  const game = scene.game as Phaser.Game & { __oresRecolored?: boolean };
+  if (game.__oresRecolored || !scene.textures.exists("ore_vein") || !scene.textures.exists("ore_vein_remains")) return;
+  game.__oresRecolored = true;
+  const rockTo = [ORE_ROCK.body, ORE_ROCK.light, ORE_ROCK.shade].map(hex);
+  const src = scene.textures.get("ore_vein").getSourceImage() as HTMLImageElement;
+  const srcRem = scene.textures.get("ore_vein_remains").getSourceImage() as HTMLImageElement;
+  const make = (key: string, img: HTMLImageElement, speckTo: number[][] | null) => {
+    const from = [...ORE_SRC.rock, ...ORE_SRC.speck].map(hex);
+    const to = [...rockTo, ...(speckTo ?? ORE_SRC.speck.map(hex))];
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+    const tex = scene.textures.createCanvas(key, img.width, img.height)!;
+    const ctx = tex.getContext();
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, img.width, img.height);
+    const d = data.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      for (let j = 0; j < from.length; j++) {
+        const f = from[j];
+        if (d[i] === f[0] && d[i + 1] === f[1] && d[i + 2] === f[2]) {
+          d[i] = to[j][0];
+          d[i + 1] = to[j][1];
+          d[i + 2] = to[j][2];
+          break;
+        }
+      }
+    }
+    ctx.putImageData(data, 0, 0);
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  };
+  for (const [node, type] of Object.entries(ORE_NODES)) {
+    const k = ORE_COLORS[type];
+    make(node, src, [k.mid, k.dark, k.light, k.shine].map(hex));
+    make(`${node}_remains`, srcRem, null);
   }
 }

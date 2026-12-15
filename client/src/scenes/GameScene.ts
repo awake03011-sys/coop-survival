@@ -380,9 +380,63 @@ export class GameScene extends Phaser.Scene {
     showToast(`🤖 도우미 봇 ${n}명이 함께해요! 역할·배치도는 K 창에서`, 3500);
   }
 
+  /** 33단계: 광석 이름 (마우스를 올리거나 가까이 가면 작게) */
+  private oreLabel?: Phaser.GameObjects.Text;
+  private oreLabelAt = 0;
+  private oreLabelFor?: ResourceView;
+  private updateOreLabel(time: number) {
+    if (time < this.oreLabelAt) return;
+    this.oreLabelAt = time + 100;
+    let pick: ResourceView | undefined;
+    const p = this.input.activePointer;
+    if (p && !p.wasTouch && (p.x || p.y)) {
+      const w = this.cameras.main.getWorldPoint(p.x, p.y);
+      let best = 26 * 26;
+      this.resources.forEach((r) => {
+        if (!r.oreName || !r.alive) return;
+        const dx = r.x - w.x;
+        const dy = r.y - 8 - w.y;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+          best = d;
+          pick = r;
+        }
+      });
+    }
+    const me = this.prediction?.position;
+    if (!pick && me && this.localPlayer && !this.localPlayer.dead) {
+      let best = 72 * 72;
+      this.resources.forEach((r) => {
+        if (!r.oreName || !r.alive) return;
+        const dx = r.x - me.x;
+        const dy = r.y - me.y;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+          best = d;
+          pick = r;
+        }
+      });
+    }
+    if (pick === this.oreLabelFor) return;
+    this.oreLabelFor = pick;
+    if (!pick) {
+      this.oreLabel?.setVisible(false);
+      return;
+    }
+    if (!this.oreLabel) {
+      this.oreLabel = this.add
+        .text(0, 0, "", { fontSize: "11px", fontStyle: "bold", color: "#ffffff", stroke: "#1a1c24", strokeThickness: 3 })
+        .setOrigin(0.5, 1)
+        .setDepth(900)
+        .setResolution(2);
+    }
+    this.oreLabel.setText(pick.oreName!).setColor(pick.oreColor!).setPosition(pick.x, pick.y - 30).setVisible(true);
+  }
+
   update(time: number, delta: number) {
     this.updateUnicornAura(time);
     this.checkBotsHello();
+    this.updateOreLabel(time);
     this.sendUsingBld(time);
     this.shop?.update(time, delta);
     this.updateSwings();

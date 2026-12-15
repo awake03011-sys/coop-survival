@@ -122,3 +122,35 @@ export function formatStock(s: Partial<Stock>, sign = ""): string {
 export function canPay(stock: Stock, cost: Partial<Stock>): boolean {
   return RESOURCE_TYPE_IDS.every((id) => (cost[id] ?? 0) <= stock[id]);
 }
+
+// ───────────────────────── 33단계: 광석 색 (한곳) ─────────────────────────
+/**
+ * 맵의 광석 바위에 박힌 광석 색 = 자원 아이콘(HUD·가방·창고) 색.
+ * 광석 바위는 모두 같은 짙은 회청색 바위 (ORE_ROCK) 에 이 색 광석이 박혀 있다.
+ * 광석끼리 색이 확실히 다르게: 철 = 은회색 · 구리 = 주황 갈색 · 금 = 노란 금색 · 수정 = 하늘색
+ */
+export type OreType = "ore" | "copper_ore" | "gold_ore" | "crystal_ore";
+export interface OreColor {
+  /** 광석 가운데 색 */
+  mid: string;
+  /** 그늘 */
+  dark: string;
+  /** 밝은 쪽 */
+  light: string;
+  /** 반짝임 */
+  shine: string;
+}
+export const ORE_COLORS: Record<OreType, OreColor> = {
+  ore:         { mid: "#cfd6e0", dark: "#8692a3", light: "#eef2f7", shine: "#ffffff" },
+  copper_ore:  { mid: "#c8602e", dark: "#7e3a1a", light: "#e8925e", shine: "#ffd2b4" },
+  gold_ore:    { mid: "#f4c430", dark: "#ad7a0c", light: "#ffe27a", shine: "#fff8d6" },
+  crystal_ore: { mid: "#5fd0f7", dark: "#2a84bf", light: "#b6efff", shine: "#ffffff" },
+};
+/** 광석 바위 (모든 광석 공통): 몸통 · 그늘 · 밝은 쪽. 그냥 돌(rock)과도 구분되게 더 짙은 회청색 */
+export const ORE_ROCK = { body: "#4c5361", shade: "#373844", light: "#6f7787" };
+
+/** 자원 노드 → 광석 색 (광석이 아니면 null) */
+export function oreColorOf(kind: string): OreColor | null {
+  const def = RESOURCES[kind as ResourceKind];
+  return def && def.gives in ORE_COLORS ? ORE_COLORS[def.gives as OreType] : null;
+}
