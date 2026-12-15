@@ -318,7 +318,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
 
   // ───────── 제단 → 끝판왕 → 클리어 ─────────
   await dbg(A, { action: 'tp', x: ALTAR.x, y: ALTAR.y + 70 }); await sleep(500);
-  const altarBlock = await A.evaluate(() => window.__game.game.scene.getScene('game').validate.call(window.__game.game.scene.getScene('game'), { tx: ALTAR.tx, ty: ALTAR.ty }));
+  const altarBlock = await A.evaluate((at) => window.__game.game.scene.getScene('game').validate.call(window.__game.game.scene.getScene('game'), at), { tx: ALTAR.tx, ty: ALTAR.ty });
   check('제단 칸엔 건설 불가', (altarBlock ?? '').includes('제단'), altarBlock);
   await clearEv(A);
   await send(A, 'build', { kind: 'wood_wall', tx: ALTAR.tx + 1, ty: ALTAR.ty + 1 }); await sleep(300);
