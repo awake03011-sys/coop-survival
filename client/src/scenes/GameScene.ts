@@ -122,13 +122,13 @@ import type {
   SwingEvent,
   DashEvent,
 } from "../../../shared/src/messages";
-import { CollisionWorld, Vec2 } from "../../../shared/src/movement";
+import { CollisionWorld, Vec2, circleIntersectsTile } from "../../../shared/src/movement";
 import { resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
-import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -460,7 +460,12 @@ export class GameScene extends Phaser.Scene {
     this.players.forEach((view) => {
       if (!view.isLocal) view.updateRemote();
     });
-    this.botViews.forEach((view) => view.updateRemote());
+    this.botViews.forEach((view, key) => {
+      view.updateRemote();
+      // 34단계: 건물을 통과하는 봇(건축봇)은 건물과 겹친 동안 60% 투명
+      const bot = this.room.state.bots?.list?.get(key);
+      view.setPassAlpha(bot && BOT_PASS_ROLES.includes(bot.role) && this.overlapsBuilding(view.container.x, view.container.y) ? BOT_PASS_ALPHA : 1);
+    });
     const now = performance.now();
     this.effects.update(this.time.now);
     this.dmgNumbers.update(this.time.now);
@@ -3244,6 +3249,23 @@ export class GameScene extends Phaser.Scene {
     } else keys.push(`${Math.floor(x / TILE_SIZE)},${Math.floor(y / TILE_SIZE)}`);
     for (const k of keys) this.rivalTiles.set(k, kind === "rv_door");
     this.rivalTilesOf.set(id, keys);
+  }
+
+  /** 34단계: (x, y) 의 몸(원)이 건물 칸(우리 건물·AI 마을 건물)과 겹치는가 */
+  private overlapsBuilding(x: number, y: number): boolean {
+    const r = PLAYER_RADIUS * 0.8;
+    const tx0 = Math.floor((x - r) / TILE_SIZE);
+    const tx1 = Math.floor((x + r) / TILE_SIZE);
+    const ty0 = Math.floor((y - r) / TILE_SIZE);
+    const ty1 = Math.floor((y + r) / TILE_SIZE);
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const k = `${tx},${ty}`;
+        if (!this.tileBuildings.has(k) && !this.rivalTiles.has(k)) continue;
+        if (circleIntersectsTile(x, y, r, tx, ty)) return true;
+      }
+    }
+    return false;
   }
 
   /** 25단계: AI 요새에 가까이 가면 경고 북소리 + "⚠️ 철벽 요새" (한 번, 멀어지면 다시) */
