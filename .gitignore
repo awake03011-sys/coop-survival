@@ -5,3 +5,4 @@ dist/
 .env.local
 .DS_Store
 saves/
+e2e/out/

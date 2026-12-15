@@ -1,0 +1,30 @@
+#!/bin/bash
+# e2e 테스트 실행: e2e/run.sh t34a s29e ...   (이름 없이 실행하면 사용법만)
+#   e2e/run.sh --all          모든 테스트 (큰 변경 때만: 서버 구조 · 저장 · 이동)
+# 먼저 `npm run build` 를 해 두세요. 테스트는 하나씩 차례로 돌아요 (포트가 겹치는 테스트가 있음).
+# 결과: e2e/out/results.txt (한 줄에 하나), 로그: e2e/out/logs/<이름>.log
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$DIR"
+# playwright 는 전역 설치를 씀 (저장소 의존성에 넣지 않음)
+export NODE_PATH="${NODE_PATH:-$(npm root -g)}"
+if [ $# -eq 0 ]; then sed -n '2,5p' "$0"; exit 1; fi
+if [ "$1" = "--all" ]; then set -- $(ls [st]*.cjs | sed 's/\.cjs$//' | sort -V); fi
+mkdir -p out/logs
+RES=out/results.txt
+: > "$RES"
+fail_total=0
+for t in "$@"; do
+  t="${t%.cjs}"
+  start=$(date +%s)
+  timeout "${E2E_TIMEOUT:-600}" node "$t.cjs" > "out/logs/$t.log" 2>&1
+  code=$?
+  # ❌ 로 시작하는 줄만 실패로 셈 (알림 글자 안의 ❌ 는 세지 않음)
+  fails=$(grep -c '^❌' "out/logs/$t.log")
+  [ $code -ne 0 ] && [ $fails -eq 0 ] && fails=1
+  line="$t fails=$fails exit=$code $(( $(date +%s) - start ))s :: $(grep '^❌' "out/logs/$t.log" | head -3 | cut -c1-120 | tr '\n' ' ')"
+  echo "$line" | tee -a "$RES"
+  fail_total=$((fail_total + fails))
+done
+echo "DONE fails=$fail_total" | tee -a "$RES"
+[ $fail_total -eq 0 ]
