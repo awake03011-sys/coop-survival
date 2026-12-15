@@ -7,7 +7,7 @@ import {
   BOT_ROLES,
   BOTS,
   BUILDINGS,
-  botArrivalText,
+  BOT_LOCK_HINT,
   blueprintCost,
   classOf,
   isBlueprintId,
@@ -44,11 +44,12 @@ export function myOwnedBots() {
 export function blueprintLock(r: Room): { title: string; hint: string } | null {
   const t = r.state.bots;
   if (!t) return null;
-  const buyHint = ownedBots > 0 ? "" : "환생 상점에서 도우미 봇을 구입하세요";
-  if (!t.unlocked) return { title: `🔒 도우미 봇이 도착하면 열려요 — ${botArrivalText(r.state.mode)}`, hint: buyHint };
-  if ((t.list?.size ?? 0) === 0) {
-    if (t.owned > 0) return { title: "🔒 사람이 4명이라 봇 자리가 없어요", hint: "" };
-    return { title: "🔒 우리 팀에 도우미 봇이 없어요", hint: "환생 상점에서 도우미 봇을 구입하세요" };
+  // 33단계: 봇은 판 시작부터 와요. 잠금 안내는 "환생 상점에서 도우미 봇을 구입하세요" 하나만
+  // (봇을 샀는데도 못 오는 두 경우 — 환생 능력 끄고 시작 · 사람이 4명 — 만 그 까닭을 알려 줌)
+  if (!t.unlocked || (t.list?.size ?? 0) === 0) {
+    if (t.owned > 0 && r.state.noRebirth) return { title: "🔒 환생 능력 끄고 시작한 판이라 봇이 없어요", hint: "" };
+    if (t.owned > 0 && t.unlocked) return { title: "🔒 사람이 4명이라 봇 자리가 없어요", hint: "" };
+    return { title: `🔒 ${BOT_LOCK_HINT}`, hint: "" };
   }
   return null;
 }
@@ -348,7 +349,7 @@ function render() {
   else renderMine(mineEl, room);
 }
 
-/** 30단계: 📁 내 배치도 — 무료, 봇이 도착한 뒤 대기열에 */
+/** 30단계: 📁 내 배치도 — 무료, 봇 대기열에 */
 function renderMine(list: HTMLElement, r: Room) {
   list.textContent = "";
   const lock = blueprintLock(r);
@@ -494,7 +495,7 @@ export function updatePartyList() {
   s.players.forEach((p: any) => parts.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   s.bots?.list?.forEach((b: any) => parts.push(`${b.role}|${b.lv}|${b.dead}|${b.task}`));
   const lock = blueprintLock(room);
-  parts.push(lock ? "L" : "U");
+  parts.push(lock ? `L${lock.title}` : "U");
   const k = parts.join(";");
   if (k === partyKey) return;
   partyKey = k;

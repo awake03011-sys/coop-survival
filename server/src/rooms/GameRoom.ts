@@ -1,9 +1,8 @@
 import { Client, Room, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
-  BOT_ARRIVAL,
   BOT_SHOP_MAX,
-  botArrivalText,
+  BOT_LOCK_HINT,
   AdvSiteDef,
   REGIONS,
   canUpgrade,
@@ -528,17 +527,6 @@ export class GameRoom extends Room<GameState> {
       let n = 0;
       this.state.players.forEach((_p, sid) => (n += this.runtime.get(sid)?.bots ?? 0));
       return n;
-    },
-    arrivalReady: () => {
-      if (!this.adv) return this.state.day >= BOT_ARRIVAL.survivalDay;
-      let lv = 0;
-      this.state.players.forEach((p) => (lv = Math.max(lv, p.lv)));
-      if (lv >= BOT_ARRIVAL.advLevel) return true;
-      let tier = false;
-      this.state.buildings.forEach((b) => {
-        if (b.kind === BOT_ARRIVAL.advTierKind && b.progress >= 100) tier = true;
-      });
-      return tier;
     },
     nightIn: () => (!this.adv && this.state.phase === "day" && !this.state.gameOver ? this.state.phaseLeft : Infinity),
     repair: (id, amount, woodCost) => {
@@ -1424,11 +1412,11 @@ export class GameRoom extends Room<GameState> {
     return lit;
   }
 
-  /** 30단계: 내 배치도 — 무료, 봇이 도착한 뒤 대기열에 */
+  /** 30단계: 내 배치도 — 무료, 봇 대기열에 */
   private handleCustomBlueprint(client: Client, bp: unknown) {
-    if (!this.state.bots.unlocked) return client.send("buildError", { reason: `배치도는 도우미 봇이 도착하면 열려요 (${botArrivalText(this.state.mode)})` });
+    if (!this.state.bots.unlocked) return client.send("buildError", { reason: `🔒 ${BOT_LOCK_HINT}` });
     if (this.state.bots.list.size === 0) {
-      return client.send("buildError", { reason: this.state.bots.owned > 0 ? "사람이 4명이라 봇 자리가 없어요" : "환생 상점에서 도우미 봇을 구입하세요" });
+      return client.send("buildError", { reason: this.state.bots.owned > 0 ? (this.state.noRebirth ? "환생 능력 끄고 시작한 판이라 봇이 없어요" : "사람이 4명이라 봇 자리가 없어요") : `🔒 ${BOT_LOCK_HINT}` });
     }
     const err = this.bots.buyCustom(bp, this.adv ? "adventure" : "survival");
     if (err) return client.send("buildError", { reason: err });
@@ -1442,10 +1430,10 @@ export class GameRoom extends Room<GameState> {
     if (id === "custom") return this.handleCustomBlueprint(client, (msg as { bp?: unknown }).bp);
     if (!isBlueprintId(id)) return;
     const def = BLUEPRINTS[id];
-    // 29-2단계: 배치도는 봇이 도착한 뒤에 (봇이 없으면 지을 사람이 없음)
-    if (!this.state.bots.unlocked) return client.send("buildError", { reason: `배치도는 도우미 봇이 도착하면 열려요 (${botArrivalText(this.state.mode)})` });
+    // 배치도는 봇이 있어야 (봇이 없으면 지을 사람이 없음). 33단계: 봇은 판 시작부터 옴
+    if (!this.state.bots.unlocked) return client.send("buildError", { reason: `🔒 ${BOT_LOCK_HINT}` });
     if (this.state.bots.list.size === 0) {
-      return client.send("buildError", { reason: this.state.bots.owned > 0 ? "사람이 4명이라 봇 자리가 없어요" : "환생 상점에서 도우미 봇을 구입하세요" });
+      return client.send("buildError", { reason: this.state.bots.owned > 0 ? (this.state.noRebirth ? "환생 능력 끄고 시작한 판이라 봇이 없어요" : "사람이 4명이라 봇 자리가 없어요") : `🔒 ${BOT_LOCK_HINT}` });
     }
     if (this.state.coins < def.price) return client.send("buildError", { reason: `별사탕 코인이 모자라요 (${def.price}개 필요)` });
     const err = this.bots.buy(id);

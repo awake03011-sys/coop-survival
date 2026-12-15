@@ -1,6 +1,6 @@
 import { getStateCallbacks, Room } from "colyseus.js";
 import { maxLevelAt, nextCost, RebirthReward, STAR, STAT_CATEGORIES, STAT_IDS, StatCategory, STATS, StatId, statsIn, starTier } from "../../../shared/src/rebirth";
-import { BOT_SHOP_MAX, BOT_SHOP_PRICES, botArrivalText, cosmeticItems, HATS, isHatId, nextBotPrice, type CosmeticItem } from "../../../shared/src/constants";
+import { BOT_SHOP_MAX, BOT_SHOP_PRICES, cosmeticItems, HATS, isHatId, nextBotPrice, type CosmeticItem } from "../../../shared/src/constants";
 import { collection } from "../progress/collection";
 import { notifyHatChange } from "./collectionPanel";
 import { Progression } from "../progress/Progression";
@@ -193,7 +193,7 @@ class RebirthPanel {
     if (this.category === "bots") {
       const tip = document.createElement("p");
       tip.className = "rebirth-note";
-      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판 후반(${botArrivalText("survival")} · 모험은 ${botArrivalText("adventure").replace(/ 도착해요$/, "")})에 도착해서 함께 일해요. 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 새로 산 봇은 다음에 방에 들어갈 때부터 와요.`;
+      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판을 시작할 때부터 함께 일해요 (생존·모험 모두). 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 새로 산 봇은 다음에 방에 들어갈 때부터 와요.`;
       this.el.append(tip);
       for (let i = 0; i < BOT_SHOP_MAX; i++) this.el.append(this.botRow(i, points));
       return;
@@ -240,7 +240,7 @@ class RebirthPanel {
       btn.innerHTML = `${butterflyHtml()}${price}`;
       btn.disabled = price > points;
       btn.addEventListener("click", () => {
-        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 다음 판 후반에 도착해요`);
+        if (this.progression.buyBot()) showToast(`🤖 도우미 봇 ${i + 1}호를 샀어요! 다음 판부터 처음부터 함께해요`);
       });
     }
     row.append(info, btn);

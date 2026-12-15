@@ -370,8 +370,19 @@ export class GameScene extends Phaser.Scene {
     this.listenToMessages();
   }
 
+  /** 33단계: 봇이 처음 보이면 한 번 알림 (판 시작부터 함께함) */
+  private botsHello = false;
+  private checkBotsHello() {
+    if (this.botsHello) return;
+    const n = this.room.state.bots?.list?.size ?? 0;
+    if (n <= 0) return;
+    this.botsHello = true;
+    showToast(`🤖 도우미 봇 ${n}명이 함께해요! 역할·배치도는 K 창에서`, 3500);
+  }
+
   update(time: number, delta: number) {
     this.updateUnicornAura(time);
+    this.checkBotsHello();
     this.sendUsingBld(time);
     this.shop?.update(time, delta);
     this.updateSwings();

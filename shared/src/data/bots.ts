@@ -116,23 +116,8 @@ export function nextBotPrice(owned: number): number | null {
   return owned >= 0 && owned < BOT_SHOP_MAX ? BOT_SHOP_PRICES[owned] : null;
 }
 
-/** 29-2단계: 봇이 도착하는 때 */
-export const BOT_ARRIVAL = {
-  /** 생존: 이 날 아침부터 */
-  survivalDay: 6,
-  /** 모험: 이 단계 건물이 열리면 (화로 = 3단계) */
-  advTierKind: "furnace",
-  advTierName: "본진 3단계 (화로 완성)",
-  /** 또는 팀 최고 레벨이 이만큼 */
-  advLevel: 10,
-} as const;
-
-/** 잠겨 있을 때 보여 줄 조건 글 */
-export function botArrivalText(mode: string): string {
-  return mode === "adventure"
-    ? `${BOT_ARRIVAL.advTierName} 또는 팀 최고 레벨 ${BOT_ARRIVAL.advLevel}이 되면 도착해요`
-    : `${BOT_ARRIVAL.survivalDay}일차 아침에 도착해요`;
-}
+/** 33단계: 봇은 판을 시작할 때부터 함께해요 (예전 29-2단계의 생존 6일차 · 모험 화로/레벨 10 조건은 없앰) */
+export const BOT_LOCK_HINT = "환생 상점에서 도우미 봇을 구입하세요";
 
 /** 건축봇이 업그레이드할 순서: 0 포탑·성벽 → 1 본진(단계 건물) → 2 생산 → 3 나머지 */
 export const BOT_TURRETS = ["arrow_turret", "cannon_turret", "flame_turret", "frost_turret", "magic_turret"];
