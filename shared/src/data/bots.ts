@@ -27,6 +27,11 @@ export const BOT_ROLES: Record<BotRole, BotRoleDef> = {
 /** 역할을 채우는 순서 (사람이 맡은 역할은 뒤로) */
 export const BOT_ROLE_ORDER: BotRole[] = ["builder", "gatherer", "guard"];
 
+/** 34단계: 건물을 통과해서 다니는 봇 역할 (건축봇만). 나무·돌·맵 가장자리는 그대로 막힘 */
+export const BOT_PASS_ROLES: readonly string[] = ["builder"];
+/** 건물과 겹쳐 있는 동안 봇 그림 불투명도 (0.4 = 60% 투명) */
+export const BOT_PASS_ALPHA = 0.4;
+
 export const BOTS = {
   /** 팀 인원 (사람 + 봇) */
   teamSize: 4,

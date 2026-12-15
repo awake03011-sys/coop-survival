@@ -1,3 +1,4 @@
+import { isSoftScreen } from "../settings";
 import Phaser from "phaser";
 import { markHealthBar } from "../ui/photoMode";
 
@@ -34,7 +35,7 @@ export class HealthBar {
     if (r === this.ratio) return;
     this.ratio = r;
     this.fill.setDisplaySize(Math.max(0.01, this.width * r), 3);
-    this.fill.setTint(this.fixedColor || r > 0.5 ? this.color : r > 0.25 ? 0xffcc00 : 0xff3b30);
+    this.fill.setTint(this.fixedColor || r > 0.5 ? this.color : r > 0.25 ? 0xffcc00 : isSoftScreen() ? 0xff9f40 : 0xff3b30);
   }
 
   destroy() {

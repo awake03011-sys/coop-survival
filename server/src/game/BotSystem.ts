@@ -3,6 +3,7 @@ import {
   BLUEPRINTS,
   BOT_ROLES,
   BOTS,
+  BOT_PASS_ROLES,
   BUILDINGS,
   PLAYER_RADIUS,
   PLAYER_SPEED,
@@ -32,7 +33,7 @@ import {
   type BuildingKind,
   type ResourceType,
 } from "../../../shared/src/constants";
-import { CollisionWorld, findFreeSpot, moveStep } from "../../../shared/src/movement";
+import { CollisionWorld, findFreeSpot, isStuck, moveStep } from "../../../shared/src/movement";
 import { Bot, GameState } from "../rooms/schema";
 import { FlowField } from "./FlowField";
 import { encodeCustom, validateCustom, type CustomBlueprint, type CustomMode } from "../../../shared/src/data/customBlueprints";
@@ -196,7 +197,19 @@ export class BotSystem {
   /** 디버그: 봇 끄기 (옛 테스트가 자원 수를 정확히 셀 때) */
   enabled = true;
 
-  constructor(private ctx: BotContext) {}
+  /** 34단계: 건축봇은 건물(우리 건물·AI 마을 건물 모두)을 통과 — 나무·돌·맵 가장자리는 그대로 막힘 */
+  private passWorld: CollisionWorld;
+
+  constructor(private ctx: BotContext) {
+    const w = ctx.world;
+    this.passWorld = {
+      isSolidTile: () => false,
+      forEachObstacleNear: (x, y, range, cb) => w.forEachObstacleNear(x, y, range, cb),
+      get mapPx() {
+        return w.mapPx;
+      },
+    };
+  }
 
   get list(): MapSchema<Bot> {
     return this.ctx.state.bots.list;
@@ -309,6 +322,14 @@ export class BotSystem {
     r.role = role;
     r.goal = undefined;
     r.node = undefined;
+    // 34단계: 건물 안을 지나던 건축봇이 다른 역할이 되면 건물 밖 빈자리로
+    if (!passesBuildings(role) && isStuck(r.x, r.y, PLAYER_RADIUS, this.ctx.world, "player")) {
+      const free = findFreeSpot(r.x, r.y, PLAYER_RADIUS, this.ctx.world, "player");
+      r.x = free.x;
+      r.y = free.y;
+      b.x = Math.round(free.x);
+      b.y = Math.round(free.y);
+    }
     r.job = undefined;
     r.carry = {};
   }
@@ -393,6 +414,21 @@ export class BotSystem {
       this.damage(id, b.hp + 1);
       const r = this.rt.get(id);
       if (r && respawnMs !== undefined) r.respawnAt = this.ctx.now() + Math.max(0, respawnMs);
+      return id;
+    }
+    return "";
+  }
+
+  /** 디버그(34단계): 역할로 봇 하나를 (x, y) 로 보냄 — holdMs 동안 스스로 판단하지 않음 */
+  debugGoto(role: unknown, x: number, y: number, holdMs = 60000) {
+    for (const [id, b] of this.list) {
+      if (b.dead || (role && b.role !== role)) continue;
+      const r = this.rt.get(id);
+      if (!r) continue;
+      r.goal = { x, y, near: 6 };
+      r.step = undefined;
+      r.pathKey = "";
+      r.thinkAt = this.ctx.now() + holdMs;
       return id;
     }
     return "";
@@ -1072,6 +1108,7 @@ export class BotSystem {
       return;
     }
     const now = this.ctx.now();
+    const pass = passesBuildings(b.role);
     // 길찾기: 목표 칸이 바뀌었거나 1.5초마다 / 막혔을 때
     const gtx = Math.floor(g.x / TILE_SIZE);
     const gty = Math.floor(g.y / TILE_SIZE);
@@ -1079,9 +1116,9 @@ export class BotSystem {
     if (key !== r.pathKey || now >= r.pathAt || r.stuckMs > 600) {
       r.pathKey = key;
       r.pathAt = now + 1500;
-      r.step = this.pathStep(r.x, r.y, g.x, g.y);
+      r.step = this.pathStep(r.x, r.y, g.x, g.y, false, pass);
     } else if (r.step && Math.hypot(r.step.x - r.x, r.step.y - r.y) < 10) {
-      r.step = this.pathStep(r.x, r.y, g.x, g.y, true);
+      r.step = this.pathStep(r.x, r.y, g.x, g.y, true, pass);
     }
     const tgt = r.step && d > TILE_SIZE * 1.4 ? r.step : g;
     let ix = tgt.x - r.x;
@@ -1089,7 +1126,7 @@ export class BotSystem {
     const l = Math.hypot(ix, iy) || 1;
     ix /= l;
     iy /= l;
-    const next = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, this.ctx.world, false, BOTS.speed);
+    const next = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, pass ? this.passWorld : this.ctx.world, false, BOTS.speed);
     const moved = Math.hypot(next.x - r.x, next.y - r.y);
     r.stuckMs = moved < BOTS.speed * (dtMs / 1000) * 0.2 ? r.stuckMs + dtMs : Math.max(0, r.stuckMs - dtMs);
     r.x = next.x;
@@ -1102,7 +1139,7 @@ export class BotSystem {
 
   /** 길찾기 창 (WIN × WIN 칸) 안에서 플로우 필드로 다음 칸. 창 밖 목표면 창 가장자리 쪽으로 */
   private stepCache?: { ox: number; oy: number; key: string };
-  private pathStep(x: number, y: number, gx: number, gy: number, reuse = false): { x: number; y: number } | undefined {
+  private pathStep(x: number, y: number, gx: number, gy: number, reuse = false, pass = false): { x: number; y: number } | undefined {
     const tx = Math.floor(x / TILE_SIZE);
     const ty = Math.floor(y / TILE_SIZE);
     let gtx = Math.floor(gx / TILE_SIZE);
@@ -1118,7 +1155,7 @@ export class BotSystem {
     }
     const ox = Math.floor((tx + gtx) / 2) - WIN / 2;
     const oy = Math.floor((ty + gty) / 2) - WIN / 2;
-    const key = `${ox},${oy},${gtx},${gty}`;
+    const key = `${ox},${oy},${gtx},${gty},${pass ? 1 : 0}`;
     if (!reuse || this.stepCache?.key !== key) {
       const blocked: number[] = [];
       const W = WIN;
@@ -1127,7 +1164,7 @@ export class BotSystem {
         for (let i = 0; i < W; i++) {
           const ax = ox + i;
           const ay = oy + j;
-          if (ax < 0 || ay < 0 || ax >= tiles || ay >= tiles || this.ctx.world.isSolidTile(ax, ay, "player")) blocked.push(j * W + i);
+          if (ax < 0 || ay < 0 || ax >= tiles || ay >= tiles || (!pass && this.ctx.world.isSolidTile(ax, ay, "player"))) blocked.push(j * W + i);
         }
       }
       // 나무·돌 (원형 장애물): 가운데 칸을 막힘으로
@@ -1195,6 +1232,11 @@ export class BotSystem {
     }
     this.publishQueue(true);
   }
+}
+
+/** 34단계: 건물을 통과하는 봇 역할 (건축봇만 — 채집봇·호위봇은 건물에 막힘) */
+export function passesBuildings(role: string): boolean {
+  return BOT_PASS_ROLES.includes(role);
 }
 
 /** 받침에 맞는 "로/으로" (ㄹ 받침은 "로") */

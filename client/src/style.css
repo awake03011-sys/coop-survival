@@ -989,22 +989,6 @@ body.touch #gameover h1 {
   margin-bottom: 6px;
 }
 
-.title-fire {
-  display: inline-block;
-  font-size: 44px;
-  animation: title-flicker 1.4s ease-in-out infinite;
-}
-
-@keyframes title-flicker {
-  0%,
-  100% {
-    transform: scale(1) rotate(-2deg);
-  }
-  50% {
-    transform: scale(1.08) rotate(2deg);
-  }
-}
-
 .title-logo h1 {
   margin: 2px 0 0;
   font-size: 32px;
@@ -5243,6 +5227,41 @@ body.soft-screen #frenzy-banner.warn {
   text-shadow: none;
 }
 
+/* 34단계: 남은 빨간 경고도 부드러운 화면에 묶음 — 알림(토스트)·둥지 경고·콤보·체력바 */
+body.soft-screen #toast {
+  background: rgba(255, 222, 160, 0.96);
+  color: #4a2c00;
+  border: 2px solid #ffc97a;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  animation: soft-fade-in 0.45s ease-out;
+}
+@keyframes soft-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+body.soft-screen #nest-warning {
+  background: rgba(96, 66, 18, 0.8);
+  color: #fff2c8;
+  box-shadow: 0 0 10px rgba(255, 200, 110, 0.55);
+  animation: soft-fade-in 0.6s ease-out;
+}
+body.soft-screen #nest-warning.inside {
+  box-shadow: 0 0 14px rgba(255, 190, 90, 0.75);
+}
+body.soft-screen #combo.t3 b {
+  color: #ffc35a;
+}
+body.soft-screen #combo.t3 {
+  box-shadow: 0 0 18px rgba(255, 200, 100, 0.6);
+}
+body.soft-screen #hp-fill {
+  transition: width 0.3s ease, background-color 0.6s ease;
+}
+
 /* ───────── 33단계: 건설 단축키 (B 기본 · V 고급) ───────── */
 #build-items button .hk {
   position: absolute;
@@ -5384,12 +5403,21 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
   100% { opacity: 0; }
 }
 
-/* 33단계: 게임 이름 (글자 로고) */
-.title-logo .game-name-ko {
+/* 34단계: 게임 로고 그림 — 카드 폭에 맞춰 줄이고(최대 원본 1배 595px), 픽셀은 NEAREST 로 선명하게 */
+.title-logo h1.game-name {
   margin: 0;
-  font-size: 17px;
-  font-weight: bold;
-  letter-spacing: 2px;
-  color: #ffe9b8;
-  text-shadow: 0 1px 0 #7a3b00;
+  line-height: 0;
+  text-shadow: none;
+}
+.title-logo-img {
+  display: block;
+  width: 100%;
+  max-width: 595px;
+  height: auto;
+  margin: 0 auto;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+  -ms-interpolation-mode: nearest-neighbor;
+  user-select: none;
+  -webkit-user-drag: none;
 }

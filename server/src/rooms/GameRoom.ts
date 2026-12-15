@@ -2832,6 +2832,12 @@ export class GameRoom extends Room<GameState> {
       this.bots.unlock((msg as { on?: unknown }).on !== false);
       return;
     }
+    if (action === "botGoto") {
+      // { action: "botGoto", role, x, y, holdMs? } — 34단계: 봇 하나를 그 자리로 (길찾기 확인)
+      const m = msg as { role?: unknown; x?: unknown; y?: unknown; holdMs?: unknown };
+      this.bots.debugGoto(m.role, Number(m.x) || 0, Number(m.y) || 0, Number(m.holdMs) || 60000);
+      return;
+    }
     if (action === "botKill") {
       // { action: "botKill", role?, respawnMs? } — 29단계
       const m = msg as { role?: unknown; respawnMs?: unknown };

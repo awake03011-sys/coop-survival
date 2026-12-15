@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { AdvGeometry, dangerAt, dangerStars, inLair, mistAt, REGIONS, TILE_SIZE } from "../../../shared/src/constants";
-import { showAnnounce, showToast } from "../ui/hud";
+import { showAnnounce, showToast, showWarnAnnounce } from "../ui/hud";
+import { isSoftScreen } from "../settings";
 import { sfx } from "../audio/sfx";
 import type { Effects } from "../scenes/Effects";
 
@@ -48,15 +49,16 @@ export class ThrillView {
       for (const s of e.spots) this.fissure(s.x, s.y, e.radius, e.warnMs);
     });
     room.onMessage("ambush", (e: { x: number; y: number; n: number }) => {
-      sfx.warning();
-      const t = this.scene.add.text(e.x, e.y - 50, "❗", { fontSize: "34px" }).setOrigin(0.5).setDepth(958);
+      if (isSoftScreen()) sfx.ding();
+      else sfx.warning();
+      const t = this.scene.add.text(e.x, e.y - 50, isSoftScreen() ? "❕" : "❗", { fontSize: "34px" }).setOrigin(0.5).setDepth(958);
       this.scene.tweens.add({ targets: t, y: e.y - 80, alpha: 0, duration: 900, onComplete: () => t.destroy() });
       showToast(`🌿 풀숲 매복이다! 몬스터 ${e.n}마리가 튀어나왔어요`, 2200);
     });
     room.onMessage("hunterSpawn", (e: { region: number }) => {
-      sfx.bossRoar(0.7);
+      sfx.bossRoar(isSoftScreen() ? 0.4 : 0.7);
       const reg = REGIONS[e.region];
-      showAnnounce("🎯 사냥꾼이 쫓아온다!", `${reg ? reg.name : ""}의 사냥꾼이 냄새를 맡았어요 · 마을까지 끝까지 쫓아와요 (안전 구역에 들어가면 포기)`);
+      showWarnAnnounce("🎯 사냥꾼이 쫓아온다!", `${reg ? reg.name : ""}의 사냥꾼이 냄새를 맡았어요 · 마을까지 끝까지 쫓아와요 (안전 구역에 들어가면 포기)`);
     });
     room.onMessage("hunterGone", () => showToast("🎯 사냥꾼이 쫓기를 포기하고 돌아갔어요", 2400));
     room.onMessage("hunterDown", (e: { region: number; by: string; coins: number; xp: number; points?: number }) => {

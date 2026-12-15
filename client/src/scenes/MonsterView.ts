@@ -236,16 +236,20 @@ export class MonsterView {
     }
     if (look === "hunter" && !this.hunterTag) {
       const r = MONSTERS[this.kind].radius;
+      // 34단계: 부드러운 화면이면 빨강 대신 연한 주황, 깜박이지 않음
+      const soft = isSoftScreen();
+      const rc = soft ? 0xffa040 : 0xff3b30;
       const ring = this.scene.add.graphics();
-      ring.lineStyle(3, 0xff3b30, 0.95).strokeEllipse(0, r * 0.55, r * 2.6, r * 1.1);
-      ring.fillStyle(0xff3b30, 0.22).fillEllipse(0, r * 0.55, r * 2.6, r * 1.1);
+      ring.lineStyle(3, rc, 0.95).strokeEllipse(0, r * 0.55, r * 2.6, r * 1.1);
+      ring.fillStyle(rc, 0.22).fillEllipse(0, r * 0.55, r * 2.6, r * 1.1);
       const label = this.scene.add
-        .text(0, this.topY - 6, `🎯 사냥꾼 ${MONSTERS[this.kind].name}`, { fontSize: "12px", fontStyle: "bold", color: "#ff6a5a", stroke: "#000000", strokeThickness: 4 })
+        .text(0, this.topY - 6, `🎯 사냥꾼 ${MONSTERS[this.kind].name}`, { fontSize: "12px", fontStyle: "bold", color: soft ? "#ffb14a" : "#ff6a5a", stroke: "#000000", strokeThickness: 4 })
         .setOrigin(0.5, 1);
       this.container.addAt(ring, 0);
       this.container.add(label);
       this.hunterTag = [ring, label];
-      this.scene.tweens.add({ targets: ring, alpha: { from: 1, to: 0.45 }, duration: 420, yoyo: true, repeat: -1 });
+      if (soft) ring.setAlpha(0.85);
+      else this.scene.tweens.add({ targets: ring, alpha: { from: 1, to: 0.45 }, duration: 420, yoyo: true, repeat: -1 });
     }
   }
 

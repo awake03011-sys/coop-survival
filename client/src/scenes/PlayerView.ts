@@ -293,6 +293,14 @@ export class PlayerView {
     else this.body.clearTint();
   }
 
+  /** 34단계: 건물을 통과 중인 봇 (건물과 겹친 동안 반투명). 유령이면 유령 투명도가 우선 */
+  passAlpha = 1;
+  setPassAlpha(a: number) {
+    if (a === this.passAlpha) return;
+    this.passAlpha = a;
+    if (!this.ghost) this.container.setAlpha(a);
+  }
+
   /** 유령 상태: 반투명, 장애물 통과 */
   setGhost(ghost: boolean) {
     this.ghost = ghost;
@@ -302,7 +310,7 @@ export class PlayerView {
       this.label.setText(`👻 ${this.name}${this.isLocal ? " (나)" : ""}`);
       this.bar.set(0, false);
     } else {
-      this.container.setAlpha(1);
+      this.container.setAlpha(this.passAlpha);
       this.label.setText(this.labelText());
     }
     this.layoutLabel();
