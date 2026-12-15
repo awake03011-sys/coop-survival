@@ -206,7 +206,7 @@ class RebirthPanel {
     if (this.category === "bots") {
       const tip = document.createElement("p");
       tip.className = "rebirth-note";
-      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판을 시작할 때부터 함께 일해요 (생존·모험 모두). 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 새로 산 봇은 지금 판에도 바로 와요 (환생 능력 끄고 시작한 판 제외).`;
+      tip.textContent = `한 번 사면 영원히 내 봇이에요. 판을 시작할 때부터 함께 일해요 (생존·모험 모두). 팀 봇 수 = 모두가 산 봇 수의 합 (최대 4 - 사람 수). 🦄 유니콘은 특권: 자기가 산 봇을 사람 수와 상관없이 모두 데려와요 (방 전체 봇은 최대 8대). 새로 산 봇은 지금 판에도 바로 와요 (환생 능력 끄고 시작한 판 제외).`;
       this.el.append(tip);
       for (let i = 0; i < BOT_SHOP_MAX; i++) this.el.append(this.botRow(i, points));
       return;
