@@ -227,6 +227,9 @@ const HARVEST_COLORS: Record<string, number[]> = {
   crystal_node: [0x5fb8e8, 0xa8e4ff, 0xd8f4ff, 0x4a4a58],
 };
 
+/** 35단계: 두 손가락이 이 시간(ms) 안에 같이 닿아야 줌 (조이스틱 이동 중 오른손 탭은 줌이 아님) */
+const PINCH_TOGETHER_MS = 250;
+
 export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
   private botViews = new Map<string, PlayerView>();
@@ -590,6 +593,9 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const [a, b] = t;
+    // 35단계: 왼손이 조이스틱을 쥐고 이동하던 중에 닿은 두 번째 손가락(오른손 탭·버튼)은 줌이 아님 → 이동이 끊기지 않게.
+    // 두 손가락이 거의 같이(0.25초 안) 닿았을 때만 줌으로 본다.
+    if (!this.pinch && this.joystick.active && Math.abs(a.downTime - b.downTime) > PINCH_TOGETHER_MS) return;
     const d = Math.hypot(a.x - b.x, a.y - b.y);
     // 손가락 구분은 터치 고유 번호(identifier)로: 포인터 칸 번호는 다음 손짓에서 다시 쓰일 수 있음
     if (!this.pinch || this.pinch.ids[0] !== a.identifier || this.pinch.ids[1] !== b.identifier) {

@@ -5421,3 +5421,18 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
   user-select: none;
   -webkit-user-drag: none;
 }
+/* 35단계: PC(넓은 화면)는 로고를 원본 크기 595px 그대로 — 축소하면 픽셀이 빠져서.
+   그래서 타이틀 카드를 640px 로 넓힘 (안쪽 600px). 폰은 위처럼 화면 폭에 맞춤 */
+@media (min-width: 680px) {
+  #title .title-card {
+    width: min(640px, 100%);
+  }
+  .title-logo-img {
+    width: 595px;
+    max-width: none;
+  }
+}
+
+
+/* 35단계: 폰 가로 건설 모드처럼 💬·😊 줄을 둘 곳이 없을 때 (layout.ts 가 붙였다 뗌) */
+.layout-hidden { display: none !important; }

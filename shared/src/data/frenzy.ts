@@ -22,7 +22,7 @@ export const AFFIXES: Record<AffixKey, AffixDef> = {
   explode: { name: "폭발하는", icon: "💥", color: "#ff8a3d", desc: "쓰러지면 잠깐 뒤 둘레가 터져요 (빨간 원에서 벗어나요)" },
   split:   { name: "분신하는", icon: "👥", color: "#d9a6ff", desc: "체력이 절반이 되면 분신 둘이 튀어나와요" },
   shield:  { name: "보호막",   icon: "🛡️", color: "#9ad0ff", desc: "몇 초마다 보호막 (그동안 피해 80% 막음)" },
-  vamp:    { name: "흡혈",     icon: "🩸", color: "#ff5a6e", desc: "때릴 때마다 체력을 빨아 회복해요" },
+  vamp:    { name: "흡혈",     icon: "🦇", color: "#ff5a6e", desc: "때릴 때마다 체력을 빨아 회복해요" },
   frost:   { name: "얼리는",   icon: "❄️", color: "#bfe8ff", desc: "맞으면 한동안 느려져요" },
 };
 export const AFFIX_KEYS = Object.keys(AFFIXES) as AffixKey[];

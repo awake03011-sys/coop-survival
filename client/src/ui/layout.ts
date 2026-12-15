@@ -133,6 +133,24 @@ export function layout() {
         syncHud();
       }
     } else syncHud();
+    // 35단계: HUD 를 줄여도 체력 줄이 💬·😊 줄에 닿으면 (폰 가로처럼 아주 낮은 화면)
+    // 그 줄을 맨 아래 조이스틱 오른쪽 빈 곳으로 내림 (빠른 칸이 그 오른쪽에 있을 때만)
+    let rowLeft: number | null = null;
+    let rowHidden = false;
+    if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
+      const qr = shown(quick) ? quick.getBoundingClientRect() : null;
+      const ROW_L = 168, ROW_W = 2 * 44;
+      // 건설 바가 그 자리를 덮으면 내리지 않음 (건설 바 위쪽 줄 그대로)
+      const br = shown(bb) ? bb.getBoundingClientRect() : null;
+      const barHit = !!br && br.left < ROW_L + ROW_W && br.right > ROW_L && br.bottom > h - 12 - 38 - 4;
+      if (!barHit && (!qr || qr.left >= ROW_L + ROW_W || qr.bottom < h - 60)) {
+        rowLeft = ROW_L;
+        chatBottom = 12;
+      } else if (barHit) {
+        // 건설 바까지 떠서 둘 곳이 없으면 건설하는 동안만 💬·😊 버튼을 숨김 (바를 닫으면 다시 보임)
+        rowHidden = true;
+      }
+    }
     // 폰: 위 왼쪽에 체력 → 튜토리얼 → 능력 → 펫 표시 순으로 쌓기
     //  - 오른쪽 미니맵과 같은 높이면 미니맵 왼쪽까지만 (넘치면 줄바꿈)
     //  - 아래 💬·😊 줄까지 내려오면 그 칸은 접어 둔다 (가로 화면처럼 좁을 때 · 펫은 메뉴의 펫 탭에서 볼 수 있음)
@@ -158,10 +176,20 @@ export function layout() {
       }
       top = r.bottom + 6;
     }
-    if (chat && !chat.classList.contains("typing")) setPx(chat, "bottom", chatBottom);
-    if (emote) setPx(emote, "bottom", chatBottom);
     const chatBtn = $("btn-chat");
-    if (chatBtn) setPx(chatBtn, "bottom", chatBottom);
+    if (chat && !chat.classList.contains("typing")) {
+      setPx(chat, "bottom", rowLeft === null ? chatBottom : chatBottom + 46);
+      setPx(chat, "left", rowLeft);
+    }
+    for (const el of [emote, chatBtn]) el?.classList.toggle("layout-hidden", rowHidden);
+    if (emote) {
+      setPx(emote, "bottom", chatBottom);
+      setPx(emote, "left", rowLeft === null ? null : rowLeft + 44);
+    }
+    if (chatBtn) {
+      setPx(chatBtn, "bottom", chatBottom);
+      setPx(chatBtn, "left", rowLeft);
+    }
     return;
   }
   // PC: 빠른 칸은 아래 설명 줄 위

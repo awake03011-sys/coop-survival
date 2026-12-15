@@ -219,7 +219,7 @@ function renderDetail(adv: boolean) {
     <div class="gear-cmpwrap"><b>바꾸면</b>${cmp}</div>
     <div class="gear-btns">
       <button type="button" data-act="equip" ${ok ? "" : "disabled"} title="${ok ? "" : "다른 직업의 무기예요"}">${ok ? "장착" : `🚫 ${clsName(GEAR_BASE_DEFS[it.b].cls ?? "")} 전용`}</button>
-      ${adv ? `<button type="button" data-act="sell">🪙 팔기 ${sellPrice(it)}</button>` : ""}
+      ${adv ? `<button type="button" data-act="sell">💰 팔기 ${sellPrice(it)}</button>` : ""}
       <button type="button" data-act="salvage">🔧 분해 ${salv}</button>
     </div>
     ${adv ? `<p class="gear-hint">팔기는 상점 가까이에서만 돼요</p>` : `<p class="gear-hint">생존 모드엔 상점이 없어서 분해만 돼요 (재료는 팀 창고로)</p>`}`;
