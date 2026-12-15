@@ -108,7 +108,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
   // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔
   unicorn: {
-    name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발 · 산 봇을 모두 데려옴",
+    name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발 · 개인 봇(산 봇)도 데려옴",
     hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     beam: { range: 280, damage: 9 },
     aura: { radius: 150, healMin: 3, healMax: 5 },

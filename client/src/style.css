@@ -5415,7 +5415,7 @@ body.touch #build-items button .hk {
   gap: 0 16px;
 }
 
-/* ───────── 33단계: F9 사진 모드 · F10 사진 저장 ───────── */
+/* ───────── 33단계: F9 사진 모드 · F12 사진 저장 ───────── */
 body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
   display: none !important;
 }
@@ -5552,3 +5552,124 @@ body.touch #bp-place-bar .bpp-tip { font-size: 11px; }
 body.touch .hunger-row {
   width: 80px;
 }
+
+/* 38단계: 성능 표시 (F3 · 설정) — 화면 왼쪽 아래 구석에 작게 */
+#perf-hud {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  z-index: 60;
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgba(10, 14, 20, 0.72);
+  color: #d8f3c0;
+  font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace;
+  pointer-events: auto;
+  max-width: 300px;
+}
+#perf-hud[hidden] { display: none; }
+#perf-hud .bad { color: #ffcc66; }
+#perf-copy {
+  margin-top: 3px;
+  font: 11px sans-serif;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #6a7d5a;
+  background: #2b3a22;
+  color: #e9f7dc;
+  cursor: pointer;
+}
+body.touch #perf-hud {
+  left: auto;
+  right: 6px;
+  bottom: auto;
+  top: calc(var(--hud-bottom, 100px) + 250px);
+  font-size: 10px;
+}
+
+/* ───────── 38단계: 스타크래프트식 명령 버튼판 (PC 오른쪽 아래 3×5) ───────── */
+#cmd-card {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  z-index: 40;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(20, 16, 12, 0.78);
+  border: 1px solid rgba(255, 216, 74, 0.35);
+  color: #fff;
+  user-select: none;
+}
+#cmd-card[hidden],
+body.touch #cmd-card { display: none; }
+#cmd-card .cmd-title {
+  font-size: 11px;
+  font-weight: bold;
+  color: #ffe7b0;
+  padding: 0 3px 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 310px;
+}
+#cmd-card .cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 60px);
+  grid-template-rows: repeat(3, 50px);
+  gap: 3px;
+}
+#cmd-card .cmd-btn,
+#cmd-card .cmd-empty {
+  position: relative;
+  border-radius: 6px;
+}
+#cmd-card .cmd-empty { background: rgba(255, 255, 255, 0.04); }
+#cmd-card .cmd-btn {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(#3a3026, #241c15);
+  color: #fff;
+  padding: 2px 1px 1px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  font: inherit;
+  overflow: hidden;
+}
+#cmd-card .cmd-btn:hover:not(:disabled) { border-color: #ffd84a; background: linear-gradient(#4a3c2c, #2e241a); }
+#cmd-card .cmd-btn:disabled { opacity: 0.35; cursor: default; }
+#cmd-card .cmd-ic { font-size: 16px; line-height: 1; }
+#cmd-card .cmd-key {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 9px;
+  font-weight: bold;
+  color: #ffd84a;
+}
+#cmd-card .cmd-nm {
+  font-size: 9.5px;
+  line-height: 1.12;
+  max-width: 58px;
+  max-height: 2.3em;
+  overflow: hidden;
+  word-break: keep-all;
+  text-align: center;
+  letter-spacing: -0.4px;
+}
+/* PC: 동그란 스킬·상호작용 버튼은 명령 버튼판 위로 (쿨타임 표시는 그대로) */
+body:not(.touch) #controls { bottom: 206px; right: 12px; }
+#upgrade-panel button .hk-l { text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 1px #000; }
+#cmd-card .cmd-nm .hk-tag { letter-spacing: 0; }
+/* 단축키 글자는 노란색 (명령 버튼판 · 건물 창 · 건설 바) */
+.hk-l { color: #ffd84a; font-weight: bold; }
+#controls-guide .guide-keys h3 { margin: 10px 0 4px; font-size: 15px; }
+#controls-guide .guide-keys .hk-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; font-size: 12px; text-align: left; }
+#controls-guide .guide-keys h3 + .hk-body h3,
+#controls-guide .guide-keys .hk-cols h3 { font-size: 13px; margin: 6px 0 2px; }
+#controls-guide .guide-keys .hk-table { border-collapse: collapse; width: 100%; }
+#controls-guide .guide-keys .hk-table td { padding: 1px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+#controls-guide .guide-keys .hk-table td:first-child { color: #ffd84a; font-weight: bold; white-space: nowrap; }
+/* 아래 가운데 도움말 줄이 오른쪽 아래 명령 버튼판과 겹치지 않게 */
+body:not(.touch) #help { max-width: max(300px, calc(100vw - 690px)); white-space: normal; text-align: center; }

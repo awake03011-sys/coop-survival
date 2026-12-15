@@ -37,7 +37,7 @@ export function setupTutorial(room: Room) {
       done: () => moved >= MOVE_GOAL,
     },
     {
-      pc: "💨 Space 로 대시해 보세요 (움직이는 방향으로 휙! 멈춰 있으면 바라보는 방향)",
+      pc: "💨 Shift 로 대시해 보세요 (움직이는 방향으로 휙! 멈춰 있으면 바라보는 방향)",
       touch: "💨 오른쪽 💨 대시 버튼을 눌러 보세요 (조이스틱 방향으로 휙!)",
       done: () => dashed,
     },

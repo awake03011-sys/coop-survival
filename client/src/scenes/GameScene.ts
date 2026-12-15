@@ -15,6 +15,8 @@ import {
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
   HARVEST_REACH,
+  SWING_IMPACT_MS,
+  HARVEST_CONFIRM_MS,
   HARVEST_TOUCH_GAP,
   resourceGap,
   resourceHitPoint,
@@ -93,6 +95,9 @@ import {
   DARKNESS,
   BUILD_MENUS,
   hotkeyKind,
+  type CommandContext,
+  COMMAND_CARD,
+  GROUP_DOUBLE_MS,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -137,13 +142,15 @@ import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
+import { PerfHud } from "../ui/perfHud";
+import { CommandCard } from "../ui/commandCard";
 import { ThrillView } from "../adventure/ThrillView";
 import { FrenzyView } from "../adventure/FrenzyView";
 import { PortalView } from "../adventure/PortalView";
 import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
-import { getSettings, isSoftScreen, spaceIsAttack } from "../settings";
+import { getSettings, isSoftScreen, spaceIsAttack, updateSettings } from "../settings";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
@@ -234,6 +241,10 @@ const HARVEST_COLORS: Record<string, number[]> = {
 
 /** 35단계: 두 손가락이 이 시간(ms) 안에 같이 닿아야 줌 (조이스틱 이동 중 오른손 탭은 줌이 아님) */
 const PINCH_TOGETHER_MS = 250;
+
+/** 38단계: 서버 확인을 기다리는 채집 예측 */
+interface HarvestFxLog { nodeId: string; swingAt: number; fxAt: number; serverAt?: number; predicted: boolean; undone?: boolean }
+interface HarvestPred { nodeId: string; view: ResourceView; fired: boolean; firedAt: number; confirmed?: HarvestEvent; text?: Phaser.GameObjects.Text; label: string; log: HarvestFxLog }
 
 export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
@@ -381,7 +392,27 @@ export class GameScene extends Phaser.Scene {
     if (!this.adv) this.createLandmarks();
     // 37단계: 몬스터 그림 묶음·정예 고리 그림을 미리 만들어 둠 (밤 웨이브가 몰려올 때 새로 만들지 않게)
     MonsterView.prewarm(this);
+    // 38단계: 성능 표시 (F3 · 설정)
+    this.perfHud = new PerfHud(this, {
+      monsterCounts: () => {
+        const v = this.cameras.main.worldView;
+        let inView = 0;
+        this.monsters.forEach((m) => {
+          if (v.contains(m.x, m.y)) inView++;
+        });
+        return { inView, all: this.monsters.size };
+      },
+      net: () => ({ ping: this.pingMs, tickAvg: this.serverStats.tickAvg, tickMax: this.serverStats.tickMax, serverMonsters: this.serverStats.monsters, bots: this.serverStats.bots }),
+      info: () => {
+        const st = this.room.state;
+        return `${this.adv ? "모험" : "생존"} · ${st.difficulty} · ${st.day}일차 ${st.phase === "night" ? "밤" : "낮"} · 사람 ${st.players.size} · 건물 ${st.buildings.size} · 방 ${this.room.roomId}`;
+      },
+    });
     this.night.warm();
+    // 38단계: 스타크래프트식 명령 버튼판 (PC 오른쪽 아래)
+    this.cmdCard = new CommandCard((id) => this.runCommand(id));
+    this.selGfx = this.add.graphics().setDepth(3);
+    this.events.once("shutdown", () => this.cmdCard?.el.remove());
     this.setupInput();
     this.listenToState();
     this.listenToMessages();
@@ -450,7 +481,30 @@ export class GameScene extends Phaser.Scene {
     this.oreLabel.setText(pick.oreName!).setColor(pick.oreColor!).setPosition(pick.x, pick.y - 30).setVisible(true);
   }
 
+  // ───────── 38단계: 몬스터 그림 나눠 만들기 ─────────
+  static readonly MONSTER_ADD_PER_FRAME = 3;
+  private monsterAddQueue: { m: any; id: string }[] = [];
+  private monsterAddedThisFrame = 0;
+  /** 테스트·성능 기록: 한 프레임에 새로 만든 몬스터 그림 수 (최근 최대) */
+  monsterAddPeak = 0;
+  private addMonsterViewFn?: (m: any, id: string) => void;
+  private addMonsterView(m: any, id: string) {
+    this.addMonsterViewFn?.(m, id);
+  }
+  private flushMonsterAdds() {
+    if (this.monsterAddedThisFrame > this.monsterAddPeak) this.monsterAddPeak = this.monsterAddedThisFrame;
+    this.monsterAddedThisFrame = 0;
+    while (this.monsterAddQueue.length > 0 && this.monsterAddedThisFrame < GameScene.MONSTER_ADD_PER_FRAME) {
+      const q = this.monsterAddQueue.shift()!;
+      if (this.room.state.monsters.get(q.id) !== q.m || this.monsters.has(q.id)) continue;
+      this.monsterAddedThisFrame++;
+      this.addMonsterView(q.m, q.id);
+    }
+  }
+
   update(time: number, delta: number) {
+    this.flushMonsterAdds();
+    this.updateSelection();
     this.updateUnicornAura(time);
     this.checkBotsHello();
     this.updateOreLabel(time);
@@ -1032,14 +1086,16 @@ export class GameScene extends Phaser.Scene {
       ) as Keys;
 
       // 33단계: B · V 는 건설 단축키 메뉴 (onBuildHotkey, DOM 에서 먼저 받음)
+      // 38단계: Space = 마지막 알림 위치로 카메라 (스타크래프트처럼) · 대시는 Shift
+      //         (고급 단축키에서 "Space 로 공격"을 켜면 예전처럼 공격)
       this.keys.space.on("down", () => {
-        if (this.buildMode) this.tryPlace();
-        // 21단계: Space = 대시 (고급 단축키에서 "Space 로 공격"을 켜면 예전처럼 공격)
-        else if (!spaceIsAttack()) this.tryDash();
+        if (!spaceIsAttack()) this.camToAlert();
       });
       this.keys.shift.on("down", () => {
         if (!this.buildMode) this.tryDash();
       });
+      // 38단계: 스타크래프트식 키 (F2 · F10 · Ctrl+숫자 · 숫자 · 고른 것의 명령 글자) — Phaser 보다 먼저 받음
+      window.addEventListener("keydown", (e) => this.onCommandKey(e), { capture: true });
       // 20단계: 기본 키는 WASD · Space · Q · B · E · Tab · 1~4 · Esc · Enter 만.
       //         설정의 "고급 단축키"를 켜면 예전 키(C R F U G H T Y V I Z P, 5~9)도 씀
       const k = this.keys;
@@ -1250,6 +1306,8 @@ export class GameScene extends Phaser.Scene {
         // 28단계: 건물을 누르면 그 건물 창에 고정 · 빈칸을 누르면 고정 풀기
         this.pinnedTile = !this.moving && this.tileBuildings.has(`${this.mouseTile.tx},${this.mouseTile.ty}`) ? this.mouseTile : undefined;
         this.tryPlace();
+      } else if (this.trySelectAt(p.worldX, p.worldY)) {
+        // 38단계: 봇·건물을 누르면 고르기 (가까이에 몬스터가 없을 때만 — 싸울 땐 클릭 = 공격)
       } else if (this.myPetAt(p.worldX, p.worldY)) {
         // 19단계: 내 펫을 누르면 펫 창 (이름 짓기 · 쓰다듬기)
         this.togglePetPanel();
@@ -1431,6 +1489,8 @@ export class GameScene extends Phaser.Scene {
         view.setHp(hp, prev);
         if (prev === undefined || player.dead) return;
         const c = view.container;
+        // 38단계: 동료가 쓰러지면 알림 위치
+        if (!isLocal && hp <= 0 && prev > 0) this.noteAlert(c.x, c.y, `💤 ${player.name}이 쓰러졌어요`);
         if (hp < prev) {
           // 맞음: 데미지 숫자 + 빨간 파티클, 나라면 화면 흔들림 + 소리
           this.damageNumber(c.x, c.y - 26, prev - hp, isLocal ? "#ff86b4" : "#ffb8d0", isLocal);
@@ -1616,7 +1676,14 @@ export class GameScene extends Phaser.Scene {
       $(b).listen("tx", remount, false);
       $(b).listen("ty", remount, false);
       $(b).listen("kind", remount, false);
-      $(b).listen("hp", (hp: number, prev: number | undefined) => v().setHp(hp, b.maxHp || hp, prev));
+      $(b).listen("hp", (hp: number, prev: number | undefined) => {
+        v().setHp(hp, b.maxHp || hp, prev);
+        // 38단계: 다 지은 건물이 맞으면 알림 위치로 기록 (Space 로 카메라)
+        if (prev !== undefined && hp < prev && b.progress >= 100) {
+          const bv = this.buildings.get(id);
+          if (bv) this.noteAlert(bv.cx, bv.cy, `🏠 ${BUILDINGS[b.kind as BuildingKind]?.name ?? "건물"}이 공격받는 중`);
+        }
+      });
       $(b).listen("link", (link: string) => v().setLinked(!!link));
       $(b).listen("level", (level: number, prev: number | undefined) => v().setLevel(level || 1, prev !== undefined));
       $(b).listen("progress", (progress: number, prev: number | undefined) => {
@@ -1642,7 +1709,16 @@ export class GameScene extends Phaser.Scene {
       if (b.kind === "pet_house") this.refreshYard();
     });
 
+    // 38단계: 몬스터 그림은 한 프레임에 최대 MONSTER_ADD_PER_FRAME 마리만 새로 만듦 (나머지는 다음 프레임 · 웨이브 시작 순간 끊김 방지)
     $(state).monsters.onAdd((m: any, id: string) => {
+      if (this.monsterAddQueue.length > 0 || this.monsterAddedThisFrame >= GameScene.MONSTER_ADD_PER_FRAME) {
+        this.monsterAddQueue.push({ m, id });
+        return;
+      }
+      this.monsterAddedThisFrame++;
+      this.addMonsterView(m, id);
+    });
+    this.addMonsterViewFn = (m: any, id: string) => {
       const mdef = MONSTERS[m.kind as MonsterKind];
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1, color: this.rivalTeamColor(m.team ?? 0) } : undefined);
       this.monsters.set(id, view);
@@ -1672,7 +1748,9 @@ export class GameScene extends Phaser.Scene {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
       });
-    });
+      view.pushSnapshot(m.x, m.y);
+      view.setHp(m.hp, m.maxHp);
+    };
 
     // 15단계: 펫
     // 19단계: 키 = 데리고 다니는 펫은 주인 id, 펫 마당에서 쉬는 펫은 "<주인>#<번호>" (resting)
@@ -1707,6 +1785,8 @@ export class GameScene extends Phaser.Scene {
     });
 
     $(state).monsters.onRemove((_m: any, id: string) => {
+      const qi = this.monsterAddQueue.findIndex((q) => q.id === id);
+      if (qi >= 0) this.monsterAddQueue.splice(qi, 1);
       this.monsters.get(id)?.destroy();
       this.monsters.delete(id);
       for (const k of this.rivalTilesOf.get(id) ?? []) this.rivalTiles.delete(k);
@@ -1841,11 +1921,24 @@ export class GameScene extends Phaser.Scene {
       sfx.swing(this.hearVolume(p.container.x, p.container.y) * 0.6);
     });
 
+    // 38단계: 2초마다 핑 (왕복 시간 · 서버 틱 시간 · 몬스터 수) → 채집 확인 대기 · 성능 표시(F3)
+    this.room.onMessage("pong", (e: { t: number; tickAvg: number; tickMax: number; monsters: number; bots: number }) => {
+      const rtt = performance.now() - e.t;
+      if (rtt < 0 || rtt > 10000) return;
+      this.pingMs = this.pingMs ? Math.round(this.pingMs * 0.6 + rtt * 0.4) : Math.round(rtt);
+      this.serverStats = { tickAvg: e.tickAvg, tickMax: e.tickMax, monsters: e.monsters, bots: e.bots, rtt: Math.round(rtt) };
+    });
+    const ping = () => this.room.send("ping", { t: performance.now() });
+    ping();
+    this.time.addEvent({ delay: 2000, loop: true, callback: ping });
+
     this.room.onMessage("harvest", (e: HarvestEvent) => {
       const view = this.resources.get(e.nodeId);
       if (!view) return;
-      view.hit();
       const mine = e.by === this.room.sessionId;
+      // 38단계: 내가 휘두른 채집은 화면이 타격 순간에 이미 보여 줬음 → 서버 답은 확인만 (숫자가 다르면 고침)
+      if (mine && this.confirmPredictedHarvest(e, view)) return;
+      view.hit();
       // 한 번 휘두를 때 한 번만 셈
       if (mine && this.time.now - this.lastGatherCount > 150) {
         this.lastGatherCount = this.time.now;
@@ -1920,6 +2013,8 @@ export class GameScene extends Phaser.Scene {
       const soft = isSoftScreen();
       sfx.bossRoar(soft ? 0.55 : 1);
       if (!soft) this.shake(700, 0.008);
+      const bm = this.room.state.monsters.get(e.id);
+      if (bm) this.noteAlert(bm.x, bm.y, `👑 보스 ${def?.name ?? ""}`);
       showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "패턴의 빨간 경고를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
@@ -2402,11 +2497,13 @@ export class GameScene extends Phaser.Scene {
       const d = Math.hypot(dx, dy) || 1;
       return { x: dx / d, y: dy / d };
     };
+    let harvestRes: ResourceView | undefined;
     if (!aim) {
       // 37단계: 폰에서 탭으로 고른 자원이 아직 닿으면 그것부터
       const picked = this.pickedResource();
       const mon = this.findMonsterTarget();
       const res = mon ? undefined : picked ?? this.findHarvestTarget();
+      harvestRes = res;
       const target = mon ?? (res ? res.hitPoint(me.x, me.y) : undefined);
       if (target) aim = toward(target);
       else aim = { x: this.localView.facing.x, y: this.localView.facing.y };
@@ -2414,11 +2511,115 @@ export class GameScene extends Phaser.Scene {
       // 37단계: 채집 — 조준 방향 앞쪽 가장 가까운 자원 하나를 자동으로 노림 (클릭이 살짝 빗나가도 캐짐)
       const res = this.findHarvestTarget(aim);
       if (res) aim = toward(res.hitPoint(me.x, me.y));
+      harvestRes = res;
     }
 
     this.localView.swing(aim.x, aim.y);
+    // 38단계: 채집이면 타격 순간에 바로 "깡" (서버 확인은 뒤에서)
+    if (harvestRes) this.predictHarvest(harvestRes);
     sfx.swing();
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
+  }
+
+  // ───────── 38단계: 채집 손맛 — 타격 순간에 바로 "깡" (클라이언트 예측) ─────────
+  /** 아직 서버가 확인하지 않은 내 채집 (휘두른 순서대로) */
+  private harvestPreds: HarvestPred[] = [];
+  /** 자원 종류마다 마지막으로 서버가 준 양 (+숫자 예측) */
+  private lastHarvestAmt = new Map<string, number>();
+  /** 테스트·성능 기록용: 채집 효과가 보인 순간 (최근 20개) */
+  harvestFxLog: HarvestFxLog[] = [];
+  /** 핑 (왕복 ms, 최근 값) — 성능 표시 · 채집 확인 대기 시간 */
+  pingMs = 0;
+  perfHud?: PerfHud;
+  /** 38단계: 서버가 알려 준 틱 시간 · 몬스터 수 (성능 표시) */
+  serverStats = { tickAvg: 0, tickMax: 0, monsters: 0, bots: 0, rtt: 0 };
+
+  /** 휘두르면 타격 순간(SWING_IMPACT_MS)에 소리 · 조각 · 흔들림 · +숫자 를 바로 보여 줌 */
+  private predictHarvest(view: ResourceView) {
+    let nodeId = "";
+    this.resources.forEach((v, id) => {
+      if (v === view) nodeId = id;
+    });
+    const node = nodeId ? this.room.state.resources.get(nodeId) : undefined;
+    if (!node?.alive) return;
+    const def = RESOURCES[view.kind as ResourceKind];
+    if (!def) return;
+    const label = RESOURCE_TYPES[def.gives].label;
+    const log: HarvestFxLog = { nodeId, swingAt: performance.now(), fxAt: 0, predicted: true };
+    const pred: HarvestPred = { nodeId, view, fired: false, firedAt: 0, label, log };
+    this.harvestPreds.push(pred);
+    if (this.harvestPreds.length > 8) this.harvestPreds.shift();
+    this.harvestFxLog.push(log);
+    if (this.harvestFxLog.length > 20) this.harvestFxLog.shift();
+    this.time.delayedCall(SWING_IMPACT_MS, () => {
+      if (!this.harvestPreds.includes(pred)) return;
+      pred.fired = true;
+      pred.firedAt = performance.now();
+      log.fxAt = pred.firedAt;
+      const e = pred.confirmed;
+      this.harvestFx(view, e?.cleared ?? false);
+      const amt = e ? e.amount : (this.lastHarvestAmt.get(view.kind) ?? Math.max(1, Math.floor(def.perHit)));
+      const text = e?.full ? `창고 가득! (${label})` : `${e?.cleared ? "⛏️ " : ""}+${amt} ${label}`;
+      if (!e || e.amount > 0 || e.full) pred.text = this.floatText(view.x, view.y - 30, text, true, e?.full ? "#ffb347" : undefined);
+      if (e) this.harvestPreds.splice(this.harvestPreds.indexOf(pred), 1);
+      else
+        // 서버가 끝내 확인하지 않으면 (사거리 밖 · 이미 캔 자원 등) +숫자를 조용히 지움
+        this.time.delayedCall(HARVEST_CONFIRM_MS + this.pingMs * 2, () => {
+          const i = this.harvestPreds.indexOf(pred);
+          if (i < 0) return;
+          this.harvestPreds.splice(i, 1);
+          log.undone = true;
+          if (pred.text?.active) {
+            this.tweens.killTweensOf(pred.text);
+            this.tweens.add({ targets: pred.text, alpha: 0, duration: 120, onComplete: () => { this.floatCount--; pred.text?.destroy(); } });
+          }
+        });
+    });
+  }
+
+  /** 서버의 채집 답을 화면 예측과 맞춤. 예측이 있었으면 true (효과를 두 번 보여 주지 않음) */
+  private confirmPredictedHarvest(e: HarvestEvent, view: ResourceView): boolean {
+    const pred = this.harvestPreds.find((p) => p.nodeId === e.nodeId && !p.confirmed);
+    if (!pred) return false;
+    pred.confirmed = e;
+    if (e.amount > 0) this.lastHarvestAmt.set(view.kind, e.amount);
+    pred.log.serverAt = performance.now();
+    // 한 번 휘두를 때 한 번만 셈 · 퀘스트/도감
+    if (this.time.now - this.lastGatherCount > 150) {
+      this.lastGatherCount = this.time.now;
+      collection.add("gathers");
+    }
+    if (e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
+    if (!pred.fired) return true; // 타격 순간이 아직 → 그때 서버 숫자로 보여 줌
+    this.harvestPreds.splice(this.harvestPreds.indexOf(pred), 1);
+    // 이미 보여 줬음: 숫자가 다르면 글자만 고침, 다 캤으면 조각 더
+    const text = e.full ? `창고 가득! (${pred.label})` : `${e.cleared ? "⛏️ " : ""}+${e.amount} ${pred.label}`;
+    if (pred.text?.active && pred.text.text !== text) {
+      if (e.amount <= 0 && !e.full) pred.text.setAlpha(0);
+      else pred.text.setText(text).setColor(e.full ? "#ffb347" : "#ffe066");
+    }
+    if (e.cleared) this.harvestFx(view, true, true);
+    return true;
+  }
+
+  /** 채집 소리 · 조각 · 흔들림 (서버 답 · 예측 공용) */
+  private harvestFx(view: ResourceView, cleared: boolean, extraOnly = false) {
+    if (!extraOnly) {
+      view.hit();
+      const vol = this.hearVolume(view.x, view.y);
+      if (view.kind === "tree") sfx.chopWood(vol);
+      else sfx.mineStone(vol, view.kind !== "rock");
+    }
+    this.effects.burst(view.x, view.y - (view.kind === "tree" ? 24 : 8), {
+      texture: "chip",
+      tint: HARVEST_COLORS[view.kind] ?? HARVEST_COLORS.rock,
+      count: cleared ? 16 : 7,
+      speed: [60, 160],
+      lifespan: 550,
+      scale: [0.8, 0.3],
+      gravityY: 380,
+      angle: [200, 340],
+    });
   }
 
   /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
@@ -3182,6 +3383,8 @@ export class GameScene extends Phaser.Scene {
       const v = t ? this.buildings.get(t.id) : undefined;
       const me = this.prediction?.position;
       if (v && me && Math.hypot(v.cx - me.x, v.cy - me.y) <= PIN_KEEP_DIST) return pin;
+      // 38단계: 단축키(Tab·부대 번호)나 클릭으로 고른 건물은 멀어도 고른 채로
+      if (v && this.pinSelected && this.pinSelected.tx === pin.tx && this.pinSelected.ty === pin.ty) return pin;
       this.pinnedTile = undefined;
     }
     return this.getTargetTile();
@@ -3398,7 +3601,7 @@ export class GameScene extends Phaser.Scene {
     }
     mergeBtn.hidden = !mergeable || tier >= MERGE.maxTier;
     mergeBtn.disabled = sameCount < MERGE.count || b.progress < 100;
-    mergeBtn.textContent = `✨ 합치기 (${Math.min(sameCount, MERGE.count)}/${MERGE.count})`;
+    mergeBtn.innerHTML = `✨ 합치기 (${Math.min(sameCount, MERGE.count)}/${MERGE.count}) <span class="hk-tag">[<b class="hk-l">G</b>]</span>`;
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
@@ -3474,6 +3677,11 @@ export class GameScene extends Phaser.Scene {
     if (this.moving) {
       this.moving = undefined;
       return showToast("옮기기를 취소했어요");
+    }
+    // 38단계: 고른 봇 풀기 → 내 캐릭터
+    if (this.selBot) {
+      this.selBot = "";
+      return;
     }
     // 15단계: 이모티콘 창 / 도감 창 먼저 닫기
     if (isEmotePickerOpen()) return closeEmotePicker();
@@ -3751,9 +3959,301 @@ export class GameScene extends Phaser.Scene {
       sfx.bossRoar();
       this.shake(600, 0.007);
       showToast(`💥 대규모 습격! ${dir}쪽에서 몰려와요`);
+      const me = this.localView?.container;
+      if (me) this.noteAlert(me.x + e.dirX * 520, me.y + e.dirY * 520, `💥 ${dir}쪽 습격`);
       arrow.classList.add("started");
       this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
     }
+  }
+
+  // ───────────────────────── 38단계: 스타크래프트식 고르기 · 명령 버튼판 · 카메라 · 부대 ─────────────────────────
+  private cmdCard?: CommandCard;
+  private selGfx?: Phaser.GameObjects.Graphics;
+  /** 고른 봇 id ("" = 없음) */
+  private selBot = "";
+  /** 단축키·클릭으로 고른 건물 (멀어도 창 유지) */
+  private pinSelected?: Tile;
+  /** 카메라가 캐릭터를 떠나 다른 곳을 보는 중 (움직이면 돌아옴) */
+  private camFree = false;
+  private alerts: { x: number; y: number; t: number; label: string }[] = [];
+  private alertCursor = -1;
+  private alertPressAt = 0;
+  private groups = new Map<string, { type: "building"; tx: number; ty: number } | { type: "bot"; id: string }>();
+  private groupPress = { key: "", at: 0 };
+
+  /** 지금 고른 것: 봇 → 건물(창이 고정된 건물) → 내 캐릭터 */
+  private selection(): CommandContext {
+    if (this.selBot && this.botViews.has(this.selBot)) return "bot";
+    if (this.buildMode && this.pinnedTile && this.upgradeTile) return "building";
+    return "self";
+  }
+
+  /** 매 프레임: 고른 것 표시 · 명령 버튼판 · 움직이면 카메라 돌아오기 */
+  private updateSelection() {
+    if (this.selBot && !this.botViews.has(this.selBot)) this.selBot = "";
+    if (this.camFree && (this.lastInput.x !== 0 || this.lastInput.y !== 0)) this.camSelf(true);
+    const ctx = this.selection();
+    const g = this.selGfx;
+    g?.clear();
+    let title = "";
+    const off: string[] = [];
+    if (ctx === "bot") {
+      const v = this.botViews.get(this.selBot)!;
+      const c = v.container;
+      g?.lineStyle(2, 0x8dff8d, 0.9).strokeEllipse(c.x, c.y + 12, 34, 14);
+      title = this.room.state.bots?.list?.get(this.selBot)?.name ?? "";
+    } else if (ctx === "building") {
+      const t = this.upgradeTarget(this.upgradeTile);
+      if (t) {
+        const def = BUILDINGS[t.kind];
+        title = `${def.icon ?? ""} ${def.name}`;
+        const bv = this.buildings.get(t.id);
+        if (bv && g) {
+          const w = (def.size ?? 1) * TILE_SIZE;
+          const h = w;
+          g.lineStyle(2, 0x8dff8d, 0.9).strokeRect(bv.cx - w / 2 - 2, bv.cy - h / 2 - 2, w + 4, h + 4);
+        }
+        if (!canUpgrade(t.kind)) off.push("upgrade");
+        if (t.b.progress < 100 || (t.b.hp ?? 0) >= (t.b.maxHp ?? 0)) off.push("repair");
+        if (t.b.progress < 100) off.push("move");
+        if (!canMerge(t.kind)) off.push("merge");
+        if (def.category !== "decor") off.push("rotate");
+      }
+    } else {
+      const me = this.room.state.players.get(this.room.sessionId);
+      title = me?.name ?? "";
+      if (me?.cls !== "warrior") off.push("skill2");
+    }
+    this.cmdCard?.set(ctx, title, off, !this.canAct && ctx === "self" && !this.localPlayer);
+  }
+
+  /** 명령 버튼판 버튼 · 단축키가 하는 일 */
+  private runCommand(id: string) {
+    switch (id) {
+      case "skill": return this.trySkill();
+      case "skill2": return this.trySkill2();
+      case "interact": return this.doInteract();
+      case "dash": return this.tryDash();
+      case "bots": return isBlueprintsOpen() ? closeBlueprints() : openMenu("bp");
+      case "buildBasic":
+      case "buildDefense":
+      case "buildSpecial": {
+        const m = BUILD_MENUS.find((x) => x.id === { buildBasic: "basic", buildDefense: "advanced", buildSpecial: "special" }[id]);
+        if (!m) return;
+        if (!this.buildMode) this.setBuildMode(true);
+        if (this.buildMode) this.controls.openHotkeyMenu(m.id);
+        return;
+      }
+      case "menu": return toggleMenu();
+      case "gameMenu": return toggleMenu();
+      case "chat": return void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      case "camSelf": return this.camSelf();
+      case "camAlert": return this.camToAlert();
+      case "perf": return updateSettings({ perfHud: !getSettings().perfHud });
+      case "photo": return void window.dispatchEvent(new KeyboardEvent("keydown", { key: "F9" }));
+      case "upgrade": return this.tryUpgrade();
+      case "repair": return this.tryRepair();
+      case "move": return this.startMove();
+      case "merge": return this.tryMerge();
+      case "demolish": {
+        const t = this.upgradeTile;
+        if (t) this.tryDemolish(t);
+        return;
+      }
+      case "rotate": return this.rotateDecor();
+      case "nextSame": return this.selectNextSame();
+      case "cancel": return this.clearSelection();
+      case "camBot": {
+        const v = this.botViews.get(this.selBot);
+        if (v) this.lookAt(v.container.x, v.container.y);
+        return;
+      }
+    }
+  }
+
+  private clearSelection() {
+    this.selBot = "";
+    this.pinSelected = undefined;
+    this.pinnedTile = undefined;
+    if (this.buildMode) this.setBuildMode(false);
+  }
+
+  /** 건물 고르기 (멀어도 창 유지) */
+  private selectBuilding(tx: number, ty: number) {
+    this.selBot = "";
+    this.inspectBuilding(tx, ty);
+    this.pinSelected = { tx, ty };
+  }
+
+  private selectBot(id: string) {
+    if (this.buildMode) this.setBuildMode(false);
+    this.pinnedTile = undefined;
+    this.pinSelected = undefined;
+    this.selBot = id;
+  }
+
+  /** PC 클릭: 봇 · 건물을 누르면 고르기 (근처에 몬스터가 있으면 공격이 먼저) */
+  private trySelectAt(x: number, y: number): boolean {
+    if (document.body.classList.contains("touch")) return false;
+    let monsterNear = false;
+    this.monsters.forEach((m) => {
+      if (!monsterNear && Math.hypot(m.x - x, m.y - y) < 120) monsterNear = true;
+    });
+    if (monsterNear) return false;
+    let best = "";
+    let bd = 20;
+    this.botViews.forEach((v, id) => {
+      const d = Math.hypot(v.container.x - x, v.container.y - (y + 4));
+      if (d < bd) {
+        bd = d;
+        best = id;
+      }
+    });
+    if (best) {
+      sfx.click();
+      this.selectBot(best);
+      return true;
+    }
+    const tile = this.worldToTile(x, y);
+    const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!t || !this.room.state.buildings.get(t.id)) return false;
+    sfx.click();
+    this.selectBuilding(tile.tx, tile.ty);
+    return true;
+  }
+
+  /** Tab (건물을 골랐을 때): 같은 종류 건물 사이를 차례로 */
+  private selectNextSame() {
+    const cur = this.upgradeTarget(this.upgradeTile);
+    if (!cur) return;
+    const list: { id: string; tx: number; ty: number }[] = [];
+    this.room.state.buildings.forEach((b: { kind: string; tx: number; ty: number }, id: string) => {
+      if (b.kind === cur.kind) list.push({ id, tx: b.tx, ty: b.ty });
+    });
+    list.sort((a, b) => a.ty - b.ty || a.tx - b.tx);
+    const i = list.findIndex((b) => b.id === cur.id);
+    const next = list[(i + 1) % list.length];
+    if (!next) return;
+    this.selectBuilding(next.tx, next.ty);
+    const bv = this.buildings.get(next.id);
+    if (bv) this.lookAt(bv.cx, bv.cy);
+    showToast(`🔁 ${BUILDINGS[cur.kind].name} ${list.indexOf(next) + 1}/${list.length}`, 1200);
+  }
+
+  /** 카메라를 그 자리로 (캐릭터를 움직이면 돌아옴) */
+  private lookAt(x: number, y: number) {
+    const cam = this.cameras.main;
+    cam.stopFollow();
+    cam.pan(x, y, 220, "Sine.easeOut", true);
+    this.camFree = true;
+  }
+
+  /** F2: 내 캐릭터로 카메라 */
+  private camSelf(quiet = false) {
+    const v = this.localView;
+    if (!v) return;
+    const cam = this.cameras.main;
+    this.camFree = false;
+    cam.startFollow(v.container, true, quiet ? 0.2 : 1, quiet ? 0.2 : 1);
+    if (!quiet) this.time.delayedCall(60, () => !this.camFree && cam.startFollow(v.container, true, 0.2, 0.2));
+  }
+
+  /** 알림 위치 기록 (같은 곳 연속 알림은 하나로) */
+  private noteAlert(x: number, y: number, label: string) {
+    const now = this.time.now;
+    const last = this.alerts[this.alerts.length - 1];
+    if (last && now - last.t < 3000 && Math.hypot(last.x - x, last.y - y) < 240) {
+      last.t = now;
+      return;
+    }
+    this.alerts.push({ x, y, t: now, label });
+    if (this.alerts.length > 8) this.alerts.shift();
+  }
+
+  /** Space: 마지막 알림 위치로 (1.5초 안에 한 번 더 = 그 전 알림) */
+  private camToAlert() {
+    if (!this.alerts.length) return showToast("❗ 최근 알림이 없어요", 1200);
+    const now = this.time.now;
+    if (now - this.alertPressAt < 1500 && this.alertCursor > 0) this.alertCursor--;
+    else this.alertCursor = this.alerts.length - 1;
+    this.alertPressAt = now;
+    const a = this.alerts[this.alertCursor];
+    this.lookAt(a.x, a.y);
+    showToast(`❗ ${a.label} (F2 = 내 위치)`, 1400);
+  }
+
+  /** R: 고른 건물 수리 (목재로) */
+  private tryRepair() {
+    const t = this.upgradeTile;
+    if (!t || !this.canAct) return;
+    sfx.click();
+    this.room.send("repairBld", { tx: t.tx, ty: t.ty });
+  }
+
+  /** 스타크래프트식 키: F2 · F10 · Ctrl+숫자 · 숫자 · 고른 것의 명령 글자 */
+  private onCommandKey(e: KeyboardEvent) {
+    if (e.repeat || e.metaKey || e.altKey) return;
+    if (document.body.classList.contains("at-title") || !document.getElementById("title")?.hidden) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (!this.input.keyboard?.enabled || !this.localPlayer || !this.room) return;
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    if (e.key === "F2") {
+      stop();
+      return this.camSelf();
+    }
+    if (e.key === "F10") {
+      stop();
+      return toggleMenu();
+    }
+    const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+    if (digit) {
+      if (e.ctrlKey) {
+        stop();
+        const ctx = this.selection();
+        if (ctx === "bot") this.groups.set(digit, { type: "bot", id: this.selBot });
+        else if (ctx === "building" && this.upgradeTile) this.groups.set(digit, { type: "building", tx: this.upgradeTile.tx, ty: this.upgradeTile.ty });
+        else return showToast("부대로 정할 건물이나 봇을 먼저 고르세요 (클릭)", 1600);
+        sfx.click();
+        return showToast(`🎖️ 부대 ${digit} 지정`, 1200);
+      }
+      if (isPerkPickerOpen()) return;
+      const gr = this.groups.get(digit);
+      if (!gr) return;
+      if (gr.type === "bot" && !this.botViews.has(gr.id)) {
+        this.groups.delete(digit);
+        return;
+      }
+      if (gr.type === "building" && !this.tileBuildings.has(`${gr.tx},${gr.ty}`)) {
+        this.groups.delete(digit);
+        return;
+      }
+      stop();
+      const now = performance.now();
+      const twice = this.groupPress.key === digit && now - this.groupPress.at < GROUP_DOUBLE_MS;
+      this.groupPress = { key: digit, at: twice ? 0 : now };
+      if (gr.type === "bot") {
+        this.selectBot(gr.id);
+        const v = this.botViews.get(gr.id)!;
+        if (twice) this.lookAt(v.container.x, v.container.y);
+      } else {
+        this.selectBuilding(gr.tx, gr.ty);
+        if (twice) this.lookAt((gr.tx + 0.5) * TILE_SIZE, (gr.ty + 0.5) * TILE_SIZE);
+      }
+      return;
+    }
+    if (e.ctrlKey) return;
+    const ctx = this.selection();
+    if (ctx === "self" || this.controls.hotkeyMenu) return;
+    const key = e.key === "Tab" ? "Tab" : e.code.startsWith("Key") ? e.code.slice(3) : "";
+    if (!key) return;
+    const cmd = COMMAND_CARD[ctx].find((c) => c && c.key === key);
+    if (!cmd || cmd.key === "K") return; // K(봇 창)는 늘 켜진 키 그대로
+    stop();
+    this.runCommand(cmd.id);
   }
 
   private shake(durationMs: number, intensity: number) {
@@ -3784,7 +4284,7 @@ export class GameScene extends Phaser.Scene {
   /** 떠 있는 글자 수 (너무 많으면 남의 글자는 건너뜀) */
   private floatCount = 0;
 
-  private floatText(x: number, y: number, text: string, mine: boolean, color?: string) {
+  private floatText(x: number, y: number, text: string, mine: boolean, color?: string): Phaser.GameObjects.Text | undefined {
     if (!this.effects.inView(x, y, 60)) return;
     if (!mine && this.floatCount >= 12) return;
     if (this.floatCount >= 30) return;
@@ -3810,6 +4310,7 @@ export class GameScene extends Phaser.Scene {
         t.destroy();
       },
     });
+    return t;
   }
 
   private createMap(mapWidth: number, mapHeight: number) {

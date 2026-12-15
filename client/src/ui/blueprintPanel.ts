@@ -560,7 +560,8 @@ export function closeRolePicker() {
 export function openRolePicker(r: Room, arrived: boolean, roles?: string[]) {
   const t = r.state.bots;
   let cur: string[] = [];
-  t?.list?.forEach((b: any) => cur.push(b.role));
+  // 38단계: 유니콘 개인 봇은 역할이 정해져 있어서 팀 봇만
+  t?.list?.forEach((b: any) => { if (!b.owner) cur.push(b.role); });
   // 도착 알림이 봇 목록보다 먼저 올 수 있어서 알림에 든 역할을 씀
   if (roles && roles.length > cur.length) cur = roles.slice();
   const n = cur.length;

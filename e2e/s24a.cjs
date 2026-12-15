@@ -1,4 +1,4 @@
-// 21단계 2부: 대시 (Space · 충전 · 직업별 · 무적 · 벽 · 전사 밀치기 · 능력 · 폰 버튼 · Space 공격 설정)
+// 21단계 2부: 대시 (Shift (38단계부터, Space = 알림 카메라) · 충전 · 직업별 · 무적 · 벽 · 전사 밀치기 · 능력 · 폰 버튼 · Space 공격 설정)
 const E2E = require('./lib.cjs');
 const { chromium, devices } = require('playwright');
 const { spawn } = require('child_process');
@@ -53,13 +53,13 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await dbg(A, { action: 'tp', x: spot.x, y: spot.y }); await sleep(500);
     await face(A, 'd');
     s0 = await me(A);
-    await A.keyboard.press('Space'); await sleep(500);
+    await A.keyboard.press('Shift'); await sleep(500);
     let s1 = await me(A);
     const dx = s1.x - s0.x;
-    check('Space: 바라보는 방향(오른쪽)으로 휙 (~110px)', dx > 90 && dx < 130 && Math.abs(s1.y - s0.y) < 4, `dx=${dx.toFixed(1)} dy=${(s1.y - s0.y).toFixed(1)}`);
+    check('Shift: 바라보는 방향(오른쪽)으로 휙 (~110px)', dx > 90 && dx < 130 && Math.abs(s1.y - s0.y) < 4, `dx=${dx.toFixed(1)} dy=${(s1.y - s0.y).toFixed(1)}`);
     check('충전 하나 씀 (0/1)', s1.c === 0, JSON.stringify(s1));
     await A.screenshot({ path: OUT + 'dash_dots_empty.png' });
-    await A.keyboard.press('Space'); await sleep(400);
+    await A.keyboard.press('Shift'); await sleep(400);
     const s2 = await me(A);
     check('충전 없으면 대시 안 됨', Math.abs(s2.x - s1.x) < 2, `${s2.x - s1.x}`);
     await sleep(1600);
@@ -75,7 +75,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     const d0 = await me(A);
     await A.keyboard.down('d'); await sleep(100);
     const d1 = await me(A);
-    await A.keyboard.press('Space'); await sleep(250);
+    await A.keyboard.press('Shift'); await sleep(250);
     await A.keyboard.up('d'); await sleep(300);
     const d2 = await me(A);
     const walk = (d2.x - d1.x);
@@ -87,7 +87,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await sleep(200);
     const h0 = await me(A);
     await face(A, 'a');
-    await A.keyboard.press('Space');
+    await A.keyboard.press('Shift');
     await sleep(60);
     await dbg(A, { action: 'hurt', amount: 20 }); await sleep(250);
     const h1 = await me(A);
@@ -107,7 +107,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await sleep(300); await dbg(A, { action: 'finishBuilds' }); await sleep(500);
     await face(A, 'd');
     const w0 = await me(A);
-    await A.keyboard.press('Space'); await sleep(500);
+    await A.keyboard.press('Shift'); await sleep(500);
     const w1 = await me(A);
     check('대시로 벽 통과 못 함', w1.x < wtx * 32, `x ${w0.x.toFixed(0)}→${w1.x.toFixed(0)}, 벽 x=${wtx * 32}`);
     await sleep(3000);
@@ -119,7 +119,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await dbg(A, { action: 'spawn', kind: 'slime', dx: 70, dy: 0 }); await sleep(150);
     const m0 = (await mons(A))[0];
     const p0 = await me(A);
-    await A.keyboard.press('Space'); await sleep(350);
+    await A.keyboard.press('Shift'); await sleep(350);
     const m1 = (await mons(A)).find((m) => m.id === m0?.id);
     const p1 = await me(A);
     check('전사 대시: 몬스터가 밀려남 (앞으로)', m0 && m1 && m1.x - m0.x > 40 && m1.x > p1.x, JSON.stringify({ m0, m1, p0 }));
@@ -131,7 +131,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     check('능력 "한 번 더 휙" 2단계: 최대 3', k1.max === 3, JSON.stringify(k1));
     await sleep(6500);
     await dbg(A, { action: 'setPerk', id: 'dash_quick', n: 3 }); await sleep(200);
-    await A.keyboard.press('Space'); await sleep(300);
+    await A.keyboard.press('Shift'); await sleep(300);
     const c0 = await me(A);
     await sleep(1900);
     const c1 = await me(A);
@@ -177,14 +177,14 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
       await dbg(P, { action: 'tp', x: sp.x, y: sp.y }); await sleep(400);
       await face(P, 'd');
       const a0 = await me(P);
-      await P.keyboard.press('Space'); await sleep(450);
+      await P.keyboard.press('Shift'); await sleep(450);
       await P.waitForFunction((x0) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return Math.hypot(q.x - x0.x, q.y - x0.y) > 100; }, a0, { timeout: 1500 }).catch(() => {});
       await sleep(150);
       const a1 = await me(P);
       const dist = Math.hypot(a1.x - a0.x, a1.y - a0.y); // 35단계: 바라보는 방향이 가끔 안 바뀌어도 거리만 확인
       check(`${cls}: 충전 ${n}, 대시 거리 ×${mul}`, q.max === n && q.c === n && dist > 110 * mul * 0.82 && dist < 110 * mul * 1.2, `max=${q.max} c=${q.c} dist=${dist.toFixed(1)} ${JSON.stringify([sp, a0, a1])}`);
       if (cls === 'unicorn') {
-        await P.keyboard.press('Space'); await sleep(120);
+        await P.keyboard.press('Shift'); await sleep(120);
         await P.screenshot({ path: OUT + 'unicorn_rainbow.png' });
         await sleep(400);
         const a2 = await me(P);

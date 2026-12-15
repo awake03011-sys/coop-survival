@@ -118,14 +118,14 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   t = await tut(A);
   check('이동 → 2단계 (대시)', t.step.includes('2/9') && t.text.includes('대시'), JSON.stringify(t));
   check('단계 완료 효과음', (await popSfx(A)).includes('ding'));
-  await A.keyboard.down('d'); await A.keyboard.press('Space'); await sleep(300); await A.keyboard.up('d'); await sleep(300);
+  await A.keyboard.down('d'); await A.keyboard.press('Shift'); await sleep(300); await A.keyboard.up('d'); await sleep(300);
   t = await tut(A);
   check('대시 → 3단계 (목재)', t.step.includes('3/9') && t.text.includes('0/10'), JSON.stringify(t));
   // 나무 베기
   for (let i = 0; i < 8; i++) {
     const n = await nearest(A, 'tree');
     await walkTo(A, n.x, n.y - 34, 10);
-    for (let k = 0; k < 6; k++) { await A.mouse.click(550, 360 + 70); await sleep(420); } // 35단계: 공격 = 왼쪽 클릭 (Space 는 대시)
+    for (let k = 0; k < 6; k++) { await A.mouse.click(550, 360 + 70); await sleep(420); } // 35단계: 공격 = 왼쪽 클릭 (대시는 Shift)
     t = await tut(A);
     if (t.step.includes('4/9')) break;
   }

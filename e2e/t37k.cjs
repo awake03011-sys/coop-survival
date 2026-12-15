@@ -38,13 +38,13 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
   console.log(`   (건물 ${seen.size}개 · 예: 포탑 ${seen.get('arrow_turret')} · 대장간 ${seen.get('blacksmith')} · 조명탑 ${seen.get('lamp_tower')})`, firstHits >= 0 ? '' : '');
 
   // 게임 전체(늘 켜진) 단축키: 서로 겹치지 않고 이동키와도 안 겹침
-  const always = ['Q', 'E', 'K', 'X', 'B', 'V', 'N', 'Tab', 'Space', 'Shift', 'Enter', 'Esc', 'F9', 'F10', '1', '2', '3', '4'];
+  const always = ['Q', 'E', 'K', 'X', 'B', 'V', 'N', 'Tab', 'Space', 'Shift', 'Enter', 'Esc', 'F9', 'F2', 'F3', 'F10', 'F12', '1', '2', '3', '4'];
   const dupAlways = always.filter((k, i) => always.indexOf(k) !== i);
   check('늘 켜진 단축키끼리 겹침 없음', dupAlways.length === 0, always.join(' '));
   check('늘 켜진 단축키에 W A S D 없음', always.every(k => !H.MOVE_KEYS.includes(k)));
   // 단축키 목록 화면(KEY_LIST)의 키 하나하나 = 한 가지 일 (고급 단축키 제외)
   const listed = [];
-  for (const g of H.KEY_LIST) if (!g.group.startsWith('고급')) for (const [k] of g.keys) for (const one of k.split(/\s*[·,]\s*|\s+~\s+/)) if (/^([A-Z]|F\d+|Tab|Space|Enter|Esc)$/.test(one)) listed.push(`${g.group}:${one}`);
+  for (const g of H.KEY_LIST) if (!g.group.startsWith("고급") && !g.ctx) for (const [k] of g.keys) for (const one of k.split(/\s*[·,]\s*|\s+~\s+/)) if (/^([A-Z]|F\d+|Tab|Space|Enter|Esc)$/.test(one)) listed.push(`${g.group}:${one}`);
   const plain = listed.map(s => s.split(':')[1]);
   const dupListed = plain.filter((k, i) => plain.indexOf(k) !== i && !(k === 'Esc')); // Esc 는 기본/건설 두 곳에 같은 뜻(닫기)
   check('단축키 목록: 같은 키가 두 가지 일에 안 쓰임', dupListed.length === 0, dupListed.join(','));

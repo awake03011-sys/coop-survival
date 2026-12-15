@@ -1,4 +1,4 @@
-// 33단계 6: F9 사진 모드 (UI 숨김 · 이름표/체력바 옵션) · F10 PNG 저장
+// 33단계 6: F9 사진 모드 (UI 숨김 · 이름표/체력바 옵션) · F12 PNG 저장
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -47,14 +47,14 @@ const probe = (p) => p.evaluate(() => {
     const domVisible = await A.evaluate(() => [...document.body.children].filter(e => e.id !== 'game' && e.id !== 'photo-saved' && e.tagName !== 'SCRIPT' && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0).map(e => e.id || e.className));
     check('게임 그림 말고 화면 위 DOM 없음', domVisible.length === 0, domVisible.join(','));
     await A.screenshot({ path: OUT + 'photo_mode.png' });
-    // F10: PNG 저장
-    const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 8000 }), A.keyboard.press('F10')]);
+    // F12: PNG 저장
+    const [dl] = await Promise.all([A.waitForEvent('download', { timeout: 8000 }), A.keyboard.press('F12')]);
     const fpath = OUT + 'f10_' + dl.suggestedFilename();
     await dl.saveAs(fpath);
     const buf = fs.readFileSync(fpath);
     const isPng = buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
-    check('F10: PNG 파일 저장 (goodnight-critters-…png)', isPng && /^goodnight-critters-\d{8}-\d{6}\.png$/.test(dl.suggestedFilename()) && w >= 1280 && h >= 720, `${dl.suggestedFilename()} ${w}x${h} ${buf.length}B`);
+    check('F12: PNG 파일 저장 (goodnight-critters-…png)', isPng && /^goodnight-critters-\d{8}-\d{6}\.png$/.test(dl.suggestedFilename()) && w >= 1280 && h >= 720, `${dl.suggestedFilename()} ${w}x${h} ${buf.length}B`);
     // 사진이 까맣지 않음
     const notBlank = await A.evaluate(async (b64) => { const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode(); const c = document.createElement('canvas'); c.width = 64; c.height = 36; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 64, 36); const d = g.getImageData(0, 0, 64, 36).data; const set = new Set(); for (let i = 0; i < d.length; i += 4) set.add(d[i] >> 4 << 8 | d[i + 1] >> 4 << 4 | d[i + 2] >> 4); return set.size; }, buf.toString('base64'));
     check('저장한 사진에 게임 그림이 담김 (색 여러 개)', notBlank > 20, `색 ${notBlank}`);

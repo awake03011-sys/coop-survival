@@ -11,6 +11,13 @@ export const MAX_PLAYERS = 4;
 
 /** 서버 시뮬레이션 & 클라이언트 입력 전송 간격 (20Hz) */
 export const TICK_MS = 50;
+/**
+ * 38단계: 휘두르기 그림의 타격 순간 (ms) — 공격 그림 3칸 · 초당 12칸 → 2번째 칸이 시작하는 83ms.
+ * 채집 효과(깡 소리 · 조각 · 흔들림 · +숫자)를 서버 답을 기다리지 않고 이때 바로 보여 준다.
+ */
+export const SWING_IMPACT_MS = 83;
+/** 38단계: 서버가 채집을 확인해 주지 않으면 이만큼(+ 핑 2배) 뒤 화면 예측을 조용히 되돌림 */
+export const HARVEST_CONFIRM_MS = 350;
 export const TICK_DT = TICK_MS / 1000;
 
 export const PLAYER_RADIUS = 13;
