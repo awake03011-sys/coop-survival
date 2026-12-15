@@ -249,6 +249,29 @@ export const sfx = {
       noise({ dur: 0.06, filter: "highpass", freq: 3000, vol: 0.1 }, v);
     });
   },
+  /** 39단계 히든 해금: 낮은 "쿠구구궁" 땅울림 (1.5초, 합성음) */
+  rumble(vol = 1) {
+    play("rumble", 800, vol, (v) => {
+      tone({ type: "sine", freq: 48, to: 36, dur: 1.6, vol: 0.5, attack: 0.15 }, v);
+      tone({ type: "triangle", freq: 62, to: 44, dur: 1.4, vol: 0.22, attack: 0.2, lowpass: 300 }, v);
+      // 쿠-구-구-궁: 낮은 노이즈 덩어리 네 번
+      [0, 0.32, 0.62, 0.95].forEach((d, i) => noise({ dur: i === 3 ? 0.7 : 0.35, filter: "lowpass", freq: 260, to: 90, vol: i === 3 ? 0.5 : 0.35, attack: 0.03, delay: d }, v));
+    });
+  },
+  /** 39단계 히든 해금: 큰 그림이 "드득" 착지 */
+  thud(vol = 1) {
+    play("thud", 200, vol, (v) => {
+      tone({ type: "sine", freq: 120, to: 40, dur: 0.35, vol: 0.5 }, v);
+      noise({ dur: 0.12, filter: "lowpass", freq: 1400, to: 300, vol: 0.4 }, v);
+      noise({ dur: 0.1, filter: "bandpass", freq: 700, vol: 0.25, delay: 0.07 }, v);
+    });
+  },
+  /** 39단계 히든 해금: 반짝반짝 올라가는 종소리 */
+  twinkle(vol = 1) {
+    play("twinkle", 300, vol, (v) => {
+      [1047, 1319, 1568, 2093, 2637].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.5, vol: 0.12, delay: i * 0.09 }, v));
+    });
+  },
   /** 보스 등장 / 패턴: 낮은 포효 */
   bossRoar(vol = 1) {
     play("bossRoar", 400, vol, (v) => {

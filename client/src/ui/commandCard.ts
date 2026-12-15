@@ -1,4 +1,5 @@
 import { COMMAND_CARD, type CommandContext, type CommandDef } from "../../../shared/src/data/hotkeys";
+import { label, onKeysChange } from "../keymap";
 
 /**
  * 38단계: 스타크래프트식 명령 버튼판 (PC 오른쪽 아래 3×5)
@@ -38,6 +39,13 @@ export class CommandCard {
     // 버튼판을 눌러도 게임 화면(공격·짓기)으로 클릭이 새지 않게
     this.el.addEventListener("pointerdown", (e) => e.stopPropagation());
     document.body.append(this.el);
+    // 키를 바꾸면 버튼 글자도 다시
+    this.offKeys = onKeysChange(() => (this.ctx = ""));
+  }
+  offKeys: () => void;
+  destroy() {
+    this.offKeys();
+    this.el.remove();
   }
 
   get context() {
@@ -77,9 +85,11 @@ export class CommandCard {
     b.type = "button";
     b.className = "cmd-btn";
     b.dataset.cmd = c.id;
-    b.dataset.key = c.key;
-    b.title = `${c.name} (${c.key})`;
-    b.innerHTML = `<span class="cmd-ic">${c.icon}</span><span class="cmd-key">${c.key}</span><span class="cmd-nm">${hotkeyLabelHtml(c.name, c.key)}</span>`;
+    // 39단계: 키 설정에서 바꾼 키를 따라감
+    const key = label(c.id);
+    b.dataset.key = key;
+    b.title = `${c.name} (${key})`;
+    b.innerHTML = `<span class="cmd-ic">${c.icon}</span><span class="cmd-key">${key}</span><span class="cmd-nm">${hotkeyLabelHtml(c.name, key)}</span>`;
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       if (!b.disabled) this.onCommand(c.id);

@@ -11,7 +11,7 @@ import { getNickname, getPlayerId } from "./settings";
 import { registerGame, setupSaveUi, takePendingChoice } from "./ui/saveGame";
 import { rememberSave } from "./progress/savedGames";
 import { fogStore, setupFog } from "./adventure/fogStore";
-import { lastClass, setupClassPicker } from "./ui/classPicker";
+import { isHiddenUnlocked, lastClass, setupClassPicker } from "./ui/classPicker";
 import { setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
 import { setupPerkPicker } from "./ui/perkPicker";
@@ -52,7 +52,7 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
   const client = new Client(getServerUrl());
   // 환생 능력치를 접속할 때 서버로 보낸다 (서버가 최대치 검사 후 적용)
   // pid: 저장된 판에 다시 들어올 때 내 직업·능력을 찾는 id (브라우저에 저장)
-  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco, pets: loadCarriedPets(), gear: loadCarriedGear(), bots: progression.bots };
+  const options = { levels: progression.levels, cls: lastClass(), name: getNickname(), pid: getPlayerId(), hat: collection.hat, nameColor: progression.nameColor, petDeco: progression.petDeco, pets: loadCarriedPets(), gear: loadCarriedGear(), bots: progression.bots, hidden: isHiddenUnlocked() || undefined };
   const params = new URLSearchParams(window.location.search);
 
   if (choice.mode === "join") {

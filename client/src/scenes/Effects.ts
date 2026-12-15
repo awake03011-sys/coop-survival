@@ -37,6 +37,8 @@ interface Shot {
   dur: number;
   /** 대포알: 포물선 + 커졌다 작아짐 */
   hop: boolean;
+  /** 39단계: 기본 크기 배율 (떡 그림은 작아서 2배) */
+  base?: number;
   /** 끝났을 때 (맞은 자리) */
   end?: () => void;
 }
@@ -101,7 +103,7 @@ export class Effects {
       if (t < 0) continue;
       if (s.hop) {
         s.img.setPosition(s.x1 + (s.x2 - s.x1) * t, s.y1 + (s.y2 - s.y1) * (t - Math.sin(t * Math.PI) * 0.35));
-        s.img.setScale(1 + 0.5 * (1 - Math.abs(2 * t - 1)));
+        s.img.setScale((s.base ?? 1) * (1 + 0.5 * (1 - Math.abs(2 * t - 1))));
       } else {
         s.img.setPosition(s.x1 + (s.x2 - s.x1) * t, s.y1 + (s.y2 - s.y1) * t);
       }
@@ -204,6 +206,19 @@ export class Effects {
     if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const dist = Math.hypot(x2 - x1, y2 - y1);
     this.launch("arrow", x1, y1, x2, y2, dist / 0.9, this.now); // 약 900px/s
+  }
+
+  /** 39단계 아기 달토끼: 떡이 통통 튀듯 포물선으로 날아가 톡 (NEAREST 12x12 그림을 2배로) */
+  tteok(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const s = this.launch("proj_tteok", x1, y1 - 10, x2, y2 - 6, Math.max(120, dist / 0.6), this.now, {
+      hop: true,
+      rotate: false,
+      end: () => this.burst(x2, y2 - 6, { texture: "spark", tint: [0xffffff, 0xffd6e8, 0xd8ffd0], count: 6, speed: [30, 90], lifespan: 380, scale: [1, 0] }),
+    });
+    s.base = 2;
+    s.img.setScale(2);
   }
 
   /** 대포알: 포물선 느낌으로 살짝 떠서 날아감 */
@@ -379,6 +394,12 @@ export class Effects {
         this.ring(x, y, radius, 0xffb060, 3);
         this.ring(x, y, radius * 0.55, 0xffe08a, 2, 120);
         this.sparkles(x, y, radius * 0.7, 0xffb060, "💢");
+        break;
+      case "moon_jump":
+        // 39단계 보름달 점프: 내려앉은 자리에 보름달빛 물결 + 별가루
+        this.ring(x, y, radius, 0xfff2b0, 3);
+        this.ring(x, y, radius * 0.55, 0xc8d8ff, 2, 90);
+        this.burst(x, y, { texture: "spark", tint: [0xfff2b0, 0xffffff, 0xc8d8ff], count: 18, speed: [50, 170], lifespan: 600, scale: [1.3, 0] });
         break;
       case "star_rain":
         // 13-B: 별똥별 비 — 하늘에서 별똥별이 우수수

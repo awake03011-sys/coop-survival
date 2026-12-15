@@ -1,4 +1,5 @@
 import type { Room } from "colyseus.js";
+import { isCapturing, isKey } from "../keymap";
 
 const $id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -25,7 +26,7 @@ export function setupChat(room: Room, onMessage: (m: ChatMessage) => void, onTyp
   btn.hidden = false;
 
   const isOpen = () => !form.hidden;
-  const open = () => {
+  const open = (): void => {
     if (isOpen()) return;
     form.hidden = false;
     root.classList.add("typing");
@@ -62,7 +63,7 @@ export function setupChat(room: Room, onMessage: (m: ChatMessage) => void, onTyp
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Enter" || e.repeat || e.isComposing) return;
+      if (!isKey(e, "chat") || e.repeat || e.isComposing || isCapturing()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
       if (!$id("title").hidden) return;

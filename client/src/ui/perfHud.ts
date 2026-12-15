@@ -6,6 +6,7 @@
  */
 import Phaser from "phaser";
 import { getSettings, onSettingsChange, updateSettings } from "../settings";
+import { isCapturing, isKey } from "../keymap";
 
 export interface PerfSource {
   /** 화면 안 몬스터 · 전체 몬스터 (화면에 그린 것) */
@@ -64,7 +65,7 @@ export class PerfHud {
     // 프레임 시간은 그리기 직후마다 (화면이 꺼져도 숫자는 계속 모아 둠 → 켰을 때 바로 최근 10초)
     scene.game.events.on(Phaser.Core.Events.POST_RENDER, this.onFrame, this);
     const keydown = (e: KeyboardEvent) => {
-      if (e.key !== "F3") return;
+      if (isCapturing() || !isKey(e, "perf")) return;
       e.preventDefault(); // 브라우저 "찾기" 막기
       updateSettings({ perfHud: !getSettings().perfHud });
     };

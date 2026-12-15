@@ -205,7 +205,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
+import { type SkillDef, CLASSES, DARKNESS, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_CLASS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -250,6 +250,8 @@ type PlayerRuntime = {
   skillReadyAt: number;
   /** 36단계: 두 번째 스킬 (전사 가시 함성) · 도발 시작/끝 시각 */
   skill2ReadyAt?: number;
+  /** 39단계: 히든 직업(아기 달토끼) 해금 */
+  hidden?: boolean;
   roarSince?: number;
   roarUntil?: number;
   /** 디버그: 피해 안 받음 */
@@ -293,6 +295,9 @@ type PlayerRuntime = {
   flameAt?: { x: number; y: number };
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
+
+/** 39단계: 달님 7번 탭 뒤 키보드 비밀 입력까지 기다리는 시간 */
+const SECRET_WINDOW_MS = 10_000;
 
 export class GameRoom extends Room<GameState> {
   maxClients = MAX_PLAYERS;
@@ -564,7 +569,7 @@ export class GameRoom extends Room<GameState> {
     unicorns: () => {
       const out: { id: string; name: string; n: number }[] = [];
       this.state.players.forEach((p, sid) => {
-        if (p.cls === "unicorn") out.push({ id: sid, name: p.name, n: this.runtime.get(sid)?.bots ?? 0 });
+        if (hasUnicornPowers(p.cls)) out.push({ id: sid, name: p.name, n: this.runtime.get(sid)?.bots ?? 0 });
       });
       return out;
     },
@@ -660,7 +665,9 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
-    this.onMessage("skill2", act((client) => this.handleSkill2(client)));
+    this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
+    // 39단계: 히든 친구 (직업 선택 화면에서 터치 기기 + 키보드 기기 합동)
+    this.onMessage("secret", (client, msg) => this.handleSecret(client, msg));
     this.onMessage("cook", act((client, msg) => this.handleCook(client, msg)));
     this.onMessage("takeMail", act((client) => this.handleTakeMail(client)));
     this.onMessage("shopBuyMeal", act((client, msg) => this.handleShopBuyMeal(client, msg)));
@@ -748,7 +755,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown; bots?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown; bots?: unknown; hidden?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
@@ -779,7 +786,10 @@ export class GameRoom extends Room<GameState> {
       pid: isPlayerId(options?.pid) ? options.pid : `s-${client.sessionId}`,
       gear: emptyTotals(),
       bots: this.state.noRebirth ? 0 : Math.max(0, Math.min(BOT_SHOP_MAX, Math.floor(Number(options?.bots) || 0))),
+      hidden: options?.hidden === true,
     };
+    // 39단계: 해금 안 한 히든 직업으로는 시작 못 함
+    if (classOf(player.cls).hidden && !rt.hidden) player.cls = DEFAULT_CLASS;
     this.resetPerks(player, rt);
     this.applyLevels(player, rt, levels);
     player.hp = player.maxHp;
@@ -1514,7 +1524,18 @@ export class GameRoom extends Room<GameState> {
       const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
       if (Math.hypot(x - c.x, y - c.y) <= r) lit = true;
     });
-    return lit;
+    if (lit) return true;
+    // 39단계: 유니콘 능력 보유 직업의 무지개빛 (봇도 이 빛 안이면 밝은 곳으로 봄)
+    return this.unicornLights().some((l) => Math.hypot(x - l.x, y - l.y) <= l.r);
+  }
+
+  /** 39단계: 밤에 무지개빛을 내는 사람들 (유니콘 능력 보유 · 살아 있음 · 직업 고른 뒤) */
+  private unicornLights(): { x: number; y: number; r: number }[] {
+    const out: { x: number; y: number; r: number }[] = [];
+    this.state.players.forEach((p) => {
+      if (!p.dead && !p.picking && hasUnicornPowers(p.cls)) out.push({ x: p.x, y: p.y, r: UNICORN_LIGHT.radius });
+    });
+    return out;
   }
 
   /** 30단계: 내 배치도 — 무료, 봇 대기열에 */
@@ -1649,6 +1670,8 @@ export class GameRoom extends Room<GameState> {
         const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
         lights.push({ x: c.x, y: c.y, r });
       });
+      // 39단계: 유니콘 능력 보유 직업은 스스로 빛남 → 본인과 빛 안 아군은 패널티 없음
+      lights.push(...this.unicornLights());
     }
     this.state.players.forEach((p) => {
       const dark = active && !p.dead && !lights.some((l) => Math.hypot(p.x - l.x, p.y - l.y) <= l.r);
@@ -1894,6 +1917,9 @@ export class GameRoom extends Room<GameState> {
       }
     }
 
+    // 0-b) 39단계 떡 던지기 (아기 달토끼): 몬스터는 피해 + 느려짐, 날아가는 길의 아군은 체력 조금
+    if (cls.tteok && this.throwTteok(client.sessionId, rt, player, cls.tteok, hasAim ? aim : null)) return;
+
     // 1) 활 (능력 "관통 화살": 일직선 위 몬스터 여러 마리)
     if (cls.bow) {
       let dir = hasAim ? aim : null;
@@ -1944,6 +1970,53 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     if (resource) this.harvest(client.sessionId, rt, resource.entry, cls, now);
+  }
+
+  /** 39단계: 떡 던지기. 맞힐 몬스터나 아군이 있어서 던졌으면 true (없으면 근접·채집으로 넘어감) */
+  private throwTteok(by: string, rt: PlayerRuntime, player: Player, t: NonNullable<ClassDef["tteok"]>, aim: { x: number; y: number } | null): boolean {
+    let dir = aim;
+    if (!dir) {
+      const near = this.nearestMonster(player.x, player.y, t.range);
+      if (near) {
+        const d = near.dist || 1;
+        dir = { x: (near.x - player.x) / d, y: (near.y - player.y) / d };
+      }
+    }
+    if (!dir) return false;
+    const hit = this.rayHit(player.x, player.y, dir.x, dir.y, t.range, 12);
+    const end = hit ? hit.dist : t.range;
+    // 날아가는 길 위(몬스터에 닿기 전)의 아군: 가장 가까운 한 명이 받아먹음
+    let ally: { p: Player; along: number } | null = null;
+    this.state.players.forEach((p) => {
+      if (p === player || p.dead || p.picking) return;
+      const rx = p.x - player.x;
+      const ry = p.y - player.y;
+      const along = rx * dir!.x + ry * dir!.y;
+      if (along < 0 || along > end) return;
+      if (Math.abs(rx * dir!.y - ry * dir!.x) > PLAYER_RADIUS + 8) return;
+      if (!ally || along < ally.along) ally = { p, along };
+    });
+    const a = ally as { p: Player; along: number } | null;
+    if (!hit && !a) return false;
+    const stop = a ? a.along : end;
+    const shot: ShotEvent = {
+      x1: Math.round(player.x), y1: Math.round(player.y),
+      x2: Math.round(player.x + dir.x * stop), y2: Math.round(player.y + dir.y * stop),
+      by, kind: "tteok",
+    };
+    this.broadcast("shot", shot);
+    if (a) {
+      const healed = Math.min(a.p.maxHp - a.p.hp, t.allyHeal);
+      if (healed > 0) {
+        a.p.hp += healed;
+        this.floatAt(a.p.x, a.p.y - 30, `+${healed}`, "#5cff8a");
+      }
+      return true;
+    }
+    const h = hit!;
+    this.hitMonster(by, rt, h.id, t.damage + rt.levels.damage + this.bonusDamage(rt), dir.x, dir.y);
+    this.monsters.slow(h.id, t.slowMul, t.slowMs, this.gameTime);
+    return true;
   }
 
   private readAim(msg: unknown) {
@@ -2331,6 +2404,7 @@ export class GameRoom extends Room<GameState> {
     const rt = this.runtime.get(client.sessionId);
     const cls = (msg as { cls?: unknown } | null)?.cls;
     if (!player || !rt || !isClassId(cls)) return;
+    if (CLASSES[cls].hidden && !rt.hidden) return client.send("classError", { reason: "아직 만나지 못한 친구예요" });
     if (!player.picking && !this.state.gameOver) {
       return client.send("classError", { reason: "직업은 판이 시작할 때만 바꿀 수 있어요" });
     }
@@ -2349,8 +2423,41 @@ export class GameRoom extends Room<GameState> {
     if (fresh) player.hp = player.maxHp;
   }
 
+  /**
+   * 39단계: 히든 친구 해금 — 같은 방, 직업 선택 화면에서
+   * 1) 터치 기기 플레이어가 로고 달님을 3초 안에 7번 탭 → "moon"
+   * 2) 그 뒤 10초 안에 다른 키보드 기기 플레이어가 ↑↑↓↓←→←→ → "code"
+   * 둘 다 맞으면 방 전체에 해금 연출, 두 사람은 영구 해금. (기기 종류는 클라이언트가 입력 방식으로 판단해 보냄)
+   */
+  private secretMoon?: { sid: string; at: number };
+  private handleSecret(client: Client, msg: unknown) {
+    const p = this.state.players.get(client.sessionId);
+    const rt = this.runtime.get(client.sessionId);
+    const m = (typeof msg === "object" && msg !== null ? msg : {}) as { s?: unknown; dev?: unknown };
+    if (!p || !rt || !p.picking) return;
+    const now = Date.now();
+    if (m.s === "moon" && m.dev === "touch") {
+      this.secretMoon = { sid: client.sessionId, at: now };
+      return;
+    }
+    if (m.s !== "code" || m.dev !== "key") return;
+    const moon = this.secretMoon;
+    if (!moon || moon.sid === client.sessionId || now - moon.at > SECRET_WINDOW_MS) return;
+    const partner = this.state.players.get(moon.sid);
+    const prt = this.runtime.get(moon.sid);
+    if (!partner || !prt || !partner.picking) return;
+    this.secretMoon = undefined;
+    rt.hidden = true;
+    prt.hidden = true;
+    const by = [partner.name, p.name];
+    this.broadcast("hiddenReveal", { cls: HIDDEN_CLASS, by });
+    for (const sid of [moon.sid, client.sessionId]) this.clients.find((c) => c.sessionId === sid)?.send("hiddenUnlocked", { cls: HIDDEN_CLASS });
+    console.log(`[room ${this.roomId}] hidden class unlocked by ${moon.sid} + ${client.sessionId}`);
+    void this.saveGame("auto").catch(() => undefined);
+  }
+
   /** 36단계: 두 번째 스킬 (X) — 전사 "가시 함성": 주변 몬스터를 끌어오고 받는 피해 감소 */
-  private handleSkill2(client: Client) {
+  private handleSkill2(client: Client, msg?: unknown) {
     const player = this.state.players.get(client.sessionId);
     const rt = this.runtime.get(client.sessionId);
     if (!player || !rt || player.dead || this.state.gameOver) return;
@@ -2360,11 +2467,19 @@ export class GameRoom extends Room<GameState> {
     if (now < (rt.skill2ReadyAt ?? 0) - 150) {
       return client.send("skillError", { reason: `${Math.ceil(((rt.skill2ReadyAt ?? 0) - now) / 1000)}초 뒤에 쓸 수 있어요` });
     }
-    rt.roarSince = now;
-    rt.roarUntil = now + (skill.durationMs ?? 5000);
+    let extra: Partial<SkillEvent> = {};
+    if (skill.id === "thorn_roar") {
+      rt.roarSince = now;
+      rt.roarUntil = now + (skill.durationMs ?? 5000);
+    } else {
+      // 39단계: 아기 달토끼의 두 번째 스킬 = 유니콘 스킬 (별똥별 비) 등, 일반 스킬 효과 그대로
+      let aim = this.readAim(msg);
+      if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
+      extra = this.castSkill(client, player, rt, skill, aim, now);
+    }
     const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
     rt.skill2ReadyAt = now + cooldownMs;
-    const event: SkillEvent = { id: client.sessionId, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 2 };
+    const event: SkillEvent = { id: client.sessionId, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 2, ...extra };
     this.broadcast("skill", event);
   }
 
@@ -2406,19 +2521,8 @@ export class GameRoom extends Room<GameState> {
     this.monsters.taunts = out;
   }
 
-  /** 직업 스킬 (Q) */
-  private handleSkill(client: Client, msg: unknown) {
-    const player = this.state.players.get(client.sessionId);
-    const rt = this.runtime.get(client.sessionId);
-    if (!player || !rt || player.dead || this.state.gameOver) return;
-    const now = this.gameTime;
-    if (now < rt.skillReadyAt - 150) {
-      return client.send("skillError", { reason: `${Math.ceil((rt.skillReadyAt - now) / 1000)}초 뒤에 쓸 수 있어요` });
-    }
-    const skill = classOf(player.cls).skill;
-    let aim = this.readAim(msg);
-    if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
-
+  /** 스킬 효과 (Q · 39단계부터 두 번째 스킬 키에서도). 이벤트에 더 실을 값 */
+  private castSkill(client: Client, player: Player, rt: PlayerRuntime, skill: SkillDef, aim: { x: number; y: number }, now: number): Partial<SkillEvent> {
     switch (skill.id) {
       case "whirlwind": {
         const radius = skill.radius!;
@@ -2460,6 +2564,26 @@ export class GameRoom extends Room<GameState> {
         });
         break;
       }
+      case "moon_jump": {
+        // 39단계 아기 달토끼: 조준 방향으로 짧게 순간이동 → 내려앉은 자리 주변 몬스터 재우기
+        const x0 = player.x;
+        const y0 = player.y;
+        const jump = skill.jump ?? 150;
+        const spot = findFreeSpot(player.x + aim.x * jump, player.y + aim.y * jump, PLAYER_RADIUS, this.world, "player") ?? { x: player.x, y: player.y };
+        player.x = spot.x;
+        player.y = spot.y;
+        rt.dashLeft = 0;
+        const zz: number[] = [];
+        const radius = skill.radius ?? 120;
+        this.monsters.forEachNear(player.x, player.y, radius + 30, (id, m) => {
+          if (Math.hypot(m.x - player.x, m.y - player.y) > radius + m.radius) return;
+          if (this.monsters.sleep(id, skill.sleepMs ?? 3000, skill.bossSleepMs ?? 1000, now) && zz.length < 60) zz.push(Math.round(m.x), Math.round(m.y));
+        });
+        const tp: TeleportEvent = { id: client.sessionId, x1: Math.round(x0), y1: Math.round(y0), x2: Math.round(player.x), y2: Math.round(player.y) };
+        this.broadcast("teleport", tp);
+        this.adv?.syncChunksNow();
+        return { x0: Math.round(x0), y0: Math.round(y0), zz };
+      }
       case "star_rain": {
         // 주변 적에게 큰 피해 + 기절
         const radius = skill.radius!;
@@ -2490,6 +2614,23 @@ export class GameRoom extends Room<GameState> {
       }
     }
 
+    return {};
+  }
+
+  /** 직업 스킬 (Q) */
+  private handleSkill(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    const rt = this.runtime.get(client.sessionId);
+    if (!player || !rt || player.dead || this.state.gameOver) return;
+    const now = this.gameTime;
+    if (now < rt.skillReadyAt - 150) {
+      return client.send("skillError", { reason: `${Math.ceil((rt.skillReadyAt - now) / 1000)}초 뒤에 쓸 수 있어요` });
+    }
+    const skill = classOf(player.cls).skill;
+    let aim = this.readAim(msg);
+    if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
+
+    const extra = this.castSkill(client, player, rt, skill, aim, now);
     // 능력 "집중": 스킬 쿨타임 감소
     // + 환생 "숙련"
     const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
@@ -2502,6 +2643,7 @@ export class GameRoom extends Room<GameState> {
       ax: Math.round(aim.x * 100) / 100,
       ay: Math.round(aim.y * 100) / 100,
       cooldownMs,
+      ...extra,
     };
     this.broadcast("skill", event);
   }
@@ -2993,6 +3135,12 @@ export class GameRoom extends Room<GameState> {
     }
     if (action === "botInfo") {
       client.send("botInfo", this.bots.debugInfo());
+      return;
+    }
+    if (action === "lit") {
+      // { action: "lit", x, y } — 39단계: 그 자리가 밝은지 (봇이 쓰는 판정 그대로)
+      const m = msg as { x?: unknown; y?: unknown };
+      client.send("lit", { lit: this.litAt(Number(m.x) || 0, Number(m.y) || 0) });
       return;
     }
     if (action === "bots") {
@@ -5105,6 +5253,7 @@ export class GameRoom extends Room<GameState> {
       pid: rt.pid,
       name: p.name,
       cls: p.cls,
+      hidden: rt.hidden || undefined,
       perks: Array.from(p.perks),
       perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
@@ -5352,7 +5501,12 @@ export class GameRoom extends Room<GameState> {
 
   /** 다시 들어온 팀원 되살리기 */
   private restorePlayer(sessionId: string, p: Player, rt: PlayerRuntime, saved: SavedPlayer) {
-    if (isClassId(saved.cls)) p.cls = saved.cls;
+    // 39단계: 서버 저장에 해금 기록이 있으면 되살리고, 브라우저에도 다시 적게 알림
+    if (saved.hidden) {
+      rt.hidden = true;
+      this.clock.setTimeout(() => this.clients.find((c) => c.sessionId === sessionId)?.send("hiddenUnlocked", { cls: HIDDEN_CLASS, quiet: true }), 600);
+    }
+    if (isClassId(saved.cls) && (!CLASSES[saved.cls].hidden || rt.hidden)) p.cls = saved.cls;
     p.picking = false;
     p.perks.clear();
     // 17단계: 능력을 정리해서 순서가 바뀜 → 옛 저장(perkVer 없음)은 옛 순서에서 옮김

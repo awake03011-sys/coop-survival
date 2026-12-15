@@ -1,7 +1,9 @@
 import { sfx } from "../audio/sfx";
+import { getBinds, label as keyLabel, onKeysChange } from "../keymap";
+import { closeKeySettings, isKeySettingsOpen, openKeySettings } from "./keySettings";
 import { onSettingsChange, setTutorialDone, updateSettings } from "../settings";
 import { effectiveUiScale } from "./uiScale";
-import { BUILD_HOTKEYS, BUILD_MENUS, BUILDINGS, KEY_LIST } from "../../../shared/src/constants";
+import { BUILD_HOTKEYS, BUILD_MENUS, BUILDINGS, keyListFor } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -74,11 +76,30 @@ export function setupSettingsPanel() {
     if (e.target === guide) guide.hidden = true;
   });
 
+  // 39단계: 키 설정
+  $id("set-keys").addEventListener("click", () => {
+    sfx.click();
+    openKeySettings();
+  });
   // 33단계: 단축키 목록 (데이터 파일에서 자동으로)
   const hkList = $id("hotkey-list");
   // 38단계: 조작법(도움말) 화면에도 전체 단축키 표
   const guideKeys = guide.querySelector<HTMLElement>(".guide-keys .hk-body");
   if (guideKeys) renderHotkeyList(guideKeys);
+  // 39단계: 화면 아래 도움말 줄도 지금 키로
+  const helpLine = () => {
+    const h = document.getElementById("help");
+    if (!h) return;
+    const k = (id: string) => `<b>${keyLabel(id)}</b>`;
+    h.innerHTML = `${["up", "left", "down", "right"].map(keyLabel).join("")} 이동 · 클릭 공격·채집 (건물·봇 클릭 = 고르기) · ${k("dash")}·${k("dash2")} 대시 · ${k("camSelf")} 내 위치 · ${k("interact")} 상호작용 · ${k("menu")} 메뉴 · ${k("skill")} 스킬 · ${k("skill2")} 두 번째 스킬 · ${keyLabel("buildBasic")}·${keyLabel("buildDefense")}·${keyLabel("buildSpecial")} 건설 · 휠 확대 · ${keyLabel("chat")} 채팅 · Esc 닫기 · 설정 → 🎮 키 설정`;
+  };
+  helpLine();
+  // 39단계: 키를 바꾸면 도움말 표 · 단축키 목록도 지금 키로
+  onKeysChange(() => {
+    helpLine();
+    if (guideKeys) renderHotkeyList(guideKeys);
+    if (!hkList.hidden) renderHotkeyList(hkList.querySelector(".hk-body")!);
+  });
   $id("set-hotkeys").addEventListener("click", () => {
     sfx.click();
     renderHotkeyList(hkList.querySelector(".hk-body")!);
@@ -106,6 +127,11 @@ export function setupSettingsPanel() {
   });
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if (isKeySettingsOpen()) {
+      closeKeySettings();
+      e.stopImmediatePropagation();
+      return;
+    }
     if (!guide.hidden) {
       guide.hidden = true;
       e.stopImmediatePropagation();
@@ -149,10 +175,10 @@ function renderHotkeyList(body: HTMLElement) {
   };
   const cols = document.createElement("div");
   cols.className = "hk-cols";
-  for (const g of KEY_LIST) cols.append(table(g.group, g.keys));
+  for (const g of keyListFor(getBinds())) cols.append(table(g.group, g.keys));
   for (const m of BUILD_MENUS) {
-    const rows = BUILD_HOTKEYS[m.id].map(([k, kind]) => [`${m.key} → ${k}`, `${BUILDINGS[kind].icon} ${BUILDINGS[kind].name}${BUILDINGS[kind].adventureOnly ? " (모험)" : ""}`] as [string, string]);
-    cols.append(table(`${m.icon} ${m.name} (${m.key})`, rows));
+    const rows = BUILD_HOTKEYS[m.id].map(([k, kind]) => [`${keyLabel(m.action)} → ${k}`, `${BUILDINGS[kind].icon} ${BUILDINGS[kind].name}${BUILDINGS[kind].adventureOnly ? " (모험)" : ""}`] as [string, string]);
+    cols.append(table(`${m.icon} ${m.name} (${keyLabel(m.action)})`, rows));
   }
   body.append(cols);
 }

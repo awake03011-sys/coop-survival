@@ -48,7 +48,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
   const plain = listed.map(s => s.split(':')[1]);
   const dupListed = plain.filter((k, i) => plain.indexOf(k) !== i && !(k === 'Esc')); // Esc 는 기본/건설 두 곳에 같은 뜻(닫기)
   check('단축키 목록: 같은 키가 두 가지 일에 안 쓰임', dupListed.length === 0, dupListed.join(','));
-  check('단축키 목록: W A S D 는 움직이기에만', listed.filter(s => /:(W|A|S|D)$/.test(s)).length === 0 && H.KEY_LIST[0].keys[0][1] === '움직이기');
+  check('단축키 목록: W A S D 는 움직이기에만', listed.filter(s => /:(W|A|S|D)$/.test(s) && !s.startsWith('움직이기:')).length === 0 && H.KEY_LIST[0].keys.slice(0, 4).map(([k]) => k[0]).join('') === 'WASD'); // 39단계: 방향마다 한 줄 (키 설정)
   const adv = H.KEY_LIST.find(g => g.group.startsWith('고급')).keys.map(([k]) => k);
   check('고급 단축키: 서로 안 겹치고 W A S D · Q E K X · B V N · 숫자 없음', new Set(adv).size === adv.length && adv.every(k => /^[A-Z]$/.test(k) && !forbid.has(k)), adv.join(''));
 
@@ -68,6 +68,8 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
     await dbg(A, { action: 'god' }); await dbg(A, { action: 'give', res: { wood: 999, stone: 999, iron: 200, gold: 100, crystal: 50 } }); await sleep(300);
     await A.click('canvas', { position: { x: 640, y: 300 } }).catch(() => {}); await sleep(200);
     await A.mouse.move(900, 200);
+    // 처음 1~2초는 헤드리스 화면이 느려서 덜 움직임 → 잠깐 걸어서 몸 풀기
+    await A.keyboard.down('d'); await sleep(1500); await A.keyboard.up('d'); await A.keyboard.down('a'); await sleep(1500); await A.keyboard.up('a'); await sleep(300);
 
     // B 메뉴를 연 채 W A S D → 움직이고, 건물은 안 잡힘
     await A.keyboard.press('b'); await sleep(250);

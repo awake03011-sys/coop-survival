@@ -1,6 +1,6 @@
 // 38단계 3: 스타크래프트식 단축키 (PC)
 //   단축키 겹침 검사 (WASD · 늘 켜진 키 · 고른 것별 명령 버튼판) · 3×5 명령 버튼판 (내 캐릭터 / 건물 / 봇)
-//   노란 단축키 글자 · F2 · Space(알림 위치) · F10 · F12 · Ctrl+숫자 / 숫자 / 숫자 두 번 · Tab(같은 건물) · R 수리 · Esc · 도움말 단축키 표
+//   노란 단축키 글자 · F2 · Space(39단계부터 대시) · F10 · F12 · Ctrl+숫자 / 숫자 / 숫자 두 번 · Tab(같은 건물) · R 수리 · Esc · 도움말 단축키 표
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -15,27 +15,20 @@ const dbg = (p, m) => send(p, 'debug', m);
 const T = 32;
 
 (async () => {
-  // ── ① 데이터: 겹침 검사 ──
-  const MOVE = new Set(['W', 'A', 'S', 'D']);
-  const glob = H.GLOBAL_KEYS.map(([k]) => k);
-  check('늘 켜진 단축키끼리 안 겹침', new Set(glob).size === glob.length, glob.join(' '));
-  check('늘 켜진 단축키에 W A S D 없음', glob.every(k => !MOVE.has(k)));
-  // 고른 것(건물·봇)일 때도 그대로 쓰는 키 — 명령 버튼판 글자가 이 키를 다른 뜻으로 가로채면 안 됨
-  const keep = new Map(H.COMMAND_CARD.self.filter(Boolean).filter(c => !['Q', 'X', 'E', 'K', 'Tab'].includes(c.key)).map(c => [c.key, c.id]));
+  // ── ① 데이터: 겹침 검사 (39단계: 키 설정 데이터 KEY_ACTIONS 기준 — 기본값에 겹침 없음) ──
+  const clashes = H.allClashes({});
+  check('기본 키끼리 안 겹침 (이동·늘 켜진 키·고른 것별 버튼판)', clashes.length === 0, JSON.stringify(clashes));
+  const lab = (id) => H.codeLabel(H.codesOf({}, id)[0]);
   for (const ctx of ['self', 'building', 'bot']) {
     const card = H.COMMAND_CARD[ctx];
-    const keys = card.filter(Boolean).map(c => c.key);
+    const keys = card.filter(Boolean).map(c => lab(c.id));
     check(`${ctx}: 3×5 = 15칸`, card.length === 15);
     check(`${ctx}: 버튼판 안에서 키 안 겹침`, new Set(keys).size === keys.length, keys.join(' '));
-    check(`${ctx}: W A S D 없음`, keys.every(k => !MOVE.has(k)));
-    if (ctx !== 'self') {
-      const bad = card.filter(Boolean).filter(c => keep.has(c.key) && keep.get(c.key) !== c.id).map(c => c.key);
-      check(`${ctx}: 늘 켜진 키(F2·Space·B·V·N·Q·E·Enter·Shift…)를 다른 뜻으로 안 씀`, bad.length === 0 && !keys.some(k => ['B', 'V', 'N', 'Q', 'E', 'Enter', 'Shift'].includes(k)), bad.join(','));
-    }
+    check(`${ctx}: W A S D 없음`, keys.every(k => !['W', 'A', 'S', 'D'].includes(k)));
   }
-  const bld = H.COMMAND_CARD.building.filter(Boolean).map(c => `${c.key}:${c.id}`).join(' ');
-  check('건물 버튼판: U 업그레이드 · R 수리 · M 옮기기 · G 합치기 · X 철거', ['U:upgrade', 'R:repair', 'M:move', 'G:merge', 'X:demolish'].every(s => bld.includes(s)), bld);
-  check('F10 = 게임 메뉴 · F12 = 사진 저장 · F2 · Space', glob.includes('F10') && glob.includes('F12') && glob.includes('F2') && glob.includes('Space') && /메뉴/.test(H.GLOBAL_KEYS.find(([k]) => k === 'F10')[1]) && /PNG/.test(H.GLOBAL_KEYS.find(([k]) => k === 'F12')[1]));
+  const bld = H.COMMAND_CARD.building.filter(Boolean).map(c => `${lab(c.id)}:${c.id}`).join(' ');
+  check('건물 버튼판: U 업그레이드 · R 수리 · M 옮기기 · G 합치기 · X 철거', ['U:upgrade', 'R:repair', 'M:move', 'G:merge', 'X:demolish'].every(k => bld.includes(k)), bld);
+  check('F10 = 게임 메뉴 · F12 = 사진 저장 · F2 · Space = 대시', lab('gameMenu') === 'F10' && lab('screenshot') === 'F12' && lab('camSelf') === 'F2' && lab('dash') === 'Space' && !H.KEY_ACTION_BY_ID.camAlert);
 
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '600' });
   const browser = await chromium.launch();
@@ -110,10 +103,6 @@ const T = 32;
     const wood1 = await A.evaluate(() => window.__game.room.state.wood);
     const sentR = await A.evaluate(([tx, ty]) => window.__sent.some(([t, m]) => t === 'repairBld' && m.tx === tx && m.ty === ty), [w0.tx, w0.ty]);
     check('R: 고른 건물 수리 (목재로, 건축봇이 먼저 조금 고쳤을 수 있음)', sentR && hp0 < 100 && hp1 > hp0 && wood1 < wood0, `체력 ${hp0}→${hp1} · 목재 ${wood0}→${wood1}`);
-    // 건물이 맞았으니 알림이 기록됨 (hurtBld 도 체력이 깎인 것)
-    const alerts = await A.evaluate(() => window.__game.game.scene.getScene('game').alerts.map(a => a.label));
-    check('건물 체력이 깎이면 알림 위치로 기록', alerts.some(l => l.includes('공격받는 중')), alerts.join(' / '));
-
     // Tab: 같은 종류 건물 다음
     await A.keyboard.press('Tab'); await sleep(450);
     s = await scene();
@@ -151,17 +140,20 @@ const T = 32;
     s = await scene();
     check('Esc 한 번: 건물 고르기만 풀림 (일시정지 아님)', s.ctx === 'self' && await A.evaluate(() => document.getElementById('pause-overlay')?.hidden !== false), s.ctx);
 
-    // ── ④ Space: 마지막 알림 위치 ──
-    await A.keyboard.press('Space'); await sleep(450);
-    s = await scene();
-    const toast = await A.evaluate(() => document.getElementById('toast')?.textContent || '');
-    check('Space: 마지막 알림 위치(맞은 벽)로 카메라', s.camFree && Math.hypot(s.camX - wcx, s.camY - wcy) < 80, `카메라-벽 ${Math.round(Math.hypot(s.camX - wcx, s.camY - wcy))}px · ${toast}`);
-    await A.screenshot({ path: OUT + 'space_alert.png' });
+    // ── ④ 39단계: Space = 대시 (알림 카메라 없어짐) · Shift 대시도 그대로 ──
     await A.keyboard.press('F2'); await sleep(250);
-    const dash0 = await A.evaluate(() => window.__game.room.state.players.get(window.__game.room.sessionId).dashCharges);
+    const charges = () => A.evaluate(() => window.__game.room.state.players.get(window.__game.room.sessionId).dashCharges);
+    await A.waitForFunction(() => { const p = window.__game.room.state.players.get(window.__game.room.sessionId); return p.dashCharges >= p.dashMax; }, null, { timeout: 8000 }).catch(() => {});
+    const d0 = await charges();
+    await A.keyboard.press('Space'); await sleep(350);
+    s = await scene();
+    const d1 = await charges();
+    check('Space: 대시 (카메라는 그대로 나를 따라옴)', d1 < d0 && !s.camFree, `${d0}→${d1} camFree=${s.camFree}`);
+    await A.waitForFunction(() => { const p = window.__game.room.state.players.get(window.__game.room.sessionId); return p.dashCharges >= p.dashMax; }, null, { timeout: 8000 }).catch(() => {});
+    const dash0 = await charges();
     await A.keyboard.press('Shift'); await sleep(350);
-    const dash1 = await A.evaluate(() => window.__game.room.state.players.get(window.__game.room.sessionId).dashCharges);
-    check('대시는 Shift', dash1 < dash0, `${dash0}→${dash1}`);
+    const dash1 = await charges();
+    check('대시는 Shift 로도', dash1 < dash0, `${dash0}→${dash1}`);
 
     // ── ⑤ 봇 클릭 → 봇 버튼판 · C · Ctrl+2 ──
     await A.waitForFunction(() => window.__game.room.state.bots.list.size >= 1, null, { timeout: 10000 }).catch(() => {});
