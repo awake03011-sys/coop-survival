@@ -5433,3 +5433,6 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
   }
 }
 
+
+/* 35단계: 폰 가로 건설 모드처럼 💬·😊 줄을 둘 곳이 없을 때 (layout.ts 가 붙였다 뗌) */
+.layout-hidden { display: none !important; }

@@ -180,20 +180,28 @@ const camZoom = (p) => p.evaluate(() => window.__game.game.scene.getScene('game'
   await P.tap('#btn-build'); await sleep(300);
 
   // ── 폰: 두 손가락 확대·축소 ──
+  /* 35단계: 손가락이 마을 표지판을 누르면 '마을 이름' 창이 떠서 핀치가 끊김 → 표지판에서 떨어진 곳으로 옮기고 창을 닫음 */
+  { const q = await P.evaluate(() => { const r = window.__game.room; const p = r.state.players.get(r.sessionId); return { x: p.x, y: p.y }; }); await dbg(P, { action: 'tp', x: q.x + 260, y: q.y + 200 }); await sleep(600); }
+  await P.evaluate(() => { document.getElementById('village-modal').hidden = true; });
   const pz0 = await camZoom(P);
+  await P.evaluate(() => { window.__te = []; for (const t of ['touchstart','touchmove','touchend','touchcancel']) document.addEventListener(t, (e) => window.__te.push(t + ':' + e.touches.length + ':' + (e.target.tagName||'') + (e.target.id ? '#' + e.target.id : '')), true); });
   const cx = vp.width / 2, cy = vp.height * 0.55;
   console.log('pinch pts', await P.evaluate(([cx, cy]) => [cx - 40, cx + 40, cx - 150, cx + 150].map(x => { const e = document.elementFromPoint(x, cy); return x + ':' + e.tagName + '#' + e.id + '.' + e.className; }), [cx, cy]));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 40, y: cy, id: 1 }, { x: cx + 40, y: cy, id: 2 }] }); await sleep(100);
   for (let i = 1; i <= 6; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 40 - i * 12, y: cy, id: 1 }, { x: cx + 40 + i * 12, y: cy, id: 2 }] }); await sleep(50); }
   await sleep(200);
   const pz1 = await camZoom(P);
+  console.log('te', await P.evaluate(() => window.__te.splice(0).join(' ')), await P.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return [g.joystick.active, g.buildMode, document.querySelector('.modal:not([hidden])')?.id]; }));
   console.log('pinch dbg', await P.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return JSON.stringify({ uz: g.userZoom, pinch: g.pinch, bm: g.buildMode, ptr: g.input.manager.pointers.map(p => [p.id, p.isDown, p.wasTouch, p.x | 0]) }); }));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(200);
   check('두 손가락 벌리기: 확대', pz1 > pz0 + 0.2, `${pz0.toFixed(2)} → ${pz1.toFixed(2)}`);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 110, y: cy, id: 3 }, { x: cx + 110, y: cy, id: 4 }] }); await sleep(100);
-  for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 110 + i * 12, y: cy, id: 3 }, { x: cx + 110 - i * 12, y: cy, id: 4 }] }); await sleep(50); }
+  /* 35단계: 두 손가락 모두 게임 화면(버튼·미니맵이 아닌 곳)에 닿는 높이를 찾음 */
+  const cy2 = await P.evaluate((cx) => { const game = (x, y) => { const e = document.elementFromPoint(x, y); return e && e.tagName === 'CANVAS' && !e.id; }; for (let y = Math.round(innerHeight * 0.3); y < innerHeight * 0.8; y += 10) if (game(cx - 100, y) && game(cx + 100, y) && game(cx, y)) return y; return Math.round(innerHeight * 0.45); }, cx);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 100, y: cy2, id: 1 }, { x: cx + 100, y: cy2, id: 2 }] }); await sleep(100);
+  for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 100 + i * 10, y: cy2, id: 1 }, { x: cx + 100 - i * 10, y: cy2, id: 2 } /* 35단계: 왼쪽 가운데의 😊 버튼을 피해 조금 위에서 */] }); await sleep(50); }
   await sleep(200);
   const pz2 = await camZoom(P);
+  console.log('te2', await P.evaluate(() => window.__te.splice(0).slice(0, 6).join(' ')), await P.evaluate(([cx, cy]) => [cx - 100, cx + 100].map(x => { const e = document.elementFromPoint(x, cy); return x + ':' + e.tagName + '#' + e.id + '.' + e.className; }), [cx, cy2]));
   console.log('pinch dbg2', await P.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return JSON.stringify({ uz: g.userZoom, pinch: g.pinch, ptr: g.input.manager.pointers.map(p => [p.id, p.isDown, p.identifier, p.x | 0]) }); }));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(200);
   check('두 손가락 모으기: 축소 (최소 0.7)', pz2 < pz1 - 0.2 && pz2 >= 0.69, `${pz1.toFixed(2)} → ${pz2.toFixed(2)}`);

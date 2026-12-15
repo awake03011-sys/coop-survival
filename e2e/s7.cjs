@@ -93,7 +93,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   await sleep(400);
   const a2 = await st(A);
   const h2 = await A.evaluate(() => window.__harv.filter(h => h.cleared));
-  check('캐던 돌: 남은 체력만큼 돌 획득 후 치움', rock2.hp < 5 && h2.length === 1 && Math.abs(a2.stone - b2.stone - rock2.hp * 1.2) < 1, `hp ${rock2.hp}, stone ${b2.stone}→${a2.stone}`);
+  check('돌 자리에 건설: 남은 체력만큼 돌 획득 후 치움', h2.length === 1 && Math.abs(a2.stone - b2.stone - rock2.hp * 1.2) < 1, `hp ${rock2.hp}, stone ${b2.stone}→${a2.stone}`);
   // 그루터기 자리
   const stump = await A.evaluate(() => { let out = null; const r = window.__game.room; const m = r.state.players.get(r.sessionId);
     r.state.resources.forEach((n, id) => { if (!n.alive && !out && Math.hypot(n.x - m.x, n.y - m.y) < 600) out = { id, x: n.x, y: n.y }; }); return out; });

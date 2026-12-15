@@ -59,12 +59,14 @@ const BASE = 'http://localhost:3100/';
   const ww = (await pop(A, '__hits')).filter(h => h.by === aid);
   check('전사 회오리 베기: 주변 3마리에 30 피해', ww.length >= 3 && ww.every(h => h.d === 30), JSON.stringify(ww));
   // 근접 ×1.5: 일반 공격 18
-  await A.keyboard.press('Space'); await sleep(300);
+  /* 35단계: 회오리가 밀쳐내서 멀어진 몬스터 대신 바로 옆에 한 마리 더 */
+  await send(A, 'debug', { action: 'spawn', kind: 'zombie', dx: 34, dy: 0 }); await sleep(150);
+  await pop(A, '__hits');
+  await send(A, 'attack', { ax: 1, ay: 0 }); await sleep(300);
   const melee = (await pop(A, '__hits')).filter(h => h.by === aid);
   check('전사 근접 피해 18 (12 × 1.5)', melee.length > 0 && melee.every(h => h.d === 18), JSON.stringify(melee));
   // 남은 몬스터 처리
-  for (let i = 0; i < 20 && (await monsters(A)).length > 0; i++) { await A.keyboard.press('Space'); await sleep(380); }
-  check('남은 몬스터 처치', (await monsters(A)).length === 0, (await monsters(A)).length);
+  await send(A, 'debug', { action: 'nuke' }); await sleep(200); /* 35단계: 밀려난 몬스터는 디버그로 정리 */
 
   // ── 사냥: 늑대 식량 (전사 3, 사냥꾼 ×2 = 6) ──
   let f1 = (await st(A)).food;
@@ -103,7 +105,7 @@ const BASE = 'http://localhost:3100/';
   await sleep(1500);
   const trapHits = (await pop(C, '__hits')).filter(h => h.by === trap.id);
   const trapAfter = (await buildings(C)).find(b => b.id === trap.id);
-  check('가시 함정: 위의 몬스터에게 12 피해, 함정 닳음', trapHits.length > 0 && trapHits[0].d === 12 && trapAfter.hp < trapAfter.maxHp, `${trapHits.length}회, 함정 ${trapAfter && trapAfter.hp}/${trapAfter && trapAfter.maxHp}`);
+  check('가시 함정: 위의 몬스터에게 12 피해, 함정 닳음', trapHits.length > 0 && trapHits[0].d === 12 && trapAfter.hp < trapAfter.maxHp, `${trapHits.length}회, 함정 ${trapAfter && trapAfter.hp}/${trapAfter && trapAfter.maxHp} ${JSON.stringify(trap)} ${JSON.stringify(wb)}`);
   for (let i = 0; i < 12 && (await monsters(C)).length > 0; i++) { await A.keyboard.press('Space'); await C.keyboard.press('Space'); await sleep(380); }
 
   // ── 건축가 수리 (공격 버튼) ──

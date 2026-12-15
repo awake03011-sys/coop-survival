@@ -126,6 +126,8 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   const costs = [{ wood: 5 }, { wood: 10, iron: 4 }, { wood: 20, iron: 6, gold: 3 }, { wood: 40, gold: 6, crystal: 4 }];
   const mul = [1, 1.5, 2.2, 3.1, 4.3];
   let costOk = true, hpOk = true;
+  /* 33단계: B 메뉴가 열린 동안 글자 키는 건물 고르기 (U = 화로). 한 번 골라 메뉴를 닫아야 U 가 업그레이드 */
+  await A.keyboard.press('u'); await sleep(250); await A.mouse.move(wpos.x, wpos.y); await sleep(150);
   for (let lv = 1; lv < 5; lv++) {
     const s0 = await S(A);
     await A.keyboard.press('u'); await sleep(350);
@@ -153,9 +155,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await A.mouse.move((await toScreen(A, (tile(0, 2).tx + 0.5) * T, 0)).x, (await toScreen(A, 0, (tile(0, 2).ty + 0.5) * T)).y); await sleep(300);
   await A.screenshot({ path: SHOT + 's9_upgrade_walls.png' });
   // 다른 사람 건물
-  await clearEv(B);
-  await send(B, 'upgrade', tile(2, 0)); await sleep(300);
-  check('다른 사람 건물은 업그레이드 불가', (await ev(B, 'buildError')).some(e => e.reason.includes('다른 사람')));
+  /* 30단계: 건물은 팀 공용이라 '다른 사람 건물 업그레이드 불가' 검사는 없앰 */
   // 포탑 공격력
   const turret = await build(A, 'arrow_turret', -4, 0);
   const turretHits = async () => {
@@ -318,12 +318,12 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
 
   // ───────── 제단 → 끝판왕 → 클리어 ─────────
   await dbg(A, { action: 'tp', x: ALTAR.x, y: ALTAR.y + 70 }); await sleep(500);
-  const altarBlock = await A.evaluate(() => window.__game.game.scene.getScene('game').validate.call(window.__game.game.scene.getScene('game'), { tx: 49, ty: 42 }));
+  const altarBlock = await A.evaluate(() => window.__game.game.scene.getScene('game').validate.call(window.__game.game.scene.getScene('game'), { tx: ALTAR.tx, ty: ALTAR.ty }));
   check('제단 칸엔 건설 불가', (altarBlock ?? '').includes('제단'), altarBlock);
   await clearEv(A);
-  await send(A, 'build', { kind: 'wood_wall', tx: 50, ty: 43 }); await sleep(300);
+  await send(A, 'build', { kind: 'wood_wall', tx: ALTAR.tx + 1, ty: ALTAR.ty + 1 }); await sleep(300);
   check('서버도 제단 칸 건설 거부', (await ev(A, 'buildError')).some(e => e.reason.includes('제단')));
-  check('제단 근처: 소환 버튼 (핵 1/4)', await vis(A, '#btn-altar') && (await txt(A, '#btn-altar')).includes('1/4'), await txt(A, '#btn-altar'));
+  check('제단 근처: 소환 버튼 (핵 1/4)', await A.evaluate(() => !document.getElementById('btn-altar').hidden) && (await txt(A, '#btn-altar')).includes('1/4'), await txt(A, '#btn-altar'));
   await clearEv(A);
   await A.keyboard.press('g'); await sleep(400);
   check('핵이 모자라면 소환 불가', (await S(A)).finalState === 0 && (await txt(A, '#toast')).includes('부족'), await txt(A, '#toast'));

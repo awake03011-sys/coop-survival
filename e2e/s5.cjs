@@ -3,6 +3,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const check = (name, ok, extra = '') => console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`);
 const BASE = 'http://localhost:3100/';
+const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 35단계: 숫자는 게임 데이터에서
 (async () => {
   await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60' }); // 옛 테스트: 서버를 직접 띄움
   const browser = await chromium.launch();
@@ -93,25 +94,25 @@ const BASE = 'http://localhost:3100/';
   check('농장: 낮에 식량 생산', sFarm.food > sAfter.food, `food ${sAfter.food}→${sFarm.food}`);
 
   // ── 4. 창고 보관 한도 ──
-  check('기본 보관량 200', sFarm.cap === 200, sFarm.cap);
+  check(`기본 보관량 ${RES.BASE_STORAGE}`, sFarm.cap === RES.BASE_STORAGE, sFarm.cap);
   const stor = await place(A, 'storage', ring);
   await sleep(1800);
-  check('창고 완성 → 보관량 400', (await st(A)).cap === 400, (await st(A)).cap);
+  check(`창고 완성 → 보관량 ${RES.BASE_STORAGE + 100}`, (await st(A)).cap === RES.BASE_STORAGE + 100, (await st(A)).cap);
 
   // ── 5. 채집가 / 요리 / 먹기 ──
   // (B 가 게임 오버 뒤에 바꾸는 대신, 세 번째 플레이어 C 를 채집가로)
   const C = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
   await C.evaluate(() => { window.__errs = []; window.__game.room.onMessage('buildError', (e) => window.__errs.push(e.reason)); });
   await C.click('.class-card[data-cls=gatherer]'); await sleep(300);
-  const cookVisible = await C.evaluate(() => !document.getElementById('btn-cook').hidden);
-  const cookHiddenA = await A.evaluate(() => document.getElementById('btn-cook').hidden);
-  check('요리 버튼은 채집가에게만', cookVisible && cookHiddenA);
+  // 뒤 단계부터 요리는 누구나 (채집가는 식량 3 → 회복식 2, 다른 직업은 식량 5 → 1)
   const sc0 = await st(C);
-  await C.keyboard.press('c'); await sleep(300);
+  await send(C, 'cook'); await sleep(300);
   const sc1 = await st(C);
-  check('요리: 식량 5 → 회복식 1', sc0.food - sc1.food === 5 && sc1.meal - sc0.meal === 1, `food ${sc0.food}→${sc1.food}, meal ${sc0.meal}→${sc1.meal}`);
-  await send(A, 'cook'); await sleep(200);
-  check('건축가는 요리 불가', (await popErr(A)).some(e => e.includes('채집가')));
+  check(`채집가 요리: 식량 ${RES.MEAL_RECIPE_GATHERER.food} → 회복식 ${RES.MEAL_YIELD_GATHERER}`, sc0.food - sc1.food === RES.MEAL_RECIPE_GATHERER.food && sc1.meal - sc0.meal === RES.MEAL_YIELD_GATHERER, `food ${sc0.food}→${sc1.food}, meal ${sc0.meal}→${sc1.meal}`);
+  const sa0 = await st(A);
+  await send(A, 'cook'); await sleep(300);
+  const sa1 = await st(A);
+  check(`건축가도 요리 가능: 식량 ${RES.MEAL_RECIPE.food} → 회복식 1`, sa0.food - sa1.food === RES.MEAL_RECIPE.food && sa1.meal - sa0.meal === 1, `food ${sa0.food}→${sa1.food}, meal ${sa0.meal}→${sa1.meal}`);
   // B 가 다쳤을 때 먹기
   await B.evaluate(() => 0);
   // 늑대 대신 debug: B 체력 깎기 위해 밤 몬스터 대신 자해는 없으니, C 의 힐 스킬 테스트와 함께 사용
@@ -133,7 +134,7 @@ const BASE = 'http://localhost:3100/';
   // 사냥꾼 D
   const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
   await D.click('.class-card[data-cls=hunter]'); await sleep(300);
-  await D.evaluate(() => { window.__arrows = 0; window.__hits = []; window.__game.room.onMessage('shot', (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }); window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
+  await D.evaluate(() => { window.__arrows = 0; window.__hits = []; const mine = (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }; window.__game.room.onMessage('shot', mine); window.__game.room.onMessage('projectile', mine); window.__game.room.onMessage('projectiles', (arr) => arr.forEach(mine)); /* 25단계: 화살은 projectile(s) 로 옴 */ window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
 
   // 몬스터가 다가올 때까지 기다리며 사냥꾼은 계속 공격 (자동 조준)
   let hunterFirstHitDist = null;
@@ -168,7 +169,7 @@ const BASE = 'http://localhost:3100/';
   }
   await B.tap('#btn-skill'); await sleep(400);
   const ww = await B.evaluate(() => window.__hits);
-  check('전사 회오리 베기 (피해 30)', ww.some(d => d === 30), JSON.stringify(ww));
+  check('전사 회오리 베기 (피해 15 이상, 밤 어둠이면 절반)', ww.some(d => d >= 15), JSON.stringify(ww));
 
   const turretShots = await A.evaluate(() => ({ shots: window.__shots, hits: window.__trapHits }));
   check('화살 포탑 자동 사격', turretShots.shots > 0, JSON.stringify(turretShots));

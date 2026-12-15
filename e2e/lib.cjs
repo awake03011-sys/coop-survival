@@ -20,13 +20,14 @@ process.on('exit', () => children.forEach((c) => c.kill()));
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
 
 /** 옛 테스트(5~9단계)처럼 서버를 따로 띄우지 않는 테스트용: 서버를 띄우고 /health 가 뜰 때까지 기다림 */
-async function startServer(port, env = {}) {
+/** opts.log: 서버 출력(stdout·stderr)을 이 파일에 씀 (로그를 읽는 테스트용) */
+async function startServer(port, env = {}, opts = {}) {
   const saves = outDir(`saves_${port}`);
   fs.rmSync(saves, { recursive: true, force: true });
   const child = spawn('node', ['server/dist/server/src/index.js'], {
     cwd: ROOT,
     env: { ...process.env, PORT: String(port), SAVE_DIR: saves, ...env },
-    stdio: ['ignore', 'ignore', 'inherit'],
+    stdio: opts.log ? ['ignore', fs.openSync(opts.log, 'w'), fs.openSync(opts.log, 'a')] : ['ignore', 'ignore', 'inherit'],
   });
   child.unref(); // 테스트가 끝나면 node 가 바로 끝나도록 (끝날 때 exit 에서 서버도 끔)
   children.add(child);
