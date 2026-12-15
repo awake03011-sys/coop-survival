@@ -989,22 +989,6 @@ body.touch #gameover h1 {
   margin-bottom: 6px;
 }
 
-.title-fire {
-  display: inline-block;
-  font-size: 44px;
-  animation: title-flicker 1.4s ease-in-out infinite;
-}
-
-@keyframes title-flicker {
-  0%,
-  100% {
-    transform: scale(1) rotate(-2deg);
-  }
-  50% {
-    transform: scale(1.08) rotate(2deg);
-  }
-}
-
 .title-logo h1 {
   margin: 2px 0 0;
   font-size: 32px;
@@ -5419,12 +5403,21 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
   100% { opacity: 0; }
 }
 
-/* 33단계: 게임 이름 (글자 로고) */
-.title-logo .game-name-ko {
+/* 34단계: 게임 로고 그림 — 카드 폭에 맞춰 줄이고(최대 원본 1배 595px), 픽셀은 NEAREST 로 선명하게 */
+.title-logo h1.game-name {
   margin: 0;
-  font-size: 17px;
-  font-weight: bold;
-  letter-spacing: 2px;
-  color: #ffe9b8;
-  text-shadow: 0 1px 0 #7a3b00;
+  line-height: 0;
+  text-shadow: none;
+}
+.title-logo-img {
+  display: block;
+  width: 100%;
+  max-width: 595px;
+  height: auto;
+  margin: 0 auto;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+  -ms-interpolation-mode: nearest-neighbor;
+  user-select: none;
+  -webkit-user-drag: none;
 }
