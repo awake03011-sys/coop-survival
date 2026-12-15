@@ -26,7 +26,7 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   const browser = await chromium.launch();
   const errors = [];
   const open = async (opts, url, cls) => {
-    const p = await (await browser.newContext(opts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
+    const p = await (await browser.newContext(opts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; s.spaceAttack = true; s.softScreen = false; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); /* 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀 */
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView);
@@ -35,6 +35,7 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
       for (const n of ['harvest', 'shot', 'projectile', 'projectileEnd', 'bossCast', 'blast', 'bossSpawn', 'bossDefeated', 'monsterHit', 'weaponUpgraded', 'buildError']) {
         window.__ev[n] = []; r.onMessage(n, (e) => window.__ev[n].push(e));
       }
+      r.onMessage('projectiles', (arr) => { for (const e of arr) window.__ev.projectile?.push(e); }); // 25단계: 한 틱에 여러 발은 묶어서 옴
     });
     await p.click(`.class-card[data-cls="${cls}"]`);
     await sleep(300);
@@ -88,8 +89,8 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   check('금 벽 잠금 해제', !((await lock('gold_wall')) ?? '').includes('먼저'));
 
   // ───────── 대장간: 무기 강화 ─────────
-  await A.waitForSelector('#btn-forge:not([hidden])', { timeout: 3000 }).catch(() => {});
-  check('대장간 근처: 강화 버튼 표시', await A.isVisible('#btn-forge'), await A.textContent('#btn-forge small'));
+  await A.waitForSelector('#btn-forge:not([hidden])', { state: 'attached', timeout: 3000 }).catch(() => {});
+  check('대장간 근처: 강화 버튼 켜짐 (20단계부터 PC 는 버튼 줄을 숨기고 F/E 로 강화)', await A.$eval('#btn-forge', e => !e.hidden), await A.textContent('#btn-forge small'));
   const sBefore = await st(A);
   await A.keyboard.press('f');
   await waitFor(async () => (await st(A)).weaponLevel === 1, 3000);

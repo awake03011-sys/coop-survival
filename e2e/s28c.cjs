@@ -90,17 +90,23 @@ const waitAlive = async (p) => { for (let i = 0; i < 40; i++) { const m = await 
     // 졸음 방울: 맞으면 느려지고 아픔 (무적 끄고, 저절로 쓰는 기술은 잠깐 멈춤)
     await dbg(A, { action: 'moonHold', on: true }); await sleep(4000);
     await dbg(A, { action: 'god' });
-    mi = await minfo(A);
-    await waitAlive(A); await dbg(A, { action: 'safeOff' });
-    await dbg(A, { action: 'tp', x: Math.round(mi.x), y: Math.round(mi.y + 230) }); await dbg(A, { action: 'heal' }); await sleep(300);
-    const before = await me(A);
-    await dbg(A, { action: 'moonCast', skill: 'zzz' }); await sleep(450);
-    await A.screenshot({ path: OUT + 'moon_p1_zzz_warn.png' });
-    await sleep(1200);
-    const after = await me(A);
+    // 35단계: 가끔 방울을 쓰기 직전에 다른 공격으로 쓰러져 있어서(0→0) 실패 → 살아 있고 체력 가득일 때까지 최대 3번
+    let before, after;
+    for (let tryN = 0; tryN < 3; tryN++) {
+      mi = await minfo(A);
+      await waitAlive(A); await dbg(A, { action: 'safeOff' });
+      await dbg(A, { action: 'tp', x: Math.round(mi.x), y: Math.round(mi.y + 230) }); await dbg(A, { action: 'heal' }); await sleep(300);
+      before = await me(A);
+      if (before.dead || before.hp < before.maxHp * 0.9) { console.log('zzz retry (before)', before.hp, before.dead); continue; }
+      await dbg(A, { action: 'moonCast', skill: 'zzz' }); await sleep(450);
+      if (tryN === 0) await A.screenshot({ path: OUT + 'moon_p1_zzz_warn.png' });
+      await sleep(1200);
+      after = await me(A);
+      console.log('zzz', before.hp, '->', after.hp, 'chilled', after.chilled, 'maxHp', after.maxHp);
+      if (after.chilled && before.hp - after.hp >= after.maxHp * 0.2 && !after.dead) break;
+    }
     await dbg(A, { action: 'god' });
-    console.log('zzz', before.hp, '->', after.hp, 'chilled', after.chilled, 'maxHp', after.maxHp);
-    check('졸음 방울에 맞으면 느려지고 아픔 (먼 구석이라 한 대가 큼)', after.chilled && before.hp - after.hp >= after.maxHp * 0.2 && !after.dead, `${before.hp}->${after.hp}/${after.maxHp}`);
+    check('졸음 방울에 맞으면 느려지고 아픔 (먼 구석이라 한 대가 큼)', after && after.chilled && before.hp - after.hp >= after.maxHp * 0.2 && !after.dead, `${before?.hp}->${after?.hp}/${after?.maxHp}`);
     await dbg(A, { action: 'moonHold', on: false });
     await waitAlive(A);
     mi = await minfo(A); await dbg(A, { action: 'tp', x: Math.round(mi.x), y: Math.round(mi.y + 300) }); await sleep(300);

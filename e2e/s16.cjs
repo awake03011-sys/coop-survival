@@ -101,8 +101,9 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     await T.down(4, tapX, tapY); await T.up(4);
     // 건설 모드에는 아래쪽에 건물 고르는 바(DOM)가 있으니, 그 위쪽 빈 화면에서 조이스틱을 잡는다
     const barTop = await p.evaluate(() => { const b = document.getElementById('build-bar'); return b && !b.hidden ? b.getBoundingClientRect().top : window.innerHeight; });
-    const LY = Math.min(L[1], barTop - 50);
-    await T.down(5, L[0], LY); await T.move(5, L[0] + 50, LY); await sleep(200);
+    // 29단계부터 건설 모드에서는 왼쪽 아래 구석만 조이스틱 (나머지 왼쪽은 설치 위치 탭)
+    const LY = Math.min(H - 120, barTop - 50);
+    await T.down(5, 70, LY); await T.move(5, 70 + 50, LY); await sleep(200);
     d = await walk('건물 누른 직후 이동');
     j = await joy(p);
     check('건물을 누른 직후 조이스틱을 잡아도 바로 움직임', j.active && d > 30, `${JSON.stringify(j)} ${d.toFixed(0)}px`);
@@ -111,7 +112,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     // 3. 건설 모드 끄고 ⚔️ 공격 버튼(오른손) + 왼손 이동 동시
     await send(p, 'debug', { action: 'tp', x: 1500, y: 1500 });
     await p.evaluate(() => window.__game.game.scene.getScene('game').setBuildMode(false)); await sleep(300);
-    await T.down(1, L[0], L[1]); await T.move(1, L[0], L[1] + 50); await sleep(200);
+    await T.down(1, 70, H - 170); await T.move(1, 70, H - 120); await sleep(200); // 왼쪽 아래 구석 (건설 모드가 남아 있어도 조이스틱)
     const ab = await (await p.$('#btn-action')).boundingBox();
     const ax = ab.x + ab.width / 2, ay = ab.y + ab.height / 2;
     await T.down(2, ax, ay); await sleep(250);

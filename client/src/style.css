@@ -5433,10 +5433,3 @@ body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
   }
 }
 
-/* 35단계: 낮은 가로 화면(폰 가로)에서는 💬·😊 버튼이 위쪽 체력바와 겹치므로 조이스틱 오른쪽 아래로 */
-@media (max-height: 430px) and (orientation: landscape) {
-  body.touch #btn-chat { bottom: 12px; left: 172px; }
-  body.touch #btn-emote { bottom: 12px; left: 216px; }
-  body.touch #chat { bottom: 60px; left: 172px; width: min(260px, calc(100vw - 420px)); }
-  body.touch #chat.typing { left: 12px; }
-}

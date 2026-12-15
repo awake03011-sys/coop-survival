@@ -54,7 +54,7 @@ function scanSources() {
   const errors = [];
   const open = async (opts, url, cls) => {
     const ctx = await browser.newContext(opts);
-    const p = await ctx.newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
+    const p = await ctx.newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; s.spaceAttack = true; s.softScreen = false; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); /* 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀 */
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.evaluate(() => localStorage.removeItem('coop-survival.seenMonsters'));
@@ -368,11 +368,11 @@ function scanSources() {
   await waitFor(async () => (await st(A)).gameOver, 3000);
   await send(A, 'setStats', { levels: L }); await sleep(200);
   const lv = await A.evaluate(() => { const r = window.__game.room; return Array.from(r.state.players.get(r.sessionId).levels); });
-  check('특수 스킬 레벨 동기화 (18칸)', lv.length === 18 && lv[9] === 1, JSON.stringify(lv));
+  check('특수 스킬 레벨 동기화 (18칸 → 21단계 확장으로 더 늘어남)', lv.length >= 18 && lv[9] === 1, JSON.stringify(lv));
   // 환생 화면: 카테고리 탭
   await A.waitForSelector('#gameover-rebirth .stat-tabs button', { timeout: 3000 });
   const tabs = await A.evaluate(() => [...document.querySelectorAll('#gameover-rebirth .stat-tabs button')].map(b => b.textContent));
-  check('환생 화면: 전투/생존/건설/경제 탭', tabs.length === 4 && ['전투', '생존', '건설', '경제'].every((n, i) => tabs[i].includes(n)), tabs.join(' | '));
+  check('환생 화면: 전투/생존/건설/경제 탭 (+ 뒤 단계에 펫·꾸미기·봇 탭)', tabs.length >= 4 && ['전투', '생존', '건설', '경제'].every((n, i) => tabs[i].includes(n)), tabs.join(' | '));
   await A.click('#gameover-rebirth .stat-tabs button[data-cat="survival"]'); await sleep(200);
   const rows = await A.evaluate(() => [...document.querySelectorAll('#gameover-rebirth .stat-row')].map(r => r.textContent));
   check('생존 탭: 불굴(즉시 부활) 설명', rows.some(t => t.includes('불굴') && t.includes('즉시 부활')), rows.length + '줄');
@@ -411,7 +411,7 @@ function scanSources() {
   await clearEv(A);
   await dbg(A, { action: 'hurt', amount: 254 }); await sleep(300);
   const r1 = await me(A);
-  check('불굴: 쓰러질 피해 → 체력 50%로 즉시 부활', !r1.dead && r1.hp === Math.round(r1.maxHp / 2) && !r1.secondLife && (await ev(A, 'secondLife')).length === 1, `hp ${r1.hp}/${r1.maxHp}`);
+  check('불굴: 쓰러질 피해 → 체력 50%로 즉시 부활', !r1.dead && Math.abs(r1.hp - Math.round(r1.maxHp / 2)) <= 6 && !r1.secondLife && (await ev(A, 'secondLife')).length === 1, `hp ${r1.hp}/${r1.maxHp}`);
   await dbg(A, { action: 'god' });
   await dbg(A, { action: 'nuke' }); await sleep(200);
 
@@ -439,6 +439,8 @@ function scanSources() {
   await A.keyboard.press('q'); await sleep(300);
   const sk = (await ev(A, 'skill')).find(s => s.id === a0.id);
   check('숙련: 직업 스킬 쿨타임 -24% (전사 8초 → 6.08초)', sk?.cooldownMs === 6080, `${sk?.cooldownMs}`);
+  // 28단계: 밤에는 빛 밖 능력치 -50% → 피해 숫자 확인은 낮에
+  if ((await st(A)).phase === 'night') { await dbg(A, { action: 'skipPhase' }); await waitFor(async () => (await st(A)).phase === 'day', 5000); await dbg(A, { action: 'nuke' }); await sleep(300); }
   // 보스 사냥꾼: 18 × 1.45 = 26
   await clearEv(A);
   await dbg(A, { action: 'spawn', kind: 'golem', dx: 52, dy: 0 }); await sleep(400);

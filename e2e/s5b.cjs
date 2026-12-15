@@ -4,11 +4,11 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const check = (name, ok, extra = '') => console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`);
 const BASE = 'http://localhost:3100/';
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60' }); // 옛 테스트: 서버를 직접 띄움
   const browser = await chromium.launch();
   const errors = [];
   const open = async (ctxOpts, url, cls) => {
-    const p = await (await browser.newContext(ctxOpts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
+    const p = await (await browser.newContext(ctxOpts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; s.spaceAttack = true; s.softScreen = false; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); /* 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀 */
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView);
@@ -168,7 +168,7 @@ const BASE = 'http://localhost:3100/';
   await sleep(800);
   const ng = await me(B);
   const ngs = await st(B);
-  check('새 판: 전사 체력 150, 건물/자원 초기화, 보관량 200', ng.maxHp === 150 && ng.hp === 150 && (await buildings(B)).length === 0 && ngs.cap === 200 && ngs.meal === 0, JSON.stringify({ hp: ng.hp, cap: ngs.cap, meal: ngs.meal }));
+  check('새 판: 전사 체력 150, 건물/자원 초기화, 보관량 100 (기본 보관량 BASE_STORAGE)', ng.maxHp === 150 && ng.hp === 150 && (await buildings(B)).length === 0 && ngs.cap === 100 && ngs.meal === 0, JSON.stringify({ hp: ng.hp, cap: ngs.cap, meal: ngs.meal }));
   console.log('page errors:', errors);
   await browser.close();
 })();

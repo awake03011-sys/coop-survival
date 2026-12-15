@@ -22,12 +22,12 @@ export class GearDropView {
       if (r >= 4) sfx.victory();
       else if (r >= 2) sfx.powerUp();
       else sfx.coin();
-      showToast(`${["⚪", "🟢", "🔵", "🟣", "🟠"][r]} ${e.name} 을(를) 주웠어요 · Tab → 장비`, r >= 3 ? 3200 : 2200);
+      showToast(`${["⚪", "💚", "💙", "💜", "🧡"][r]} ${e.name} 을(를) 주웠어요 · Tab → 장비`, r >= 3 ? 3200 : 2200);
     });
     room.onMessage("gearDone", (e: { op: string; name: string; coins?: number; res?: Record<string, number> }) => {
       if (e.op === "sell") {
         sfx.cash();
-        showToast(`🪙 ${e.name} 을(를) ${e.coins} 코인에 팔았어요`, 2200);
+        showToast(`💰 ${e.name} 을(를) ${e.coins} 코인에 팔았어요`, 2200);
       } else {
         sfx.anvil();
         const got = Object.entries(e.res ?? {}).map(([k, n]) => `${RESOURCE_TYPES[k as keyof typeof RESOURCE_TYPES]?.icon ?? ""}${n}`).join(" · ");

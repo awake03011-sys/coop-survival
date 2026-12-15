@@ -133,6 +133,17 @@ export function layout() {
         syncHud();
       }
     } else syncHud();
+    // 35단계: HUD 를 줄여도 체력 줄이 💬·😊 줄에 닿으면 (폰 가로처럼 아주 낮은 화면)
+    // 그 줄을 맨 아래 조이스틱 오른쪽 빈 곳으로 내림 (빠른 칸이 그 오른쪽에 있을 때만)
+    let rowLeft: number | null = null;
+    if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
+      const qr = shown(quick) ? quick.getBoundingClientRect() : null;
+      const ROW_L = 168, ROW_W = 2 * 44;
+      if (!qr || qr.left >= ROW_L + ROW_W || qr.bottom < h - 60) {
+        rowLeft = ROW_L;
+        chatBottom = 12;
+      }
+    }
     // 폰: 위 왼쪽에 체력 → 튜토리얼 → 능력 → 펫 표시 순으로 쌓기
     //  - 오른쪽 미니맵과 같은 높이면 미니맵 왼쪽까지만 (넘치면 줄바꿈)
     //  - 아래 💬·😊 줄까지 내려오면 그 칸은 접어 둔다 (가로 화면처럼 좁을 때 · 펫은 메뉴의 펫 탭에서 볼 수 있음)
@@ -158,10 +169,19 @@ export function layout() {
       }
       top = r.bottom + 6;
     }
-    if (chat && !chat.classList.contains("typing")) setPx(chat, "bottom", chatBottom);
-    if (emote) setPx(emote, "bottom", chatBottom);
     const chatBtn = $("btn-chat");
-    if (chatBtn) setPx(chatBtn, "bottom", chatBottom);
+    if (chat && !chat.classList.contains("typing")) {
+      setPx(chat, "bottom", rowLeft === null ? chatBottom : chatBottom + 46);
+      setPx(chat, "left", rowLeft);
+    }
+    if (emote) {
+      setPx(emote, "bottom", chatBottom);
+      setPx(emote, "left", rowLeft === null ? null : rowLeft + 44);
+    }
+    if (chatBtn) {
+      setPx(chatBtn, "bottom", chatBottom);
+      setPx(chatBtn, "left", rowLeft);
+    }
     return;
   }
   // PC: 빠른 칸은 아래 설명 줄 위

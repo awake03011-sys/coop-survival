@@ -74,9 +74,9 @@ export const GEAR_STAT_DEFS: Record<GearStat, GearStatDef> = {
   spd: { name: "이동 속도", icon: "👟", base: 3, pct: true, prefix: "바람의", cap: 40 },
   dash: { name: "대시 충전", icon: "💨", base: 6, pct: true, minus: true, prefix: "질주의", cap: 50 },
   cd: { name: "스킬 쿨타임", icon: "⏳", base: 5, pct: true, minus: true, prefix: "지혜의", cap: 50 },
-  gather: { name: "채집량", icon: "🪓", base: 8, pct: true, prefix: "풍요의" },
+  gather: { name: "채집량", icon: "⛏️", base: 8, pct: true, prefix: "풍요의" },
   build: { name: "건설 비용", icon: "🔨", base: 4, pct: true, minus: true, prefix: "장인의", cap: 50 },
-  coin: { name: "코인 획득", icon: "🪙", base: 8, pct: true, prefix: "황금의" },
+  coin: { name: "코인 획득", icon: "💰", base: 8, pct: true, prefix: "황금의" },
   xp: { name: "경험치", icon: "📘", base: 6, pct: true, prefix: "배움의" },
 };
 

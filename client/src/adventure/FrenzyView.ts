@@ -257,7 +257,7 @@ function mkDiv(id: string) {
 }
 
 function resIcon(k: string) {
-  return (RESOURCE_TYPES as Record<string, { icon: string }>)[k]?.icon ?? k; // 35단계: 🪵🪨(윈도우 10 에서 □) 대신 공용 자원 아이콘
+  return (RESOURCE_TYPES as Record<string, { icon: string }>)[k]?.icon ?? k; // 35단계: 최신 나무·돌 이모지(윈도우 10 에서 □) 대신 공용 자원 아이콘
 }
 
 /** 보물상자 · 저주받은 상자 · 별똥별 조각 그림 (코드로) */

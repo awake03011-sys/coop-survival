@@ -33,7 +33,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   const browser = await chromium.launch();
   const errors = [];
   const open = async (opts, url, cls) => {
-    const p = await (await browser.newContext(opts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
+    const p = await (await browser.newContext(opts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; s.spaceAttack = true; s.softScreen = false; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); /* 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀 */
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView);
@@ -52,7 +52,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   for (const p of [A, B, C]) await send(p, 'debug', { action: 'god' });
   // ── 맵 ──
   const s0 = await st(A);
-  check('맵 2배 (3200px = 100칸)', s0.mapW === 3200, `${s0.mapW}`);
+  check('맵 넓힘 (7단계 3200px → 21단계 4160px = 130칸)', s0.mapW === 4160, `${s0.mapW}`);
   const dens = await A.evaluate(() => { const s = window.__game.room.state; const c = s.mapWidth / 2; let inner = 0, outer = 0;
     s.resources.forEach(n => { const d = Math.hypot(n.x - c, n.y - c); if (d < 150) inner += 1000; else if (d < 450) inner++; else if (d >= 640) outer++; });
     const innerArea = Math.PI * (450 * 450 - 150 * 150), outerArea = s.mapWidth * s.mapHeight - Math.PI * 640 * 640;

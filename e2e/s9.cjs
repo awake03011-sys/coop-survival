@@ -35,11 +35,10 @@ function scanSources() {
   return [...new Set(bad)];
 }
 
-const NESTS = [
-  { g: 'fire_guardian', x: 480, y: 480 }, { g: 'frost_guardian', x: 2720, y: 480 },
-  { g: 'venom_guardian', x: 480, y: 2720 }, { g: 'shadow_guardian', x: 2720, y: 2720 },
-];
-const ALTAR = { x: 1600, y: 1376 };
+// 35단계: 맵이 넓어져(21단계) 둥지·제단 자리가 바뀜 → 게임 데이터에서 바로 읽음
+const GD = require(E2E.ROOT + '/server/dist/shared/src/data/guardians.js');
+const NESTS = GD.NESTS.map(n => ({ g: n.guardian, x: n.x, y: n.y }));
+const ALTAR = { x: GD.ALTAR.x, y: GD.ALTAR.y };
 const S = (p) => p.evaluate(() => { const s = window.__game.room.state; const o = {}; for (const k of ['phase', 'day', 'phaseLeft', 'hostiles', 'dawnVote', 'guardiansDown', 'cores', 'finalState', 'paused', 'pausedBy', 'pauseLeft', 'victory', 'gameOver', 'readyCount', 'readyNeeded', 'wood', 'stone', 'iron', 'gold', 'crystal', 'copper']) o[k] = s[k]; o.monsters = s.monsters.size; return o; });
 const allMon = (p) => p.evaluate(() => { const out = []; window.__game.room.state.monsters.forEach((m, id) => out.push({ id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, maxHp: m.maxHp, nest: m.nest, phase: m.phase, invuln: m.invuln, elite: m.elite })); return out; });
 const bld = (p, id) => p.evaluate((id) => { const b = window.__game.room.state.buildings.get(id); return b ? { hp: b.hp, maxHp: b.maxHp, level: b.level, progress: b.progress } : null; }, id);
@@ -60,7 +59,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   const errors = [];
   const open = async (opts, url, cls, name) => {
     const ctx = await browser.newContext(opts);
-    const p = await ctx.newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); // 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀
+    const p = await ctx.newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; s.spaceAttack = true; s.softScreen = false; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); /* 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀 */
     p.on('pageerror', e => errors.push(e.message));
     await p.goto(url);
     await p.evaluate((n) => { localStorage.setItem('coop-survival.name', n); }, name);
@@ -255,7 +254,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   const hpRegen = (await gFar()).hp;
   check('아무도 없으면 수호자 체력 회복', hpRegen > hpHurt, `${hpHurt} → ${hpRegen}`);
   // 서리 수호자: 얼음 (느려짐)
-  await dbg(A, { action: 'tp', x: 2720 - 220, y: 480 + 60 }); await sleep(300);
+  await dbg(A, { action: 'tp', x: NESTS[1].x - 220, y: NESTS[1].y + 60 }); await sleep(300);
   const chilled = await waitFor(async () => (await A.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).chilled; })), 30000, 200);
   check('서리 수호자 공격: 얼어서 느려짐 (chilled)', !!chilled);
   if (chilled) {

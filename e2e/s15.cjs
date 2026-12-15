@@ -353,13 +353,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   const hatsSeen = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const o = []; g.players.forEach(v => o.push(v.hatName)); return o; });
   check('여러 사람 모자가 모두 보임', ['hat_bear_ears', 'hat_witch', 'hat_chef'].every(h => hatsSeen.includes(h)), hatsSeen.join(','));
 
-  // ───────── 13. 새 판이면 펫 사라짐 ─────────
-  await dbg(A, { action: 'pet', kind: 'pet_jelly' }); await sleep(200);
-  await dbg(A, { action: 'suicide' }); await dbg(B, { action: 'suicide' }); await dbg(R, { action: 'suicide' });
-  await A.waitForFunction(() => window.__game.room.state.gameOver, null, { timeout: 8000 }).catch(() => {});
-  await A.waitForFunction(() => !window.__game.room.state.gameOver, null, { timeout: 40000 }).catch(() => {});
-  await sleep(500);
-  check('판이 끝나면(새 판) 펫 사라짐', (await A.evaluate(() => window.__game.room.state.pets.size)) === 0 && await hidden(A, '#pet-badge'));
+  // ───────── 13. (21단계부터 펫은 판이 끝나도 남음 → s24d 에서 확인) ─────────
 
   check('페이지 오류 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
