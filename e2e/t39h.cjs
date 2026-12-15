@@ -1,7 +1,8 @@
-// 39단계 5·6: 히든 해금 (터치 기기 + 키보드 기기 합동 비밀) + 해금 연출
-//   터치 기기가 로고의 달님을 3초 안에 7번 탭 → 10초 안에 키보드 기기가 ↑↑↓↓←→←→
-//   혼자서는 안 열림 · 마우스 클릭은 안 셈 · 늦으면 안 열림
-//   성공하면 방 안 모두에게 연출 · 두 사람만 영구 해금(브라우저 + 서버 저장) · 빨간색 없음 · 번쩍임 1초에 3번 이하
+// 39-2단계: 숨은 친구 해금 — 한 사람 · 한 기기로 (규칙 값은 shared/src/data/whisper.ts 에서 읽음) + 해금 연출
+//   ① PC 혼자: 로고 누르기(마우스) → 방향키. 순서·시간이 틀리면 안 열림
+//   ② 아이패드 혼자: 로고 탭 → 화면 스와이프
+//   ③ 여럿이 있는 방: 한 사람이 열면 모두에게 연출 · 그 방에 있던 사람 모두 해금 (게임 중이던 사람 포함)
+//   연출: 큰 글씨 · 착지 · 먼지 · 반짝이 · 빨간색 없음 · 번쩍임 1초에 3번 이하 · 부드러운 화면이면 약하게 · 서버 저장 기록
 const E2E = require('./lib.cjs');
 const fs = require('fs');
 const path = require('path');
@@ -11,10 +12,13 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
 const PORT = 3394, OUT = E2E.outDir('s39');
-const CODE = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight'];
+const RULE = require(E2E.ROOT + '/server/dist/shared/src/data/whisper.js').whisper();
+const SWIPE_PX = require(E2E.ROOT + '/server/dist/shared/src/data/whisper.js').WHISPER_SWIPE_PX;
+const ARROW = { u: 'ArrowUp', d: 'ArrowDown', l: 'ArrowLeft', r: 'ArrowRight' };
+const FLIP = { u: 'd', d: 'u', l: 'r', r: 'l' };
 const HKEY = 'coop-survival.hidden.v1';
 
-// 연출 관찰: 번쩍임이 켜지는 순간 · 흔들림 클래스
+// 연출 관찰: 번쩍임이 켜지는 순간 · 흔들림 클래스 · 먼지
 function watchReveal() {
   window.__rv = { flashes: [], shake: [], start: 0, dust: 0 };
   const op = (css) => { const m = /opacity:\s*([\d.]+)/.exec(css || ''); return m ? parseFloat(m[1]) : 0; };
@@ -36,6 +40,10 @@ function watchReveal() {
 }
 
 (async () => {
+  check('규칙 값은 데이터 파일 한곳 (인코딩)', RULE.taps > 1 && RULE.tapMs > 0 && RULE.nextMs > 0 && RULE.steps.length >= 4 && RULE.steps.every(s => 'udlr'.includes(s)), `${RULE.taps}회 · ${RULE.steps.length}단계`);
+  const src = ['client/src/ui/classPicker.ts', 'server/src/rooms/GameRoom.ts', 'shared/src/data/whisper.ts', 'client/index.html'].map(f => fs.readFileSync(path.join(E2E.ROOT, f), 'utf8')).join('\n');
+  check('코드에 순서·횟수가 그대로 안 보임', !/ArrowUp["',\s]+ArrowUp/.test(src) && !/MOON_TAPS|SECRET_CODE|↑\s*↑\s*↓/.test(src));
+
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900', NIGHT_SECONDS: '900' });
   const browser = await chromium.launch();
   const errors = [];
@@ -50,81 +58,91 @@ function watchReveal() {
     await p.addInitScript(watchReveal);
     await p.goto(`http://localhost:${PORT}/?${room ? `room=${room}&` : ''}debug=1&quick=1`);
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
-    await p.evaluate(() => { window.__sent = []; const r = window.__game.room; const s = r.send.bind(r); r.send = (t, m) => { if (t === 'secret') window.__sent.push(m.s); return s(t, m); }; });
     return p;
   };
-  try {
-    // 키보드 기기(PC) · 터치 기기(아이패드) · 구경꾼(이미 게임 중, 부드러운 화면 켬)
-    const K = await open({}, '', false);
-    const room = await K.evaluate(() => window.__game.room.roomId);
-    const T = await open({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true }, room, false);
-    const O = await open({}, room, true);
-    await O.evaluate(() => window.__game.room.send('chooseClass', { cls: 'warrior' }));
-    await sleep(800);
-    const all = [K, T, O];
+  const roomOf = (p) => p.evaluate(() => window.__game.room.roomId);
+  const revealed = (ps) => Promise.all(ps.map(p => p.evaluate(() => !!document.getElementById('hidden-reveal') || window.__rv.start > 0)));
+  const unlocked = (ps) => Promise.all(ps.map(p => p.evaluate((k) => localStorage.getItem(k) === '1', HKEY)));
+  // 헤드리스에서 화면 여러 개가 같이 그려지면 입력 하나가 0.5초씩 걸려서, 입력하는 동안만 게임 그리기를 잠깐 멈춤 (실제 기기와 비슷한 속도)
+  const pause = (ps, on) => Promise.all(ps.map(p => p.evaluate((on) => { const l = window.__game.game.loop; on ? l.sleep() : l.wake(); }, on)));
+  const logoBox = async (p) => { await p.locator('#class-moon').scrollIntoViewIfNeeded(); return p.locator('#class-moon').boundingBox(); };
+  // 1단계: 로고 누르기 (마우스 클릭 또는 손가락 탭)
+  const press = async (p, ps, { n = RULE.taps, gap = 80, touch = false } = {}) => {
+    const b = await logoBox(p); await pause(ps, true);
+    const t0 = Date.now();
+    for (let i = 0; i < n; i++) { const x = b.x + b.width / 2, y = b.y + b.height / 2; if (touch) await p.touchscreen.tap(x, y); else await p.mouse.click(x, y); if (gap) await sleep(gap); }
+    const ms = Date.now() - t0; await pause(ps, false); return ms;
+  };
+  // 2단계: 방향 (PC 방향키 · 터치 기기 스와이프)
+  const keys = async (p, steps) => { for (const s of steps) { await p.keyboard.press(ARROW[s]); await sleep(50); } };
+  const swipes = async (p, steps) => {
+    const cdp = await p.context().newCDPSession(p);
+    const vp = p.viewportSize(); const cx = vp.width / 2, cy = vp.height / 2, L = SWIPE_PX * 2.5;
+    for (const s of steps) {
+      const [dx, dy] = { u: [0, -L], d: [0, L], l: [-L, 0], r: [L, 0] }[s];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - dx / 2, y: cy - dy / 2 }] });
+      for (let k = 1; k <= 4; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - dx / 2 + dx * k / 4, y: cy - dy / 2 + dy * k / 4 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(60);
+    }
+    await cdp.detach();
+  };
+  const noReveal = async (ps, name) => { await sleep(900); const r = await revealed(ps); check(name, r.every(v => !v), JSON.stringify(r)); };
+  const saveHidden = async (p) => {
+    const code = await roomOf(p);
+    await p.evaluate(() => window.__game.room.send('debug', { action: 'saveNow' })); await sleep(1500);
+    const f = path.join(E2E.outDir(`saves_${PORT}`), `${code}.save.json`);
+    if (!fs.existsSync(f)) return -1;
+    const t = fs.readFileSync(f, 'utf8');
+    const txt = t.startsWith('z1:') ? zlib.inflateRawSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t;
+    return (txt.match(/"hidden":true/g) || []).length;
+  };
 
-    // 화면 어디에도 비밀 방법이 없음 · 도움말 한 줄
+  try {
+    // ════ ① PC 혼자 (마우스 + 방향키) ════
+    const K = await open({}, '', false);
     const texts = await K.evaluate(() => document.body.innerText + ' ' + document.body.innerHTML);
-    check('비밀 방법은 화면에 안 씀 (↑↑↓↓ · 7번 같은 글 없음)', !/↑\s*↑\s*↓|7번 탭|달님을.*탭/.test(texts));
+    check('비밀 방법은 화면에 안 씀', !/↑\s*↑\s*↓|번 탭|번 클릭|달님을.*(탭|클릭)/.test(texts));
     check('도움말: "어딘가에 숨은 친구가 있어요…" 한 줄', /어딘가에 숨은 친구가 있어요…/.test(texts));
     const cards0 = await K.evaluate(() => [...document.querySelectorAll('#class-cards .class-card')].map(c => c.dataset.cls));
     check('처음엔 아기 달토끼 칸 없음', !cards0.includes('moonbunny'), cards0.join(','));
+    const lb = await logoBox(K);
+    check('로고 누르는 자리가 있음', lb && lb.width > 20 && lb.height > 20, JSON.stringify(lb));
 
-    const moonBox = async () => { await T.locator('#class-moon').scrollIntoViewIfNeeded(); return T.locator('#class-moon').boundingBox(); };
-    // 헤드리스에서 화면 3개가 같이 그려지면 탭 하나가 0.5초씩 걸려서, 탭하는 동안만 게임 그리기를 잠깐 멈춤 (실제 기기와 비슷한 속도)
-    const pause = (on) => Promise.all(all.map(p => p.evaluate((on) => { const l = window.__game.game.loop; on ? l.sleep() : l.wake(); }, on)));
-    const tapMoon = async (n, gap = 120) => { const b = await moonBox(); await pause(true); const t0 = Date.now(); for (let i = 0; i < n; i++) { await T.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); if (gap) await sleep(gap); } const ms = Date.now() - t0; await pause(false); return ms; };
-    const typeCode = async (p) => { for (const k of CODE) { await p.keyboard.press(k); await sleep(60); } };
-    const revealed = () => Promise.all(all.map(p => p.evaluate(() => !!document.getElementById('hidden-reveal') || window.__rv.start > 0)));
-    const noReveal = async (name) => { await sleep(900); const r = await revealed(); check(name, r.every(v => !v), JSON.stringify(r)); };
+    await keys(K, RULE.steps);
+    await noReveal([K], '방향만 입력: 안 열림');
+    const slow = await press(K, [K], { gap: Math.ceil(RULE.tapMs / (RULE.taps - 1)) + 150 });
+    await keys(K, RULE.steps);
+    await noReveal([K], `너무 천천히 누름(${slow}ms) → 방향: 안 열림`);
+    await press(K, [K], { n: RULE.taps - 1 });
+    await keys(K, RULE.steps);
+    await noReveal([K], '횟수 모자람 → 방향: 안 열림');
+    await press(K, [K]);
+    await keys(K, RULE.steps.map((s, i) => (i === RULE.steps.length - 1 ? FLIP[s] : s)));
+    await noReveal([K], '마지막 방향이 틀림: 안 열림');
+    await press(K, [K]);
+    await sleep(RULE.nextMs + 1500);
+    await keys(K, RULE.steps);
+    await noReveal([K], '시간이 지나서 방향 입력: 안 열림');
+    check('실패한 시도들: 해금 안 됨', !(await unlocked([K]))[0]);
 
-    const mb = await moonBox();
-    check('로고 달님 터치 칸이 있음', mb && mb.width > 20 && mb.height > 20, JSON.stringify(mb));
-
-    // ── 혼자서는 안 열림 ──
-    await typeCode(K);
-    await noReveal('PC 비밀 입력만: 안 열림');
-    const b = await moonBox();
-    for (let i = 0; i < 7; i++) { await T.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sleep(100); }
-    await typeCode(K);
-    await noReveal('달님을 마우스로 7번 클릭 + PC 입력: 안 열림 (손가락만 셈)');
-    const slow = await tapMoon(7, 600);
-    await typeCode(K);
-    await noReveal(`3초 넘게 천천히 7번 탭(${slow}ms) + PC 입력: 안 열림`);
-    const fastMs = await tapMoon(7);
-    await typeCode(T);
-    const tSent = await T.evaluate(() => window.__sent.slice());
-    check(`터치 기기: 3초 안에 7번 탭(${fastMs}ms) → 달님 신호 보냄`, fastMs < 3000 && tSent.includes('moon'), JSON.stringify(tSent));
-    await noReveal('같은 기기가 탭 + 키 입력: 안 열림 (혼자서는 안 됨)');
-    await sleep(10500);
-    await typeCode(K);
-    await noReveal('탭하고 10초 지나서 PC 입력: 안 열림');
-    await tapMoon(7);
-    await typeCode(O);
-    await noReveal('직업을 이미 고른(게임 중) 사람의 입력: 안 열림');
-    const lsMid = await Promise.all(all.map(p => p.evaluate((k) => localStorage.getItem(k), HKEY)));
-    check('실패한 시도들: 아무도 해금 안 됨', lsMid.every(v => !v), JSON.stringify(lsMid));
-
-    // ── 성공: 탭 7번(3초 안) → 10초 안에 PC 입력 ──
-    const okMs = await tapMoon(7);
-    console.log('성공 탭', okMs, 'ms');
-    await sleep(2500);
-    await typeCode(K);
+    const okMs = await press(K, [K]);
+    check(`마우스로 로고 누르기 (${okMs}ms, 제한 ${RULE.tapMs}ms)`, okMs < RULE.tapMs);
+    await sleep(1500);
+    await keys(K, RULE.steps);
     await sleep(400);
-    const r1 = await revealed();
-    if (!r1[0]) console.log('보낸 비밀 신호', JSON.stringify(await Promise.all(all.map(p => p.evaluate(() => [window.__sent, !document.getElementById('class-modal')?.hidden, (() => { const r = window.__game.room; return r.state.players.get(r.sessionId).picking; })()])))));
-    check('합동 비밀 성공 → 방 안 모두에게 해금 연출 (구경꾼 포함)', r1.every(Boolean), JSON.stringify(r1));
+    check('PC 혼자: 해금 연출 시작', (await revealed([K]))[0]);
     await sleep(2800);
     await K.screenshot({ path: OUT + 'reveal_pc.png' });
-    await T.screenshot({ path: OUT + 'reveal_ipad.png' });
     const title = await K.evaluate(() => document.querySelector('#hidden-reveal .hr-title')?.textContent || '');
     check('큰 글씨 "✨ 히든 캐릭터 해금! 아기 달토끼 ✨"', title === '✨ 히든 캐릭터 해금! 아기 달토끼 ✨', title);
+    const sub = await K.evaluate(() => document.querySelector('#hidden-reveal .hr-sub')?.textContent || '');
+    check('혼자: "○○ 님이 숨은 친구를 찾았어요!"', /님이 숨은 친구를 찾았어요!/.test(sub), sub);
     const art = await K.evaluate(() => { const i = document.querySelector('#hidden-reveal .hr-art'); return i ? { ok: i.complete && i.naturalWidth > 0, land: i.classList.contains('land'), render: getComputedStyle(i).imageRendering } : null; });
     check('달토끼 큰 그림이 떨어져 착지 (NEAREST 픽셀)', art && art.ok && art.land && /pixelated|crisp/.test(art.render), JSON.stringify(art));
     const sparks = await K.evaluate(() => document.querySelectorAll('#hidden-reveal .hr-spark').length);
     const dust = await K.evaluate(() => window.__rv.dust);
     check('착지 먼지 + 반짝이', sparks > 5 && dust > 0, `spark ${sparks} dust ${dust}`);
-    // 빨간색 없음 (연출 안 모든 요소의 색)
     const reds = await K.evaluate(() => {
       const bad = [];
       const isRed = (s) => { for (const m of String(s).matchAll(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g)) { const [r, g, b] = [+m[1], +m[2], +m[3]]; if (r > 180 && g < 110 && b < 110) return true; } return false; };
@@ -132,47 +150,80 @@ function watchReveal() {
         const cs = getComputedStyle(e);
         for (const k of ['color', 'backgroundColor', 'textShadow', 'boxShadow', 'borderColor', 'backgroundImage']) if (isRed(cs[k])) bad.push(`${e.className}:${k}`);
       }
-      for (const f of window.__rv.flashes) if (/#f[0-9a-f]0000|red|rgb\(2\d\d, [0-9]{1,2}, [0-9]{1,2}\)/i.test(f.bg)) bad.push('flash:' + f.bg);
+      for (const f of window.__rv.flashes) if (/red|rgb\(2\d\d, [0-9]{1,2}, [0-9]{1,2}\)/i.test(f.bg)) bad.push('flash:' + f.bg);
       return bad;
     });
     check('빨간색 안 씀', reds.length === 0, reds.join(','));
     const rv = await K.evaluate(() => window.__rv);
     const fl = rv.flashes.filter((f, i, a) => i === 0 || f.at - a[i - 1].at > 100);
     const maxIn1s = Math.max(0, ...fl.map(f => fl.filter(g => g.at >= f.at && g.at < f.at + 1000).length));
-    check('하얀색 → 금색 번쩍임, 1초에 3번 이하', fl.length >= 2 && maxIn1s <= 3 && /255, 255, 255|#ffffff/i.test(fl[0].bg) && /255, 211, 77|#ffd34d/i.test(fl[1].bg), `${fl.length}번 · 1초 최대 ${maxIn1s} · ${fl.map(f => f.bg).join(' → ')}`);
-    check('흔들림 (보통 화면 = 큰 흔들림)', rv.shake.includes('hr-shake'), rv.shake.join(','));
-    const flStart = fl[0] ? fl[0].at - rv.start : -1;
-    check('흔들림 1.5초 뒤 번쩍임', flStart > 1300 && flStart < 1800, `${Math.round(flStart)}ms`);
-    const ro = await O.evaluate(() => window.__rv);
-    check('부드러운 화면: 흔들림·번쩍임 약하게', !ro.shake.includes('hr-shake') && ro.shake.includes('hr-shake-soft') && ro.flashes.length > 0 && Math.max(...ro.flashes.map(f => f.o)) <= 0.35 && Math.max(...rv.flashes.map(f => f.o)) > 0.6, `soft ${ro.shake} peak ${Math.max(...ro.flashes.map(f => f.o))} / 보통 ${Math.max(...rv.flashes.map(f => f.o))}`);
-
-    // 선택 화면에 달토끼 칸
-    await sleep(600);
+    check('하얀색 → 금색 번쩍임, 1초에 3번 이하', fl.length >= 2 && maxIn1s <= 3 && /255, 255, 255/.test(fl[0].bg) && /255, 211, 77/.test(fl[1].bg), `${fl.length}번 · 1초 최대 ${maxIn1s}`);
+    check('흔들림 1.5초 뒤 번쩍임 · 보통 화면 = 큰 흔들림', rv.shake.includes('hr-shake') && fl[0] && fl[0].at - rv.start > 1300 && fl[0].at - rv.start < 1800, `${rv.shake} ${fl[0] ? Math.round(fl[0].at - rv.start) : -1}ms`);
+    await sleep(700);
     const cardsK = await K.evaluate(() => [...document.querySelectorAll('#class-cards .class-card')].map(c => c.dataset.cls));
-    const cardsT = await T.evaluate(() => [...document.querySelectorAll('#class-cards .class-card')].map(c => c.dataset.cls));
-    check('연출 뒤 두 사람 선택 화면에 아기 달토끼 칸', cardsK.includes('moonbunny') && cardsT.includes('moonbunny'), `${cardsK} / ${cardsT}`);
-    const ls = await Promise.all(all.map(p => p.evaluate((k) => localStorage.getItem(k), HKEY)));
-    check('두 사람 영구 해금(브라우저 저장) · 구경꾼은 아님', ls[0] === '1' && ls[1] === '1' && !ls[2], JSON.stringify(ls));
-    await sleep(3200);
-    const gone = await Promise.all(all.map(p => p.evaluate(() => !document.getElementById('hidden-reveal'))));
-    check('연출 끝나면 사라짐', gone.every(Boolean), JSON.stringify(gone));
+    check('연출 뒤 선택 화면에 아기 달토끼 칸 · 영구 해금', cardsK.includes('moonbunny') && (await unlocked([K]))[0], cardsK.join(','));
+    await sleep(2600);
     await K.screenshot({ path: OUT + 'reveal_after.png' });
+    check('PC 혼자: 서버 저장에도 해금 기록', (await saveHidden(K)) >= 1);
+    await K.context().close();
 
-    // 서버 저장에도 기록
-    await K.click('#class-cards .class-card[data-cls="moonbunny"]'); await sleep(600);
-    const clsK = await K.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).cls; });
-    check('해금한 사람은 아기 달토끼로 시작 가능', clsK === 'moonbunny', clsK);
-    await O.evaluate(() => window.__game.room.send('chooseClass', { cls: 'moonbunny' })); await sleep(400);
-    const clsO = await O.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).cls; });
-    check('구경꾼은 여전히 못 고름', clsO !== 'moonbunny', clsO);
-    await K.evaluate(() => window.__game.room.send('debug', { action: 'saveNow' })); await sleep(1500);
-    const dir = E2E.outDir(`saves_${PORT}`);
-    const files = [];
-    const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else files.push(p); } };
-    walk(dir);
-    const txt = files.map(f => { try { const t = fs.readFileSync(f, 'utf8'); return t.startsWith('z1:') ? zlib.inflateRawSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t; } catch { return ''; } }).join('\n');
-    const nHidden = (txt.match(/"hidden":true/g) || []).length;
-    check('서버 저장에도 해금 기록 (두 사람)', nHidden >= 2, `${files.length}개 파일 · hidden:true ${nHidden}개`);
+    // ════ ② 아이패드 혼자 (탭 + 스와이프) ════
+    const T = await open({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true }, '', false);
+    await press(T, [T], { touch: true });
+    await keys(T, []);
+    await swipes(T, RULE.steps.slice(0, 3));
+    await press(T, [T], { touch: true, n: 1 }); // 중간에 탭은 스와이프로 안 셈
+    await noReveal([T], '아이패드: 스와이프 일부만: 안 열림');
+    await sleep(RULE.nextMs + 1000);
+    const tapMs = await press(T, [T], { touch: true });
+    await pause([T], true);
+    await swipes(T, RULE.steps);
+    await pause([T], false);
+    await sleep(500);
+    check(`아이패드 혼자: 로고 탭(${tapMs}ms) → 화면 스와이프 → 해금 연출`, (await revealed([T]))[0]);
+    await sleep(2700);
+    await T.screenshot({ path: OUT + 'reveal_ipad.png' });
+    await sleep(800);
+    check('아이패드: 영구 해금 · 달토끼 칸', (await unlocked([T]))[0] && await T.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="moonbunny"]')));
+    await T.context().close();
+
+    // ════ ③ 여럿이 있는 방: 한 사람이 열면 모두 ════
+    const A = await open({}, '', false);
+    const code = await roomOf(A);
+    const B = await open({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true }, code, false);
+    const O = await open({}, code, true); // 이미 게임 중 · 부드러운 화면
+    await O.evaluate(() => window.__game.room.send('chooseClass', { cls: 'warrior' })); await sleep(800);
+    const all = [A, B, O];
+    await press(O, all).catch(() => {}); // 게임 중인 사람은 로고가 안 보임
+    await keys(O, RULE.steps);
+    await noReveal(all, '게임 중(직업 고른 뒤)인 사람: 안 열림');
+    await press(A, all);
+    await keys(B, RULE.steps);
+    await noReveal(all, '누른 사람과 방향 입력한 사람이 다르면: 안 열림');
+    await sleep(RULE.nextMs + 1000);
+    await press(A, all);
+    await sleep(800);
+    await keys(A, RULE.steps);
+    await sleep(500);
+    const r3 = await revealed(all);
+    check('여럿: 방 안 모두에게 해금 연출 (게임 중인 사람 포함)', r3.every(Boolean), JSON.stringify(r3));
+    await sleep(3000);
+    const sub3 = await A.evaluate(() => document.querySelector('#hidden-reveal .hr-sub')?.textContent || '');
+    check('여럿: "○○ 님 덕분에 모두 숨은 친구를 만났어요!"', /님 덕분에 모두 숨은 친구를 만났어요!/.test(sub3), sub3);
+    const ro = await O.evaluate(() => window.__rv);
+    const ra = await A.evaluate(() => window.__rv);
+    check('부드러운 화면: 흔들림·번쩍임 약하게', !ro.shake.includes('hr-shake') && ro.shake.includes('hr-shake-soft') && ro.flashes.length > 0 && Math.max(...ro.flashes.map(f => f.o)) <= 0.35 && Math.max(...ra.flashes.map(f => f.o)) > 0.6, `soft peak ${Math.max(...ro.flashes.map(f => f.o))} / 보통 ${Math.max(...ra.flashes.map(f => f.o))}`);
+    await sleep(800);
+    const u3 = await unlocked(all);
+    check('그 방에 있던 사람 모두 영구 해금', u3.every(Boolean), JSON.stringify(u3));
+    const cB = await B.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'));
+    check('다른 사람(아이패드) 선택 화면에도 달토끼 칸', cB);
+    await sleep(2500);
+    await O.evaluate(() => { window.__ce = []; window.__game.room.onMessage('classError', (e) => window.__ce.push(e.reason)); window.__game.room.send('chooseClass', { cls: 'moonbunny' }); }); await sleep(500);
+    const ceO = await O.evaluate(() => window.__ce);
+    check('게임 중이던 사람도 서버에서 해금됨 (거절 이유가 "판 시작 때만"이지 "못 만난 친구"가 아님)', ceO.length > 0 && !ceO.some(r => /만나지 못한/.test(r)), JSON.stringify(ceO));
+    const n3 = await saveHidden(A);
+    check('서버 저장에도 세 사람 해금 기록', n3 >= 3, `hidden:true ${n3}개`);
   } catch (e) {
     fails++; console.log('❌ 예외', e.message);
   } finally {

@@ -1456,10 +1456,21 @@ export class GameScene extends Phaser.Scene {
       $(player).listen("shield", (shield: number) => view.setShield(shield));
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
       // 28단계: 새로 들어옴·부활 무적
+      let safeToastPending = false;
       $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
         view.setSafe(safe);
-        if (isLocal && safe && !prev) showToast(`✨ ${Math.round(SPAWN_SAFE.ms / 1000)}초 동안 무적이에요`);
+        // 39-2단계: 직업을 고르는 동안엔 알림이 직업 칸·로고를 가리지 않게, 고른 뒤에 보여 줌
+        if (isLocal && safe && !prev) {
+          if (player.picking) safeToastPending = true;
+          else showToast(`✨ ${Math.round(SPAWN_SAFE.ms / 1000)}초 동안 무적이에요`);
+        }
       });
+      if (isLocal)
+        $(player).listen("picking", (picking: boolean) => {
+          if (picking || !safeToastPending) return;
+          safeToastPending = false;
+          if (player.safe) showToast(`✨ ${Math.round(SPAWN_SAFE.ms / 1000)}초 동안 무적이에요`);
+        });
       $(player).listen("poisoned", (poisoned: boolean, prev: boolean | undefined) => {
         view.setPoisoned(poisoned);
         if (isLocal && poisoned && !prev) showToast("☠️ 독 장판! 빨리 벗어나세요 (회복 토템 근처는 독 면역)");
@@ -4040,7 +4051,7 @@ export class GameScene extends Phaser.Scene {
     return "self";
   }
 
-  /** 매 프레임: 고른 것 표시 · 명령 버튼판 · 움직이면 카메라 돌아오기 */
+  /** 매 프레임: 고른 것 표시 · 명령 버튼판(39-2단계: 메뉴 화면에선 숨김) · 움직이면 카메라 돌아오기 */
   private updateSelection() {
     if (this.selBot && !this.botViews.has(this.selBot)) this.selBot = "";
     if (this.camFree && (this.lastInput.x !== 0 || this.lastInput.y !== 0)) this.camSelf(true);
@@ -4076,7 +4087,8 @@ export class GameScene extends Phaser.Scene {
       title = me?.name ?? "";
       if (!classOf(me?.cls).skill2) off.push("skill2");
     }
-    this.cmdCard?.set(ctx, title, off, !this.canAct && ctx === "self" && !this.localPlayer);
+    const me = this.room.state.players.get(this.room.sessionId);
+    this.cmdCard?.set(ctx, title, off, (!this.canAct && ctx === "self" && !this.localPlayer) || !!me?.picking || this.room.state.gameOver || menuScreenOpen());
   }
 
   /** 명령 버튼판 버튼 · 단축키가 하는 일 */
@@ -4394,4 +4406,14 @@ function compassName(dx: number, dy: number): string {
   const a = Math.atan2(dy, dx);
   const i = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
   return names[i];
+}
+
+/** 39-2단계: 직업 선택 · 타이틀 같은 메뉴 화면이 떠 있는가 (명령 버튼판은 게임 화면에서만) */
+const MENU_SCREENS = ["class-modal", "title", "pause-overlay", "settings-modal", "rebirth-modal", "perk-modal", "collection-modal", "village-modal", "key-settings", "hidden-reveal"];
+function menuScreenOpen(): boolean {
+  for (const id of MENU_SCREENS) {
+    const el = document.getElementById(id);
+    if (el && !el.hidden && el.getClientRects().length > 0) return true;
+  }
+  return false;
 }
