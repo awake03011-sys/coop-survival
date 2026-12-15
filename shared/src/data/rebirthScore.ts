@@ -7,10 +7,12 @@
 // 지금 공식 (1인당):
 //   (참가 1 + 생존 일수 × 3 + 처치 점수 + 보스 점수) × 난이도 배율 (+ 따라잡기 · 클리어 보너스)
 //   처치 점수 = 팀 전체 처치(나 · 동료 · 포탑 · 봇 · 함정 · 펫) ÷ 인원 보정 ÷ 3
-//   인원 보정 = 그 인원에서 밤 몬스터가 몇 배 나오나 (1명 1 · 2명 1.8 · 3명 2.4 · 4명 3.0, difficulty.ts 와 같은 표)
+//   인원 보정 = 그 판의 날짜·난이도에서 n명일 때 밤 몬스터가 혼자일 때의 몇 배 나왔나 (crowdFor · 실제 waveFor 합으로 계산)
+//              (표로는 1명 1 · 2명 1.8 · 3명 2.4 · 4명 3.0 이지만, 밤마다 인원과 상관없이 더해지는 몬스터가 있어 조금 작음)
+//   (단, 예전 공식의 "내 처치 ÷ 3" 이 더 크면 그 값 → 같이 할 때 많이 잡은 사람도 예전보다 줄지 않음)
 //   → 같은 난이도 · 같은 날짜면 혼자 해도 같이 할 때와 1인당 점수가 같아지고, 같이 할 때 점수는 예전보다 줄지 않음
 import type { GameDifficulty } from "./difficulty";
-import { DIFFICULTY } from "./difficulty";
+import { DIFFICULTY, waveFor } from "./difficulty";
 
 export const REBIRTH_SCORE = {
   /** 참가 점수 */
@@ -30,6 +32,24 @@ export function crowdMul(humans: number): number {
   const t = DIFFICULTY.players.countMul;
   const n = Math.max(1, Math.round(humans));
   return t[Math.min(n, t.length) - 1];
+}
+
+/**
+ * 인원 보정 (실제 밤 몬스터 수 기준): 이 판의 날짜·난이도에서 n명일 때 나온 밤 몬스터 합 ÷ 혼자일 때 합.
+ * 밤마다 인원과 상관없이 더해지는 몬스터(+flat)가 있어서 위 표보다 조금 작음 → 혼자와 같이 할 때 1인당이 같아짐.
+ * 하루도 못 넘겼으면 표 값.
+ */
+export function crowdFor(days: number, humans: number, difficulty: GameDifficulty): number {
+  const n = Math.max(1, Math.round(humans));
+  if (n === 1) return 1;
+  const last = Math.max(0, Math.floor(days));
+  if (last < 1) return crowdMul(n);
+  let many = 0, solo = 0;
+  for (let d = 1; d <= last; d++) {
+    many += waveFor(d, n, difficulty).count;
+    solo += waveFor(d, 1, difficulty).count;
+  }
+  return solo > 0 ? Math.round((many / solo) * 100) / 100 : crowdMul(n);
 }
 
 export interface RebirthScoreInput {
@@ -61,10 +81,11 @@ export interface RebirthScore {
 
 export function rebirthScore(i: RebirthScoreInput): RebirthScore {
   const S = REBIRTH_SCORE;
-  const crowd = crowdMul(i.humans);
+  const crowd = crowdFor(i.survivedDays, i.humans, i.difficulty);
   const kills = Math.max(0, i.myKills) + Math.max(0, i.mateKills) + Math.max(0, i.helperKills);
   const dayPoints = Math.max(0, i.survivedDays) * S.perDay;
-  const killPoints = Math.floor(kills / crowd / S.killsPerPoint);
+  // 같이 할 때 점수를 줄이지 않음: 혼자 많이 잡은 사람은 예전 공식(내 처치 ÷ 3)이 더 크면 그쪽
+  const killPoints = Math.max(Math.floor(kills / crowd / S.killsPerPoint), Math.floor(Math.max(0, i.myKills) / S.killsPerPoint));
   const bossPoints = Math.max(0, i.bosses) * S.perBoss;
   const diffMul = S.difficultyMul[i.difficulty] ?? 1;
   const base = Math.round((S.join + dayPoints + killPoints + bossPoints) * diffMul);
