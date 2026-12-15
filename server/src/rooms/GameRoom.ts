@@ -217,6 +217,7 @@ import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SavedRival, SaveMeta } from "../../../shared/src/save";
 import type { StatId } from "../../../shared/src/rebirth";
+import { whisper } from "../../../shared/src/data/whisper";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -296,8 +297,6 @@ type PlayerRuntime = {
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
-/** 39단계: 달님 7번 탭 뒤 키보드 비밀 입력까지 기다리는 시간 */
-const SECRET_WINDOW_MS = 10_000;
 
 export class GameRoom extends Room<GameState> {
   maxClients = MAX_PLAYERS;
@@ -835,6 +834,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   onLeave(client: Client) {
+    this.whisperAt.delete(client.sessionId);
     // 나간 사람의 진행은 기억해 두고 (다시 들어오면 이어서), 건물 주인도 플레이어 id 로
     const leaving = this.state.players.get(client.sessionId);
     const lrt = this.runtime.get(client.sessionId);
@@ -2424,35 +2424,34 @@ export class GameRoom extends Room<GameState> {
   }
 
   /**
-   * 39단계: 히든 친구 해금 — 같은 방, 직업 선택 화면에서
-   * 1) 터치 기기 플레이어가 로고 달님을 3초 안에 7번 탭 → "moon"
-   * 2) 그 뒤 10초 안에 다른 키보드 기기 플레이어가 ↑↑↓↓←→←→ → "code"
-   * 둘 다 맞으면 방 전체에 해금 연출, 두 사람은 영구 해금. (기기 종류는 클라이언트가 입력 방식으로 판단해 보냄)
+   * 39-2단계: 숨은 친구 해금 — 한 사람 · 한 기기로, 직업 선택 화면에서 두 단계 (규칙은 shared/src/data/whisper.ts)
+   * 1단계 신호(s=1) 뒤 정해진 시간 안에 2단계 신호(s=2)가 같은 사람에게서 오면,
+   * 방 전체에 해금 연출을 보여 주고 그 방에 있던 사람 모두 영구 해금.
    */
-  private secretMoon?: { sid: string; at: number };
+  private whisperAt = new Map<string, number>();
   private handleSecret(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
-    const rt = this.runtime.get(client.sessionId);
-    const m = (typeof msg === "object" && msg !== null ? msg : {}) as { s?: unknown; dev?: unknown };
-    if (!p || !rt || !p.picking) return;
+    const m = (typeof msg === "object" && msg !== null ? msg : {}) as { s?: unknown };
+    if (!p || !p.picking) return;
     const now = Date.now();
-    if (m.s === "moon" && m.dev === "touch") {
-      this.secretMoon = { sid: client.sessionId, at: now };
+    if (m.s === 1) {
+      this.whisperAt.set(client.sessionId, now);
       return;
     }
-    if (m.s !== "code" || m.dev !== "key") return;
-    const moon = this.secretMoon;
-    if (!moon || moon.sid === client.sessionId || now - moon.at > SECRET_WINDOW_MS) return;
-    const partner = this.state.players.get(moon.sid);
-    const prt = this.runtime.get(moon.sid);
-    if (!partner || !prt || !partner.picking) return;
-    this.secretMoon = undefined;
-    rt.hidden = true;
-    prt.hidden = true;
-    const by = [partner.name, p.name];
+    if (m.s !== 2) return;
+    const at = this.whisperAt.get(client.sessionId);
+    if (at === undefined || now - at > whisper().nextMs + 1000) return; // 1초는 네트워크 여유
+    this.whisperAt.delete(client.sessionId);
+    const by: string[] = [p.name];
+    this.state.players.forEach((q, sid) => {
+      const rt = this.runtime.get(sid);
+      if (!rt) return;
+      rt.hidden = true;
+      if (sid !== client.sessionId && q.name) by.push(q.name);
+    });
     this.broadcast("hiddenReveal", { cls: HIDDEN_CLASS, by });
-    for (const sid of [moon.sid, client.sessionId]) this.clients.find((c) => c.sessionId === sid)?.send("hiddenUnlocked", { cls: HIDDEN_CLASS });
-    console.log(`[room ${this.roomId}] hidden class unlocked by ${moon.sid} + ${client.sessionId}`);
+    for (const c of this.clients) c.send("hiddenUnlocked", { cls: HIDDEN_CLASS });
+    console.log(`[room ${this.roomId}] hidden class unlocked by ${client.sessionId} (${this.clients.length} in room)`);
     void this.saveGame("auto").catch(() => undefined);
   }
 

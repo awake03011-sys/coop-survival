@@ -10,6 +10,7 @@ import {
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
+import { WHISPER_SWIPE_PX, whisper, type WhisperStep } from "../../../shared/src/data/whisper";
 
 const KEY = "coop-survival.class";
 /** 39단계: 히든 직업 해금 (플레이어별 영구, 브라우저에 저장 · 서버 저장에도 기록) */
@@ -53,19 +54,8 @@ function remember(cls: ClassId) {
   }
 }
 
-/** 39단계 비밀 입력: ↑ ↑ ↓ ↓ ← → ← → */
-const SECRET_CODE = [
-  "ArrowUp",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "ArrowLeft",
-  "ArrowRight",
-];
-const MOON_TAPS = 7;
-const MOON_WINDOW_MS = 3000;
+/** 숨은 친구 둘째 단계: 방향키 → 방향 (규칙은 whisper.ts) */
+const KEY_STEP: Record<string, WhisperStep> = { ArrowUp: "u", ArrowDown: "d", ArrowLeft: "l", ArrowRight: "r" };
 
 /**
  * 직업 선택.
@@ -173,7 +163,7 @@ export function setupClassPicker(room: Room) {
   room.onMessage("classError", (e: { reason: string }) => showToast(e.reason));
 
   // ── 39단계: 숨은 친구 ──
-  // 해금 연출은 방 안 모두에게, 해금(영구 저장)은 찾은 두 사람에게만
+  // 해금 연출은 방 안 모두에게, 해금(영구 저장)도 그 방에 있던 모두에게 (39-2단계)
   room.onMessage("hiddenUnlocked", (e: { quiet?: boolean }) => {
     markHiddenUnlocked();
     if (e.quiet || !isRevealPlaying()) showHidden(false);
@@ -185,36 +175,65 @@ export function setupClassPicker(room: Room) {
     });
   });
 
-  // 터치 기기: 로고의 달님을 3초 안에 7번 탭 (손가락 입력만 셈)
+  // 39-2단계: 한 사람 · 한 기기로 두 단계 (자세한 값은 whisper.ts).
+  // 1단계 = 로고 누르기(마우스·손가락 모두), 2단계 = 방향 입력 (PC 방향키 · 터치 기기 스와이프)
+  const rule = whisper();
   let taps: number[] = [];
-  $id("class-moon").addEventListener("pointerdown", (e: PointerEvent) => {
-    if (modal.hidden || e.pointerType !== "touch") return;
-    const now = performance.now();
-    taps = taps.filter((t) => now - t <= MOON_WINDOW_MS);
-    taps.push(now);
-    if (taps.length >= MOON_TAPS) {
-      taps = [];
-      room.send("secret", { s: "moon", dev: "touch" });
-    }
-  });
-  // 키보드 기기: 직업 선택 화면에서 비밀 입력 (실제 키 입력만 셈)
-  let seq: string[] = [];
-  if (secretKeyHandler)
-    window.removeEventListener("keydown", secretKeyHandler, true);
-  secretKeyHandler = (e: KeyboardEvent) => {
-    if (modal.hidden || !e.isTrusted || e.repeat) return;
-    seq.push(e.code);
-    if (seq.length > SECRET_CODE.length) seq = seq.slice(-SECRET_CODE.length);
-    if (
-      seq.length === SECRET_CODE.length &&
-      seq.every((c, i) => c === SECRET_CODE[i])
-    ) {
+  let armedAt = -Infinity;
+  let seq: WhisperStep[] = [];
+  const armed = () => performance.now() - armedAt <= rule.nextMs;
+  const step = (d: WhisperStep) => {
+    if (modal.hidden || !armed()) return;
+    seq.push(d);
+    if (seq.length > rule.steps.length) seq = seq.slice(-rule.steps.length);
+    if (seq.length === rule.steps.length && seq.every((c, i) => c === rule.steps[i])) {
       seq = [];
-      room.send("secret", { s: "code", dev: "key" });
+      armedAt = -Infinity;
+      room.send("secret", { s: 2 });
     }
   };
-  window.addEventListener("keydown", secretKeyHandler, true);
+  $id("class-moon").addEventListener("pointerdown", (e: PointerEvent) => {
+    if (modal.hidden || !e.isTrusted) return;
+    const now = performance.now();
+    taps = taps.filter((t) => now - t <= rule.tapMs);
+    taps.push(now);
+    if (taps.length >= rule.taps) {
+      taps = [];
+      seq = [];
+      armedAt = now;
+      room.send("secret", { s: 1 });
+    }
+  });
+  secretCleanup?.();
+  const onKey = (e: KeyboardEvent) => {
+    if (modal.hidden || !e.isTrusted || e.repeat) return;
+    const d = KEY_STEP[e.code];
+    if (d) step(d);
+    else if (armed()) seq = [];
+  };
+  let start: { x: number; y: number } | undefined;
+  const onTouchStart = (e: TouchEvent) => {
+    if (modal.hidden || e.touches.length !== 1) return (start = undefined);
+    start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const t = e.changedTouches[0];
+    if (!start || !t || !e.isTrusted) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    start = undefined;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < WHISPER_SWIPE_PX) return; // 탭은 스와이프 아님
+    step(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : dy > 0 ? "d" : "u");
+  };
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+  window.addEventListener("touchend", onTouchEnd, { capture: true, passive: true });
+  secretCleanup = () => {
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("touchstart", onTouchStart, true);
+    window.removeEventListener("touchend", onTouchEnd, true);
+  };
 }
 
-/** 방을 다시 열 때 이전 방의 비밀 입력 감시는 지움 */
-let secretKeyHandler: ((e: KeyboardEvent) => void) | undefined;
+/** 방을 다시 열 때 이전 방의 입력 감시는 지움 */
+let secretCleanup: (() => void) | undefined;

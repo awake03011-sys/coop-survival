@@ -3,6 +3,8 @@ services:
     name: coop-survival
     runtime: node
     plan: free
+    # 39-2단계: 서버 지역 = 싱가포르 (한국에서 가장 가까운 Render 지역)
+    region: singapore
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /health
