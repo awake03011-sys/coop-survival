@@ -343,6 +343,8 @@ const FAR_PX = 1000;
 const FAR_EVERY = 3;
 /** 16단계: 들판 몬스터가 플레이어를 알아채는 거리 */
 const WILD_AGGRO = 1000;
+/** 36단계: 봇이 대상이면 이 거리 안에선 길찾기 지도 대신 곧장 (도발 반경보다 조금 넓게) */
+const BOT_DIRECT_CHASE = 320;
 /** 이 거리 안이면 길찾기 대신 플레이어에게 곧장 */
 const DIRECT_CHASE_DIST = TILE_SIZE * 1.5;
 /** 투사체 판정 반경 (플레이어 몸 + 여유) */
@@ -2434,7 +2436,9 @@ export class MonsterSystem {
     let goalY = target.p.y;
     let step: ReturnType<FlowField["nextStep"]> = null;
     // 날아다니는 몹은 벽 위로 곧장
-    if (targetDist > DIRECT_CHASE_DIST && !def.flying && !m.home) {
+    // 36단계: 길찾기 지도는 사람을 향함 → 대상이 봇(도발한 호위봇 등)이고 가까우면 곧장 감
+    const botNear = targetDist < BOT_DIRECT_CHASE && !this.ctx.state.players.has(target.id);
+    if (targetDist > DIRECT_CHASE_DIST && !def.flying && !m.home && !botNear) {
       step = this.flow.nextStep(Math.floor(m.x / TILE_SIZE), Math.floor(m.y / TILE_SIZE));
       if (step) {
         goalX = (step.tx + 0.5) * TILE_SIZE;

@@ -944,6 +944,8 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
       if (!rt || p.dead || p.hp >= p.maxHp) return;
+      // 36단계: 배고픔 0 이면 저절로 회복하지 않음 (낮 기본 회복·끈기 모두) → 먹어야 다시 회복
+      if (p.hunger <= 0) return;
       const perSec = (day ? DAY_REGEN_PER_SEC : 0) + rt.perk.regen;
       if (perSec <= 0) return;
       rt.regen += perSec * TICK_DT;
