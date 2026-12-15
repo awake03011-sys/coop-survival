@@ -5051,3 +5051,65 @@ body.narrow #shop-modal .shop-card { pointer-events: auto; transform-origin: top
 .bp-tabnote { margin: 4px 0; opacity: 0.8; }
 .bp-mine .bp-empty { opacity: 0.8; font-size: 13px; }
 .bp-wrong { color: #ffb37a; }
+
+/* ───────── 31단계: 🛒 배치도 장터 ───────── */
+.bpe-tabs { display: flex; gap: 6px; padding: 6px 10px 0; }
+.bpe-tabs button { flex: 1 1 0; font-weight: 800 !important; white-space: nowrap; }
+#bp-editor[data-tab="market"] .bpe-name, #bp-editor[data-tab="market"] .bpe-mode,
+#bp-editor[data-tab="mine"] .bpe-name, #bp-editor[data-tab="mine"] .bpe-mode { visibility: hidden; }
+.bpe-body[hidden], .bpe-market[hidden] { display: none !important; }
+.bpe-market { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 10px 24px; -webkit-overflow-scrolling: touch; }
+#bp-editor > .bpe-msg { position: fixed; left: 50%; bottom: 18px; top: auto; transform: translateX(-50%); z-index: 6; white-space: normal; text-align: center; max-width: 92vw; }
+.bpe-up { grid-column: 1 / -1; }
+.bpe-item .bpe-bought { color: #ffd24a; opacity: 1 !important; white-space: nowrap; font-size: 11px; }
+.bpe-item .bpe-iname { min-width: 3.5em; }
+.bpe-item.bought .bpe-iname { display: flex; flex-direction: column; line-height: 1.15; }
+.bpe-item .bpe-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bpe-item > small { white-space: nowrap; }
+.bpe-item > button { white-space: nowrap; padding: 4px 6px !important; }
+.bpe-item button:disabled { opacity: 0.35; cursor: default; }
+.mk-off { margin: 40px auto; text-align: center; font-size: 18px; font-weight: 800; opacity: 0.85; }
+.mk-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 8px; }
+.mk-sort, .mk-filter { display: flex; gap: 4px; }
+.mk-sort button, .mk-filter button { white-space: nowrap; }
+.mk-points { margin-left: auto; white-space: nowrap; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.mk-card { display: grid; grid-template-columns: 84px 1fr; grid-template-rows: auto auto; gap: 6px 10px; padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 2px solid rgba(255, 255, 255, 0.08); }
+.mk-card > img { width: 84px; height: 84px; object-fit: contain; border-radius: 8px; background: rgba(0, 0, 0, 0.2); grid-row: 1; }
+.mk-card.gone { opacity: 0.4; }
+.mk-card.hidden-item { border-color: rgba(255, 120, 120, 0.5); }
+.mk-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mk-name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-author, .mk-tags, .mk-stats, .mk-status { font-size: 12px; opacity: 0.85; }
+.mk-cost { font-size: 13px; }
+.mk-btns { grid-column: 1 / -1; display: flex; gap: 6px; }
+.mk-btns .mk-buy, .mk-btns .mk-unlist { flex: 1; font-weight: 800; }
+.mk-btns button { min-height: 38px; white-space: nowrap; }
+.mk-btns button.owned { border-color: #6fd38a; background: rgba(111, 211, 138, 0.18); }
+.mk-btns button:disabled { opacity: 0.5; cursor: default; }
+.mk-btns .mk-like.on { border-color: #ffd24a; opacity: 1; }
+.mk-more { text-align: center; opacity: 0.8; min-height: 1.5em; }
+.mk-mine-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; padding: 8px; border-radius: 10px; background: rgba(255, 210, 74, 0.1); }
+.mk-dialog { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); }
+.mk-box { width: min(92vw, 380px); padding: 14px; border-radius: 14px; background: #2a2245; border: 2px solid rgba(255, 255, 255, 0.18); transform: scale(var(--ui-scale, 1)); }
+.mk-box h3 { margin: 0 0 6px; }
+.mk-box p { margin: 6px 0; font-size: 14px; }
+.mk-choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.mk-choices button { flex: 1 1 60px; min-height: 42px; font-weight: 800 !important; }
+.mk-cancel { width: 100%; }
+#market-pop {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%) scale(var(--ui-scale, 1)); transform-origin: top center; z-index: 95; white-space: nowrap;
+  padding: 10px 22px; border-radius: 999px; border: 3px solid #fff; background: linear-gradient(180deg, #ffe27a, #ffb52e);
+  color: #4a2a00; font-size: 17px; font-weight: 900; box-shadow: 0 4px 16px rgba(255, 180, 40, 0.55); cursor: pointer;
+  animation: tame-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+#market-pop[hidden] { display: none; }
+@media (max-width: 760px), (max-height: 500px) and (orientation: portrait) {
+  .bpe-tabs { padding: 4px 6px 0; gap: 4px; }
+  .bpe-market { padding: 6px; }
+  .mk-grid { grid-template-columns: 1fr; }
+  .mk-head { gap: 4px; }
+  .mk-sort, .mk-filter { width: 100%; }
+  .mk-sort button, .mk-filter button { flex: 1; padding: 5px 2px !important; font-size: 13px; }
+  .mk-points { margin-left: 0; }
+}

@@ -26,7 +26,8 @@ export class UpstashKv implements Kv {
   /** 키 이름 앞에 접두어 (명령마다 키 자리가 다름) */
   private pre(args: Cmd): Cmd {
     const name = String(args[0]).toUpperCase();
-    const out = [...args];
+    // Upstash REST 는 Redis 처럼 인자를 모두 문자열로 받는다
+    const out: Cmd = args.map((v) => String(v));
     const keyAt = (i: number) => (out[i] = this.prefix + String(out[i]));
     if (name === "MGET" || name === "DEL" || name === "EXISTS") for (let i = 1; i < out.length; i++) keyAt(i);
     else keyAt(1);
