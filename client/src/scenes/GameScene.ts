@@ -15,6 +15,8 @@ import {
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
   HARVEST_REACH,
+  SWING_IMPACT_MS,
+  HARVEST_CONFIRM_MS,
   HARVEST_TOUCH_GAP,
   resourceGap,
   resourceHitPoint,
@@ -234,6 +236,10 @@ const HARVEST_COLORS: Record<string, number[]> = {
 
 /** 35단계: 두 손가락이 이 시간(ms) 안에 같이 닿아야 줌 (조이스틱 이동 중 오른손 탭은 줌이 아님) */
 const PINCH_TOGETHER_MS = 250;
+
+/** 38단계: 서버 확인을 기다리는 채집 예측 */
+interface HarvestFxLog { nodeId: string; swingAt: number; fxAt: number; serverAt?: number; predicted: boolean; undone?: boolean }
+interface HarvestPred { nodeId: string; view: ResourceView; fired: boolean; firedAt: number; confirmed?: HarvestEvent; text?: Phaser.GameObjects.Text; label: string; log: HarvestFxLog }
 
 export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
@@ -1841,11 +1847,24 @@ export class GameScene extends Phaser.Scene {
       sfx.swing(this.hearVolume(p.container.x, p.container.y) * 0.6);
     });
 
+    // 38단계: 2초마다 핑 (왕복 시간 · 서버 틱 시간 · 몬스터 수) → 채집 확인 대기 · 성능 표시(F3)
+    this.room.onMessage("pong", (e: { t: number; tickAvg: number; tickMax: number; monsters: number; bots: number }) => {
+      const rtt = performance.now() - e.t;
+      if (rtt < 0 || rtt > 10000) return;
+      this.pingMs = this.pingMs ? Math.round(this.pingMs * 0.6 + rtt * 0.4) : Math.round(rtt);
+      this.serverStats = { tickAvg: e.tickAvg, tickMax: e.tickMax, monsters: e.monsters, bots: e.bots, rtt: Math.round(rtt) };
+    });
+    const ping = () => this.room.send("ping", { t: performance.now() });
+    ping();
+    this.time.addEvent({ delay: 2000, loop: true, callback: ping });
+
     this.room.onMessage("harvest", (e: HarvestEvent) => {
       const view = this.resources.get(e.nodeId);
       if (!view) return;
-      view.hit();
       const mine = e.by === this.room.sessionId;
+      // 38단계: 내가 휘두른 채집은 화면이 타격 순간에 이미 보여 줬음 → 서버 답은 확인만 (숫자가 다르면 고침)
+      if (mine && this.confirmPredictedHarvest(e, view)) return;
+      view.hit();
       // 한 번 휘두를 때 한 번만 셈
       if (mine && this.time.now - this.lastGatherCount > 150) {
         this.lastGatherCount = this.time.now;
@@ -2402,11 +2421,13 @@ export class GameScene extends Phaser.Scene {
       const d = Math.hypot(dx, dy) || 1;
       return { x: dx / d, y: dy / d };
     };
+    let harvestRes: ResourceView | undefined;
     if (!aim) {
       // 37단계: 폰에서 탭으로 고른 자원이 아직 닿으면 그것부터
       const picked = this.pickedResource();
       const mon = this.findMonsterTarget();
       const res = mon ? undefined : picked ?? this.findHarvestTarget();
+      harvestRes = res;
       const target = mon ?? (res ? res.hitPoint(me.x, me.y) : undefined);
       if (target) aim = toward(target);
       else aim = { x: this.localView.facing.x, y: this.localView.facing.y };
@@ -2414,11 +2435,114 @@ export class GameScene extends Phaser.Scene {
       // 37단계: 채집 — 조준 방향 앞쪽 가장 가까운 자원 하나를 자동으로 노림 (클릭이 살짝 빗나가도 캐짐)
       const res = this.findHarvestTarget(aim);
       if (res) aim = toward(res.hitPoint(me.x, me.y));
+      harvestRes = res;
     }
 
     this.localView.swing(aim.x, aim.y);
+    // 38단계: 채집이면 타격 순간에 바로 "깡" (서버 확인은 뒤에서)
+    if (harvestRes) this.predictHarvest(harvestRes);
     sfx.swing();
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
+  }
+
+  // ───────── 38단계: 채집 손맛 — 타격 순간에 바로 "깡" (클라이언트 예측) ─────────
+  /** 아직 서버가 확인하지 않은 내 채집 (휘두른 순서대로) */
+  private harvestPreds: HarvestPred[] = [];
+  /** 자원 종류마다 마지막으로 서버가 준 양 (+숫자 예측) */
+  private lastHarvestAmt = new Map<string, number>();
+  /** 테스트·성능 기록용: 채집 효과가 보인 순간 (최근 20개) */
+  harvestFxLog: HarvestFxLog[] = [];
+  /** 핑 (왕복 ms, 최근 값) — 성능 표시 · 채집 확인 대기 시간 */
+  pingMs = 0;
+  /** 38단계: 서버가 알려 준 틱 시간 · 몬스터 수 (성능 표시) */
+  serverStats = { tickAvg: 0, tickMax: 0, monsters: 0, bots: 0, rtt: 0 };
+
+  /** 휘두르면 타격 순간(SWING_IMPACT_MS)에 소리 · 조각 · 흔들림 · +숫자 를 바로 보여 줌 */
+  private predictHarvest(view: ResourceView) {
+    let nodeId = "";
+    this.resources.forEach((v, id) => {
+      if (v === view) nodeId = id;
+    });
+    const node = nodeId ? this.room.state.resources.get(nodeId) : undefined;
+    if (!node?.alive) return;
+    const def = RESOURCES[view.kind as ResourceKind];
+    if (!def) return;
+    const label = RESOURCE_TYPES[def.gives].label;
+    const log: HarvestFxLog = { nodeId, swingAt: performance.now(), fxAt: 0, predicted: true };
+    const pred: HarvestPred = { nodeId, view, fired: false, firedAt: 0, label, log };
+    this.harvestPreds.push(pred);
+    if (this.harvestPreds.length > 8) this.harvestPreds.shift();
+    this.harvestFxLog.push(log);
+    if (this.harvestFxLog.length > 20) this.harvestFxLog.shift();
+    this.time.delayedCall(SWING_IMPACT_MS, () => {
+      if (!this.harvestPreds.includes(pred)) return;
+      pred.fired = true;
+      pred.firedAt = performance.now();
+      log.fxAt = pred.firedAt;
+      const e = pred.confirmed;
+      this.harvestFx(view, e?.cleared ?? false);
+      const amt = e ? e.amount : (this.lastHarvestAmt.get(view.kind) ?? Math.max(1, Math.floor(def.perHit)));
+      const text = e?.full ? `창고 가득! (${label})` : `${e?.cleared ? "⛏️ " : ""}+${amt} ${label}`;
+      if (!e || e.amount > 0 || e.full) pred.text = this.floatText(view.x, view.y - 30, text, true, e?.full ? "#ffb347" : undefined);
+      if (e) this.harvestPreds.splice(this.harvestPreds.indexOf(pred), 1);
+      else
+        // 서버가 끝내 확인하지 않으면 (사거리 밖 · 이미 캔 자원 등) +숫자를 조용히 지움
+        this.time.delayedCall(HARVEST_CONFIRM_MS + this.pingMs * 2, () => {
+          const i = this.harvestPreds.indexOf(pred);
+          if (i < 0) return;
+          this.harvestPreds.splice(i, 1);
+          log.undone = true;
+          if (pred.text?.active) {
+            this.tweens.killTweensOf(pred.text);
+            this.tweens.add({ targets: pred.text, alpha: 0, duration: 120, onComplete: () => { this.floatCount--; pred.text?.destroy(); } });
+          }
+        });
+    });
+  }
+
+  /** 서버의 채집 답을 화면 예측과 맞춤. 예측이 있었으면 true (효과를 두 번 보여 주지 않음) */
+  private confirmPredictedHarvest(e: HarvestEvent, view: ResourceView): boolean {
+    const pred = this.harvestPreds.find((p) => p.nodeId === e.nodeId && !p.confirmed);
+    if (!pred) return false;
+    pred.confirmed = e;
+    if (e.amount > 0) this.lastHarvestAmt.set(view.kind, e.amount);
+    pred.log.serverAt = performance.now();
+    // 한 번 휘두를 때 한 번만 셈 · 퀘스트/도감
+    if (this.time.now - this.lastGatherCount > 150) {
+      this.lastGatherCount = this.time.now;
+      collection.add("gathers");
+    }
+    if (e.amount > 0) gameEvents.emit("harvest", { resource: e.resource, amount: e.amount });
+    if (!pred.fired) return true; // 타격 순간이 아직 → 그때 서버 숫자로 보여 줌
+    this.harvestPreds.splice(this.harvestPreds.indexOf(pred), 1);
+    // 이미 보여 줬음: 숫자가 다르면 글자만 고침, 다 캤으면 조각 더
+    const text = e.full ? `창고 가득! (${pred.label})` : `${e.cleared ? "⛏️ " : ""}+${e.amount} ${pred.label}`;
+    if (pred.text?.active && pred.text.text !== text) {
+      if (e.amount <= 0 && !e.full) pred.text.setAlpha(0);
+      else pred.text.setText(text).setColor(e.full ? "#ffb347" : "#ffe066");
+    }
+    if (e.cleared) this.harvestFx(view, true, true);
+    return true;
+  }
+
+  /** 채집 소리 · 조각 · 흔들림 (서버 답 · 예측 공용) */
+  private harvestFx(view: ResourceView, cleared: boolean, extraOnly = false) {
+    if (!extraOnly) {
+      view.hit();
+      const vol = this.hearVolume(view.x, view.y);
+      if (view.kind === "tree") sfx.chopWood(vol);
+      else sfx.mineStone(vol, view.kind !== "rock");
+    }
+    this.effects.burst(view.x, view.y - (view.kind === "tree" ? 24 : 8), {
+      texture: "chip",
+      tint: HARVEST_COLORS[view.kind] ?? HARVEST_COLORS.rock,
+      count: cleared ? 16 : 7,
+      speed: [60, 160],
+      lifespan: 550,
+      scale: [0.8, 0.3],
+      gravityY: 380,
+      angle: [200, 340],
+    });
   }
 
   /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
@@ -3784,7 +3908,7 @@ export class GameScene extends Phaser.Scene {
   /** 떠 있는 글자 수 (너무 많으면 남의 글자는 건너뜀) */
   private floatCount = 0;
 
-  private floatText(x: number, y: number, text: string, mine: boolean, color?: string) {
+  private floatText(x: number, y: number, text: string, mine: boolean, color?: string): Phaser.GameObjects.Text | undefined {
     if (!this.effects.inView(x, y, 60)) return;
     if (!mine && this.floatCount >= 12) return;
     if (this.floatCount >= 30) return;
@@ -3810,6 +3934,7 @@ export class GameScene extends Phaser.Scene {
         t.destroy();
       },
     });
+    return t;
   }
 
   private createMap(mapWidth: number, mapHeight: number) {

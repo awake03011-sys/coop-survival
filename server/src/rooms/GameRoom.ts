@@ -638,6 +638,14 @@ export class GameRoom extends Room<GameState> {
     };
     this.onMessage("input", (client, msg: unknown) => this.handleInput(client, msg));
     this.onMessage("attack", act((client, msg) => this.handleAttack(client, msg)));
+    // 38단계: 핑 (왕복 시간 재기) + 서버 틱 시간 (성능 표시 F3)
+    this.onMessage("ping", (client, msg: unknown) => {
+      const t = Number((msg as { t?: unknown } | null)?.t);
+      if (!Number.isFinite(t)) return;
+      const tt = this.tickTimes.slice(-100);
+      const avg = tt.reduce((a, b) => a + b, 0) / Math.max(1, tt.length);
+      client.send("pong", { t, tickAvg: Math.round(avg * 100) / 100, tickMax: Math.round(Math.max(0, ...tt) * 100) / 100, monsters: this.monsters.count, bots: this.state.bots.list.size });
+    });
     this.onMessage("build", act((client, msg) => this.handleBuild(client, msg)));
     this.onMessage("demolish", act((client, msg) => this.handleDemolish(client, msg)));
     this.onMessage("upgrade", act((client, msg) => this.handleUpgrade(client, msg)));
