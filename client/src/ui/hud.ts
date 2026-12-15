@@ -1,3 +1,4 @@
+import { isSoftScreen } from "../settings";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, isGameDifficulty, difficultyOf, daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
 import type { GameClearEvent } from "../../../shared/src/messages";
@@ -349,7 +350,32 @@ function hurtFlash() {
   const el = $id("hurt-vignette");
   el.classList.add("on");
   window.clearTimeout(hurtTimer);
-  hurtTimer = window.setTimeout(() => el.classList.remove("on"), 120);
+  // 33단계 부드러운 화면: 연노랑으로 천천히 켜졌다 꺼짐. 연달아 맞아도 켜진 채라 깜박이지 않음
+  hurtTimer = window.setTimeout(() => el.classList.remove("on"), isSoftScreen() ? 500 : 120);
+}
+
+/** 33단계: 화면 위쪽에 연한 노랑·주황 알림 (천천히 나타났다 사라짐, 깜박이지 않음) */
+let softTimer: number | undefined;
+export function showSoftNotice(title: string, sub = "", ms = 3200) {
+  const el = $id("soft-notice");
+  el.innerHTML = "";
+  const b = document.createElement("b");
+  b.textContent = title;
+  el.append(b);
+  if (sub) {
+    const small = document.createElement("small");
+    setRich(small, sub);
+    el.append(small);
+  }
+  el.hidden = false;
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+  window.clearTimeout(softTimer);
+  softTimer = window.setTimeout(() => {
+    el.classList.remove("show");
+    softTimer = window.setTimeout(() => (el.hidden = true), 700);
+  }, ms);
 }
 
 /** 14단계: 레벨업 귀여운 안내 (잠깐 떴다 사라짐) */

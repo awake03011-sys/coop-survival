@@ -1,3 +1,4 @@
+import { screenFlash } from "../settings";
 import Phaser from "phaser";
 import { Room } from "colyseus.js";
 import { GEAR_BASE_DEFS, GearBase, GearItem, RARITY_KEYS, RESOURCE_TYPES, RARITY_NAMES, RARITY_TINTS, REBUILD, RIVALS, LEGEND } from "../../../shared/src/constants";
@@ -66,7 +67,7 @@ export class GearDropView {
       s.tweens.add({ targets: pillar, alpha: { from: 0.45, to: 0.9 }, scaleX: { from: pillar.scaleX * 0.8, to: pillar.scaleX * 1.2 }, duration: 700, yoyo: true, repeat: -1 });
       if (!e.quiet) {
         sfx.victory();
-        s.cameras.main.flash(200, 255, 160, 60, false);
+        screenFlash(s.cameras.main, 200, 255, 160, 60);
         showAnnounce("🌟 전설 장비가 떨어졌어요!", `${RARITY_NAMES[4]} ${GEAR_BASE_DEFS[e.b]?.name ?? "장비"} — 주황 빛기둥을 찾아 주우세요 (나만 보여요)`);
       }
     } else if (e.r === 3 && !e.quiet) sfx.powerUp();

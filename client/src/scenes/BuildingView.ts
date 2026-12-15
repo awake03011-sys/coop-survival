@@ -1,3 +1,4 @@
+import { isSoftScreen } from "../settings";
 import Phaser from "phaser";
 import { BuildingKind, BUILDINGS, TILE_SIZE, MERGE, mergeMul, RESOURCE_TYPES, ResourceType } from "../../../shared/src/constants";
 import { HealthBar } from "./HealthBar";
@@ -227,8 +228,10 @@ export class BuildingView {
   setHp(hp: number, maxHp: number, prevHp?: number) {
     this.bar.set(hp / maxHp);
     if (prevHp !== undefined && hp < prevHp) {
-      this.main.setTint(0xff9090);
-      this.scene.time.delayedCall(90, () => this.main.clearTint());
+      // 33단계 부드러운 화면: 빨간 대신 하얗게 짧게
+      if (isSoftScreen()) this.main.setTintFill(0xffffff);
+      else this.main.setTint(0xff9090);
+      this.scene.time.delayedCall(isSoftScreen() ? 60 : 90, () => this.main.clearTint());
       const ox = this.main.x;
       this.scene.tweens.add({ targets: this.main, x: ox + 2, duration: 40, yoyo: true, repeat: 1, onComplete: () => this.main.setX(ox) });
     }

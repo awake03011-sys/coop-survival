@@ -19,6 +19,7 @@ import {
   FINAL,
   NEST,
   NESTS,
+  BUILDING_AGGRO,
   PatternFx,
   DIFFICULTY,
   ELITE,
@@ -74,7 +75,8 @@ export interface MonsterContext {
   forEachBuilding(cb: (id: string, tx: number, ty: number) => void): void;
   /** (tx, ty) 칸의 건물 id (막지 않는 건물 포함) */
   anyBuildingIdAt(tx: number, ty: number): string | undefined;
-  damageBuilding(id: string, amount: number): void;
+  /** by: 때린 몬스터 id (33단계: 포탑이 그 몬스터를 먼저 노림) */
+  damageBuilding(id: string, amount: number, by?: string): void;
   damagePlayer(sessionId: string, amount: number): void;
   /** 29단계: 플레이어 말고도 노릴 대상 (도우미 봇 — id 는 "bot:…") */
   extraTargets?(): { id: string; p: { x: number; y: number } }[];
@@ -152,6 +154,19 @@ interface BossRuntime {
 }
 
 /** 둥지 몬스터: 둥지 가운데와 범위 (멀리 따라오지 않음) */
+/** 33단계: 몬스터가 노리는 건물 */
+interface BTarget {
+  id: string;
+  tx: number;
+  ty: number;
+  x: number;
+  y: number;
+}
+
+/** 33단계: 건물 칸 묶음 (8칸 × 8칸) — 가까운 건물을 빨리 찾기 */
+const BIDX_CELL = 8;
+const BIDX_MS = 400;
+
 interface HomeInfo {
   nest: number;
   x: number;
@@ -197,6 +212,9 @@ interface MonsterRuntime {
   /** 공성 몹: 노리는 건물 */
   siege?: { id: string; tx: number; ty: number; x: number; y: number };
   siegeRetargetAt: number;
+  /** 33단계: 플레이어가 가까이 없을 때 노리는 가까운 건물 (null = 둘레에 없음) */
+  bTarget?: BTarget | null;
+  bRetargetAt?: number;
   /** 공성 몹: 나무/바위에 막혀 잠깐 길찾기로 우회하는 중 */
   detourUntil: number;
   /** 땅굴 두더지: 땅속이면 목표 지점과 최대 시각 */
@@ -366,6 +384,9 @@ export class MonsterSystem {
   private blasts: { x: number; y: number; r: number; dmg: number; at: number }[] = [];
   /** 26단계: 이벤트 태그별 살아 있는 수 */
   private tagCount = new Map<string, number>();
+  /** 33단계: 건물 칸 묶음 (BIDX_MS 마다 다시 만듦) */
+  private bIdx = new Map<number, BTarget[]>();
+  private bIdxAt = -Infinity;
 
   constructor(private ctx: MonsterContext) {
     this.bossWorld = { isSolidTile: ctx.world.isSolidTile, forEachObstacleNear: () => {} };
@@ -1516,6 +1537,17 @@ export class MonsterSystem {
     const near = all.filter((t) => Math.hypot(t.p.x - h.x, t.p.y - h.y) <= h.aggro);
     const fromHome = Math.hypot(m.x - h.x, m.y - h.y);
     if (near.length > 0) h.seenAt = now;
+    // 33단계: 둥지 범위(leash) 안에 지은 건물 — 아무도 없으면 (공성 몹은 늘) 부수러 감.
+    // 예전에는 둥지 몬스터가 플레이어만 노려서, 둥지 옆 창고·포탑 바로 옆에 서 있기만 했음
+    if (!m.rival && fromHome <= h.leash + 40 && (near.length === 0 || m.def.siege)) {
+      const b = this.nearbyBuilding(m, now, h);
+      if (b) {
+        if (m.boss) m.boss.action = undefined;
+        this.goHitBuilding(m, b, near.length > 0 ? near : all, dt, now);
+        this.leashHome(m, h);
+        return;
+      }
+    }
     if (near.length === 0 || fromHome > h.leash + 40) {
       // 22단계: AI 마을 주민은 아무도 없으면 일하는 시늉 (사냥 → 채집·농사)
       if (m.rival && fromHome <= h.leash + 40 && this.rivalWork(m, all, dt, now)) return;
@@ -1536,13 +1568,108 @@ export class MonsterSystem {
     if (m.boss) this.thinkBoss(m, near, dt, now);
     else if (m.def.bomb) this.thinkBomb(m, near, dt, now);
     else this.think(m, near, dt, now);
-    // 범위 밖으로 끌려나가지 않게
+    this.leashHome(m, h);
+  }
+
+  /** 범위 밖으로 끌려나가지 않게 */
+  private leashHome(m: MonsterRuntime, h: HomeInfo) {
     const d = Math.hypot(m.x - h.x, m.y - h.y);
     if (d > h.leash) {
       m.x = h.x + ((m.x - h.x) / d) * h.leash;
       m.y = h.y + ((m.y - h.y) / d) * h.leash;
       this.syncPosition(m);
     }
+  }
+
+  // ───────────────────────── 33단계: 가까운 건물 노리기 ─────────────────────────
+
+  /** 건물 칸 묶음 다시 만들기 (BIDX_MS 마다 한 번) */
+  private buildingIndex(now: number) {
+    if (now - this.bIdxAt < BIDX_MS) return this.bIdx;
+    this.bIdxAt = now;
+    this.bIdx.clear();
+    this.ctx.forEachBuilding((id, tx, ty) => {
+      const k = Math.floor(tx / BIDX_CELL) * 65536 + Math.floor(ty / BIDX_CELL);
+      let list = this.bIdx.get(k);
+      if (!list) this.bIdx.set(k, (list = []));
+      list.push({ id, tx, ty, x: (tx + 0.5) * TILE_SIZE, y: (ty + 0.5) * TILE_SIZE });
+    });
+    return this.bIdx;
+  }
+
+  /**
+   * 몬스터 둘레(BUILDING_AGGRO.scan) 가장 가까운 건물. retargetMs 마다만 다시 고름 (그 사이 부서지면 바로 다시).
+   * home 이 있으면 둥지 범위(leash) 안 건물만.
+   */
+  private nearbyBuilding(m: MonsterRuntime, now: number, home?: HomeInfo): BTarget | null {
+    const cur = m.bTarget;
+    if (cur && this.ctx.anyBuildingIdAt(cur.tx, cur.ty) !== cur.id) m.bRetargetAt = 0;
+    if (m.bTarget !== undefined && now < (m.bRetargetAt ?? 0)) return m.bTarget;
+    // 몬스터마다 다시 고르는 때를 조금씩 흩음 (한 틱에 몰리지 않게)
+    m.bRetargetAt = now + BUILDING_AGGRO.retargetMs * (0.8 + Math.random() * 0.4);
+    const idx = this.buildingIndex(now);
+    const r = BUILDING_AGGRO.scan;
+    const cs = BIDX_CELL * TILE_SIZE;
+    const c0x = Math.floor((m.x - r) / cs);
+    const c1x = Math.floor((m.x + r) / cs);
+    const c0y = Math.floor((m.y - r) / cs);
+    const c1y = Math.floor((m.y + r) / cs);
+    let best: BTarget | null = null;
+    let bestD = r;
+    for (let cx = c0x; cx <= c1x; cx++) {
+      for (let cy = c0y; cy <= c1y; cy++) {
+        const list = idx.get(cx * 65536 + cy);
+        if (!list) continue;
+        for (const b of list) {
+          const d = Math.hypot(b.x - m.x, b.y - m.y);
+          if (d >= bestD) continue;
+          if (home && Math.hypot(b.x - home.x, b.y - home.y) > home.leash) continue;
+          bestD = d;
+          best = b;
+        }
+      }
+    }
+    m.bTarget = best;
+    return best;
+  }
+
+  /**
+   * 건물로 걸어가서 부숨 (공성 몹과 같은 방식): 곧장 걷다 길을 막는 벽은 그 벽부터, 나무·바위에 막히면 잠깐 길찾기로 우회.
+   * 바로 옆 플레이어는 쳐냄.
+   */
+  private goHitBuilding(m: MonsterRuntime, t: BTarget, targets: { id: string; p: Player }[], dt: number, now: number) {
+    const { def } = m;
+    this.face(m, t.x - m.x, t.y - m.y);
+    if (distanceToTile(m.x, m.y, t.tx, t.ty) <= def.radius + MONSTER_REACH) {
+      if (now - m.lastAttackAt >= def.attackCooldownMs) {
+        m.lastAttackAt = now;
+        this.ctx.damageBuilding(t.id, def.buildingDamage, m.id);
+        this.emitAttack(m, t.x, t.y);
+      }
+      this.move(m, 0, 0, dt, now, targets, false);
+      return;
+    }
+    if (targets.length > 0) {
+      const { target, dist } = this.nearestTarget(m, targets);
+      if (dist <= def.radius + PLAYER_RADIUS + MONSTER_REACH && now - m.lastAttackAt >= def.attackCooldownMs) {
+        m.lastAttackAt = now;
+        this.hitPlayer(m, target.id, def.damage);
+        this.emitAttack(m, target.p.x, target.p.y);
+      }
+    }
+    let goalX = t.x;
+    let goalY = t.y;
+    let step: ReturnType<FlowField["nextStep"]> = null;
+    if (now < m.detourUntil && !def.flying) {
+      step = this.flow.nextStep(Math.floor(m.x / TILE_SIZE), Math.floor(m.y / TILE_SIZE));
+      if (step) {
+        goalX = (step.tx + 0.5) * TILE_SIZE;
+        goalY = (step.ty + 0.5) * TILE_SIZE;
+      }
+    }
+    const gd = Math.hypot(goalX - m.x, goalY - m.y) || 1;
+    const progress = this.move(m, (goalX - m.x) / gd, (goalY - m.y) / gd, dt, now, targets, !def.flying, step);
+    if (progress < 0.3 && now >= m.detourUntil) m.detourUntil = now + 1500;
   }
 
   /** 끝판왕 페이즈: 체력이 기준 아래로 내려가면 다음 페이즈 (잠깐 무적 + 졸개 소환) */
@@ -1914,7 +2041,12 @@ export class MonsterSystem {
         }
         if (m.lurk !== undefined) return;
       }
-      if (m.wild && !this.wildAwake(m, targets)) return void this.move(m, 0, 0, dt, now, targets, false);
+      if (m.wild && !this.wildAwake(m, targets)) {
+        // 33단계: 플레이어는 멀어도 바로 둘레에 건물이 있으면 부수러 감
+        const b = this.nearbyBuilding(m, now);
+        if (b) return void this.goHitBuilding(m, b, targets, dt, now);
+        return void this.move(m, 0, 0, dt, now, targets, false);
+      }
       if (m.ai) this.thinkAi(m, targets, dt, now);
       else if (m.home) this.thinkHome(m, targets, dt, now);
       else if (m.boss) this.thinkBoss(m, targets, dt, now);
@@ -1971,7 +2103,7 @@ export class MonsterSystem {
     if (distanceToTile(m.x, m.y, t.tx, t.ty) <= def.radius + MONSTER_REACH) {
       if (now - m.lastAttackAt >= def.attackCooldownMs) {
         m.lastAttackAt = now;
-        this.ctx.damageBuilding(t.id, def.buildingDamage);
+        this.ctx.damageBuilding(t.id, def.buildingDamage, m.id);
         this.emitAttack(m, t.x, t.y);
       }
       this.move(m, 0, 0, dt, now, targets, false);
@@ -2158,6 +2290,11 @@ export class MonsterSystem {
   private think(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const { def } = m;
     const { target, dist: targetDist } = this.nearestTarget(m, targets);
+    // 33단계: 가까이 플레이어가 없고 둘레에 건물이 있으면 그 건물부터 (모든 종류 · 낮밤 상관없이)
+    if (targetDist > BUILDING_AGGRO.playerNear && !m.rival && !m.ai) {
+      const b = this.nearbyBuilding(m, now);
+      if (b) return this.goHitBuilding(m, b, targets, dt, now);
+    }
     const reach = def.radius + PLAYER_RADIUS + MONSTER_REACH;
     // 방패병은 천천히 돈다 (빙 돌아 옆·뒤를 치면 막지 못함)
     this.face(m, target.p.x - m.x, target.p.y - m.y, def.shield ? SHIELD_TURN_RATE * dt : undefined);
@@ -2311,7 +2448,7 @@ export class MonsterSystem {
     if (buildingId && distanceToTile(m.x, m.y, btx, bty) <= def.radius + MONSTER_REACH) {
       if (now - m.lastAttackAt >= def.attackCooldownMs) {
         m.lastAttackAt = now;
-        this.ctx.damageBuilding(buildingId, def.buildingDamage);
+        this.ctx.damageBuilding(buildingId, def.buildingDamage, m.id);
         this.emitAttack(m, (btx + 0.5) * TILE_SIZE, (bty + 0.5) * TILE_SIZE);
       }
       return 1; // 막혔지만 부수는 중

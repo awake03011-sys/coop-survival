@@ -126,7 +126,6 @@ export interface BotContext {
   /** 사람들이 산 봇 수의 합 */
   ownedTotal(): number;
   /** 봇이 도착할 때가 됐나 */
-  arrivalReady(): boolean;
   /** 생존 모드 낮: 밤까지 남은 시간 (ms), 아니면 Infinity */
   nightIn(): number;
   /** 30단계: 그 자리(건물 크기만큼)를 막고 있는 자원·건물 */
@@ -287,7 +286,7 @@ export class BotSystem {
     if (typeof m.reserve === "number" && Number.isFinite(m.reserve)) t.reserve = Math.max(0, Math.min(BOTS.reserveMax, Math.round(m.reserve)));
   }
 
-  /** 29-2단계: 봇 도착 (생존 6일 아침 / 모험 본진 3단계·레벨 10) */
+  /** 봇·배치도 열기 (33단계부터 판 시작부터 열려 있음 · 디버그로 잠가 볼 수 있음) */
   unlock(on = true) {
     const t = this.ctx.state.bots;
     if (t.unlocked === on) return;
@@ -350,7 +349,8 @@ export class BotSystem {
 
   /** 새 판: 봇을 모두 본진에서 다시 (배치도 대기열은 지움) */
   reset() {
-    this.ctx.state.bots.unlocked = false;
+    // 33단계: 봇·배치도는 판 시작부터 열림
+    this.ctx.state.bots.unlocked = true;
     this.queue = [];
     this.retryAt.clear();
     this.blockedCount.clear();
@@ -568,7 +568,6 @@ export class BotSystem {
     const t = this.ctx.state.bots;
     if (t.bx !== bx) t.bx = bx;
     if (t.by !== by) t.by = by;
-    if (!t.unlocked && this.ctx.arrivalReady()) this.unlock(true);
     this.syncTeam();
     this.publishQueue();
     const lv = this.teamLevel();
@@ -1167,7 +1166,7 @@ export class BotSystem {
     this.rt.clear();
     if (!s) return;
     const t = this.ctx.state.bots;
-    t.unlocked = !!s.unlocked;
+    t.unlocked = true; // 33단계: 예전 저장(잠긴 채 저장됨)도 열린 채로
     t.roles = typeof s.roles === "string" ? s.roles.split(",").filter(isBotRole).join(",") : "";
     this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true });
     for (const j of s.queue ?? []) {

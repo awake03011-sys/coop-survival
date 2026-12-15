@@ -504,3 +504,20 @@ export function scaleBossDamage(def: BossDef, mul: number): BossDef {
     phases: def.phases?.map((ph) => ({ ...ph, patterns: ph.patterns.map(scale) })),
   };
 }
+
+/**
+ * 33단계: 몬스터가 건물을 노리는 규칙 (모든 몬스터 · 생존과 모험 공통)
+ * - 가장 가까운 플레이어(봇 포함)가 playerNear 보다 멀고, scan 안에 건물이 있으면 그 건물을 친다.
+ * - 둥지 몬스터(수호자·졸개)는 둥지 범위(leash) 안의 건물만 노린다.
+ * - 건물 부수기 몬스터(공성 몹)는 예전처럼 플레이어보다 건물을 먼저 노린다.
+ */
+export const BUILDING_AGGRO = {
+  /** 이 안에 플레이어가 있으면 플레이어를 먼저 노림 (px) */
+  playerNear: 7 * 32,
+  /** 몬스터에서 이 거리 안의 건물만 노림 (px) */
+  scan: 9 * 32,
+  /** 노릴 건물을 다시 고르는 간격 (ms) */
+  retargetMs: 700,
+  /** 포탑: 자기를 때린 몬스터를 이 시간 동안 먼저 노림 (ms) */
+  turretRevengeMs: 6000,
+};

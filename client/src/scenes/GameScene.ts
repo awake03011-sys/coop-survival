@@ -86,6 +86,8 @@ import {
   type RivalKey,
   SPAWN_SAFE,
   DARKNESS,
+  BUILD_MENUS,
+  hotkeyKind,
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
@@ -172,7 +174,7 @@ import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicke
 
 type KeyName =
   | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k"
+  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k" | "o"
   | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
 type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
@@ -370,8 +372,73 @@ export class GameScene extends Phaser.Scene {
     this.listenToMessages();
   }
 
+  /** 33단계: 봇이 처음 보이면 한 번 알림 (판 시작부터 함께함) */
+  private botsHello = false;
+  private checkBotsHello() {
+    if (this.botsHello) return;
+    const n = this.room.state.bots?.list?.size ?? 0;
+    if (n <= 0) return;
+    this.botsHello = true;
+    showToast(`🤖 도우미 봇 ${n}명이 함께해요! 역할·배치도는 K 창에서`, 3500);
+  }
+
+  /** 33단계: 광석 이름 (마우스를 올리거나 가까이 가면 작게) */
+  private oreLabel?: Phaser.GameObjects.Text;
+  private oreLabelAt = 0;
+  private oreLabelFor?: ResourceView;
+  private updateOreLabel(time: number) {
+    if (time < this.oreLabelAt) return;
+    this.oreLabelAt = time + 100;
+    let pick: ResourceView | undefined;
+    const p = this.input.activePointer;
+    if (p && !p.wasTouch && (p.x || p.y)) {
+      const w = this.cameras.main.getWorldPoint(p.x, p.y);
+      let best = 26 * 26;
+      this.resources.forEach((r) => {
+        if (!r.oreName || !r.alive) return;
+        const dx = r.x - w.x;
+        const dy = r.y - 8 - w.y;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+          best = d;
+          pick = r;
+        }
+      });
+    }
+    const me = this.prediction?.position;
+    if (!pick && me && this.localPlayer && !this.localPlayer.dead) {
+      let best = 72 * 72;
+      this.resources.forEach((r) => {
+        if (!r.oreName || !r.alive) return;
+        const dx = r.x - me.x;
+        const dy = r.y - me.y;
+        const d = dx * dx + dy * dy;
+        if (d < best) {
+          best = d;
+          pick = r;
+        }
+      });
+    }
+    if (pick === this.oreLabelFor) return;
+    this.oreLabelFor = pick;
+    if (!pick) {
+      this.oreLabel?.setVisible(false);
+      return;
+    }
+    if (!this.oreLabel) {
+      this.oreLabel = this.add
+        .text(0, 0, "", { fontSize: "11px", fontStyle: "bold", color: "#ffffff", stroke: "#1a1c24", strokeThickness: 3 })
+        .setOrigin(0.5, 1)
+        .setDepth(900)
+        .setResolution(2);
+    }
+    this.oreLabel.setText(pick.oreName!).setColor(pick.oreColor!).setPosition(pick.x, pick.y - 30).setVisible(true);
+  }
+
   update(time: number, delta: number) {
     this.updateUnicornAura(time);
+    this.checkBotsHello();
+    this.updateOreLabel(time);
     this.sendUsingBld(time);
     this.shop?.update(time, delta);
     this.updateSwings();
@@ -925,14 +992,14 @@ export class GameScene extends Phaser.Scene {
           up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
           w: K.W, a: K.A, s: K.S, d: K.D,
           space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
-          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K,
+          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K, o: K.O,
           one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
           six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
         },
         true, // 스페이스로 페이지가 스크롤되지 않게
       ) as Keys;
 
-      this.keys.b.on("down", () => this.setBuildMode(!this.buildMode));
+      // 33단계: B · V 는 건설 단축키 메뉴 (onBuildHotkey, DOM 에서 먼저 받음)
       this.keys.space.on("down", () => {
         if (this.buildMode) this.tryPlace();
         // 21단계: Space = 대시 (고급 단축키에서 "Space 로 공격"을 켜면 예전처럼 공격)
@@ -988,13 +1055,16 @@ export class GameScene extends Phaser.Scene {
       k.h.on("down", adv(() => this.tryGiveMeal()));
       k.t.on("down", adv(() => toggleEmotePicker()));
       k.y.on("down", adv(() => this.tryTame()));
-      k.v.on("down", adv(() => this.tryOpenShop()));
+      // 33단계: V 는 고급 건물 메뉴가 되어서 상점은 O
+      k.o.on("down", adv(() => this.tryOpenShop()));
       k.i.on("down", adv(() => this.toggleBag()));
       k.z.on("down", adv(() => this.adv && useItemNow(this.room, "potion_heal")));
       k.p.on("down", adv(() => this.togglePetPanel()));
     }
     // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
     window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
+    // 33단계: 건설 단축키 (B · V 메뉴 → 글자). Phaser 보다 먼저 받아서, 메뉴가 쓴 글자는 이동·고급 단축키로 새지 않게 막음
+    window.addEventListener("keydown", (e) => this.onBuildHotkey(e), { capture: true });
     document.getElementById("btn-pause")?.addEventListener("click", () => this.togglePause());
     // 19단계: 펫 배지를 누르면 펫 창 (폰에서도)
     document.getElementById("pet-badge")?.addEventListener("click", () => this.togglePetPanel());
@@ -1037,7 +1107,7 @@ export class GameScene extends Phaser.Scene {
 
     this.controls = new Controls({
       onToggleBuild: () => this.setBuildMode(!this.buildMode),
-      onSelectKind: (kind) => this.selectKind(kind),
+      onSelectKind: (kind, fromHotkey) => this.selectKind(kind, fromHotkey),
       onActionPress: () => {
         if (this.buildMode) this.tryPlace();
         else this.tryAttack();
@@ -2437,8 +2507,11 @@ export class GameScene extends Phaser.Scene {
     gameEvents.emit("buildMode", { on });
   }
 
-  private selectKind(kind: BuildingKind) {
+  private selectKind(kind: BuildingKind, fromHotkey = false) {
     this.selectedKind = kind;
+    // 33단계: 단축키로 잡은 건물은 한 번 짓고 손에서 놓음 (Shift 를 누른 채 놓으면 계속)
+    this.hotkeyHand = fromHotkey;
+    this.controls.closeHotkeyMenu();
     if (!this.buildMode) this.setBuildMode(true);
     this.controls.setSelected(kind);
   }
@@ -2515,8 +2588,51 @@ export class GameScene extends Phaser.Scene {
     if (this.moving) {
       this.room.send("moveBuilding", { fromX: this.moving.fromX, fromY: this.moving.fromY, tx: tile.tx, ty: tile.ty });
       this.moving = undefined;
-    } else this.room.send("build", { kind: this.selectedKind, tx: tile.tx, ty: tile.ty });
+    } else {
+      this.room.send("build", { kind: this.selectedKind, tx: tile.tx, ty: tile.ty });
+      if (this.hotkeyHand && !this.shiftHeld()) this.setBuildMode(false);
+    }
     this.touchTarget = undefined;
+  }
+
+  // ───────── 33단계: 스타크래프트식 건설 단축키 (PC) ─────────
+  /** 단축키 메뉴에서 잡은 건물인지 (놓으면 손에서 내려놓음) */
+  private hotkeyHand = false;
+  private shiftHeld(): boolean {
+    return !!this.keys?.shift.isDown;
+  }
+
+  private onBuildHotkey(e: KeyboardEvent) {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!this.input.keyboard?.enabled) return; // 채팅 입력 중
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (document.body.classList.contains("at-title") || !document.getElementById("title")?.hidden) return;
+    if (!this.localPlayer || !this.room) return;
+    const code = e.code.startsWith("Key") ? e.code.slice(3) : "";
+    if (!code) return;
+    const menuKey = BUILD_MENUS.find((m) => m.key === code);
+    const open = this.controls.hotkeyMenu;
+    if (menuKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (open === menuKey.id || (!open && this.buildMode && menuKey.id === "basic")) {
+        // 같은 키를 한 번 더 = 건설 모드 끄기 (예전 B 동작 그대로)
+        this.setBuildMode(false);
+        return;
+      }
+      if (!this.buildMode) this.setBuildMode(true);
+      if (!this.buildMode) return; // 죽었거나 못 짓는 때
+      this.controls.openHotkeyMenu(menuKey.id);
+      return;
+    }
+    if (!open) return;
+    const kind = hotkeyKind(open, code);
+    if (!kind || (BUILDINGS[kind].adventureOnly && !this.adv)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sfx.click();
+    this.selectKind(kind, true);
   }
 
   // ───────── 29단계: 산 배치도 = 본진 둘레 반투명 유령 건물 ─────────

@@ -3,11 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Coop Survival</title>
+    <title>Goodnight Critters · 굿나잇 크리터즈</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <div id="game"></div>
+    <!-- 33단계: F10 사진 저장 알림 (사진 모드에서도 보임, 사진에는 안 찍힘) -->
+    <div id="photo-saved"></div>
 
     <div id="hud" hidden>
       <div class="hud-row">
@@ -74,6 +76,7 @@
     <div id="announce" hidden></div>
     <div id="ghost-banner" hidden>👻 쓰러졌어요! 유령으로 돌아다니며 관전하세요. 아침이 오면 부활합니다.</div>
     <div id="hurt-vignette"></div>
+    <div id="soft-notice" hidden></div>
 
     <div id="gameover" hidden>
       <h1 id="gameover-title">전멸했어요</h1>
@@ -101,9 +104,11 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 · B 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
+      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 · B·V 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
     </div>
 
+    <!-- 33단계: B / V 건설 단축키 메뉴 (PC) -->
+    <div id="hk-menu" class="desktop-only" hidden></div>
     <div id="build-bar" hidden>
       <div id="build-tabs"></div>
       <div id="build-items"></div>
@@ -192,7 +197,9 @@
       <div class="title-card">
         <div class="title-logo">
           <span class="title-fire">🔥</span>
-          <h1>Coop Survival</h1>
+          <!-- 33단계: 게임 이름 (로고 그림은 나중에, 지금은 글자) -->
+          <h1 class="game-name">Goodnight Critters</h1>
+          <p class="game-name-ko">굿나잇 크리터즈</p>
           <p class="title-sub">밤을 버텨라 · 최대 4명 협동 생존</p>
         </div>
         <p id="title-invite" hidden></p>
@@ -282,18 +289,40 @@
           <input id="set-shake" type="checkbox" />
         </label>
         <label class="set-row check">
-          <span>⌨️ 고급 단축키 <small>(예전 키: C 요리 · R 준비 · F 강화 · G 순간이동 · H 건네주기 · T 이모티콘 · Y 길들이기 · V 상점 · I 가방 · Z 물약 · P 펫 · U 업그레이드)</small></span>
+          <span>🌷 부드러운 화면 <small>(빨간 깜박임 대신 연한 색 · 깜박이지 않음. 끄면 예전 효과)</small></span>
+          <input id="set-soft" type="checkbox" />
+        </label>
+        <label class="set-row check">
+          <span>⌨️ 고급 단축키 <small>(예전 키: C 요리 · R 준비 · F 강화 · G 순간이동 · H 건네주기 · T 이모티콘 · Y 길들이기 · O 상점 · I 가방 · Z 물약 · P 펫 · U 업그레이드)</small></span>
           <input id="set-advkeys" type="checkbox" />
         </label>
         <label id="set-spaceattack-row" class="set-row check" hidden>
           <span>⚔️ Space 로 공격 <small>(끄면 Space = 대시 · 켜면 예전처럼 Space = 공격, 대시는 Shift)</small></span>
           <input id="set-spaceattack" type="checkbox" />
         </label>
+        <label class="set-row check desktop-only">
+          <span>📷 F9 사진 모드에서 이름표 숨기기</span>
+          <input id="set-photo-names" type="checkbox" />
+        </label>
+        <label class="set-row check desktop-only">
+          <span>📷 F9 사진 모드에서 체력바 숨기기 <small>(F10 = 지금 화면 PNG 저장)</small></span>
+          <input id="set-photo-bars" type="checkbox" />
+        </label>
         <button id="set-guide" class="title-btn" type="button">🎮 조작법 보기</button>
+        <button id="set-hotkeys" class="title-btn desktop-only" type="button">⌨️ 단축키 목록</button>
         <button id="set-tutorial" class="title-btn ghost" type="button">튜토리얼 다시 보기</button>
         <button id="set-exit" class="title-btn ghost" type="button" data-exit-title hidden>🏠 타이틀로 나가기</button>
         <button id="settings-close" class="title-btn primary" type="button">닫기</button>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
+      </div>
+    </div>
+
+    <!-- 33단계: 단축키 목록 (shared/src/data/hotkeys.ts 에서 자동으로 채움) -->
+    <div id="hotkey-list" hidden>
+      <div class="modal-card guide-card">
+        <h2>⌨️ 단축키 목록 (PC)</h2>
+        <div class="hk-body"></div>
+        <button class="title-btn primary guide-close" type="button">닫기</button>
       </div>
     </div>
 
@@ -305,7 +334,7 @@
             <figcaption>💻 PC</figcaption>
             <div class="kb">
               <div class="kb-row"><kbd class="k-wide">Tab<small>메뉴</small></kbd><kbd>Q<small>스킬</small></kbd><kbd class="k-hi">W</kbd><kbd class="k-e">E<small>상호작용</small></kbd></div>
-              <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>건설</small></kbd></div>
+              <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>건설</small></kbd><kbd>V<small>고급 건설</small></kbd></div>
               <div class="kb-row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><span class="kb-note">빠른 칸</span></div>
               <div class="kb-row"><kbd class="k-space">Space<small>대시</small></kbd><kbd class="k-wide">Enter<small>채팅</small></kbd><kbd class="k-wide">Esc<small>닫기·멈춤</small></kbd></div>
             </div>

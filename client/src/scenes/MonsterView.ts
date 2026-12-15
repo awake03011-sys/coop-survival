@@ -1,3 +1,4 @@
+import { isSoftScreen } from "../settings";
 import Phaser from "phaser";
 import { AFFIXES, aiName, ELITE, parseAffixes, MONSTERS, MonsterKind, parseFortLook, PLAYER_RADIUS, RIVAL_KEYS, RIVALS, TILE_SIZE } from "../../../shared/src/constants";
 import { Interpolator } from "../net/Interpolator";
@@ -588,9 +589,9 @@ export class MonsterView {
     this.applyTint();
   }
 
-  /** 보스 패턴 준비 동작: 부르르 떨며 빨갛게 */
+  /** 보스 패턴 준비 동작: 부르르 떨며 빨갛게 (33단계 부드러운 화면: 연노랑) */
   windup(ms: number) {
-    this.body.setTint(0xff8080);
+    this.body.setTint(isSoftScreen() ? 0xffe9a0 : 0xff8080);
     const ox = this.body.x;
     this.scene.tweens.add({
       targets: this.body,

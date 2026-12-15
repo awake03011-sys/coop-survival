@@ -28,6 +28,8 @@ import { isGameDifficulty } from "../../shared/src/constants";
 import { setupTutorial } from "./ui/tutorial";
 import { setOwnedBots } from "./ui/blueprintPanel";
 import { startUiScale } from "./ui/uiScale";
+import { resIconUrl } from "./ui/resIcons";
+import { setPhotoMode, setupPhotoMode } from "./ui/photoMode";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -182,7 +184,8 @@ async function start() {
 
   // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
   if (new URLSearchParams(window.location.search).has("debug")) {
-    Object.assign(window, { __game: { room, game, progression, audio, music, sfx, fog: fogStore } });
+    setupPhotoMode(game);
+    Object.assign(window, { __game: { room, game, progression, audio, music, sfx, fog: fogStore, resIconUrl, setPhotoMode } });
   }
 }
 

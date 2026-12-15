@@ -1,4 +1,4 @@
-import { RESOURCE_TYPES, RESOURCE_TYPE_IDS, type ResourceType, type Stock } from "../../../shared/src/constants";
+import { ORE_COLORS, ORE_ROCK, RESOURCE_TYPES, RESOURCE_TYPE_IDS, type OreType, type ResourceType, type Stock } from "../../../shared/src/constants";
 
 /**
  * 자원 아이콘: 이모지 대신 캔버스로 직접 그린 작은 그림.
@@ -50,14 +50,20 @@ function outline(c: Ctx, draw: () => void, width = 4, color = "rgba(10,14,30,0.8
   c.restore();
 }
 
-function ore(c: Ctx, speck: string, speckLight: string) {
-  rockShape(c, "#7d8591", "#4b525e", "#a3abb8");
-  const dots: [number, number, number][] = [[24, 36, 6], [40, 30, 5], [36, 44, 4.5], [20, 46, 3.5], [46, 42, 3]];
+/** 33단계: 광석 아이콘 — 맵의 광석 바위와 같은 바위 · 같은 광석 색 (shared ORE_COLORS) */
+function ore(c: Ctx, type: OreType) {
+  const k = ORE_COLORS[type];
+  rockShape(c, ORE_ROCK.body, ORE_ROCK.shade, ORE_ROCK.light);
+  const dots: [number, number, number][] = [[24, 36, 7], [41, 30, 6], [37, 45, 5], [20, 47, 4]];
   for (const [x, y, r] of dots) {
-    c.fillStyle = speck;
-    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
-    c.fillStyle = speckLight;
-    c.beginPath(); c.arc(x - r * 0.3, y - r * 0.3, r * 0.4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = k.dark;
+    c.beginPath(); c.arc(x + 0.8, y + 0.8, r, 0, Math.PI * 2); c.fill();
+    c.fillStyle = k.mid;
+    c.beginPath(); c.arc(x, y, r * 0.85, 0, Math.PI * 2); c.fill();
+    c.fillStyle = k.light;
+    c.beginPath(); c.arc(x - r * 0.3, y - r * 0.3, r * 0.45, 0, Math.PI * 2); c.fill();
+    c.fillStyle = k.shine;
+    c.beginPath(); c.arc(x - r * 0.4, y - r * 0.45, r * 0.18, 0, Math.PI * 2); c.fill();
   }
 }
 
@@ -75,6 +81,12 @@ function ingot(c: Ctx, top: string, front: string, side: string, shine: string) 
   c.beginPath(); c.moveTo(48, 32); c.lineTo(52, 24); c.lineTo(58, 46); c.lineTo(52, 46); c.closePath(); c.fill();
   c.fillStyle = shine;
   c.fillRect(22, 27, 16, 2.5);
+}
+
+/** 33단계: 녹인 주괴도 광석과 같은 색 */
+function oreIngot(c: Ctx, type: OreType) {
+  const k = ORE_COLORS[type];
+  ingot(c, k.light, k.mid, k.dark, k.shine);
 }
 
 function gem(c: Ctx, x: number, y: number, s: number, base: string, light: string, dark: string) {
@@ -109,8 +121,8 @@ const DRAW: Record<ResourceType, (c: Ctx) => void> = {
     outline(c, () => { c.beginPath(); c.moveTo(8, 46); c.lineTo(14, 22); c.lineTo(30, 12); c.lineTo(48, 16); c.lineTo(58, 36); c.lineTo(52, 54); c.lineTo(20, 56); c.closePath(); }, 4);
     rockShape(c, "#9aa1ab", "#5f6670", "#c8cdd4");
   },
-  ore: (c) => ore(c, "#b0623a", "#e3a07a"),
-  iron: (c) => ingot(c, "#dfe6ef", "#9aa6b5", "#6d7887", "#ffffff"),
+  ore: (c) => ore(c, "ore"),
+  iron: (c) => oreIngot(c, "ore"),
   food: (c) => {
     // 고기 (뼈 달린 다리살)
     c.save();
@@ -136,15 +148,12 @@ const DRAW: Record<ResourceType, (c: Ctx) => void> = {
     c.fillStyle = "#e0532f"; c.beginPath(); c.arc(25, 30, 3, 0, Math.PI * 2); c.arc(38, 29, 3, 0, Math.PI * 2); c.fill();
     c.fillStyle = "#4caf50"; c.beginPath(); c.arc(31, 31, 2.5, 0, Math.PI * 2); c.fill();
   },
-  copper_ore: (c) => ore(c, "#d9773a", "#ffb07a"),
-  copper: (c) => ingot(c, "#f5a46b", "#d0713a", "#9c4f22", "#ffd6b8"),
-  gold_ore: (c) => ore(c, "#f2c230", "#fff0a0"),
-  gold: (c) => ingot(c, "#ffe27a", "#f0b52a", "#b8821a", "#fff7d0"),
-  crystal_ore: (c) => {
-    rockShape(c, "#7d8591", "#4b525e", "#a3abb8");
-    gem(c, 36, 28, 0.85, "#5fd3f5", "#c8f4ff", "#2f9cc4");
-  },
-  crystal: (c) => gem(c, 32, 30, 1.45, "#6fe0ff", "#d4f8ff", "#2a96c8"),
+  copper_ore: (c) => ore(c, "copper_ore"),
+  copper: (c) => oreIngot(c, "copper_ore"),
+  gold_ore: (c) => ore(c, "gold_ore"),
+  gold: (c) => oreIngot(c, "gold_ore"),
+  crystal_ore: (c) => ore(c, "crystal_ore"),
+  crystal: (c) => gem(c, 32, 30, 1.45, ORE_COLORS.crystal_ore.mid, ORE_COLORS.crystal_ore.light, ORE_COLORS.crystal_ore.dark),
   carrot: (c) => {
     c.fillStyle = "#4caf50";
     for (const a of [-0.5, 0, 0.5]) {

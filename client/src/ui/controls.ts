@@ -7,6 +7,10 @@ import {
   buildingsIn,
   formatStock,
   Stock,
+  BUILD_HOTKEYS,
+  BUILD_MENUS,
+  BuildMenuId,
+  hotkeyOf,
 } from "../../../shared/src/constants";
 import { canAfford, lockReason } from "../../../shared/src/placement";
 import { resIcon, setRich } from "./resIcons";
@@ -84,7 +88,7 @@ export class Controls {
   constructor(
     private handlers: {
       onToggleBuild: () => void;
-      onSelectKind: (kind: BuildingKind) => void;
+      onSelectKind: (kind: BuildingKind, fromHotkey?: boolean) => void;
       onActionPress: () => void;
       onSkill: () => void;
       onEat: () => void;
@@ -165,6 +169,7 @@ export class Controls {
 
   setBuildMode(on: boolean, selected: BuildingKind) {
     this.bar.hidden = !on;
+    if (!on) this.closeHotkeyMenu();
     if (!on) this.hideTip();
     this.buildBtn.classList.toggle("active", on);
     this.actionBtn.innerHTML = on ? "🧱<span class=\"label\">설치</span>" : "⚔️";
@@ -383,6 +388,50 @@ export class Controls {
     this.dashBtn.classList.toggle("empty", charges <= 0);
   }
 
+  // ───────── 33단계: B / V 건설 단축키 메뉴 (PC) ─────────
+  private hkMenu = $id("hk-menu");
+  hotkeyMenu: BuildMenuId | null = null;
+
+  openHotkeyMenu(menu: BuildMenuId) {
+    this.hotkeyMenu = menu;
+    const m = BUILD_MENUS.find((x) => x.id === menu)!;
+    const el = this.hkMenu;
+    el.textContent = "";
+    const head = document.createElement("div");
+    head.className = "hk-head";
+    head.textContent = `${m.icon} ${m.name} (${m.key})`;
+    const other = BUILD_MENUS.find((x) => x.id !== menu)!;
+    const sub = document.createElement("small");
+    sub.textContent = ` 글자 키로 고르기 · ${other.key} ${other.name} · Shift 누른 채 놓으면 계속 짓기 · Esc 닫기`;
+    head.append(sub);
+    el.append(head);
+    const grid = document.createElement("div");
+    grid.className = "hk-grid";
+    const completed = this.lastInfo?.completed ?? new Set<string>();
+    for (const [key, kind] of BUILD_HOTKEYS[menu]) {
+      const def = BUILDINGS[kind];
+      if (def.adventureOnly && !this.adventure) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.kind = kind;
+      b.dataset.key = key;
+      b.className = lockReason(kind, completed) ? "locked" : "";
+      b.innerHTML = `<kbd></kbd><span class="b-icon"></span><span class="b-name"></span>`;
+      b.querySelector("kbd")!.textContent = key;
+      b.querySelector(".b-icon")!.textContent = def.icon;
+      b.querySelector(".b-name")!.textContent = def.name;
+      press(b, () => this.handlers.onSelectKind(kind, true));
+      grid.append(b);
+    }
+    el.append(grid);
+    el.hidden = false;
+  }
+
+  closeHotkeyMenu() {
+    this.hotkeyMenu = null;
+    this.hkMenu.hidden = true;
+  }
+
   private renderItems() {
     this.items.innerHTML = "";
     this.itemButtons.clear();
@@ -393,6 +442,14 @@ export class Controls {
       btn.dataset.kind = kind;
       btn.innerHTML = `<span class="key">${i + 1}</span><span class="b-icon">${def.icon}</span><span class="b-name"></span><small></small>`;
       btn.querySelector(".b-name")!.textContent = def.name;
+      // 33단계: 건설 단축키 글자 (B·W = B 메뉴에서 W)
+      const hk = hotkeyOf(kind);
+      if (hk) {
+        const tag = document.createElement("span");
+        tag.className = "hk";
+        tag.textContent = `${hk.menuKey}·${hk.key}`;
+        btn.append(tag);
+      }
       press(btn, () => this.handlers.onSelectKind(kind));
       this.attachTip(btn, kind);
       this.items.append(btn);

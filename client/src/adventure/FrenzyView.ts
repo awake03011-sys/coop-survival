@@ -1,7 +1,8 @@
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { ITEMS, LOOT, isItemId } from "../../../shared/src/constants";
-import { showAnnounce, showToast } from "../ui/hud";
+import { showAnnounce, showSoftNotice, showToast } from "../ui/hud";
+import { isSoftScreen, screenFlash } from "../settings";
 import { sfx } from "../audio/sfx";
 import type { Effects } from "../scenes/Effects";
 
@@ -40,8 +41,15 @@ export class FrenzyView {
     // ── 몰이 ──
     room.onMessage("swarmWarn", (e: { x: number; y: number; warnMs: number; durationMs: number }) => {
       if (!this.near(e.x, e.y, 2600)) return;
+      const sub = `${Math.round(e.warnMs / 1000)}초 뒤 사방에서 ${Math.round(e.durationMs / 1000)}초 동안 · 끝까지 버티면 보물상자!`;
+      if (isSoftScreen()) {
+        // 33단계 부드러운 화면: 빨간 번쩍임 없이 위쪽에 연한 알림
+        sfx.nightSoon();
+        showSoftNotice("🐾 친구들이 몰려와요!", sub, 4000);
+        return;
+      }
       sfx.warning();
-      showAnnounce("⚠️ 무리가 몰려와요!", `${Math.round(e.warnMs / 1000)}초 뒤 사방에서 ${Math.round(e.durationMs / 1000)}초 동안 · 끝까지 버티면 보물상자!`);
+      showAnnounce("⚠️ 무리가 몰려와요!", sub);
       this.scene.cameras.main.flash(250, 255, 60, 40, false);
     });
     room.onMessage("swarmStart", (e: { x: number; y: number }) => {
@@ -154,7 +162,7 @@ export class FrenzyView {
     if (e.big) {
       sfx.powerUp();
       const cam = this.scene.cameras.main;
-      cam.flash(280, 255, 210, 80, false);
+      screenFlash(cam, 280, 255, 210, 80);
       cam.shake(260, e.n >= 50 ? 0.012 : 0.007);
       const reward = e.big.coins ? `별사탕 코인 +${e.big.coins}` : e.big.res ? `목재·돌 +${e.big.res}` : "";
       showAnnounce(`🔥 ${e.n} 콤보!`, `${reward}${reward ? " · " : ""}경험치 +${e.big.xp}`);
@@ -197,7 +205,8 @@ export class FrenzyView {
       const mine = !me || Math.hypot(me.x - e.x, me.y - e.y) < 2000;
       this.banner.hidden = !mine;
       this.banner.dataset.id = id;
-      this.banner.textContent = e.phase === "warn" ? `⚠️ 무리가 몰려와요! ${e.left}초` : `🌊 몰이 · ${e.left}초 버티기 · 몬스터 ${e.n}`;
+      const warnText = isSoftScreen() ? `🐾 친구들이 몰려와요! ${e.left}초` : `⚠️ 무리가 몰려와요! ${e.left}초`;
+      this.banner.textContent = e.phase === "warn" ? warnText : `🌊 몰이 · ${e.left}초 버티기 · 몬스터 ${e.n}`;
       this.banner.className = e.phase === "warn" ? "warn" : "on";
       return;
     }

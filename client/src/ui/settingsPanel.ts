@@ -1,6 +1,7 @@
 import { sfx } from "../audio/sfx";
 import { onSettingsChange, setTutorialDone, updateSettings } from "../settings";
 import { effectiveUiScale } from "./uiScale";
+import { BUILD_HOTKEYS, BUILD_MENUS, BUILDINGS, KEY_LIST } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -10,6 +11,9 @@ export function setupSettingsPanel() {
   const sfxRange = $id("set-sfx") as HTMLInputElement;
   const musicRange = $id("set-music") as HTMLInputElement;
   const shakeBox = $id("set-shake") as HTMLInputElement;
+  const softBox = $id("set-soft") as HTMLInputElement;
+  const photoNames = $id("set-photo-names") as HTMLInputElement;
+  const photoBars = $id("set-photo-bars") as HTMLInputElement;
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
@@ -27,6 +31,10 @@ export function setupSettingsPanel() {
     sfxVal.textContent = `${Math.round(s.sfxVolume * 100)}%`;
     musicVal.textContent = `${Math.round(s.musicVolume * 100)}%`;
     shakeBox.checked = s.shake;
+    softBox.checked = s.softScreen;
+    photoNames.checked = s.photoHideNames;
+    photoBars.checked = s.photoHideBars;
+    document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
     spaceRow.hidden = !s.advancedKeys;
@@ -48,6 +56,9 @@ export function setupSettingsPanel() {
   sfxRange.addEventListener("change", () => sfx.buildDone());
   musicRange.addEventListener("input", () => updateSettings({ musicVolume: Number(musicRange.value) / 100 }));
   shakeBox.addEventListener("change", () => updateSettings({ shake: shakeBox.checked }));
+  softBox.addEventListener("change", () => updateSettings({ softScreen: softBox.checked }));
+  photoNames.addEventListener("change", () => updateSettings({ photoHideNames: photoNames.checked }));
+  photoBars.addEventListener("change", () => updateSettings({ photoHideBars: photoBars.checked }));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림
@@ -58,6 +69,18 @@ export function setupSettingsPanel() {
   guide.querySelector(".guide-close")!.addEventListener("click", () => (guide.hidden = true));
   guide.addEventListener("click", (e) => {
     if (e.target === guide) guide.hidden = true;
+  });
+
+  // 33단계: 단축키 목록 (데이터 파일에서 자동으로)
+  const hkList = $id("hotkey-list");
+  $id("set-hotkeys").addEventListener("click", () => {
+    sfx.click();
+    renderHotkeyList(hkList.querySelector(".hk-body")!);
+    hkList.hidden = false;
+  });
+  hkList.querySelector(".guide-close")!.addEventListener("click", () => (hkList.hidden = true));
+  hkList.addEventListener("click", (e) => {
+    if (e.target === hkList) hkList.hidden = true;
   });
 
   tutorialBtn.addEventListener("click", () => {
@@ -82,6 +105,12 @@ export function setupSettingsPanel() {
       e.stopImmediatePropagation();
       return;
     }
+    const hk = document.getElementById("hotkey-list");
+    if (hk && !hk.hidden) {
+      hk.hidden = true;
+      e.stopImmediatePropagation();
+      return;
+    }
     if (!modal.hidden) close();
   });
 
@@ -93,4 +122,31 @@ export function setupSettingsPanel() {
 export function openSettings() {
   sfx.click();
   $id("settings-modal").hidden = false;
+}
+
+/** 33단계: 단축키 목록 화면 내용 */
+function renderHotkeyList(body: HTMLElement) {
+  body.textContent = "";
+  const table = (title: string, rows: [string, string][]) => {
+    const h = document.createElement("h3");
+    h.textContent = title;
+    const t = document.createElement("table");
+    t.className = "hk-table";
+    for (const [k, v] of rows) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = k;
+      tr.insertCell().textContent = v;
+    }
+    const wrap = document.createElement("div");
+    wrap.append(h, t);
+    return wrap;
+  };
+  const cols = document.createElement("div");
+  cols.className = "hk-cols";
+  for (const g of KEY_LIST) cols.append(table(g.group, g.keys));
+  for (const m of BUILD_MENUS) {
+    const rows = BUILD_HOTKEYS[m.id].map(([k, kind]) => [`${m.key} → ${k}`, `${BUILDINGS[kind].icon} ${BUILDINGS[kind].name}${BUILDINGS[kind].adventureOnly ? " (모험)" : ""}`] as [string, string]);
+    cols.append(table(`${m.icon} ${m.name} (${m.key})`, rows));
+  }
+  body.append(cols);
 }

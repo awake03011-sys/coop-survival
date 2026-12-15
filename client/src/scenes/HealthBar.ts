@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { markHealthBar } from "../ui/photoMode";
 
 /**
  * 머리 위 작은 체력바 (컨테이너 자식으로 붙여 씀)
@@ -16,6 +17,9 @@ export class HealthBar {
   constructor(scene: Phaser.Scene, x: number, y: number, private width: number, private color = 0x4cd964, private fixedColor = false) {
     this.bg = scene.add.image(x, y, "__WHITE").setOrigin(0.5).setDisplaySize(width + 2, 5).setTint(0x000000).setAlpha(0.6);
     this.fill = scene.add.image(x - width / 2, y, "__WHITE").setOrigin(0, 0.5).setDisplaySize(width, 3).setTint(color);
+    // 33단계: F9 사진 모드에서 숨김 (설정)
+    markHealthBar(this.bg);
+    markHealthBar(this.fill);
   }
 
   get objects() {

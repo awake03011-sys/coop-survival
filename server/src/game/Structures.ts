@@ -14,6 +14,7 @@ import {
   TURRET_VS_BIG,
 } from "../../../shared/src/constants";
 import { distanceToTile } from "../../../shared/src/movement";
+import { BUILDING_AGGRO } from "../../../shared/src/constants";
 import type { BlastEvent, FlameEvent, RepairBeamEvent, ShotEvent } from "../../../shared/src/messages";
 import type { Building, GameState } from "../rooms/schema";
 import type { MonsterSystem } from "./MonsterSystem";
@@ -65,6 +66,8 @@ interface Structure {
   nextRecipe: number;
   /** 1레벨 최대 체력 (튼튼한 건물 포함. 업그레이드 배율의 기준) */
   baseMaxHp: number;
+  /** 33단계 포탑: 자기를 때린 몬스터 (until 까지 먼저 노림) */
+  revenge?: { id: string; until: number };
 }
 
 /**
@@ -80,6 +83,13 @@ export class Structures {
 
   /** 새로 지은 건물 등록. buildSpeedMul: 짓는 사람 직업의 건설 속도 */
   /** 28단계: 건물을 옮김 → 가운데 자리 다시 (포탑 사거리·회복 범위 등) */
+  /** 33단계: 몬스터가 이 건물을 때림 → 포탑이면 그 몬스터를 먼저 노림 */
+  hitBy(id: string, monsterId: string, now = Date.now()) {
+    const s = this.list.get(id);
+    if (!s || !s.def.turret) return;
+    s.revenge = { id: monsterId, until: now + BUILDING_AGGRO.turretRevengeMs };
+  }
+
   moved(id: string, tx: number, ty: number) {
     const s = this.list.get(id);
     if (!s) return;
@@ -452,7 +462,9 @@ export class Structures {
     if (s.timer > 0) return;
     const lv = levelStats(s.schema.level);
     const damage = turret.damage * lv.damage * (this.ctx.turretMul?.() ?? 1);
-    const t = this.nearestMonster(s.cx, s.cy, turret.range * lv.range);
+    const range = turret.range * lv.range;
+    // 33단계: 자기를 때린 몬스터가 사거리 안이면 그놈부터
+    const t = this.revengeTarget(s, range, now) ?? this.nearestMonster(s.cx, s.cy, range);
     if (!t) return;
     s.timer = turret.cooldownMs;
     const kind = turret.projectile ?? "arrow";
@@ -508,6 +520,23 @@ export class Structures {
     const i = this.ctx.monsters.info(id);
     if (!i || (!i.boss && !i.ai)) return damage;
     return Math.max(damage * TURRET_VS_BIG.damageMul, i.maxHp * TURRET_VS_BIG.maxHpFrac);
+  }
+
+  /** 33단계: 포탑을 때린 몬스터 (살아 있고 사거리 안일 때만) */
+  private revengeTarget(s: Structure, range: number, now: number) {
+    const r = s.revenge;
+    if (!r) return null;
+    if (now >= r.until) {
+      s.revenge = undefined;
+      return null;
+    }
+    let found: { id: string; x: number; y: number; dist: number } | null = null;
+    this.ctx.monsters.forEachNear(s.cx, s.cy, range + 40, (id, m) => {
+      if (id !== r.id) return;
+      const d = Math.max(0, Math.hypot(m.x - s.cx, m.y - s.cy) - m.radius);
+      if (d <= range) found = { id, x: m.x, y: m.y, dist: d };
+    });
+    return found as { id: string; x: number; y: number; dist: number } | null;
   }
 
   private nearestMonster(x: number, y: number, range: number) {
