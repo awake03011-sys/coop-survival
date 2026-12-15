@@ -5242,3 +5242,118 @@ body.soft-screen #frenzy-banner.warn {
   color: #5a3a00;
   text-shadow: none;
 }
+
+/* ───────── 33단계: 건설 단축키 (B 기본 · V 고급) ───────── */
+#build-items button .hk {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 9px;
+  font-weight: bold;
+  color: #ffe58a;
+  opacity: 0.85;
+  letter-spacing: -0.5px;
+}
+body.touch #build-items button .hk {
+  display: none;
+}
+#hk-menu {
+  position: fixed;
+  left: 12px;
+  top: 64px;
+  z-index: 12;
+  width: 300px;
+  padding: 8px 10px 10px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 229, 138, 0.7);
+  background: rgba(20, 22, 30, 0.88);
+  color: #fff;
+}
+#hk-menu[hidden] {
+  display: none !important;
+}
+#hk-menu .hk-head {
+  font-weight: bold;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+#hk-menu .hk-head small {
+  display: block;
+  font-weight: normal;
+  font-size: 11px;
+  opacity: 0.75;
+}
+#hk-menu .hk-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+#hk-menu button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#hk-menu button:hover {
+  background: rgba(255, 229, 138, 0.2);
+}
+#hk-menu button.locked {
+  opacity: 0.45;
+}
+#hk-menu kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #ffe58a;
+  color: #2a2200;
+  font: bold 12px monospace;
+  text-align: center;
+}
+#hotkey-list .hk-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+#hotkey-list .hk-table td {
+  padding: 2px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+#hotkey-list .hk-table td:first-child {
+  white-space: nowrap;
+  font-weight: bold;
+  color: #ffe58a;
+}
+#hotkey-list h3 {
+  margin: 10px 0 4px;
+  font-size: 15px;
+}
+#hotkey-list .guide-card {
+  max-height: 86vh;
+  overflow-y: auto;
+}
+#hotkey-list {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 8, 30, 0.65);
+  z-index: 96;
+}
+#hotkey-list[hidden] {
+  display: none;
+}
+#hotkey-list .hk-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}

@@ -1,6 +1,7 @@
 import { sfx } from "../audio/sfx";
 import { onSettingsChange, setTutorialDone, updateSettings } from "../settings";
 import { effectiveUiScale } from "./uiScale";
+import { BUILD_HOTKEYS, BUILD_MENUS, BUILDINGS, KEY_LIST } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -64,6 +65,18 @@ export function setupSettingsPanel() {
     if (e.target === guide) guide.hidden = true;
   });
 
+  // 33단계: 단축키 목록 (데이터 파일에서 자동으로)
+  const hkList = $id("hotkey-list");
+  $id("set-hotkeys").addEventListener("click", () => {
+    sfx.click();
+    renderHotkeyList(hkList.querySelector(".hk-body")!);
+    hkList.hidden = false;
+  });
+  hkList.querySelector(".guide-close")!.addEventListener("click", () => (hkList.hidden = true));
+  hkList.addEventListener("click", (e) => {
+    if (e.target === hkList) hkList.hidden = true;
+  });
+
   tutorialBtn.addEventListener("click", () => {
     setTutorialDone(false);
     window.dispatchEvent(new Event("tutorial:restart"));
@@ -86,6 +99,12 @@ export function setupSettingsPanel() {
       e.stopImmediatePropagation();
       return;
     }
+    const hk = document.getElementById("hotkey-list");
+    if (hk && !hk.hidden) {
+      hk.hidden = true;
+      e.stopImmediatePropagation();
+      return;
+    }
     if (!modal.hidden) close();
   });
 
@@ -97,4 +116,31 @@ export function setupSettingsPanel() {
 export function openSettings() {
   sfx.click();
   $id("settings-modal").hidden = false;
+}
+
+/** 33단계: 단축키 목록 화면 내용 */
+function renderHotkeyList(body: HTMLElement) {
+  body.textContent = "";
+  const table = (title: string, rows: [string, string][]) => {
+    const h = document.createElement("h3");
+    h.textContent = title;
+    const t = document.createElement("table");
+    t.className = "hk-table";
+    for (const [k, v] of rows) {
+      const tr = t.insertRow();
+      tr.insertCell().textContent = k;
+      tr.insertCell().textContent = v;
+    }
+    const wrap = document.createElement("div");
+    wrap.append(h, t);
+    return wrap;
+  };
+  const cols = document.createElement("div");
+  cols.className = "hk-cols";
+  for (const g of KEY_LIST) cols.append(table(g.group, g.keys));
+  for (const m of BUILD_MENUS) {
+    const rows = BUILD_HOTKEYS[m.id].map(([k, kind]) => [`${m.key} → ${k}`, `${BUILDINGS[kind].icon} ${BUILDINGS[kind].name}${BUILDINGS[kind].adventureOnly ? " (모험)" : ""}`] as [string, string]);
+    cols.append(table(`${m.icon} ${m.name} (${m.key})`, rows));
+  }
+  body.append(cols);
 }

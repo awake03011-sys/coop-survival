@@ -102,9 +102,11 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 · B 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
+      WASD 이동 · 클릭 공격·채집 · <b>Space</b> 대시 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 · B·V 건설 · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
     </div>
 
+    <!-- 33단계: B / V 건설 단축키 메뉴 (PC) -->
+    <div id="hk-menu" class="desktop-only" hidden></div>
     <div id="build-bar" hidden>
       <div id="build-tabs"></div>
       <div id="build-items"></div>
@@ -287,7 +289,7 @@
           <input id="set-soft" type="checkbox" />
         </label>
         <label class="set-row check">
-          <span>⌨️ 고급 단축키 <small>(예전 키: C 요리 · R 준비 · F 강화 · G 순간이동 · H 건네주기 · T 이모티콘 · Y 길들이기 · V 상점 · I 가방 · Z 물약 · P 펫 · U 업그레이드)</small></span>
+          <span>⌨️ 고급 단축키 <small>(예전 키: C 요리 · R 준비 · F 강화 · G 순간이동 · H 건네주기 · T 이모티콘 · Y 길들이기 · O 상점 · I 가방 · Z 물약 · P 펫 · U 업그레이드)</small></span>
           <input id="set-advkeys" type="checkbox" />
         </label>
         <label id="set-spaceattack-row" class="set-row check" hidden>
@@ -295,10 +297,20 @@
           <input id="set-spaceattack" type="checkbox" />
         </label>
         <button id="set-guide" class="title-btn" type="button">🎮 조작법 보기</button>
+        <button id="set-hotkeys" class="title-btn desktop-only" type="button">⌨️ 단축키 목록</button>
         <button id="set-tutorial" class="title-btn ghost" type="button">튜토리얼 다시 보기</button>
         <button id="set-exit" class="title-btn ghost" type="button" data-exit-title hidden>🏠 타이틀로 나가기</button>
         <button id="settings-close" class="title-btn primary" type="button">닫기</button>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
+      </div>
+    </div>
+
+    <!-- 33단계: 단축키 목록 (shared/src/data/hotkeys.ts 에서 자동으로 채움) -->
+    <div id="hotkey-list" hidden>
+      <div class="modal-card guide-card">
+        <h2>⌨️ 단축키 목록 (PC)</h2>
+        <div class="hk-body"></div>
+        <button class="title-btn primary guide-close" type="button">닫기</button>
       </div>
     </div>
 
@@ -310,7 +322,7 @@
             <figcaption>💻 PC</figcaption>
             <div class="kb">
               <div class="kb-row"><kbd class="k-wide">Tab<small>메뉴</small></kbd><kbd>Q<small>스킬</small></kbd><kbd class="k-hi">W</kbd><kbd class="k-e">E<small>상호작용</small></kbd></div>
-              <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>건설</small></kbd></div>
+              <div class="kb-row"><kbd class="k-hi">A</kbd><kbd class="k-hi">S</kbd><kbd class="k-hi">D</kbd><kbd>B<small>건설</small></kbd><kbd>V<small>고급 건설</small></kbd></div>
               <div class="kb-row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><span class="kb-note">빠른 칸</span></div>
               <div class="kb-row"><kbd class="k-space">Space<small>대시</small></kbd><kbd class="k-wide">Enter<small>채팅</small></kbd><kbd class="k-wide">Esc<small>닫기·멈춤</small></kbd></div>
             </div>
