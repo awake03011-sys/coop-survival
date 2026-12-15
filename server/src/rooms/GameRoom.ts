@@ -28,6 +28,7 @@ import {
   BUILD_RANGE,
   GIVE_RANGE,
   BUILDINGS,
+  BOSS_ZONE,
   buildingTiles,
   blocksMover,
   canPay,
@@ -398,6 +399,22 @@ export class GameRoom extends Room<GameState> {
       return !!p && this.structures.cleanses(p.x, p.y);
     },
     onKilled: (kind, by, x, y, elite, id) => this.onMonsterKilled(kind, by, x, y, elite, id),
+    // 39-3단계: 보스 구역 — 공격자 자리 (플레이어 · 봇 · 건물). 쏜 투사체도 쏜 사람 자리로 판정
+    attackerPos: (by) => {
+      const p = this.state.players.get(by);
+      if (p) return { x: p.x, y: p.y, human: true };
+      if (by.startsWith("bot:")) {
+        const b = this.state.bots.list.get(by);
+        return b ? { x: b.x, y: b.y, human: false } : null;
+      }
+      const b = this.state.buildings.get(by);
+      if (b) {
+        const half = ((BUILDINGS[b.kind as BuildingKind]?.size ?? 1) * TILE_SIZE) / 2;
+        return { x: b.tx * TILE_SIZE + half, y: b.ty * TILE_SIZE + half, human: false };
+      }
+      return null;
+    },
+    onZoneBlocked: (by) => this.zoneNotice(by),
     broadcast: (type, message) => this.broadcast(type, message),
     now: () => this.gameTime,
     chillPlayer: (id, ms) => {
@@ -470,11 +487,13 @@ export class GameRoom extends Room<GameState> {
     base: () => this.botBase(),
     night: () => this.state.phase === "night",
     isLit: (x, y) => this.litAt(x, y),
-    nearestEnemy: (x, y, range) => {
+    nearestEnemy: (x, y, range, attack) => {
       let best: { id: string; x: number; y: number; r: number; dist: number } | null = null;
       this.monsters.forEachNear(x, y, range, (id, m) => {
         const info = this.monsters.info(id);
         if (!info || MONSTERS[info.kind]?.rival || info.kind === "camp") return;
+        // 39-3단계: 구역 보스는 사람이 구역 안에서 싸울 때만 공격 (도망칠 때는 그대로 봄)
+        if (attack && !this.monsters.botMayAttack(id)) return;
         // 사람이 먹이(회복식·펫 쿠키)를 들고 바로 옆에 있는 길들일 수 있는 몬스터는 양보 (길들이려는 걸 봇이 잡지 않게)
         if (this.monsters.tameable(id) && this.someoneTaming(m.x, m.y)) return;
         const d = Math.hypot(m.x - x, m.y - y);
@@ -491,6 +510,7 @@ export class GameRoom extends Room<GameState> {
         const info = this.monsters.info(id);
         const def = info && MONSTERS[info.kind];
         if (!info || !def || def.rival || def.structure || info.kind === "camp") return;
+        if (!this.monsters.botMayAttack(id)) return; // 39-3단계
         if (this.monsters.tameable(id) && this.someoneTaming(m.x, m.y)) return;
         const d = Math.hypot(m.x - x, m.y - y);
         if (d > range + m.radius) return;
@@ -2423,6 +2443,17 @@ export class GameRoom extends Room<GameState> {
     if (fresh) player.hp = player.maxHp;
   }
 
+  /** 39-3단계: "너무 멀어서 닿지 않아요" — 때린 사람(봇이면 주인)에게, 사람마다 3초에 한 번 */
+  private zoneNoticeAt = new Map<string, number>();
+  private zoneNotice(by: string) {
+    const who = this.state.players.has(by) ? by : this.state.bots.list.get(by)?.owner || this.state.buildings.get(by)?.owner || "";
+    if (!who) return;
+    const now = this.gameTime;
+    if (now - (this.zoneNoticeAt.get(who) ?? -Infinity) < BOSS_ZONE.noticeMs) return;
+    this.zoneNoticeAt.set(who, now);
+    this.clients.find((c) => c.sessionId === who)?.send("zoneBlocked", { text: "💫 너무 멀어서 닿지 않아요 — 보스 구역 안으로 들어가세요" });
+  }
+
   /**
    * 39-2단계: 숨은 친구 해금 — 한 사람 · 한 기기로, 직업 선택 화면에서 두 단계 (규칙은 shared/src/data/whisper.ts)
    * 1단계 신호(s=1) 뒤 정해진 시간 안에 2단계 신호(s=2)가 같은 사람에게서 오면,
@@ -3136,6 +3167,11 @@ export class GameRoom extends Room<GameState> {
       client.send("botInfo", this.bots.debugInfo());
       return;
     }
+    if (action === "zoneInfo") {
+      // { action: "zoneInfo", id } — 39-3단계: 보스 구역 · 봇이 때려도 되는지
+      client.send("zoneInfo", this.monsters.zoneInfo(String((msg as { id?: unknown }).id ?? "")));
+      return;
+    }
     if (action === "lit") {
       // { action: "lit", x, y } — 39단계: 그 자리가 밝은지 (봇이 쓰는 판정 그대로)
       const m = msg as { x?: unknown; y?: unknown };
@@ -3527,7 +3563,11 @@ export class GameRoom extends Room<GameState> {
       });
       // id 를 주면 그 몬스터만 (15단계 길들이기 테스트)
       const only = (msg as { id?: unknown }).id;
-      for (const id of ids) if (typeof only !== "string" || id === only) this.monsters.damage(id, amount, client.sessionId, 0, 0);
+      // 39-3단계: by 를 주면 그 공격자(봇 id · 건물 id · 플레이어)로 때림 → 보스 구역 검사. 안 주면 구역 검사 없이
+      const by = (msg as { by?: unknown }).by;
+      this.monsters.zoneBypass = typeof by !== "string";
+      for (const id of ids) if (typeof only !== "string" || id === only) this.monsters.damage(id, amount, typeof by === "string" ? by : client.sessionId, 0, 0);
+      this.monsters.zoneBypass = false;
     } else if (action === "cores") {
       // { action: "cores", n: 4 } — 수호자의 핵 (끝판왕 소환 테스트)
       const n = Number((msg as { n?: unknown }).n);

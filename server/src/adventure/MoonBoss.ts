@@ -7,6 +7,7 @@
 import {
   ADV_REBIRTH,
   dangerAt,
+  LAIR,
   lairSpot,
   MOON,
   MonsterKind,
@@ -213,7 +214,7 @@ export class MoonBoss {
     this.awake = true;
     this.farSince = 0;
     this.phase = moonPhase(this.hp / MOON.hp);
-    this.body = this.ctx.monsters.spawnExternal("moon", this.x, this.y, this.hp / MOON.hp, (amount, by) => this.onHit(amount, by));
+    this.body = this.ctx.monsters.spawnExternal("moon", this.x, this.y, this.hp / MOON.hp, (amount, by) => this.onHit(amount, by), { x: this.lairX, y: this.lairY, r: LAIR.arenaTiles * 32 }); // 39-3단계: 보스 구역 = 둥지 빈 터
     this.ctx.monsters.setExternal(this.body, { phase: this.phase });
     this.gcdAt = now + MOON.openMs;
     this.cds.clear();

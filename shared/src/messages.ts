@@ -55,6 +55,8 @@ export interface MonsterHitEvent {
   killed?: boolean;
   /** 방패병이 정면에서 막음 (피해 감소) */
   blocked?: boolean;
+  /** 39-3단계: 보스 구역 밖에서 때려서 막힘 (피해 0, 💫 방어막) */
+  zone?: boolean;
 }
 export interface MonsterAttackEvent {
   id: string;

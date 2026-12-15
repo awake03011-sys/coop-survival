@@ -18,6 +18,7 @@ import {
   buildingTiles,
   FINAL,
   NEST,
+  BOSS_ZONE,
   NESTS,
   BUILDING_AGGRO,
   PatternFx,
@@ -87,6 +88,10 @@ export interface MonsterContext {
   broadcast(type: string, message: unknown): void;
   /** 게임 시각 (ms, 일시정지 동안 멈춤) */
   now(): number;
+  /** 39-3단계: 공격자(플레이어 · 봇 · 건물) 자리. human: 사람 플레이어. 모르면 null (구역 검사 안 함) */
+  attackerPos?(by: string): { x: number; y: number; human: boolean } | null;
+  /** 39-3단계: 보스 구역 밖에서 때려서 막힘 (알림) */
+  onZoneBlocked?(by: string, monsterId: string): void;
   /** 서리: 플레이어를 ms 동안 느리게 */
   chillPlayer(sessionId: string, ms: number): void;
   /** 24단계 AI 채집가: (cx, cy) 에서 range 안, (x, y) 에서 가장 가까운 살아 있는 자원 */
@@ -224,6 +229,9 @@ interface MonsterRuntime {
   burrow?: { x: number; y: number; until: number; retargetAt: number };
   /** 9단계: 둥지 몬스터 (수호자·졸개) */
   home?: HomeInfo;
+  /** 39-3단계: 보스 구역 (밖에서 때리면 피해 0) · 사람이 구역 안에서 마지막으로 때린 시각 */
+  zone?: { x: number; y: number; r: number };
+  zoneFightAt?: number;
   /** 9단계: 아침이 와도 사라지지 않음 (둥지 몬스터 · 끝판왕) */
   persistent?: boolean;
   /** 16단계 모험 모드: 들판에서 생긴 몬스터 (가까운 플레이어만 쫓고, 모두에게서 멀어지면 사라짐) */
@@ -560,7 +568,7 @@ export class MonsterSystem {
   }
 
   /** 25단계: 최종 보스 달님 몸 (맞는 판정만 여기 — 움직임·기술은 MoonBoss). hp 는 0~65000 비율 */
-  spawnExternal(kind: MonsterKind, x: number, y: number, frac: number, sink: NonNullable<MonsterRuntime["sink"]>): string {
+  spawnExternal(kind: MonsterKind, x: number, y: number, frac: number, sink: NonNullable<MonsterRuntime["sink"]>, zone?: { x: number; y: number; r: number }): string {
     const def = { ...MONSTERS[kind], boss: false };
     const id = this.spawn({ kind, hp: 65000 }, { x, y }, def);
     const m = this.monsters.get(id)!;
@@ -568,6 +576,7 @@ export class MonsterSystem {
     m.external = true;
     m.persistent = true;
     m.sink = sink;
+    m.zone = zone;
     m.schema.hp = Math.max(1, Math.round(frac * 65000));
     return id;
   }
@@ -1437,6 +1446,7 @@ export class MonsterSystem {
     m.home = { nest, x: n.x, y: n.y, aggro, leash, seenAt: 0, regenFrac: 0 };
     m.persistent = true;
     m.schema.nest = nest;
+    if (m.boss) m.zone = { x: n.x, y: n.y, r: BOSS_ZONE.nestRadius };
   }
 
   private spawnMinion(nest: number) {
@@ -1840,6 +1850,31 @@ export class MonsterSystem {
     m.schema.slowed = true;
   }
 
+  /** 39-3단계 디버그: 구역 검사 건너뛰기 (nuke 테스트 명령) */
+  zoneBypass = false;
+
+  /**
+   * 39-3단계: 봇이 이 몬스터를 공격해도 되는가.
+   * 구역이 있는 보스는 사람이 구역 안에 있고, 최근(fightMs) 구역 안에서 이 보스를 때렸을 때만
+   */
+  botMayAttack(id: string): boolean {
+    const m = this.monsters.get(id);
+    if (!m?.zone) return true;
+    if (m.zoneFightAt === undefined || this.ctx.now() - m.zoneFightAt > BOSS_ZONE.fightMs) return false;
+    const z = m.zone;
+    let inside = false;
+    this.ctx.state.players.forEach((p) => {
+      if (!inside && !p.dead && !p.picking && Math.hypot(p.x - z.x, p.y - z.y) <= z.r) inside = true;
+    });
+    return inside;
+  }
+
+  /** 39-3단계 디버그: 보스 구역 정보 */
+  zoneInfo(id: string) {
+    const m = this.monsters.get(id);
+    return m?.zone ? { ...m.zone, fightAt: m.zoneFightAt ?? 0, botOk: this.botMayAttack(id) } : null;
+  }
+
   /** 몬스터에게 피해. 실제로 깎인 체력과 사망 여부 */
   damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
     // 25단계: 숨은 매복 몬스터를 때리면 무리가 튀어나옴
@@ -1849,6 +1884,18 @@ export class MonsterSystem {
     if (!m || m.burrow) return { dealt: 0, killed: false };
     // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
     if (m.taming) return { dealt: 0, killed: false };
+    // 39-3단계: 보스 구역 — 구역 밖 공격자는 피해 0 (💫 방어막). 사람이 구역 안에서 때리면 "싸우는 중"
+    if (m.zone && !this.zoneBypass) {
+      const a = this.ctx.attackerPos?.(by);
+      if (a) {
+        if (Math.hypot(a.x - m.zone.x, a.y - m.zone.y) > m.zone.r) {
+          this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true, zone: true } satisfies MonsterHitEvent);
+          this.ctx.onZoneBlocked?.(by, id);
+          return { dealt: 0, killed: false };
+        }
+        if (a.human) m.zoneFightAt = this.ctx.now();
+      }
+    }
     // 끝판왕 페이즈 전환 중 무적
     if (m.invulnUntil && this.ctx.now() < m.invulnUntil) {
       this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);

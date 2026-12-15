@@ -126,7 +126,8 @@ export interface BotContext {
   /** 생존 밤 규칙: 빛 안인가 (모험·낮이면 항상 true) */
   isLit(x: number, y: number): boolean;
   /** 가장 가까운 움직이는 적 (AI 마을 건물 제외) */
-  nearestEnemy(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number } | null;
+  /** attack: 공격할 대상 찾기 (39-3단계: 구역 보스는 사람이 구역 안에서 싸울 때만) */
+  nearestEnemy(x: number, y: number, range: number, attack?: boolean): { id: string; x: number; y: number; r: number; dist: number } | null;
   /** 36단계 화살봇: 범위 안 적 (pri: 2 = 건물 부수기·원거리, 1 = 보통) */
   enemiesNear(x: number, y: number, range: number): { id: string; x: number; y: number; r: number; dist: number; pri: number }[];
   /** 36단계: 본진에서 몬스터가 주로 오는 쪽 (단위 벡터, 모르면 null) */
@@ -1185,7 +1186,7 @@ export class BotSystem {
       r.follow = best.id;
     }
     const range = night && !owner ? BOTS.defendRadius : BOTS.engage;
-    const enemy = this.ctx.nearestEnemy(anchor.x, anchor.y, range + 40);
+    const enemy = this.ctx.nearestEnemy(anchor.x, anchor.y, range + 40, true);
     b.say = "";
     if (enemy) {
       const d = Math.hypot(enemy.x - r.x, enemy.y - r.y);

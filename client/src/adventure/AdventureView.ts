@@ -10,6 +10,8 @@ import {
   hasProp,
   inBuildZone,
   isBog,
+  LAIR,
+  lairSpot,
   lookRegionIndex,
   regionTitle,
   RegionDef,
@@ -24,6 +26,7 @@ import { RESOURCE_TYPES, SITE } from "../../../shared/src/constants";
 import { showAnnounce, showToast } from "../ui/hud";
 import { fogStore } from "./fogStore";
 import { makeBogTexture } from "./ThrillView";
+import { drawBossZone } from "../scenes/bossZone";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -109,6 +112,9 @@ export class AdventureView {
     this.zone.strokeCircle(this.geo.villageX, this.geo.villageY, ADV.buildRadiusTiles * TILE_SIZE);
     this.zone.fillStyle(0xffe9a8, 0.05);
     this.zone.fillCircle(this.geo.villageX, this.geo.villageY, ADV.buildRadiusTiles * TILE_SIZE);
+    // 39-3단계: 달님 보스 구역 경계 (구역 밖에서는 달님에게 피해가 들어가지 않음)
+    const lair = lairSpot(this.geo);
+    drawBossZone(scene, lair.x, lair.y, LAIR.arenaTiles * TILE_SIZE);
 
     $id("ghost-banner").textContent = "💫 쓰러졌어요! 잠시 뒤 마을에서 부활해요 (침대가 있으면 침대에서)";
     room.onMessage("advDown", (e: { inMs: number }) => showToast(`💫 쓰러졌어요… ${Math.round(e.inMs / 1000)}초 뒤 마을에서 부활해요`, 3000));
