@@ -1,4 +1,4 @@
-// 34단계 4: 타이틀 로고 그림 (NEAREST · 데스크톱/폰 세로에서 잘리지 않음)
+// 34단계 4: 타이틀 로고 그림 (NEAREST · 데스크톱/폰 세로에서 잘리지 않음) + 35단계: PC 는 원본 크기 595×289 그대로
 const E2E = require('./lib.cjs');
 const { chromium, devices } = require('playwright');
 const { spawn } = require('child_process');
@@ -13,6 +13,8 @@ const PORT = 3404, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s34');
   const errors = [];
   const cases = [
     ['데스크톱 1100×800', { viewport: { width: 1100, height: 800 }, deviceScaleFactor: 2 }, 'title_logo_desktop.png'],
+    ['PC 1920×1080', { viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 }, 'title_logo_pc1080.png'],
+    ['노트북 1366×768', { viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 }, 'title_logo_laptop.png'],
     ['아이폰 13 세로', devices['iPhone 13'], 'title_logo_iphone.png'],
     ['갤럭시 S9+ 세로', devices['Galaxy S9+'], 'title_logo_galaxy.png'],
     ['작은 폰 320×568', { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, 'title_logo_small.png'],
@@ -47,6 +49,8 @@ const PORT = 3404, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s34');
       check(`[${name}] 화면·카드 안에 다 보임 (잘리지 않음, 가로 스크롤 없음)`, r.left >= 0 && r.right <= r.vw && r.w <= r.inner + 0.5 && !r.hscroll && r.top >= 0, JSON.stringify(r));
       check(`[${name}] 비율 유지`, Math.abs(r.h / r.w - 578 / 1190) < 0.01, `${r.w}×${r.h}`);
       check(`[${name}] 글자 제목 대신 로고 (alt 로 이름)`, r.inH1 === 'H1' && r.alt.includes('Goodnight Critters') && r.alt.includes('굿나잇 크리터즈') && !r.oldText, r.alt);
+      if (!opt.isMobile && r.vw >= 680) check(`[${name}] PC: 로고 원본 크기 595×289 그대로 (줄이지 않음)`, r.w === 595 && r.h === 289, `${r.w}×${r.h}`);
+      else check(`[${name}] 폰: 화면 폭에 맞춤 (595 보다 작게)`, r.w < 595 && r.w >= r.inner - 0.5, `${r.w} / 안쪽 ${r.inner}`);
       console.log(`ℹ️ ${name}: 로고 ${r.w}×${r.h}px (카드 안쪽 ${r.inner}px)`);
       await A.screenshot({ path: OUT + shot });
       await ctx.close();

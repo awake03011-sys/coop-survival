@@ -190,8 +190,8 @@ const camZoom = (p) => p.evaluate(() => window.__game.game.scene.getScene('game'
   console.log('pinch dbg', await P.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return JSON.stringify({ uz: g.userZoom, pinch: g.pinch, bm: g.buildMode, ptr: g.input.manager.pointers.map(p => [p.id, p.isDown, p.wasTouch, p.x | 0]) }); }));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(200);
   check('두 손가락 벌리기: 확대', pz1 > pz0 + 0.2, `${pz0.toFixed(2)} → ${pz1.toFixed(2)}`);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 150, y: cy, id: 3 }, { x: cx + 150, y: cy, id: 4 }] }); await sleep(100);
-  for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 150 + i * 17, y: cy, id: 3 }, { x: cx + 150 - i * 17, y: cy, id: 4 }] }); await sleep(50); }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 110, y: cy, id: 3 }, { x: cx + 110, y: cy, id: 4 }] }); await sleep(100);
+  for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 110 + i * 12, y: cy, id: 3 }, { x: cx + 110 - i * 12, y: cy, id: 4 }] }); await sleep(50); }
   await sleep(200);
   const pz2 = await camZoom(P);
   console.log('pinch dbg2', await P.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return JSON.stringify({ uz: g.userZoom, pinch: g.pinch, ptr: g.input.manager.pointers.map(p => [p.id, p.isDown, p.identifier, p.x | 0]) }); }));

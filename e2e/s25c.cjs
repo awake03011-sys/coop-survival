@@ -89,24 +89,14 @@ const team = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     await dbg(A, { action: 'tp', x: D.x, y: D.y + 12 * 32 }); await sleep(1500); await clean(A);
     await A.screenshot({ path: OUT + 'survival_dragon_base.png' });
 
-    // 26단계: 낮에 경고 → 부대 (밤에는 공격하지 않음)
+    // 27단계부터 AI 습격 없음: 낮이 지나가도 경고·부대 없음
     await dbg(A, { action: 'tp', x: W / 2, y: W / 2 }); await sleep(400);
     const dur = await A.evaluate(() => window.__game.room.state.phaseDuration);
     await dbg(A, { action: 'skipPhase', ms: Math.round(dur * 0.6) }); await sleep(1200);
-    let ev = await A.evaluate(() => window.__ev);
-    const warn = ev.raid.find(r => r.warn);
-    check('낮: AI 팀 경고 (4명)', warn && warn.key === 'dragon' && warn.count === 4, JSON.stringify(ev.raid));
     await dbg(A, { action: 'rivalRaid', key: 'dragon' }); await sleep(1200);
-    tm = await team(A);
-    const raiders = tm.filter(m => m.kind === 'rv_ai' && m.y > D.y + 7 * 32);
-    ev = await A.evaluate(() => window.__ev);
-    check('낮: AI 팀 4명이 출발', ev.raid.some(r => !r.warn) && raiders.length === 4, `${raiders.length}`);
-    await sleep(6000);
+    let ev = await A.evaluate(() => window.__ev);
     const tm2 = await team(A);
-    const moved = tm2.filter(m => m.kind === 'rv_ai' && m.y > D.y + 500).length;
-    check('AI 팀이 우리 쪽(아래)으로 옴', moved >= 3, `${moved}`);
-    await clean(A);
-    await A.screenshot({ path: OUT + 'survival_dragon_day_raid.png' });
+    check('낮: 꼬마용 AI 팀 습격 없음 (27단계)', ev.raid.length === 0 && !tm2.some(m => m.kind === 'rv_ai' && m.y > D.y + 500), `${JSON.stringify(ev.raid)} / 아래로 온 AI ${tm2.filter(m => m.kind === 'rv_ai' && m.y > D.y + 500).length}`);
     // 무한 부활: 하나 쓰러뜨리면 15초 뒤 촌장 집에서 다시
     const one = tm2.filter(m => m.kind === 'rv_ai').sort((a, b) => b.y - a.y)[0];
     const cnt = (l) => l.filter(m => m.kind === 'rv_ai').length;

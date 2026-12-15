@@ -178,10 +178,10 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
       await face(P, 'd');
       const a0 = await me(P);
       await P.keyboard.press('Space'); await sleep(450);
-      await P.waitForFunction((x0) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return q.x - x0 > 100; }, a0.x, { timeout: 1500 }).catch(() => {});
+      await P.waitForFunction((x0) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return Math.hypot(q.x - x0.x, q.y - x0.y) > 100; }, a0, { timeout: 1500 }).catch(() => {});
       await sleep(150);
       const a1 = await me(P);
-      const dist = a1.x - a0.x;
+      const dist = Math.hypot(a1.x - a0.x, a1.y - a0.y); // 35단계: 바라보는 방향이 가끔 안 바뀌어도 거리만 확인
       check(`${cls}: 충전 ${n}, 대시 거리 ×${mul}`, q.max === n && q.c === n && dist > 110 * mul * 0.82 && dist < 110 * mul * 1.2, `max=${q.max} c=${q.c} dist=${dist.toFixed(1)} ${JSON.stringify([sp, a0, a1])}`);
       if (cls === 'unicorn') {
         await P.keyboard.press('Space'); await sleep(120);

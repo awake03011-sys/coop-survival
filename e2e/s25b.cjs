@@ -1,4 +1,4 @@
-// 22단계 2부: 항복 보상 · 순간이동 돌 · 저장/이어하기 · 라이벌(몬스터 무리) · 적(경고 → 부대 습격) · 지도/경쟁 표시
+// 22단계 2부: 항복 보상 · 순간이동 돌 · 저장/이어하기 · 라이벌·적 관계 (27단계부터 습격 없음) · 지도/경쟁 표시
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -44,21 +44,12 @@ const st = (p) => p.evaluate(() => { const s = window.__game.room.state; return 
     const code = await A.evaluate(() => window.__game.room.roomId);
     const rs = await rivalsState(A);
     const s0 = await st(A);
-    // 몬스터 무리 (라이벌은 직접 오지 않음)
+    // 27단계부터 AI 습격 없음: 라이벌이 강해져도 몬스터 무리·부대를 보내지 않음
     await dbg(A, { action: 'rivalGrow', key: 'redpanda', ms: 30 * 60_000 }); await sleep(300);
     await dbg(A, { action: 'rivalRaid', key: 'redpanda' }); await sleep(800);
     let ev = await A.evaluate(() => window.__ev);
     let ms = await mons(A);
-    const sent = ms.filter(m => !m.team && Math.hypot(m.x - s0.vx, m.y - s0.vy) < 900);
-    check('라이벌: 몬스터 무리만 보냄 (주민 부대 X)', ev.raid.length === 1 && !ev.raid[0].squad && !ev.raid[0].warn && sent.length >= ev.raid[0].count && !ms.some(m => m.team === 2), JSON.stringify(ev.raid) + ` 근처 몬스터 ${sent.length}`);
-    await sleep(1500); await clean(A);
-    await A.screenshot({ path: OUT + 'rival_monsters_sent.png' });
-    await dbg(A, { action: 'nuke', amount: 999999 }); await sleep(300);
-    // 우리 마을에 아무도 없으면 안 보냄
-    await dbg(A, { action: 'tp', x: s0.vx - 3000, y: s0.vy - 3000 }); await sleep(500);
-    await A.evaluate(() => (window.__ev.raid = []));
-    await dbg(A, { action: 'rivalRaid', key: 'redpanda' }); await sleep(800);
-    check('우리 마을에 아무도 없으면 안 보냄', (await A.evaluate(() => window.__ev.raid.length)) === 0);
+    check('라이벌: 습격 없음 (27단계)', ev.raid.length === 0 && !ms.some(m => m.kind === 'rv_ai' && Math.hypot(m.x - s0.vx, m.y - s0.vy) < 900), JSON.stringify(ev.raid));
 
     // 큰 지도: AI 마을 · 경쟁
     await dbg(A, { action: 'tp', x: s0.vx, y: s0.vy - 200 }); await sleep(800);
@@ -128,36 +119,13 @@ const st = (p) => p.evaluate(() => { const s = window.__game.room.state; return 
     // 약할 때는 안 옴
     await dbg(A, { action: 'rivalRaid', key: 'penguin' }); await sleep(800);
     check('처음(약할 때)에는 쳐들어오지 않음', (await A.evaluate(() => window.__ev.raid.length)) === 0);
-    // 강해지면: 경고 → 부대
+    // 강해져도 습격 없음 (27단계)
     await dbg(A, { action: 'rivalGrow', key: 'penguin', ms: 40 * 60_000 }); await sleep(300);
-    // 부대가 올 쪽에 우리 건물 (벽)
-    const a = Math.atan2(hs.penguin.y - h0.vy, hs.penguin.x - h0.vx);
-    const wx = Math.floor((h0.vx + Math.cos(a) * 220) / 32), wy = Math.floor((h0.vy + Math.sin(a) * 220) / 32);
-    await dbg(A, { action: 'give', res: { wood: 500, stone: 500 } }); await sleep(200);
-    for (let i = -2; i <= 2; i++) await send(A, 'build', { kind: 'wood_wall', tx: wx + i, ty: wy });
-    await sleep(400); await dbg(A, { action: 'finishBuilds' }); await sleep(400);
-    const walls0 = await A.evaluate(() => { const out = []; window.__game.room.state.buildings.forEach((b, id) => { if (b.kind === 'wood_wall') out.push({ id, hp: b.hp }); }); return out; });
     await dbg(A, { action: 'rivalRaid', key: 'penguin' }); await sleep(800);
-    ev = await A.evaluate(() => window.__ev);
-    check('적: 먼저 경고 알림', ev.raid.length === 1 && ev.raid[0].warn && ev.raid[0].squad && ev.raid[0].inMs === 20000, JSON.stringify(ev.raid));
-    const ann = await A.evaluate(() => document.getElementById('announce')?.textContent ?? '');
-    check('경고 화면 표시', ann.includes('펭귄 마을'), ann.slice(0, 80));
-    await A.screenshot({ path: OUT + 'enemy_warning.png' });
-    check('경고 중에는 아직 안 옴', !(await mons(A)).some(m => m.kind === 'rv_ai'));
     await dbg(A, { action: 'rivalRaid', key: 'penguin' }); await sleep(1000);
     ev = await A.evaluate(() => window.__ev);
     ms = await mons(A);
-    const squad = ms.filter(m => m.kind === 'rv_ai' && m.team === 1);
-    check('경고 뒤 AI 팀 4명이 우리 마을로', ev.raid.length === 2 && !ev.raid[1].warn && squad.length === ev.raid[1].count && squad.length === 4, `${squad.length}명 / ${JSON.stringify(ev.raid[1])}`);
-    // 우리 건물을 공격
-    let hit = false;
-    for (let i = 0; i < 30 && !hit; i++) {
-      await sleep(1000);
-      const w = await A.evaluate(() => { const out = []; window.__game.room.state.buildings.forEach((b, id) => { if (b.kind === 'wood_wall') out.push({ id, hp: b.hp }); }); return out; });
-      hit = w.length < walls0.length || w.some(x => x.hp < (walls0.find(y => y.id === x.id)?.hp ?? 0));
-      if (hit) { await clean(A); await A.screenshot({ path: OUT + 'enemy_raid.png' }); }
-    }
-    check('AI 팀이 우리 건물을 공격', hit);
+    check('적: 강해져도 경고·부대 없음 (27단계 AI 습격 없음)', ev.raid.length === 0 && !ms.some(m => m.kind === 'rv_ai' && Math.hypot(m.x - h0.vx, m.y - h0.vy) < 900), JSON.stringify(ev.raid));
     await ctx.close();
     check('페이지 오류 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {

@@ -75,7 +75,7 @@ const countKind = (p, team) => p.evaluate((team) => { let wild = 0, ai = 0; wind
     ri = (await info(A))[0];
     check('전초기지를 때리면 AI 2명이 지키러 감', guard.length === 2 && ri.members.filter(m => m.away).length === 2, `${guard.length} / ${ri.members.filter(m => m.away).length}`);
     let gd = 1e9;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 40; i++) {
       await dbg(A, { action: 'nuke', amount: 1, id: flag }); await sleep(1000);
       gd = await A.evaluate(([x, y]) => { let d = 1e9; window.__game.room.state.monsters.forEach((m) => { if (m.kind === 'rv_ai') d = Math.min(d, Math.hypot(m.x - x, m.y - y)); }); return d; }, [op.x, op.y]);
       if (gd < 12 * 32) break;

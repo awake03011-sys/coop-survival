@@ -66,6 +66,10 @@ const reset = (p) => p.evaluate(() => { for (const k of Object.keys(window.__ev)
     // 35단계: 사냥감을 넉넉히 (전사 AI 가 먼저 다 잡으면 사냥꾼이 쏠 게 없어서 가끔 실패했음)
     await dbg(A, { action: 'spawn', kind: 'zombie', dx: -1400 + 280, dy: 160 });
     await dbg(A, { action: 'spawn', kind: 'zombie', dx: -1400 + 340, dy: -180 });
+    // 사냥꾼 바로 옆에도 2마리 (사냥꾼이 다른 일을 하던 자리에서도 바로 보이게)
+    { const me0 = await A.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { x: q.x, y: q.y }; });
+      const hu = ais.find(a => a.look === 'hunter');
+      if (hu) for (const [ox, oy] of [[130, 0], [-130, 40]]) await dbg(A, { action: 'spawn', kind: 'zombie', dx: Math.round(hu.x - me0.x + ox), dy: Math.round(hu.y - me0.y + oy) }); }
     await reset(A);
     const gid = idOf('gatherer');
     const hid0 = idOf('hunter');
