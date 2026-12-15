@@ -3,7 +3,7 @@
 //   ① 새 게임 (혼자, 산 봇 3) → 봇 3
 //   ② 봇 2개로 시작해 저장 → 산 봇 3 으로 이어하기 → 봇 3 (저장에 예전 봇 수가 남지 않음)
 //   ③ 게임 안 환생 상점에서 3호를 사면 → 바로 봇 3
-//   ④ 37단계 추가 · 유니콘 특권: 유니콘은 사람 수와 상관없이 자기 봇(최대 3)을 모두 데려옴 · 유니콘마다 각자 · 방 전체 상한
+//   (유니콘 개인 봇은 38단계 t38u 가 검사)
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -17,17 +17,6 @@ const waitBots = async (p, n, ms = 6000) => { const t0 = Date.now(); let b = [];
 const inGame = (p) => p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
 
 (async () => {
-  // ④ 데이터: 유니콘 특권
-  const BD = require(E2E.ROOT + '/server/dist/shared/src/data/bots.js');
-  const T = BD.teamBotCount;
-  check('방 전체 봇 상한이 데이터에 (BOTS.roomMax)', BD.BOTS.roomMax === 8, String(BD.BOTS.roomMax));
-  check('다른 직업은 지금 규칙 그대로 (min(산 봇 합, 4 - 사람))', T(5, 1) === 3 && T(6, 2) === 2 && T(3, 4) === 0 && T(1, 1) === 1);
-  check('유니콘 혼자 4명 방: 자기 봇 3 모두', T(0, 4, [3]) === 3);
-  check('유니콘 봇은 따로 셈: 다른 사람 봇 2 (3명 → 1) + 유니콘 3 = 4', T(2, 3, [3]) === 4, String(T(2, 3, [3])));
-  check('유니콘 둘이면 각자: 3 + 3 = 6 (4명 방)', T(0, 4, [3, 3]) === 6);
-  check('유니콘 한 명당 최대 3', T(0, 4, [9]) === 3);
-  check('방 전체 상한 8 (유니콘 3명 = 9 → 8)', T(0, 4, [3, 3, 3]) === 8 && T(3, 1, [3, 3, 3]) === 8);
-
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1' });
   const browser = await chromium.launch();
   const errors = [];
@@ -91,35 +80,6 @@ const inGame = (p) => p.waitForFunction(() => window.__game?.game.scene.getScene
       const toast = await p.evaluate(() => document.body.innerText.includes('지금 바로 함께해요'));
       check('구입 알림 "지금 바로 함께해요"', toast);
       await ctx.close();
-    }
-    // ④ 게임 안: 4명 방 (A 봇 3 · B 봇 3 · C 봇 2 · D 0). 직업은 판 시작 때만 고를 수 있음
-    {
-      const ps = [];
-      const a = await page(progress(3)); ps.push(a);
-      await a.p.goto(BASE + '?debug=1&quick=1'); await inGame(a.p);
-      const code = await a.p.evaluate(() => window.__game.room.roomId);
-      for (const prog of [progress(3), progress(2), progress(0)]) {
-        const x = await page(prog); ps.push(x);
-        await x.p.goto(BASE + `?debug=1&quick=1&room=${code}`); await inGame(x.p);
-      }
-      const humans = await a.p.evaluate(() => window.__game.room.state.players.size);
-      let b = await waitBots(a.p, 0);
-      check('4명 방 · 유니콘 없음 → 봇 0 (4 - 4)', humans === 4 && b.length === 0, `사람 ${humans} · 봇 ${b.length}`);
-      await a.p.evaluate(() => window.__game.room.send('chooseClass', { cls: 'unicorn' }));
-      b = await waitBots(a.p, 3);
-      check('🦄 유니콘이 되면 자기 봇 3 모두 (사람 4명이어도)', b.length === 3, b.join(','));
-      await ps[1].p.evaluate(() => window.__game.room.send('chooseClass', { cls: 'unicorn' }));
-      b = await waitBots(a.p, 6);
-      check('유니콘 둘 → 각자 3 = 봇 6', b.length === 6, b.join(','));
-      await ps[2].p.evaluate(() => window.__game.room.send('chooseClass', { cls: 'warrior' }));
-      b = await waitBots(a.p, 6);
-      check('전사(봇 2)는 지금 규칙: 4명이라 0 → 그대로 6', b.length === 6, b.join(','));
-      await ps[1].ctx.close(); ps.splice(1, 1);
-      b = await waitBots(a.p, 4);
-      check('유니콘 한 명이 나가면 3명 방: 팀 min(2, 1)=1 + 유니콘 3 = 봇 4', b.length === 4, b.join(','));
-      await a.p.evaluate(() => { for (const x of document.querySelectorAll('#bot-roles')) x.hidden = true; });
-      await a.p.screenshot({ path: OUT + 'unicorn_bots.png' });
-      for (const x of ps) await x.ctx.close();
     }
   } catch (e) {
     console.log('ERROR', e); fails++;

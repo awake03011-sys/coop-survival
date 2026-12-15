@@ -560,11 +560,11 @@ export class GameRoom extends Room<GameState> {
       this.state.players.forEach((_p, sid) => (n += this.runtime.get(sid)?.bots ?? 0));
       return n;
     },
-    // 37단계: 유니콘마다 산 봇 수 (유니콘 특권 — 팀 봇 수와 따로 셈)
-    unicornOwned: () => {
-      const out: number[] = [];
+    // 38단계: 유니콘마다 산 봇 수 (개인 봇)
+    unicorns: () => {
+      const out: { id: string; name: string; n: number }[] = [];
       this.state.players.forEach((p, sid) => {
-        if (p.cls === "unicorn") out.push(this.runtime.get(sid)?.bots ?? 0);
+        if (p.cls === "unicorn") out.push({ id: sid, name: p.name, n: this.runtime.get(sid)?.bots ?? 0 });
       });
       return out;
     },

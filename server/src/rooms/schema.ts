@@ -280,6 +280,8 @@ export class Bot extends Schema {
   @type("uint8") face = 0;
   /** 37단계: 길이 막혀 건물을 통과하는 중 (채집봇 · 화면 60% 투명) */
   @type("boolean") ghost = false;
+  /** 38단계: 유니콘 개인 봇의 주인 (sessionId) — "" 이면 팀 봇 */
+  @type("string") owner = "";
 }
 
 /** 29단계: 봇 팀 + 배치도 대기열 */

@@ -26,7 +26,8 @@ import {
   isBotRole,
   MERGE,
   pickBotRoles,
-  teamBotCount,
+  botPlan,
+  personalBotName,
   UPGRADE_MAX_LEVEL,
   upgradeCost,
   BLUEPRINT_QUEUE_MAX,
@@ -154,8 +155,8 @@ export interface BotContext {
   merge(id: string): boolean;
   /** 사람들이 산 봇 수의 합 */
   ownedTotal(): number;
-  /** 37단계: 유니콘마다 산 봇 수 (사람 수 한도 밖으로 각자 데려옴) */
-  unicornOwned(): number[];
+  /** 38단계: 방에 있는 유니콘과 각자 산 봇 수 (개인 봇) */
+  unicorns(): { id: string; name: string; n: number }[];
   /** 봇이 도착할 때가 됐나 */
   /** 생존 모드 낮: 밤까지 남은 시간 (ms), 아니면 Infinity */
   nightIn(): number;
@@ -280,38 +281,62 @@ export class BotSystem {
     this.ctx.state.players.forEach((p) => humans.push(p.cls || ""));
     // 아무도 없으면 그대로 (이어하기: 첫 사람이 들어오기 전에 저장된 봇을 지우지 않게)
     if (humans.length === 0) return;
-    // 29-2단계: 봇 수 = min(산 봇 수의 합, 4 - 사람 수) · 도착 전이거나 환생 끄고 시작한 방이면 0
+    // 29-2단계: 팀 봇 수 = min(산 봇 수의 합, 4 - 사람 수) · 도착 전이거나 환생 끄고 시작한 방이면 0
     const owned = this.ctx.state.noRebirth ? 0 : Math.min(255, this.ctx.ownedTotal());
     if (t.owned !== owned) t.owned = owned;
-    // 37단계: 🦄 유니콘 특권 — 유니콘이 산 봇은 따로 세서 사람 수와 상관없이 모두 데려옴 (방 전체 BOTS.roomMax 까지)
-    const uni = this.ctx.state.noRebirth ? [] : this.ctx.unicornOwned();
-    const others = Math.max(0, owned - uni.reduce((s, x) => s + x, 0));
-    const n = t.unlocked && !this.ctx.state.noRebirth ? teamBotCount(others, humans.length, uni) : 0;
-    const want = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n, true), n);
-    const key = want.join(",");
+    const on = t.unlocked && !this.ctx.state.noRebirth;
+    // 38단계: 🦄 유니콘은 개인 봇(자기가 산 봇)도 받음 — 팀 봇 계산에는 유니콘이 산 봇도 셈 (방 전체 BOTS.roomMax 까지)
+    const uni = on ? this.ctx.unicorns() : [];
+    const plan = botPlan(owned, humans.length, uni.map((u) => u.n));
+    const n = on ? plan.team : 0;
+    const want: { role: BotRole; owner: string; ownerName: string }[] = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n, true), n).map((role) => ({ role, owner: "", ownerName: "" }));
+    uni.forEach((u, i) => {
+      for (let k = 0; k < plan.personal[i]; k++) want.push({ role: BOTS.personalRoles[k % BOTS.personalRoles.length], owner: u.id, ownerName: u.name });
+    });
+    const key = want.map((w) => `${w.owner}:${w.ownerName}:${w.role}`).join(",");
     if (key === this.lastRolesKey && this.list.size === want.length) return;
     this.lastRolesKey = key;
-    // 이미 있는 봇 중 원하는 역할은 그대로, 남는 봇은 역할만 바꾸거나 없앰, 모자라면 새로
+    // 이미 있는 봇 중 (주인·역할이 같은 봇)은 그대로, 남는 봇은 주인·역할만 바꾸거나 없앰, 모자라면 새로
     const need = [...want];
     const keep = new Set<string>();
     this.list.forEach((b, id) => {
-      const i = need.indexOf(b.role as BotRole);
+      const i = need.findIndex((w) => w.role === b.role && w.owner === b.owner);
       if (i >= 0) {
-        need.splice(i, 1);
+        const w = need.splice(i, 1)[0];
         keep.add(id);
+        this.setOwner(b, w.owner, w.ownerName);
       }
     });
     for (const id of [...this.list.keys()]) {
       if (keep.has(id)) continue;
-      const role = need.shift();
-      if (role) {
-        this.changeRole(id, role);
+      const w = need.shift();
+      if (w) {
+        const b = this.list.get(id)!;
+        if (b.role !== w.role) this.changeRole(id, w.role);
+        this.setOwner(b, w.owner, w.ownerName);
         continue;
       }
       this.list.delete(id);
       this.rt.delete(id);
     }
-    for (const role of need) this.addBot(role);
+    for (const w of need) {
+      const id = this.addBot(w.role);
+      const b = this.list.get(id);
+      if (b) this.setOwner(b, w.owner, w.ownerName);
+    }
+  }
+
+  /** 38단계: 유니콘 개인 봇 주인 (이름표 "🦄 주인의 봇") · 팀 봇은 owner "" */
+  private setOwner(b: Bot, owner: string, ownerName: string) {
+    if (b.owner !== owner) b.owner = owner;
+    const name = owner ? personalBotName(ownerName) : BOT_ROLES[b.role as BotRole].name;
+    if (b.name !== name) b.name = name;
+  }
+
+  /** 38단계: 개인 봇이면 살아 있는 주인 (없으면 undefined) */
+  private ownerOf(b: Bot): { id: string; x: number; y: number } | undefined {
+    if (!b.owner) return undefined;
+    return this.ctx.humans().find((h) => h.id === b.owner);
   }
 
   /** 고른 역할 (앞에서부터) */
@@ -344,7 +369,7 @@ export class BotSystem {
     if (t.unlocked === on) return;
     t.unlocked = on;
     this.syncTeam();
-    if (on) this.ctx.broadcast("botsArrived", { n: this.list.size, owned: t.owned, roles: [...this.list.values()].map((b) => b.role) });
+    if (on) this.ctx.broadcast("botsArrived", { n: this.list.size, owned: t.owned, roles: [...this.list.values()].filter((b) => !b.owner).map((b) => b.role) });
   }
 
   private changeRole(id: string, role: BotRole) {
@@ -353,7 +378,7 @@ export class BotSystem {
     if (!b || !r) return;
     const def = BOT_ROLES[role];
     b.role = role;
-    b.name = def.name;
+    if (!b.owner) b.name = def.name;
     b.cls = def.cls;
     b.say = "";
     b.task = "";
@@ -493,7 +518,7 @@ export class BotSystem {
     const bots: Record<string, unknown>[] = [];
     this.list.forEach((b, id) => {
       const r = this.rt.get(id);
-      bots.push({ id, role: b.role, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal, follow: r?.follow });
+      bots.push({ id, role: b.role, owner: b.owner, name: b.name, x: b.x, y: b.y, hp: b.hp, maxHp: b.maxHp, lv: b.lv, dead: b.dead, task: b.task, say: b.say, carry: b.carry, goal: r?.goal, follow: r?.follow });
     });
     const t = this.ctx.state.bots;
     return { bots, queue: this.queue, waitRes: this.waitRes, base: this.ctx.base(), owned: t.owned, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve, allowClear: t.allowClear };
@@ -1137,7 +1162,13 @@ export class BotSystem {
       if (dir) anchor = { x: base.x + dir.x * BOTS.guardFront, y: base.y + dir.y * BOTS.guardFront };
     }
     let anchorName = "본진";
-    if (!night && humans.length > 0) {
+    // 38단계: 유니콘 개인 호위봇은 밤낮 없이 주인을 따라다님
+    const owner = this.ownerOf(b);
+    if (owner) {
+      anchor = owner;
+      anchorName = "";
+      r.follow = owner.id;
+    } else if (!night && humans.length > 0) {
       // 혼자 다니는 사람 먼저 (둘레 BOTS.loneRadius 안 다른 사람이 가장 적은 사람 → 그중 가까운 사람)
       const others = (h: { x: number; y: number }) => humans.filter((o) => o !== h && Math.hypot(o.x - h.x, o.y - h.y) < BOTS.loneRadius).length;
       let best = humans[0];
@@ -1153,12 +1184,12 @@ export class BotSystem {
       anchorName = "";
       r.follow = best.id;
     }
-    const range = night ? BOTS.defendRadius : BOTS.engage;
+    const range = night && !owner ? BOTS.defendRadius : BOTS.engage;
     const enemy = this.ctx.nearestEnemy(anchor.x, anchor.y, range + 40);
     b.say = "";
     if (enemy) {
       const d = Math.hypot(enemy.x - r.x, enemy.y - r.y);
-      b.task = night ? "본진을 지키며 싸우는 중" : "싸우는 중";
+      b.task = night && !owner ? "본진을 지키며 싸우는 중" : "싸우는 중";
       if (d > PLAYER_RADIUS + enemy.r + BOTS.reach) {
         r.goal = { x: enemy.x, y: enemy.y, near: PLAYER_RADIUS + enemy.r + BOTS.reach - 8 };
         return;
@@ -1173,9 +1204,9 @@ export class BotSystem {
       this.ctx.hitMonster(enemy.id, botDamage(b.lv, "guard"), id, kx, ky);
       return;
     }
-    b.task = night ? "밤: 본진 지키는 중" : anchorName ? "본진 지키는 중" : "따라다니는 중";
+    b.task = owner ? "주인 곁을 지키는 중" : night ? "밤: 본진 지키는 중" : anchorName ? "본진 지키는 중" : "따라다니는 중";
     const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
-    const keep = night ? 60 : BOTS.followDist;
+    const keep = night && !owner ? 60 : BOTS.followDist;
     if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
     else r.goal = undefined;
   }
@@ -1188,7 +1219,12 @@ export class BotSystem {
     const night = this.ctx.night();
     const humans = this.ctx.humans();
     let anchor: { x: number; y: number } = base;
-    if (!night && humans.length > 0) {
+    // 38단계: 유니콘 개인 화살봇은 밤낮 없이 주인을 따라다님
+    const owner = this.ownerOf(b);
+    if (owner) {
+      anchor = owner;
+      r.follow = owner.id;
+    } else if (!night && humans.length > 0) {
       let best = humans[0];
       for (const h of humans) if (Math.hypot(h.x - r.x, h.y - r.y) < Math.hypot(best.x - r.x, best.y - r.y)) best = h;
       anchor = best;
@@ -1243,9 +1279,9 @@ export class BotSystem {
     }
     if (target || (closest && closest.dist < A.retreat + closest.r)) return;
     // 싸울 게 없으면 자리로
-    b.task = night ? "밤: 성벽 안쪽 지키는 중" : "따라다니는 중";
+    b.task = owner ? "주인 곁을 지키는 중" : night ? "밤: 성벽 안쪽 지키는 중" : "따라다니는 중";
     const d = Math.hypot(anchor.x - r.x, anchor.y - r.y);
-    const keep = night ? 50 : BOTS.followDist + 30;
+    const keep = night && !owner ? 50 : BOTS.followDist + 30;
     if (d > keep) r.goal = { x: anchor.x, y: anchor.y, near: keep * 0.6 };
     else r.goal = undefined;
   }

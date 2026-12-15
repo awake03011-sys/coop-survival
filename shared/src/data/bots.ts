@@ -1,8 +1,10 @@
 /**
  * 29단계: 도우미 봇 (29-2단계: 환생 상점에서 사야 나오고, 판 후반에 도착)
  * - 봇 수 = min(사람들이 산 봇 수의 합, 4 - 접속한 사람 수)
- * - 37단계: 🦄 유니콘은 특권 — 자기가 산 봇(최대 3개)을 사람 수와 상관없이 모두 데려옴 (팀 봇 수와 따로 셈, 유니콘마다 각자)
- *          렉이 생기지 않게 한 방의 전체 봇 수는 BOTS.roomMax 까지
+ * - 38단계: 🦄 유니콘은 개인 봇(자기가 산 봇, 최대 3개)과 팀 봇을 둘 다 받음
+ *          팀 봇 수 = min(모든 사람이 산 봇 합(유니콘 포함), 4 - 사람 수) · 혼자 유니콘 봇 3 → 개인 3 + 팀 3 = 6
+ *          개인 봇은 주인이 있음 (이름표 "🦄 주인의 봇", 호위·화살봇은 주인을 따라다님, 건축·채집봇은 기지에서 일함)
+ *          렉이 생기지 않게 한 방의 전체 봇 수는 BOTS.roomMax 까지 (개인 봇 먼저)
  * - "환생 능력 끄고 시작" 방에는 봇이 없음
  * - 역할은 사람이 맡지 않은 역할부터: 건축봇(건축가 없으면) → 채집봇(채집가 없으면) → 전투(36단계: 전사 있으면 화살봇, 사냥꾼 있으면 호위봇, 둘 다 없으면 호위봇 → 화살봇)
  * - 생존·모험 모두. 난이도 계산 인원수에는 넣지 않음
@@ -39,8 +41,10 @@ export const BOT_PASS_ALPHA = 0.4;
 export const BOTS = {
   /** 팀 인원 (사람 + 봇) */
   teamSize: 4,
-  /** 37단계: 한 방의 전체 봇 수 상한 (유니콘 특권 봇 포함, 렉 방지) */
+  /** 37단계: 한 방의 전체 봇 수 상한 (유니콘 개인 봇 포함, 렉 방지) */
   roomMax: 8,
+  /** 38단계: 유니콘 개인 봇 역할 (산 봇 수만큼 앞에서부터) — 전투봇은 주인을 따라다님 */
+  personalRoles: ["guard", "archer", "gatherer"] as BotRole[],
   /** 서버 AI 판단 간격 (ms) */
   thinkMs: 250,
   /** 쓰러지면 본진에서 부활까지 (ms) */
@@ -231,17 +235,31 @@ export function botRolesFor(humanClasses: string[], cap: number = BOTS.teamSize,
   return out;
 }
 
+/** 29-2단계: 팀 봇 수 = min(모든 사람이 산 봇 수의 합, 4 - 사람 수) */
+export function teamBotCount(ownedSum: number, humans: number): number {
+  return Math.max(0, Math.min(ownedSum, BOTS.teamSize - humans));
+}
+
 /**
- * 29-2단계: 팀 봇 수 = min(산 봇 수의 합, 4 - 사람 수)
- * 37단계: 🦄 유니콘 특권 — 유니콘이 산 봇은 따로 센다.
- *   ownedSum     = 유니콘이 아닌 사람들이 산 봇 수의 합 (지금 규칙 그대로)
- *   unicornOwned = 유니콘마다 산 봇 수 (각자 최대 3개, 사람 수와 상관없이 모두 데려옴)
- *   전체는 BOTS.roomMax 까지
+ * 38단계: 한 방의 봇 계획 = 팀 봇 + 유니콘마다 개인 봇
+ *   ownedSum     = 모든 사람(유니콘 포함)이 산 봇 수의 합 → 팀 봇 수 (지금 규칙)
+ *   unicornOwned = 유니콘마다 산 봇 수 → 그 유니콘의 개인 봇 (각자 최대 3)
+ *   전체는 BOTS.roomMax 까지: 개인 봇을 먼저 채우고 남는 만큼 팀 봇
  */
-export function teamBotCount(ownedSum: number, humans: number, unicornOwned: readonly number[] = []): number {
-  const team = Math.max(0, Math.min(ownedSum, BOTS.teamSize - humans));
-  const uni = unicornOwned.reduce((s, n) => s + Math.max(0, Math.min(Math.floor(n) || 0, BOT_SHOP_MAX)), 0);
-  return Math.min(BOTS.roomMax, team + uni);
+export function botPlan(ownedSum: number, humans: number, unicornOwned: readonly number[] = []): { team: number; personal: number[]; total: number } {
+  let left = BOTS.roomMax;
+  const personal = unicornOwned.map((n) => {
+    const k = Math.min(left, Math.max(0, Math.min(Math.floor(n) || 0, BOT_SHOP_MAX)));
+    left -= k;
+    return k;
+  });
+  const team = Math.min(left, teamBotCount(ownedSum, humans));
+  return { team, personal, total: team + personal.reduce((s, k) => s + k, 0) };
+}
+
+/** 38단계: 개인 봇 이름표 */
+export function personalBotName(ownerName: string): string {
+  return `🦄 ${ownerName || "유니콘"}의 봇`;
 }
 
 /** 고른 역할 (앞에서부터) + 모자라면 자동 역할로 채움 */
