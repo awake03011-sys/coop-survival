@@ -447,7 +447,8 @@ export class BotSystem {
   debugKill(role: unknown, respawnMs?: number) {
     for (const [id, b] of this.list) {
       if (b.dead || (role && b.role !== role)) continue;
-      this.damage(id, b.hp + 1);
+      // 36단계: 호위봇은 방어력·피해 감소가 있어서 넉넉히
+      this.damage(id, b.hp * 3 + 50);
       const r = this.rt.get(id);
       if (r && respawnMs !== undefined) r.respawnAt = this.ctx.now() + Math.max(0, respawnMs);
       return id;
