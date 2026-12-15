@@ -3,11 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Coop Survival</title>
+    <title>Goodnight Critters · 굿나잇 크리터즈</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <div id="game"></div>
+    <!-- 33단계: F10 사진 저장 알림 (사진 모드에서도 보임, 사진에는 안 찍힘) -->
+    <div id="photo-saved"></div>
 
     <div id="hud" hidden>
       <div class="hud-row">
@@ -195,7 +197,9 @@
       <div class="title-card">
         <div class="title-logo">
           <span class="title-fire">🔥</span>
-          <h1>Coop Survival</h1>
+          <!-- 33단계: 게임 이름 (로고 그림은 나중에, 지금은 글자) -->
+          <h1 class="game-name">Goodnight Critters</h1>
+          <p class="game-name-ko">굿나잇 크리터즈</p>
           <p class="title-sub">밤을 버텨라 · 최대 4명 협동 생존</p>
         </div>
         <p id="title-invite" hidden></p>
@@ -295,6 +299,14 @@
         <label id="set-spaceattack-row" class="set-row check" hidden>
           <span>⚔️ Space 로 공격 <small>(끄면 Space = 대시 · 켜면 예전처럼 Space = 공격, 대시는 Shift)</small></span>
           <input id="set-spaceattack" type="checkbox" />
+        </label>
+        <label class="set-row check desktop-only">
+          <span>📷 F9 사진 모드에서 이름표 숨기기</span>
+          <input id="set-photo-names" type="checkbox" />
+        </label>
+        <label class="set-row check desktop-only">
+          <span>📷 F9 사진 모드에서 체력바 숨기기 <small>(F10 = 지금 화면 PNG 저장)</small></span>
+          <input id="set-photo-bars" type="checkbox" />
         </label>
         <button id="set-guide" class="title-btn" type="button">🎮 조작법 보기</button>
         <button id="set-hotkeys" class="title-btn desktop-only" type="button">⌨️ 단축키 목록</button>

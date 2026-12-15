@@ -12,6 +12,8 @@ export function setupSettingsPanel() {
   const musicRange = $id("set-music") as HTMLInputElement;
   const shakeBox = $id("set-shake") as HTMLInputElement;
   const softBox = $id("set-soft") as HTMLInputElement;
+  const photoNames = $id("set-photo-names") as HTMLInputElement;
+  const photoBars = $id("set-photo-bars") as HTMLInputElement;
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
@@ -30,6 +32,8 @@ export function setupSettingsPanel() {
     musicVal.textContent = `${Math.round(s.musicVolume * 100)}%`;
     shakeBox.checked = s.shake;
     softBox.checked = s.softScreen;
+    photoNames.checked = s.photoHideNames;
+    photoBars.checked = s.photoHideBars;
     document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
@@ -53,6 +57,8 @@ export function setupSettingsPanel() {
   musicRange.addEventListener("input", () => updateSettings({ musicVolume: Number(musicRange.value) / 100 }));
   shakeBox.addEventListener("change", () => updateSettings({ shake: shakeBox.checked }));
   softBox.addEventListener("change", () => updateSettings({ softScreen: softBox.checked }));
+  photoNames.addEventListener("change", () => updateSettings({ photoHideNames: photoNames.checked }));
+  photoBars.addEventListener("change", () => updateSettings({ photoHideBars: photoBars.checked }));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림

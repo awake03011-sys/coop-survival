@@ -16,13 +16,16 @@ export interface Settings {
   uiScale: number;
   /** 33단계: 부드러운 화면 — 빨간 깜박임 대신 연한 색, 깜박이지 않게 (기본 켜짐) */
   softScreen: boolean;
+  /** 33단계: F9 사진 모드에서 이름표(머리 위 글자) · 체력바도 숨기기 (기본 켜짐) */
+  photoHideNames: boolean;
+  photoHideBars: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -44,6 +47,8 @@ function load(): Settings {
       spaceAttack: typeof raw.spaceAttack === "boolean" ? raw.spaceAttack : DEFAULTS.spaceAttack,
       uiScale: clampScale(raw.uiScale),
       softScreen: typeof raw.softScreen === "boolean" ? raw.softScreen : DEFAULTS.softScreen,
+      photoHideNames: typeof raw.photoHideNames === "boolean" ? raw.photoHideNames : DEFAULTS.photoHideNames,
+      photoHideBars: typeof raw.photoHideBars === "boolean" ? raw.photoHideBars : DEFAULTS.photoHideBars,
     };
   } catch {
     return { ...DEFAULTS };

@@ -5357,3 +5357,39 @@ body.touch #build-items button .hk {
   grid-template-columns: 1fr 1fr;
   gap: 0 16px;
 }
+
+/* ───────── 33단계: F9 사진 모드 · F10 사진 저장 ───────── */
+body.photo-mode:not(.at-title) > *:not(#game):not(#photo-saved):not(script) {
+  display: none !important;
+}
+#photo-saved {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 200;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+  opacity: 0;
+}
+#photo-saved.show {
+  animation: photo-saved 2.2s ease-out forwards;
+}
+@keyframes photo-saved {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* 33단계: 게임 이름 (글자 로고) */
+.title-logo .game-name-ko {
+  margin: 0;
+  font-size: 17px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: #ffe9b8;
+  text-shadow: 0 1px 0 #7a3b00;
+}

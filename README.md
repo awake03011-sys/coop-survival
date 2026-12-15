@@ -1,6 +1,6 @@
-# coop-survival
+# Goodnight Critters · 굿나잇 크리터즈
 
-2D 탑다운 온라인 협동 생존 게임 (최대 4인).
+2D 탑다운 온라인 협동 생존 게임 (최대 4인). 저장소 이름은 `coop-survival` 그대로예요. (로고 그림은 나중에 넣을 예정, 지금은 글자 로고)
 
 - **클라이언트**: Phaser 3 + TypeScript + Vite (`/client`)
 - **서버**: Colyseus 0.16 + Node.js + TypeScript (`/server`)
