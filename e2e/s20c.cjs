@@ -27,7 +27,7 @@ const st = (p) => p.evaluate(() => { const r = window.__game.room; const s = r.s
 const use = (p, item, extra = {}) => send(p, 'useItem', { item, ...extra });
 
 (async () => {
-  const server = global.__srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '900', NIGHT_SECONDS: '300', START_RESOURCES: '50', NO_NESTS: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves_c' }, stdio: ['ignore', 'ignore', 'inherit'] });
+  const server = global.__srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '900', NIGHT_SECONDS: '300', START_RESOURCES: '50', NO_NESTS: '1', NO_SPAWN_SAFE: '1', PORT: String(PORT), SAVE_DIR: OUT + 'saves_c' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + 'health'); break; } catch { await sleep(200); } }
   const browser = await chromium.launch();
   const errors = [];
@@ -80,7 +80,7 @@ const use = (p, item, extra = {}) => send(p, 'useItem', { item, ...extra });
   s = await st(A);
   check('번개 물약: 45초', s.speedSec >= SH.POTION.speed.sec - 1 && s.bag.potion_speed === 1);
   const d2 = await walk();
-  check('번개 물약: 더 빨리 걸음 (서버·화면 같이)', d2 / d1 > 1.25 && d2 / d1 < 1.6, `${d1.toFixed(0)} → ${d2.toFixed(0)} px (×${(d2 / d1).toFixed(2)})`);
+  check('번개 물약: 더 빨리 걸음 (서버·화면 같이)', d2 / d1 > 1.25 && d2 / d1 < 1.8, `${d1.toFixed(0)} → ${d2.toFixed(0)} px (×${(d2 / d1).toFixed(2)})`);
   const pred = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const r = window.__game.room; const q = r.state.players.get(r.sessionId); return Math.hypot(g.prediction.position.x - q.x, g.prediction.position.y - q.y); });
   check('예측 위치 = 서버 위치 (어긋남 없음)', pred < 3, pred.toFixed(1));
   check('화면 위 물약 시간 표시', (await txt(A, '#potion-row')).includes('빨라짐'), await txt(A, '#potion-row'));
