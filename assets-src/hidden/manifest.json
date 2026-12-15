@@ -1,0 +1,11 @@
+{
+ "moonbunny": {
+  "group": "players",
+  "name": "아기 달토끼",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ }
+}
