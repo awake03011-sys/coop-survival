@@ -527,17 +527,22 @@ function build() {
   setupOrderList();
   root.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "Escape") return;
+    if (e.key === "Escape") escKey(e);
     else if ((e.ctrlKey || e.metaKey) && e.key === "z" && !(e.target instanceof HTMLInputElement)) {
       e.preventDefault();
       undo();
     }
   });
+  let escAt: KeyboardEvent | null = null; // 같은 키 입력을 두 번 처리하지 않게
+  function escKey(e: KeyboardEvent): void {
+    if (escAt === e || !root || root.hidden || document.querySelector(".mk-dialog")) return;
+    escAt = e;
+    if (reorder) cancelReorder();
+    else closeBpEditor();
+  }
   // 칸을 누른 뒤처럼 편집기 안에 글자 입력 칸이 없을 때도 Esc 가 먹게
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !root || root.hidden || document.querySelector(".mk-dialog")) return;
-    if (reorder) cancelReorder();
-    else if (!(dirty && parts.length && !confirm("저장하지 않은 배치도가 있어요. 닫을까요?"))) closeBpEditor();
+    if (e.key === "Escape") escKey(e);
   });
   setupPointer();
   new ResizeObserver(() => {
