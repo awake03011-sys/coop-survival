@@ -95,8 +95,9 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
 
   // ── 4. 창고 보관 한도 ──
   check(`기본 보관량 ${RES.BASE_STORAGE}`, sFarm.cap === RES.BASE_STORAGE, sFarm.cap);
+  await send(A, 'debug', { action: 'give', res: { wood: 60, stone: 30 } }); /* 35단계: 시작 자원이 적어 창고 재료를 줌 */
   const stor = await place(A, 'storage', ring);
-  await sleep(1800);
+  await send(A, 'debug', { action: 'finishBuilds' }); await sleep(600);
   check(`창고 완성 → 보관량 ${RES.BASE_STORAGE + 100}`, (await st(A)).cap === RES.BASE_STORAGE + 100, (await st(A)).cap);
 
   // ── 5. 채집가 / 요리 / 먹기 ──
@@ -136,17 +137,16 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   await D.click('.class-card[data-cls=hunter]'); await sleep(300);
   await D.evaluate(() => { window.__arrows = 0; window.__hits = []; const mine = (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }; window.__game.room.onMessage('shot', mine); window.__game.room.onMessage('projectile', mine); window.__game.room.onMessage('projectiles', (arr) => arr.forEach(mine)); /* 25단계: 화살은 projectile(s) 로 옴 */ window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
 
-  // 몬스터가 다가올 때까지 기다리며 사냥꾼은 계속 공격 (자동 조준)
+  await D.evaluate(() => { window.__errs = []; window.__game.room.onMessage('buildError', (e) => window.__errs.push(e.reason)); });
+  /* 35단계: 밤 몬스터를 기다리지 않고 200px 앞에 한 마리 불러서 활 쏘기 (화살은 projectile 메시지) */
   let hunterFirstHitDist = null;
-  for (let i = 0; i < 70; i++) {
-    const near = await D.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let best = 1e9; r.state.monsters.forEach((m) => { best = Math.min(best, Math.hypot(m.x - q.x, m.y - q.y)); }); return best; });
-    if (near < 300) {
-      const before = await D.evaluate(() => window.__hits.length);
-      await D.keyboard.press('Space'); await sleep(450);
-      const after = await D.evaluate(() => window.__hits.length);
-      if (after > before && hunterFirstHitDist === null) hunterFirstHitDist = near;
-    } else await sleep(500);
-    if (hunterFirstHitDist !== null && i > 25) break;
+  await send(D, 'debug', { action: 'spawn', kind: 'zombie', dx: 200, dy: 0 }); await sleep(200);
+  for (let i = 0; i < 8 && hunterFirstHitDist === null; i++) {
+    const tgt = await D.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let best = null; r.state.monsters.forEach((m) => { const d = Math.hypot(m.x - q.x, m.y - q.y); if (!best || d < best.d) best = { d, ax: (m.x - q.x) / d, ay: (m.y - q.y) / d }; }); return best; });
+    if (!tgt) break;
+    const before = await D.evaluate(() => window.__hits.length);
+    await send(D, 'attack', { ax: tgt.ax, ay: tgt.ay }); await sleep(600);
+    if ((await D.evaluate(() => window.__hits.length)) > before) hunterFirstHitDist = tgt.d;
   }
   const hunterInfo = await D.evaluate(() => ({ arrows: window.__arrows, hits: window.__hits.length }));
   check('사냥꾼 활: 멀리 있는 몬스터 명중', hunterFirstHitDist !== null && hunterFirstHitDist > 80, `첫 명중 거리 ${hunterFirstHitDist && hunterFirstHitDist.toFixed(0)}px, 화살 ${hunterInfo.arrows}, 명중 ${hunterInfo.hits}`);
@@ -162,11 +162,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
 
   // 전사 회오리
   await B.evaluate(() => { window.__hits = []; window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
-  for (let i = 0; i < 40; i++) {
-    const near = await B.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let best = 1e9; r.state.monsters.forEach((m) => { best = Math.min(best, Math.hypot(m.x - q.x, m.y - q.y)); }); return best; });
-    if (near < 75) break;
-    await sleep(400);
-  }
+  for (const [dx, dy] of [[40, 0], [-40, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy }); /* 35단계: 옆에 몬스터를 불러서 */
+  await sleep(200);
   await B.tap('#btn-skill'); await sleep(400);
   const ww = await B.evaluate(() => window.__hits);
   check('전사 회오리 베기 (피해 15 이상, 밤 어둠이면 절반)', ww.some(d => d >= 15), JSON.stringify(ww));
