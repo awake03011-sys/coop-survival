@@ -118,7 +118,9 @@ export const SWARM = {
   advEveryDiv: { easy: 0.7, normal: 1, hard: 1.3, nightmare: 1.6 } as Record<Diff, number>,
   /** 모험: 마을에서 이만큼(위험도) 넘게 나가 있어야 */
   advMinDanger: 0.1,
-  /** 생존: 이 날부터 낮에 하루 한 번 (어려움·악몽은 두 번) */
+  /** 생존: 이 날부터 낮에 하루 한 번 (어려움·악몽은 두 번).
+   *  34단계: 생존의 낮 몰이는 없앰 (survivalDay: false) — 그만큼 밤 웨이브를 늘림 (difficulty.ts NIGHT_SWARM_BONUS) */
+  survivalDay: false,
   survivalFromDay: 2,
   /** 생존: 낮이 이만큼 지난 뒤 · 남은 낮이 이만큼 있어야 */
   survivalAfterFrac: 0.25,

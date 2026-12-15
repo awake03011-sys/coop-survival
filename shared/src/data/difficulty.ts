@@ -200,13 +200,24 @@ export function difficultyOf(v: unknown) {
   return GAME_DIFFICULTIES[isGameDifficulty(v) ? v : "normal"];
 }
 
+/** 34단계: 생존의 낮 몰이(2일차부터 하루 1번, 어려움·악몽 2번)를 없앤 대신 밤 몬스터 수 보정 */
+export const NIGHT_SWARM_BONUS = {
+  fromDay: 2,
+  /** 몬스터 수 × mul */
+  mul: 1.1,
+  /** 그리고 + flat 마리 (낮 몰이가 많던 어려움·악몽은 더) */
+  flat: { easy: 6, normal: 10, hard: 16, nightmare: 20 } as Record<GameDifficulty, number>,
+};
+
 export function waveFor(day: number, playerCount: number, difficulty: GameDifficulty = "normal") {
   const d = Math.max(0, day - 1);
   const D = DIFFICULTY;
   const G = difficultyOf(difficulty);
   const countMul = perPlayers(D.players.countMul, playerCount) * G.countMul;
   const baseCount = D.count.base + D.count.linear * d + D.count.quad * d * d;
-  const count = Math.round(baseCount * countMul);
+  // 34단계: 낮 몰이를 없앤 만큼 밤 웨이브를 조금 늘림 (2일차부터: ×mul + 난이도별 flat)
+  const nb = NIGHT_SWARM_BONUS;
+  const count = day >= nb.fromDay ? Math.round(baseCount * countMul * nb.mul + (nb.flat[difficulty] ?? nb.flat.normal)) : Math.round(baseCount * countMul);
   const hpMultiplier = (1 + D.hp.linear * d + D.hp.quad * d * d) * perPlayers(D.players.hpMul, playerCount) * G.hpMul;
   const damageMultiplier = (1 + D.damage.linear * d + D.damage.quad * d * d) * G.damageMul;
   const speedMultiplier = Math.min(D.speed.max, 1 + D.speed.perDay * d);

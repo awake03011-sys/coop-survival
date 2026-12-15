@@ -181,7 +181,8 @@ export class FieldEvents {
       this.survSwarmN = 0;
       this.survSwarmNextFrac = SWARM.survivalAfterFrac + Math.random() * 0.2;
     }
-    const want = d.dayNum < SWARM.survivalFromDay ? 0 : this.ctx.difficulty() === "hard" || this.ctx.difficulty() === "nightmare" ? 2 : 1;
+    // 34단계: 생존 모드는 낮 몰이 없음 (몰이는 밤 웨이브로만)
+    const want = !SWARM.survivalDay || d.dayNum < SWARM.survivalFromDay ? 0 : this.ctx.difficulty() === "hard" || this.ctx.difficulty() === "nightmare" ? 2 : 1;
     if (this.survSwarmN < want && d.frac >= this.survSwarmNextFrac && d.leftMs > SWARM.warnMs + SWARM.durationMs + SWARM.survivalMinLeftMs && !this.has("swarm")) {
       this.survSwarmN++;
       this.survSwarmNextFrac = d.frac + 0.3;
