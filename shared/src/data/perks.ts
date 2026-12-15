@@ -22,7 +22,7 @@
 //   ── 21단계 대시 ──
 //   dashCharge   대시 충전 +횟수        dashCd      대시 쿨타임 -비율
 
-import type { ClassId } from "./classes";
+import { hasUnicornPowers, type ClassId } from "./classes";
 
 export type PerkId =
   // 모두 (효과가 서로 겹치지 않게: 한 효과당 능력 하나)
@@ -164,7 +164,8 @@ export function rollPerks(stacks: ArrayLike<number>, cls: string, n = PERK_CHOIC
   const pool = PERK_IDS.filter((id, i) => {
     const def = PERKS[id];
     if ((stacks[i] ?? 0) >= def.maxStacks) return false;
-    return !def.classes || def.classes.includes(cls as ClassId);
+    // 39단계: 유니콘 전용 능력은 "유니콘 능력 보유" 직업(아기 달토끼)도 받음
+    return !def.classes || def.classes.includes(cls as ClassId) || (def.classes.includes("unicorn") && hasUnicornPowers(cls));
   });
   const out: PerkId[] = [];
   while (out.length < n && pool.length > 0) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);

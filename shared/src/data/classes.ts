@@ -2,8 +2,8 @@
 // 직업은 판마다 고를 수 있고, 같은 직업을 여러 명이 골라도 된다.
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
-export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar";
+export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump";
 
 export interface SkillDef {
   id: SkillId;
@@ -28,6 +28,10 @@ export interface SkillDef {
   durationMs?: number;
   takenMul?: number;
   bossMs?: number;
+  /** 39단계 보름달 점프: 순간이동 거리(px) · 재우는 시간 · 보스는 이만큼만 (끝판왕은 안 잠) */
+  jump?: number;
+  sleepMs?: number;
+  bossSleepMs?: number;
 }
 
 export interface ClassDef {
@@ -60,10 +64,34 @@ export interface ClassDef {
   damageTakenMul?: number;
   /** 이동 속도 배율 (기본 1) */
   speedMul?: number;
+  /** 39단계 떡 던지기: 사거리 안 첫 몬스터에게 떡 → 피해 + 느려짐. 날아가는 길의 아군은 체력 조금 회복 */
+  tteok?: { range: number; damage: number; slowMul: number; slowMs: number; allyHeal: number };
+  /**
+   * 39단계: "유니콘 능력 보유" 표시. 이 표시가 있으면 유니콘 전용 규칙(밤 무지개빛·빛 안 아군 패널티 없음·
+   * 개인 봇 특권·유니콘 전용 능력/무기 등)을 모두 받는다. 유니콘에 능력이 늘면 여기만 보고 처리할 것.
+   */
+  unicornPowers?: boolean;
+  /** 39단계: 히든 직업 — 해금하기 전에는 직업 선택 화면에 안 나옴 */
+  hidden?: boolean;
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
 }
+
+/** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
+const UNICORN: ClassDef = {
+    name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발 · 개인 봇(산 봇)도 데려옴",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    beam: { range: 280, damage: 9 },
+    aura: { radius: 150, healMin: 3, healMax: 5 },
+    damageTakenMul: 0.5,
+    speedMul: 1.25,
+    skill: {
+      id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
+      cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
+    },
+    unicornPowers: true,
+};
 
 export const CLASSES: Record<ClassId, ClassDef> = {
   warrior: {
@@ -107,21 +135,27 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
   },
   // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔
-  unicorn: {
-    name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발 · 개인 봇(산 봇)도 데려옴",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
-    beam: { range: 280, damage: 9 },
-    aura: { radius: 150, healMin: 3, healMax: 5 },
-    damageTakenMul: 0.5,
-    speedMul: 1.25,
+  unicorn: UNICORN,
+  // 39단계 히든: 아기 달토끼 — 유니콘의 모든 능력(UNICORN 을 그대로 물려받음) + 떡 던지기 · 보름달 점프
+  moonbunny: {
+    ...UNICORN,
+    name: "아기 달토끼", icon: "🐰",
+    description: "유니콘의 모든 능력 + 달토끼 능력 · 떡 던지기(맞은 몬스터 느려짐, 아군은 체력 조금) · 보름달 점프(순간이동 + 주변 몬스터 재우기)",
+    beam: undefined,
+    tteok: { range: 260, damage: 9, slowMul: 0.5, slowMs: 2000, allyHeal: 4 },
+    hidden: true,
     skill: {
-      id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
-      cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
+      id: "moon_jump", name: "보름달 점프", icon: "🌕", description: "짧게 순간이동 · 내려앉은 자리 주변 몬스터를 3초 재움 (보스 1초, 끝판왕 제외)",
+      cooldownMs: 12000, jump: 150, radius: 120, sleepMs: 3000, bossSleepMs: 1000,
     },
+    // 유니콘 스킬(별똥별 비)은 두 번째 스킬 키
+    skill2: UNICORN.skill,
   },
 };
 
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
+/** 39단계: 히든 직업 */
+export const HIDDEN_CLASS: ClassId = "moonbunny";
 export const DEFAULT_CLASS: ClassId = "warrior";
 
 export function isClassId(v: unknown): v is ClassId {
@@ -130,4 +164,9 @@ export function isClassId(v: unknown): v is ClassId {
 
 export function classOf(id: string | undefined): ClassDef {
   return CLASSES[isClassId(id) ? id : DEFAULT_CLASS];
+}
+
+/** 39단계: 유니콘 능력 보유 (유니콘 · 아기 달토끼) */
+export function hasUnicornPowers(id: string | undefined): boolean {
+  return isClassId(id) && !!CLASSES[id].unicornPowers;
 }

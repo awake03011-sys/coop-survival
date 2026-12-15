@@ -1,3 +1,4 @@
+import { hasUnicornPowers } from "./classes";
 // 27단계: 장비 시스템 — 6칸 (무기 · 투구 · 갑옷 · 신발 · 반지 · 목걸이), 등급 5단계, 능력치 줄, 전설 특별 효과.
 // 서버(생성·검증·적용)와 클라이언트(장비 창·비교·이름)가 함께 쓴다. 숫자만 바꾸면 밸런스 조정.
 
@@ -31,7 +32,7 @@ export const GEAR_BASE_DEFS: Record<GearBase, GearBaseDef> = {
 };
 
 /** 직업 → 무기 */
-export const CLASS_WEAPON: Record<string, GearBase> = { warrior: "sword", hunter: "bow", builder: "hammer", gatherer: "pickaxe", unicorn: "wand" };
+export const CLASS_WEAPON: Record<string, GearBase> = { warrior: "sword", hunter: "bow", builder: "hammer", gatherer: "pickaxe", unicorn: "wand", moonbunny: "wand" };
 
 // ───────────────────────── 등급 ─────────────────────────
 
@@ -154,7 +155,7 @@ export function slotOf(b: GearBase): GearSlot {
 /** 이 직업이 장착할 수 있나 (무기는 직업 전용) */
 export function canEquip(item: GearItem, cls: string): boolean {
   const c = GEAR_BASE_DEFS[item.b].cls;
-  return !c || c === cls;
+  return !c || c === cls || (c === "unicorn" && hasUnicornPowers(cls));
 }
 
 /** 이름 자동 생성: "<앞말> <등급> <종류>" — 전설은 특별 효과, 아니면 두 번째 줄(없으면 첫 줄) 능력치 */

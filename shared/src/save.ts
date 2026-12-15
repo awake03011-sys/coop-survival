@@ -64,6 +64,8 @@ export interface SavedPlayer {
   pid: string;
   name: string;
   cls: string;
+  /** 39단계: 히든 직업(아기 달토끼) 해금한 사람 */
+  hidden?: boolean;
   /** 능력 (PERK_IDS 순서의 고른 횟수) */
   perks: number[];
   /** 능력 저장 형식 (없으면 17단계 이전 순서) */

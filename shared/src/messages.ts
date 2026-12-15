@@ -96,7 +96,7 @@ export interface ShotEvent {
   /** 쏜 사람 sessionId 또는 포탑 건물 id */
   by: string;
   /** 모양: 화살(기본) / 대포알 / 마법 번개 */
-  kind?: "arrow" | "cannon" | "magic" | "frost" | "rainbow";
+  kind?: "arrow" | "cannon" | "magic" | "frost" | "rainbow" | "tteok";
 }
 
 /** 적의 투사체 (해골 화살, 보스 탄막). 날아가는 동안 피할 수 있다 */
@@ -237,6 +237,10 @@ export interface SkillEvent {
   cls?: string;
   /** 36단계: 두 번째 스킬 (전사 가시 함성) */
   slot?: 2;
+  /** 39단계 보름달 점프: 뛴 자리 (x,y 는 내려앉은 자리) · 잠든 몬스터 위치 [x,y,x,y...] */
+  x0?: number;
+  y0?: number;
+  zz?: number[];
 }
 /** 수리/치료 같은 숫자 띄우기 */
 export interface FloatEvent {

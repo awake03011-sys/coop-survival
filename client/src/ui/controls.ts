@@ -1,3 +1,4 @@
+import { label as keyLabel } from "../keymap";
 import {
   BUILDING_CATEGORIES,
   BuildingCategory,
@@ -424,9 +425,9 @@ export class Controls {
     el.textContent = "";
     const head = document.createElement("div");
     head.className = "hk-head";
-    head.textContent = `${m.icon} ${m.name} (${m.key})`;
+    head.textContent = `${m.icon} ${m.name} (${keyLabel(m.action)})`;
     // 37단계: 다른 메뉴 둘 (B · V · N) · WASD 로 계속 움직일 수 있음
-    const others = BUILD_MENUS.filter((x) => x.id !== menu).map((x) => `${x.key} ${x.name}`).join(" · ");
+    const others = BUILD_MENUS.filter((x) => x.id !== menu).map((x) => `${keyLabel(x.action)} ${x.name}`).join(" · ");
     const sub = document.createElement("small");
     sub.textContent = ` 글자 키로 고르기 · ${others} · WASD 이동 · Shift 누른 채 놓으면 계속 짓기 · Esc 닫기`;
     head.append(sub);
@@ -473,7 +474,7 @@ export class Controls {
       if (hk) {
         const tag = document.createElement("span");
         tag.className = "hk";
-        tag.innerHTML = `${hk.menuKey}·<b class="hk-l">${hk.key}</b>`;
+        tag.innerHTML = `${keyLabel(BUILD_MENUS.find((x) => x.id === hk.menu)!.action)}·<b class="hk-l">${hk.key}</b>`;
         btn.append(tag);
       }
       press(btn, () => this.handlers.onSelectKind(kind));

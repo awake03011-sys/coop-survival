@@ -10,7 +10,9 @@ import { MONSTERS, RIVAL_KEYS } from "../../../shared/src/constants";
  * - 텍스처 키: `<그림이름>_walk` / `_attack` / `_hit`, 애니메이션 키도 같음
  *   (slime_small 은 slime 그림을 작게)
  */
-export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn"] as const;
+export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny"] as const;
+/** 39단계 히든 아기 달토끼: 떡 투사체(12x12) · 해금 연출 큰 그림(224x224) — 모두 NEAREST */
+export const HIDDEN_ART = ["proj_tteok", "moonbunny_reveal_x4"] as const;
 const MONSTER_ART = ["zombie", "wolf", "skeleton", "troll", "bomb_bat", "mole", "spider", "shield", "shaman", "slime", "giant_bat"] as const;
 const BOSS_ART = ["golem", "lich", "fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian", "overlord"] as const;
 
@@ -93,6 +95,7 @@ const HEAD: Record<string, { x: number; y: number; eyeY: number }> = {
   builder:  { x: 28, y: 9, eyeY: 30 }, // 헬멧 꼭대기(10줄)에 얹고, 선글라스는 헬멷 아래 얼굴 눈 높이
   gatherer: { x: 28, y: 11, eyeY: 18 },
   unicorn:  { x: 25, y: 11, eyeY: 19 },
+  moonbunny: { x: 27, y: 14, eyeY: 24 },
 };
 /** 모자 크기 배율 (32x24 그림) — 16단계 수정: 이전보다 1.5배 */
 export const HAT_SCALE = PLAYER_SCALE * 0.8 * 1.5;
@@ -176,6 +179,7 @@ export function preloadSprites(scene: Phaser.Scene) {
     scene.load.image(rivalFlagKey(k), `assets/rival/${k}_flag.png`);
   }
   for (const k of MOON_PROJ) scene.load.image(k, `assets/moon/${k}.png`);
+  for (const k of HIDDEN_ART) scene.load.image(k, `assets/hidden/${k}.png`);
   for (let t = 1; t <= 4; t++) for (const p of FORT_SRC) scene.load.image(fortSrcKey(t, p), `assets/fortress/t${t}_${p}.png`);
   for (const a of ART) {
     for (const s of STATES) {

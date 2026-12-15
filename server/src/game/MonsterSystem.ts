@@ -1786,6 +1786,14 @@ export class MonsterSystem {
     m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms * 0.3 : ms));
   }
 
+  /** 39단계 보름달 점프: 재우기 (기절과 같음). 보스는 bossMs 만, 끝판왕은 안 잠. 잠들었으면 true */
+  sleep(id: string, ms: number, bossMs: number, now: number): boolean {
+    const m = this.monsters.get(id);
+    if (!m || m.kind === "overlord") return false;
+    m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? bossMs : ms));
+    return true;
+  }
+
   /** 펫 길들이기: 길들일 수 있으면 펫 종류 (일반 밤 손님만, 20단계: 체력 조건 없음) */
   tameable(id: string): PetKind | null {
     const m = this.monsters.get(id);

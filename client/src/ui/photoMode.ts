@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { getSettings } from "../settings";
+import { isCapturing, isKey } from "../keymap";
 
 /**
  * 33단계: 스팀 사진 준비
@@ -53,10 +54,11 @@ export function setupPhotoMode(game: Phaser.Game) {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "F9" && e.key !== "F12") return;
+      const photo = isKey(e, "photo");
+      if (isCapturing() || (!photo && !isKey(e, "screenshot"))) return;
       e.preventDefault(); // F12 = 개발자 도구 대신 사진 저장
       if (e.repeat || document.body.classList.contains("at-title")) return;
-      if (e.key === "F9") return setPhotoMode(!on);
+      if (photo) return setPhotoMode(!on);
       if (current) savePng(current);
     },
     { capture: true },

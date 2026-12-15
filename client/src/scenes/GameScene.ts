@@ -93,6 +93,8 @@ import {
   type RivalKey,
   SPAWN_SAFE,
   DARKNESS,
+  UNICORN_LIGHT,
+  hasUnicornPowers,
   BUILD_MENUS,
   hotkeyKind,
   type CommandContext,
@@ -144,6 +146,8 @@ import { music } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { PerfHud } from "../ui/perfHud";
 import { CommandCard } from "../ui/commandCard";
+import { isPhotoMode, savePng, setPhotoMode } from "../ui/photoMode";
+import { clearHeld, held as heldKey, heldCode, isCapturing, isKey, label as keyLabel, onKeysChange } from "../keymap";
 import { ThrillView } from "../adventure/ThrillView";
 import { FrenzyView } from "../adventure/FrenzyView";
 import { PortalView } from "../adventure/PortalView";
@@ -184,11 +188,6 @@ import { setHatChangeHandler } from "../ui/collectionPanel";
 import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
-type KeyName =
-  | "up" | "down" | "left" | "right" | "w" | "a" | "s" | "d"
-  | "space" | "shift" | "b" | "q" | "e" | "c" | "r" | "f" | "tab" | "u" | "g" | "h" | "t" | "y" | "v" | "i" | "z" | "p" | "k" | "o" | "x"
-  | "one" | "two" | "three" | "four" | "five" | "six" | "seven" | "eight" | "nine";
-type Keys = Record<KeyName, Phaser.Input.Keyboard.Key>;
 type Tile = { tx: number; ty: number };
 /** 20단계: 확대·축소 범위 */
 const ZOOM_MIN = 0.7;
@@ -293,7 +292,6 @@ export class GameScene extends Phaser.Scene {
   /** 이번 낮에 "곧 밤" 경고를 했는지 */
   private nightWarned = false;
 
-  private keys?: Keys;
   private joystick!: VirtualJoystick;
   private controls!: Controls;
   private night!: NightOverlay;
@@ -412,7 +410,7 @@ export class GameScene extends Phaser.Scene {
     // 38단계: 스타크래프트식 명령 버튼판 (PC 오른쪽 아래)
     this.cmdCard = new CommandCard((id) => this.runCommand(id));
     this.selGfx = this.add.graphics().setDepth(3);
-    this.events.once("shutdown", () => this.cmdCard?.el.remove());
+    this.events.once("shutdown", () => this.cmdCard?.destroy());
     this.setupInput();
     this.listenToState();
     this.listenToMessages();
@@ -570,7 +568,7 @@ export class GameScene extends Phaser.Scene {
       const pointer = this.input.activePointer;
       if (!pointer.wasTouch && pointer.leftButtonDown() && this.mouseActive) {
         this.tryAttack(this.aimAtPointer(pointer));
-      } else if ((spaceIsAttack() && (this.keys?.space.isDown ?? false)) || this.controls.actionHeld) {
+      } else if ((spaceIsAttack() && heldKey("dash") && this.input.keyboard?.enabled) || this.controls.actionHeld) {
         this.tryAttack();
       }
     }
@@ -788,7 +786,7 @@ export class GameScene extends Phaser.Scene {
     const key = it ? `${it.key}|${it.label}` : "";
     if (key !== this.interactKey) {
       this.interactKey = key;
-      if (it) this.interactLabel.setText(touch ? `${it.icon} ${it.label}` : `E  ${it.icon} ${it.label}`);
+      if (it) this.interactLabel.setText(touch ? `${it.icon} ${it.label}` : `${keyLabel("interact")}  ${it.icon} ${it.label}`);
       this.controls.setInteract(it ? it.icon : null, it?.label ?? "");
     }
     this.interactLabel.setVisible(!!it);
@@ -1072,85 +1070,23 @@ export class GameScene extends Phaser.Scene {
 
   private setupInput() {
     const K = Phaser.Input.Keyboard.KeyCodes;
-    if (this.input.keyboard) {
-      this.keys = this.input.keyboard.addKeys(
-        {
-          up: K.UP, down: K.DOWN, left: K.LEFT, right: K.RIGHT,
-          w: K.W, a: K.A, s: K.S, d: K.D,
-          space: K.SPACE, shift: K.SHIFT, b: K.B, q: K.Q, e: K.E, c: K.C, r: K.R, f: K.F, tab: K.TAB, u: K.U, g: K.G, h: K.H, t: K.T, y: K.Y,
-          v: K.V, i: K.I, z: K.Z, p: K.P, k: K.K, o: K.O, x: K.X,
-          one: K.ONE, two: K.TWO, three: K.THREE, four: K.FOUR, five: K.FIVE,
-          six: K.SIX, seven: K.SEVEN, eight: K.EIGHT, nine: K.NINE,
-        },
-        true, // 스페이스로 페이지가 스크롤되지 않게
-      ) as Keys;
-
-      // 33단계: B · V 는 건설 단축키 메뉴 (onBuildHotkey, DOM 에서 먼저 받음)
-      // 38단계: Space = 마지막 알림 위치로 카메라 (스타크래프트처럼) · 대시는 Shift
-      //         (고급 단축키에서 "Space 로 공격"을 켜면 예전처럼 공격)
-      this.keys.space.on("down", () => {
-        if (!spaceIsAttack()) this.camToAlert();
-      });
-      this.keys.shift.on("down", () => {
-        if (!this.buildMode) this.tryDash();
-      });
-      // 38단계: 스타크래프트식 키 (F2 · F10 · Ctrl+숫자 · 숫자 · 고른 것의 명령 글자) — Phaser 보다 먼저 받음
-      window.addEventListener("keydown", (e) => this.onCommandKey(e), { capture: true });
-      // 20단계: 기본 키는 WASD · Space · Q · B · E · Tab · 1~4 · Esc · Enter 만.
-      //         설정의 "고급 단축키"를 켜면 예전 키(C R F U G H T Y V I Z P, 5~9)도 씀
-      const k = this.keys;
-      const advKeys = () => getSettings().advancedKeys;
-      [k.one, k.two, k.three, k.four, k.five, k.six, k.seven, k.eight, k.nine].forEach((key, i) =>
-        key.on("down", () => {
-          // 능력 선택 창이 떠 있으면 1~3 은 능력 고르기
-          if (isPerkPickerOpen()) return pickPerkByIndex(i);
-          // 건설 중: 지금 분류 안에서 건물 고르기
-          if (this.buildMode) {
-            const kind = this.controls.kindsInCategory[i];
-            if (kind) this.selectKind(kind);
-            return;
-          }
-          // 빠른 사용 칸 1~4
-          if (i < 4) return useQuick(i);
-          if (advKeys()) {
-            const kind = this.controls.kindsInCategory[i];
-            if (kind) this.selectKind(kind);
-          }
-        }),
-      );
-      // Tab: 큰 메뉴 (건설 중에는 건물 분류 바꾸기)
-      k.tab.on("down", () => {
-        if (this.buildMode) return this.controls.nextCategory();
-        toggleMenu();
-      });
-      k.q.on("down", () => this.trySkill());
-      // 36단계: X = 두 번째 스킬 (전사 가시 함성)
-      k.x.on("down", () => this.trySkill2());
-      // 29단계: K = 📐 배치도 · 🤖 봇 창 (B 는 이미 건설 모드)
-      k.k.on("down", () => {
-        if (isBlueprintsOpen()) {
-          if (isMenuOpen()) closeMenu();
-          else closeBlueprints();
-        } else openMenu("bp");
-      });
-      // E: 상호작용 하나로 (상점·순간이동·대장간·펫·길들이기·건네주기·우체통·표지판·밥그릇·건물 정보)
-      k.e.on("down", () => this.doInteract());
-      // ── 고급 단축키 (설정에서 켜면) ──
-      const adv = (fn: () => void) => () => advKeys() && fn();
-      k.c.on("down", (ev: KeyboardEvent) => advKeys() && this.room.send("cook", { crop: !!ev?.shiftKey }));
-      k.r.on("down", adv(() => this.toggleNightReady()));
-      k.f.on("down", adv(() => this.tryForge()));
-      k.u.on("down", adv(() => this.tryUpgrade()));
-      k.g.on("down", adv(() => (this.adv ? this.openWarp() : this.trySummonFinal())));
-      k.h.on("down", adv(() => this.tryGiveMeal()));
-      k.t.on("down", adv(() => toggleEmotePicker()));
-      k.y.on("down", adv(() => this.tryTame()));
-      // 33단계: V 는 고급 건물 메뉴가 되어서 상점은 O
-      k.o.on("down", adv(() => this.tryOpenShop()));
-      k.i.on("down", adv(() => this.toggleBag()));
-      k.z.on("down", adv(() => this.adv && useItemNow(this.room, "potion_heal")));
-      k.p.on("down", adv(() => this.togglePetPanel()));
-    }
+    // 39단계: 키 설정 — 모든 동작 키를 keymap 에서 (Phaser 고정 키 대신 한 곳에서 받음)
+    window.addEventListener("keydown", (e) => this.onCommandKey(e), { capture: true });
+    window.addEventListener("keydown", (e) => this.onActionKey(e));
+    // 건물 창 버튼의 노란 단축키 글자도 지금 키로
+    const panelKeys = () => {
+      for (const [btn, id] of [["btn-upgrade", "upgrade"], ["btn-rotate", "rotate"], ["btn-move", "move"], ["btn-demolish", "demolish"]]) {
+        const l = document.querySelector(`#${btn} .hk-l`);
+        if (l) l.textContent = keyLabel(id);
+      }
+      this.upgradeKey = "";
+    };
+    panelKeys();
+    const offKeys = onKeysChange(panelKeys);
+    this.events.once("shutdown", () => {
+      clearHeld();
+      offKeys();
+    });
     // Esc: 창 닫기 → 건설 취소 → 일시정지 (일시정지 중엔 Phaser 키가 멈추므로 DOM 으로 받음)
     window.addEventListener("keydown", (e) => this.onEscape(e), { capture: true });
     // 33단계: 건설 단축키 (B · V 메뉴 → 글자). Phaser 보다 먼저 받아서, 메뉴가 쓴 글자는 이동·고급 단축키로 새지 않게 막음
@@ -1414,10 +1350,10 @@ export class GameScene extends Phaser.Scene {
     if (this.joystick.active) {
       return { x: round2(this.joystick.vector.x), y: round2(this.joystick.vector.y) };
     }
-    if (!this.keys) return { x: 0, y: 0 };
-    const k = this.keys;
-    let x = (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0);
-    let y = (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0);
+    // 39단계: 키 설정의 이동 키 (채팅 중·일시정지 중엔 안 움직임)
+    if (!this.input.keyboard?.enabled || isCapturing()) return { x: 0, y: 0 };
+    let x = (heldKey("right") ? 1 : 0) - (heldKey("left") ? 1 : 0);
+    let y = (heldKey("down") ? 1 : 0) - (heldKey("up") ? 1 : 0);
     if (x !== 0 && y !== 0) {
       x *= Math.SQRT1_2;
       y *= Math.SQRT1_2;
@@ -1489,8 +1425,6 @@ export class GameScene extends Phaser.Scene {
         view.setHp(hp, prev);
         if (prev === undefined || player.dead) return;
         const c = view.container;
-        // 38단계: 동료가 쓰러지면 알림 위치
-        if (!isLocal && hp <= 0 && prev > 0) this.noteAlert(c.x, c.y, `💤 ${player.name}이 쓰러졌어요`);
         if (hp < prev) {
           // 맞음: 데미지 숫자 + 빨간 파티클, 나라면 화면 흔들림 + 소리
           this.damageNumber(c.x, c.y - 26, prev - hp, isLocal ? "#ff86b4" : "#ffb8d0", isLocal);
@@ -1676,14 +1610,7 @@ export class GameScene extends Phaser.Scene {
       $(b).listen("tx", remount, false);
       $(b).listen("ty", remount, false);
       $(b).listen("kind", remount, false);
-      $(b).listen("hp", (hp: number, prev: number | undefined) => {
-        v().setHp(hp, b.maxHp || hp, prev);
-        // 38단계: 다 지은 건물이 맞으면 알림 위치로 기록 (Space 로 카메라)
-        if (prev !== undefined && hp < prev && b.progress >= 100) {
-          const bv = this.buildings.get(id);
-          if (bv) this.noteAlert(bv.cx, bv.cy, `🏠 ${BUILDINGS[b.kind as BuildingKind]?.name ?? "건물"}이 공격받는 중`);
-        }
-      });
+      $(b).listen("hp", (hp: number, prev: number | undefined) => v().setHp(hp, b.maxHp || hp, prev));
       $(b).listen("link", (link: string) => v().setLinked(!!link));
       $(b).listen("level", (level: number, prev: number | undefined) => v().setLevel(level || 1, prev !== undefined));
       $(b).listen("progress", (progress: number, prev: number | undefined) => {
@@ -1976,7 +1903,10 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("shot", (e: ShotEvent) => {
       const vol = this.hearVolume(e.x1, e.y1);
-      if (e.kind === "rainbow") {
+      if (e.kind === "tteok") {
+        this.effects.tteok(e.x1, e.y1, e.x2, e.y2);
+        sfx.shoot(vol * 0.5);
+      } else if (e.kind === "rainbow") {
         this.effects.rainbow(e.x1, e.y1, e.x2, e.y2);
         sfx.zap(vol * 0.7);
       } else if (e.kind === "frost") {
@@ -2013,8 +1943,6 @@ export class GameScene extends Phaser.Scene {
       const soft = isSoftScreen();
       sfx.bossRoar(soft ? 0.55 : 1);
       if (!soft) this.shake(700, 0.008);
-      const bm = this.room.state.monsters.get(e.id);
-      if (bm) this.noteAlert(bm.x, bm.y, `👑 보스 ${def?.name ?? ""}`);
       showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "패턴의 빨간 경고를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
@@ -2068,7 +1996,7 @@ export class GameScene extends Phaser.Scene {
           this.skill2TotalMs = e.cooldownMs;
           gameEvents.emit("skill", { skill: e.skill });
         }
-        this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
+        if (e.skill === "thorn_roar") this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
         this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
         sfx.skill(this.hearVolume(e.x, e.y));
         const pv = this.players.get(e.id);
@@ -2083,6 +2011,8 @@ export class GameScene extends Phaser.Scene {
       const cls = classOf(e.cls ?? this.room.state.players.get(e.id)?.cls);
       this.effects.skill(e.skill, e.x, e.y, cls.skill.radius ?? 0);
       sfx.skill(this.hearVolume(e.x, e.y));
+      // 39단계 보름달 점프: 잠든 몬스터 머리 위에 💤
+      if (e.zz) for (let i = 0; i + 1 < e.zz.length; i += 2) this.floatText(e.zz[i], e.zz[i + 1] - 30, "💤", mine, "#c8d8ff");
       if (mine) {
         gameEvents.emit("skill", { skill: e.skill });
         if (e.skill === "whirlwind") this.shake(160, 0.005);
@@ -2631,7 +2561,8 @@ export class GameScene extends Phaser.Scene {
       showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
       return;
     }
-    this.room.send("skill2", {});
+    const aim = this.skillAim();
+    this.room.send("skill2", { ax: round2(aim.x), ay: round2(aim.y) });
   }
 
   /** 직업 스킬 (Q / 모바일 버튼). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */
@@ -2642,9 +2573,15 @@ export class GameScene extends Phaser.Scene {
       showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
       return;
     }
+    const aim = this.skillAim();
+    this.room.send("skill", { ax: round2(aim.x), ay: round2(aim.y) });
+  }
+
+  /** 스킬 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */
+  private skillAim(): { x: number; y: number } {
     const pointer = this.input.activePointer;
     let aim = this.mouseActive && !pointer.wasTouch ? this.aimAtPointer(pointer) : undefined;
-    if (!aim) {
+    if (!aim && this.localView) {
       const me = this.localView.container;
       const target = this.findMonsterTarget(400);
       if (target) {
@@ -2652,7 +2589,7 @@ export class GameScene extends Phaser.Scene {
         aim = { x: (target.x - me.x) / d, y: (target.y - me.y) / d };
       } else aim = { x: this.localView.facing.x, y: this.localView.facing.y };
     }
-    this.room.send("skill", { ax: round2(aim.x), ay: round2(aim.y) });
+    return aim ?? { x: 0, y: 1 };
   }
 
   private findMonsterTarget(maxRange?: number): MonsterView | undefined {
@@ -2662,8 +2599,9 @@ export class GameScene extends Phaser.Scene {
     let bestDist = Infinity;
     this.monsters.forEach((m) => {
       const d = Math.hypot(m.x - me.x, m.y - me.y);
-      const bow = classOf(this.localPlayer?.cls).bow;
-      const range = maxRange ?? (bow ? bow.range : PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH);
+      const lc = classOf(this.localPlayer?.cls);
+      const far = lc.bow?.range ?? lc.tteok?.range; // 39단계: 떡 던지기도 원거리
+      const range = maxRange ?? (far ? far : PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH);
       if (d <= range && d < bestDist) {
         bestDist = d;
         best = m;
@@ -2741,7 +2679,10 @@ export class GameScene extends Phaser.Scene {
   // ───────────────────────── 밤 ─────────────────────────
 
   private safeLightGfx?: Phaser.GameObjects.Graphics;
+  /** 39단계: 유니콘 능력 보유 직업의 무지개빛 (사람마다 은은한 빛 이미지 하나) */
+  private rainbowGlows = new Map<string, Phaser.GameObjects.Image[]>();
   private updateNight(time: number, darkness: number) {
+    this.updateRainbowGlows(time, darkness);
     if (darkness <= 0.01) {
       this.safeLightGfx?.clear();
       this.night.update(0, [], time);
@@ -2760,12 +2701,57 @@ export class GameScene extends Phaser.Scene {
         g.strokeCircle(b.cx, b.cy, light * DARKNESS.lightMul);
       }
     });
+    // 39단계: 유니콘·아기 달토끼의 무지개빛 — 건물 빛처럼 어둠을 지우고(같은 빛 붓), 생존 밤엔 범위를 무지개색 원으로
+    const hue = (time % UNICORN_LIGHT.cycleMs) / UNICORN_LIGHT.cycleMs;
+    this.room.state.players.forEach((p: { cls: string; dead: boolean; picking: boolean }, id: string) => {
+      const v = this.players.get(id);
+      if (!v || p.dead || p.picking || !hasUnicornPowers(p.cls)) return;
+      const c = v.container;
+      lights.push({ x: c.x, y: c.y, radius: UNICORN_LIGHT.radius, solid: true });
+      if (rings) {
+        g.lineStyle(2, Phaser.Display.Color.HSVToRGB(hue, 0.5, 1).color, 0.45 * Math.min(1, darkness * 1.5));
+        g.strokeCircle(c.x, c.y, UNICORN_LIGHT.radius);
+      }
+    });
     this.players.forEach((p) => {
       const c = p.container;
       if (!p.isGhost) lights.push({ x: c.x, y: c.y, radius: PLAYER_LIGHT_RADIUS });
       else if (p.isLocal) lights.push({ x: c.x, y: c.y, radius: PLAYER_LIGHT_RADIUS * 0.6 });
     });
     this.night.update(darkness, lights, time);
+  }
+
+  /** 39단계: 무지개빛 — 몸 주변을 세 가지 색 빛이 천천히 돌며 섞임 (밤에만, 사람마다 하얀 빛 이미지 3개 재사용) */
+  private updateRainbowGlows(time: number, darkness: number) {
+    const seen = new Set<string>();
+    if (darkness > 0.01) {
+      const R = UNICORN_LIGHT.radius;
+      const turn = (time % UNICORN_LIGHT.cycleMs) / UNICORN_LIGHT.cycleMs;
+      this.room.state.players.forEach((p: { cls: string; dead: boolean; picking: boolean }, id: string) => {
+        const v = this.players.get(id);
+        if (!v || p.dead || p.picking || !hasUnicornPowers(p.cls)) return;
+        seen.add(id);
+        let imgs = this.rainbowGlows.get(id);
+        if (!imgs) {
+          imgs = [0, 1, 2].map(() => this.add.image(0, 0, "light").setDepth(901).setBlendMode(Phaser.BlendModes.SCREEN));
+          this.rainbowGlows.set(id, imgs);
+        }
+        imgs.forEach((img, i) => {
+          const a = (turn + i / 3) * Math.PI * 2;
+          img.setPosition(v.container.x + Math.cos(a) * R * 0.3, v.container.y - 8 + Math.sin(a) * R * 0.22);
+          img.setScale((R * 1.5) / img.width);
+          img.setTint(Phaser.Display.Color.HSVToRGB((turn + i / 3) % 1, 0.8, 1).color);
+          img.setAlpha(0.13 * Math.min(1, darkness * 1.6)).setVisible(true);
+        });
+      });
+    }
+    this.rainbowGlows.forEach((imgs, id) => {
+      if (seen.has(id)) return;
+      if (!this.players.has(id)) {
+        imgs.forEach((i) => i.destroy());
+        this.rainbowGlows.delete(id);
+      } else imgs.forEach((i) => i.setVisible(false));
+    });
   }
 
   /** 13-B: 유니콘의 반짝이 오라 — 주변에 별가루가 살랑살랑 */
@@ -2963,7 +2949,74 @@ export class GameScene extends Phaser.Scene {
   /** 단축키 메뉴에서 잡은 건물인지 (놓으면 손에서 내려놓음) */
   private hotkeyHand = false;
   private shiftHeld(): boolean {
-    return !!this.keys?.shift.isDown;
+    return heldCode("ShiftLeft") || heldCode("ShiftRight");
+  }
+
+  /** 39단계: 늘 켜진 동작 키 (키 설정) — 대시 · 스킬 · 상호작용 · 메뉴 · 빠른 칸 · 고급 단축키 */
+  private onActionKey(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey || isCapturing()) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (document.body.classList.contains("at-title") || !document.getElementById("title")?.hidden) return;
+    if (!this.input.keyboard?.enabled || !this.room || !this.scene.isActive()) return;
+    // 숫자 1~9: 능력 고르기 · 건설 중엔 지금 분류의 건물 (늘 숫자 그대로)
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit && !e.repeat) {
+      const i = Number(digit[1]) - 1;
+      if (isPerkPickerOpen()) return pickPerkByIndex(i);
+      if (this.buildMode || (i >= 4 && getSettings().advancedKeys)) {
+        const kind = this.controls.kindsInCategory[i];
+        if (kind) this.selectKind(kind);
+        return;
+      }
+    }
+    const id = ACTION_ORDER.find((a) => isKey(e, a));
+    if (!id) return;
+    // 게임 키는 브라우저 기본 동작(스크롤 · 포커스 이동)을 막음
+    if (MOVE_ACTIONS.includes(id) || PREVENT_DEFAULT.has(id)) e.preventDefault();
+    if (e.repeat) return;
+    const advKeys = getSettings().advancedKeys;
+    const quick = QUICK_ACTIONS.indexOf(id);
+    if (quick >= 0) {
+      if (isPerkPickerOpen() || this.buildMode) return;
+      return useQuick(quick);
+    }
+    switch (id) {
+      case "dash":
+        // 39단계: Space = 대시 (고급 단축키의 "Space 로 공격"을 켜면 그 키는 공격)
+        if (!spaceIsAttack() && !this.buildMode) this.tryDash();
+        return;
+      case "dash2":
+        if (!this.buildMode) this.tryDash();
+        return;
+      case "menu":
+        if (this.buildMode) return this.controls.nextCategory();
+        return toggleMenu();
+      case "skill": return this.trySkill();
+      case "skill2": return this.trySkill2();
+      case "interact": return this.doInteract();
+      case "bots":
+        if (isBlueprintsOpen()) {
+          if (isMenuOpen()) closeMenu();
+          else closeBlueprints();
+        } else openMenu("bp");
+        return;
+    }
+    if (!advKeys) return;
+    switch (id) {
+      case "advCook": return this.room.send("cook", { crop: e.shiftKey });
+      case "advReady": return this.toggleNightReady();
+      case "advForge": return this.tryForge();
+      case "advUpgrade": return this.tryUpgrade();
+      case "advWarp": return this.adv ? this.openWarp() : this.trySummonFinal();
+      case "advGive": return this.tryGiveMeal();
+      case "advEmote": return toggleEmotePicker();
+      case "advTame": return this.tryTame();
+      case "advShop": return this.tryOpenShop();
+      case "advBag": return this.toggleBag();
+      case "advPotion": return void (this.adv && useItemNow(this.room, "potion_heal"));
+      case "advPet": return this.togglePetPanel();
+    }
   }
 
   private onBuildHotkey(e: KeyboardEvent) {
@@ -2973,10 +3026,14 @@ export class GameScene extends Phaser.Scene {
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     if (document.body.classList.contains("at-title") || !document.getElementById("title")?.hidden) return;
     if (!this.localPlayer || !this.room) return;
-    const code = e.code.startsWith("Key") ? e.code.slice(3) : "";
-    if (!code) return;
-    const menuKey = BUILD_MENUS.find((m) => m.key === code);
+    if (isCapturing()) return;
+    // 39단계: 메뉴 여는 키는 키 설정에서 (기본 B · V · N)
+    const menuKey = BUILD_MENUS.find((m) => isKey(e, m.action));
     const open = this.controls.hotkeyMenu;
+    // 움직이는 키는 메뉴 글자보다 먼저 (키를 바꿔 메뉴 글자와 겹쳐도 움직일 수 있게)
+    if (!menuKey && MOVE_ACTIONS.some((id) => isKey(e, id))) return;
+    const code = e.code.startsWith("Key") ? e.code.slice(3) : "";
+    if (!menuKey && !code) return;
     if (menuKey) {
       e.preventDefault();
       e.stopPropagation();
@@ -3601,7 +3658,7 @@ export class GameScene extends Phaser.Scene {
     }
     mergeBtn.hidden = !mergeable || tier >= MERGE.maxTier;
     mergeBtn.disabled = sameCount < MERGE.count || b.progress < 100;
-    mergeBtn.innerHTML = `✨ 합치기 (${Math.min(sameCount, MERGE.count)}/${MERGE.count}) <span class="hk-tag">[<b class="hk-l">G</b>]</span>`;
+    mergeBtn.innerHTML = `✨ 합치기 (${Math.min(sameCount, MERGE.count)}/${MERGE.count}) <span class="hk-tag">[<b class="hk-l">${keyLabel("merge")}</b>]</span>`;
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
@@ -3959,8 +4016,6 @@ export class GameScene extends Phaser.Scene {
       sfx.bossRoar();
       this.shake(600, 0.007);
       showToast(`💥 대규모 습격! ${dir}쪽에서 몰려와요`);
-      const me = this.localView?.container;
-      if (me) this.noteAlert(me.x + e.dirX * 520, me.y + e.dirY * 520, `💥 ${dir}쪽 습격`);
       arrow.classList.add("started");
       this.raidArrowTimer = window.setTimeout(() => (arrow.hidden = true), 8000);
     }
@@ -3975,9 +4030,6 @@ export class GameScene extends Phaser.Scene {
   private pinSelected?: Tile;
   /** 카메라가 캐릭터를 떠나 다른 곳을 보는 중 (움직이면 돌아옴) */
   private camFree = false;
-  private alerts: { x: number; y: number; t: number; label: string }[] = [];
-  private alertCursor = -1;
-  private alertPressAt = 0;
   private groups = new Map<string, { type: "building"; tx: number; ty: number } | { type: "bot"; id: string }>();
   private groupPress = { key: "", at: 0 };
 
@@ -4022,7 +4074,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       const me = this.room.state.players.get(this.room.sessionId);
       title = me?.name ?? "";
-      if (me?.cls !== "warrior") off.push("skill2");
+      if (!classOf(me?.cls).skill2) off.push("skill2");
     }
     this.cmdCard?.set(ctx, title, off, !this.canAct && ctx === "self" && !this.localPlayer);
   }
@@ -4046,11 +4098,11 @@ export class GameScene extends Phaser.Scene {
       }
       case "menu": return toggleMenu();
       case "gameMenu": return toggleMenu();
-      case "chat": return void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      case "chat": return void document.getElementById("btn-chat")?.click();
       case "camSelf": return this.camSelf();
-      case "camAlert": return this.camToAlert();
       case "perf": return updateSettings({ perfHud: !getSettings().perfHud });
-      case "photo": return void window.dispatchEvent(new KeyboardEvent("keydown", { key: "F9" }));
+      case "photo": return setPhotoMode(!isPhotoMode());
+      case "screenshot": return savePng(this.game);
       case "upgrade": return this.tryUpgrade();
       case "repair": return this.tryRepair();
       case "move": return this.startMove();
@@ -4158,30 +4210,6 @@ export class GameScene extends Phaser.Scene {
     if (!quiet) this.time.delayedCall(60, () => !this.camFree && cam.startFollow(v.container, true, 0.2, 0.2));
   }
 
-  /** 알림 위치 기록 (같은 곳 연속 알림은 하나로) */
-  private noteAlert(x: number, y: number, label: string) {
-    const now = this.time.now;
-    const last = this.alerts[this.alerts.length - 1];
-    if (last && now - last.t < 3000 && Math.hypot(last.x - x, last.y - y) < 240) {
-      last.t = now;
-      return;
-    }
-    this.alerts.push({ x, y, t: now, label });
-    if (this.alerts.length > 8) this.alerts.shift();
-  }
-
-  /** Space: 마지막 알림 위치로 (1.5초 안에 한 번 더 = 그 전 알림) */
-  private camToAlert() {
-    if (!this.alerts.length) return showToast("❗ 최근 알림이 없어요", 1200);
-    const now = this.time.now;
-    if (now - this.alertPressAt < 1500 && this.alertCursor > 0) this.alertCursor--;
-    else this.alertCursor = this.alerts.length - 1;
-    this.alertPressAt = now;
-    const a = this.alerts[this.alertCursor];
-    this.lookAt(a.x, a.y);
-    showToast(`❗ ${a.label} (F2 = 내 위치)`, 1400);
-  }
-
   /** R: 고른 건물 수리 (목재로) */
   private tryRepair() {
     const t = this.upgradeTile;
@@ -4201,11 +4229,12 @@ export class GameScene extends Phaser.Scene {
       e.preventDefault();
       e.stopPropagation();
     };
-    if (e.key === "F2") {
+    if (isCapturing()) return;
+    if (isKey(e, "camSelf")) {
       stop();
       return this.camSelf();
     }
-    if (e.key === "F10") {
+    if (isKey(e, "gameMenu")) {
       stop();
       return toggleMenu();
     }
@@ -4248,10 +4277,9 @@ export class GameScene extends Phaser.Scene {
     if (e.ctrlKey) return;
     const ctx = this.selection();
     if (ctx === "self" || this.controls.hotkeyMenu) return;
-    const key = e.key === "Tab" ? "Tab" : e.code.startsWith("Key") ? e.code.slice(3) : "";
-    if (!key) return;
-    const cmd = COMMAND_CARD[ctx].find((c) => c && c.key === key);
-    if (!cmd || cmd.key === "K") return; // K(봇 창)는 늘 켜진 키 그대로
+    // 39단계: 고른 것의 명령 (키 설정의 건물·봇 동작) — 봇 창·취소는 늘 켜진 키 그대로
+    const cmd = COMMAND_CARD[ctx].find((c) => c && c.id !== "bots" && c.id !== "cancel" && c.id !== "camSelf" && isKey(e, c.id));
+    if (!cmd) return;
     stop();
     this.runCommand(cmd.id);
   }
@@ -4349,6 +4377,12 @@ const MONSTER_LOD = { lodOn: 24, bars: 20, elites: 4, everyMs: 250 };
 
 /** 28단계: 고정한 건물 창은 이만큼 멀어지면 풀림 (px) */
 const PIN_KEEP_DIST = TILE_SIZE * 6;
+/** 39단계: 키 설정 동작 묶음 */
+const MOVE_ACTIONS = ["up", "down", "left", "right"];
+const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "interact", "bots", "menu", ...QUICK_ACTIONS,
+  "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
+const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2"]);
 
 function round2(v: number) {
   return Math.round(v * 100) / 100;

@@ -36,6 +36,7 @@ export const DASH_CLASSES: Record<string, DashClassDef> = {
   builder: { charges: 1, distanceMul: 1 },
   gatherer: { charges: 1, distanceMul: 1.5 },
   unicorn: { charges: 2, distanceMul: 1, rainbow: true },
+  moonbunny: { charges: 2, distanceMul: 1, rainbow: true },
 };
 
 export function dashClass(cls: string | undefined): DashClassDef {

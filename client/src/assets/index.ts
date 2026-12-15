@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { CANVAS_TEXTURES, SHAPE_TEXTURES } from "./textures";
-import { createAnimations, preloadSprites } from "./sprites";
+import { createAnimations, HIDDEN_ART, preloadSprites } from "./sprites";
 import { ORE_COLORS, ORE_ROCK, REGIONS, type OreType } from "../../../shared/src/constants";
 
 export { GRASS_VARIANTS } from "./textures";
@@ -71,7 +71,7 @@ const ADV_KEYS = ["portal_blue", "portal_orange", "adv_ground", "adv_props", "ad
 export function createTextures(scene: Phaser.Scene) {
   recolorOres(scene);
   // 픽셀 그림은 확대해도 번지지 않게
-  for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS]) {
+  for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS, ...HIDDEN_ART, "moonbunny_walk", "moonbunny_attack", "moonbunny_hit"]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   createAnimations(scene);

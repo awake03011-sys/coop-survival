@@ -1,4 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
+import { label as keyLabel } from "../keymap";
 import { sfx } from "../audio/sfx";
 import { gameEvents } from "../gameEvents";
 import { isTutorialDone, setTutorialDone } from "../settings";
@@ -37,7 +38,9 @@ export function setupTutorial(room: Room) {
       done: () => moved >= MOVE_GOAL,
     },
     {
-      pc: "💨 Shift 로 대시해 보세요 (움직이는 방향으로 휙! 멈춰 있으면 바라보는 방향)",
+      get pc() {
+        return `💨 ${keyLabel("dash")} 로 대시해 보세요 (움직이는 방향으로 휙! 멈춰 있으면 바라보는 방향)`;
+      },
       touch: "💨 오른쪽 💨 대시 버튼을 눌러 보세요 (조이스틱 방향으로 휙!)",
       done: () => dashed,
     },

@@ -1,4 +1,4 @@
-// 21단계 2부: 대시 (Shift (38단계부터, Space = 알림 카메라) · 충전 · 직업별 · 무적 · 벽 · 전사 밀치기 · 능력 · 폰 버튼 · Space 공격 설정)
+// 21단계 2부: 대시 (Shift (39단계부터 Space 도 대시) · 충전 · 직업별 · 무적 · 벽 · 전사 밀치기 · 능력 · 폰 버튼 · Space 공격 설정)
 const E2E = require('./lib.cjs');
 const { chromium, devices } = require('playwright');
 const { spawn } = require('child_process');
@@ -188,7 +188,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
         await P.screenshot({ path: OUT + 'unicorn_rainbow.png' });
         await sleep(400);
         const a2 = await me(P);
-        check('유니콘: 2번 연속 대시', a2.c === 0 && a2.x - a1.x > 80, JSON.stringify(a2));
+        check('유니콘: 2번 연속 대시', a2.c === 0 && Math.hypot(a2.x - a1.x, a2.y - a1.y) > 80, JSON.stringify([a1, a2]));
       }
       await c.close();
     }

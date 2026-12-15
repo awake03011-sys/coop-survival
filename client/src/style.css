@@ -5673,3 +5673,200 @@ body:not(.touch) #controls { bottom: 206px; right: 12px; }
 #controls-guide .guide-keys .hk-table td:first-child { color: #ffd84a; font-weight: bold; white-space: nowrap; }
 /* 아래 가운데 도움말 줄이 오른쪽 아래 명령 버튼판과 겹치지 않게 */
 body:not(.touch) #help { max-width: max(300px, calc(100vw - 690px)); white-space: normal; text-align: center; }
+
+/* ───────── 39단계: 키 설정 ───────── */
+#key-settings { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 8, 30, 0.65); z-index: 98; }
+#key-settings[hidden] { display: none; }
+#key-settings .ks-card { max-width: 860px; width: 94vw; max-height: 90vh; display: flex; flex-direction: column; }
+#key-settings .ks-help { margin: 0 0 6px; font-size: 13px; opacity: 0.85; }
+#key-settings .ks-body { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px 16px; text-align: left; padding-right: 4px; }
+#key-settings .ks-group h3 { font-size: 13px; margin: 6px 0 3px; color: #ffe7b0; }
+#key-settings .ks-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 12.5px; }
+#key-settings .ks-name { flex: 1; }
+#key-settings .ks-key { min-width: 64px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(255, 216, 74, 0.5); background: #2a2218; color: #ffd84a; font-weight: bold; cursor: pointer; font: inherit; }
+#key-settings .ks-key.changed { border-color: #8dff8d; color: #c8ffb0; }
+#key-settings .ks-key.waiting { background: #ffd84a; color: #2a2218; }
+#key-settings .ks-key:disabled { opacity: 0.55; cursor: default; }
+#key-settings .ks-alt { opacity: 0.6; font-size: 11px; }
+#key-settings .ks-ask { margin: 8px 0 0; padding: 8px; border-radius: 8px; background: rgba(255, 216, 74, 0.15); display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; font-size: 13px; }
+#key-settings .ks-ask[hidden] { display: none; }
+#key-settings .ks-foot { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+
+/* ───────── 39단계: 직업 선택 로고 · 히든 친구 ───────── */
+
+.class-logo {
+  position: relative;
+  width: 200px;
+  margin: 0 auto -4px;
+  line-height: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.class-logo img {
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+/* 로고 그림의 달님 자리 (보이지 않음) */
+#class-moon {
+  position: absolute;
+  left: 52%;
+  top: 2%;
+  width: 30%;
+  height: 68%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.class-cards {
+  grid-template-columns: repeat(var(--cols, 5), minmax(0, 150px));
+}
+
+.class-card.hidden-friend {
+  border-color: #ffe9a0;
+  background: linear-gradient(160deg, rgba(40, 40, 110, 0.75), rgba(90, 70, 140, 0.7));
+  box-shadow: 0 0 14px rgba(255, 233, 160, 0.55);
+}
+
+.class-card.hidden-friend.new {
+  animation: hf-pop 900ms ease-out;
+}
+
+.class-card .c-art {
+  width: 56px;
+  height: 56px;
+  background: url("/assets/sprites/players/moonbunny_walk.png") 0 0 / 224px 56px no-repeat;
+  image-rendering: pixelated;
+  transform: scale(1.1);
+}
+
+@keyframes hf-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  60% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+#hidden-reveal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: rgba(14, 16, 48, 0.55);
+  transition: opacity 500ms;
+}
+
+#hidden-reveal .hr-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+#hidden-reveal .hr-art {
+  width: min(52vw, 448px);
+  height: auto;
+  image-rendering: pixelated;
+  transform: translateY(-130vh);
+  filter: drop-shadow(0 0 18px rgba(255, 233, 160, 0.7));
+}
+
+#hidden-reveal .hr-art.land {
+  transition: transform 420ms cubic-bezier(0.5, 0, 0.9, 0.6);
+  transform: translateY(0);
+}
+
+#hidden-reveal .hr-title {
+  margin-top: 10px;
+  font-size: clamp(22px, 5vw, 46px);
+  font-weight: 900;
+  color: #fff6c8;
+  text-shadow: 0 0 10px #ffd34d, 0 3px 0 #4a3a8a, 0 0 24px #c8b8ff;
+  text-align: center;
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+#hidden-reveal .hr-title.show {
+  transition: transform 380ms cubic-bezier(0.2, 1.6, 0.4, 1), opacity 200ms;
+  opacity: 1;
+  transform: scale(1);
+}
+
+#hidden-reveal .hr-sub {
+  margin-top: 6px;
+  font-size: 15px;
+  color: #e8e4ff;
+  opacity: 0;
+  transition: opacity 400ms;
+}
+
+#hidden-reveal .hr-sub.show {
+  opacity: 1;
+}
+
+#hidden-reveal .hr-dust,
+#hidden-reveal .hr-spark {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+#hidden-reveal .hr-dust {
+  width: 26px;
+  height: 26px;
+  background: rgba(230, 222, 200, 0.85);
+  animation: hr-dust 700ms ease-out forwards;
+}
+
+#hidden-reveal .hr-spark {
+  width: 8px;
+  height: 8px;
+  animation: hr-spark 1200ms ease-out forwards;
+}
+
+@keyframes hr-dust {
+  from { transform: translate(0, 0) scale(0.6); opacity: 0.9; }
+  to { transform: translate(var(--dx), var(--dy)) scale(1.8); opacity: 0; }
+}
+
+@keyframes hr-spark {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1.4); opacity: 0; }
+}
+
+body.hr-shake #game,
+body.hr-shake #class-modal .modal-card {
+  animation: hr-shake 1500ms linear;
+}
+
+body.hr-shake-soft #game,
+body.hr-shake-soft #class-modal .modal-card {
+  animation: hr-shake-soft 1500ms linear;
+}
+
+@keyframes hr-shake {
+  0%, 100% { transform: translate(0, 0); }
+  10% { transform: translate(-6px, 3px); }
+  20% { transform: translate(5px, -4px); }
+  30% { transform: translate(-7px, -2px); }
+  40% { transform: translate(6px, 4px); }
+  50% { transform: translate(-5px, 2px); }
+  60% { transform: translate(7px, -3px); }
+  70% { transform: translate(-4px, 4px); }
+  80% { transform: translate(4px, -2px); }
+  90% { transform: translate(-2px, 1px); }
+}
+
+@keyframes hr-shake-soft {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1px); }
+  50% { transform: translate(2px, -1px); }
+  75% { transform: translate(-1px, 1px); }
+}
