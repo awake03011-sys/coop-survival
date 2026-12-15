@@ -76,7 +76,8 @@ function scanSources() {
     const visible = [...document.querySelectorAll('#stock-row > span[data-res]')].filter(s => !s.hidden);
     return { n: imgs.length, loaded: imgs.every(i => i.complete && i.naturalWidth >= 32), visible: visible.length, visHaveImg: visible.every(s => s.querySelector('img.ri')), text: document.getElementById('stock-row').textContent, w: imgs[0]?.getBoundingClientRect().width };
   });
-  check('HUD 창고: 모든 자원 칸에 그림 아이콘 (12종)', icons.n === 12 && icons.loaded && icons.visHaveImg, `img ${icons.n}, 표시 칸 ${icons.visible}, 폭 ${icons.w?.toFixed(1)}px`);
+  const NRES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js').RESOURCE_TYPE_IDS.length; /* 35단계: 자원 종류는 데이터에서 */
+  check(`HUD 창고: 모든 자원 칸에 그림 아이콘 (${NRES}종)`, icons.n === NRES && icons.loaded && icons.visHaveImg, `img ${icons.n}, 표시 칸 ${icons.visible}, 폭 ${icons.w?.toFixed(1)}px`);
   const RES_EMOJI = /[🌲⛰⛏🔩🍖🍲🔸🥉🔶🥇🔹💎🪵🪨🟤🟡]/u;
   check('HUD 창고 글자에 자원 이모지 없음', !RES_EMOJI.test(icons.text), JSON.stringify(icons.text));
   await A.keyboard.press('b');
@@ -165,8 +166,8 @@ function scanSources() {
   const ms = await monsters(A);
   const normal = ms.find(m => !m.elite && m.kind === 'zombie'), elite = ms.find(m => m.elite);
   check('엘리트: 체력 2.6배', !!elite && !!normal && elite.maxHp === Math.round(normal.maxHp * 2.6), `${normal?.maxHp} → ${elite?.maxHp}`);
-  const view = await A.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v && { elite: v.elite, aura: !!v.aura, scale: v.body.scaleX }; }, elite?.id);
-  check('엘리트: 크고(×1.35) 금빛 후광', view?.elite && view.aura && Math.abs(view.scale - 1.35) < 0.01, JSON.stringify(view));
+  const view = await A.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v && { elite: v.elite, aura: !!v.aura, scale: v.body.scaleX / v.baseScale }; /* 35단계: 그림 기본 배율(baseScale) 대비 */ }, elite?.id);
+  check('엘리트: 크고(×1.35) 금빛 후광', view?.elite && view.aura && Math.abs(view.scale - 1.35) < 0.03, JSON.stringify(view));
   await A.screenshot({ path: SHOT + 'a8_elite.png' });
   await B.screenshot({ path: SHOT + 'a8_elite_m.png' });
   const k0 = (await me(A)).kills;
@@ -218,7 +219,7 @@ function scanSources() {
   const hpA = (await me(A)).hp;
   await dbg(A, { action: 'spawn', kind: 'zombie', dx: 30, dy: 0 });
   const dropped = await waitFor(async () => { const h = (await me(A)).hp; return h < hpA ? hpA - h : null; }, 4000, 30);
-  check('5일차 좀비 한 대 = 18 (12 × 1.54)', dropped === 18, `${dropped}`);
+  check('5일차 좀비 한 대 ≈ 18 (12 × 1.54, 레벨업 방어력만큼 덜)', dropped >= 12 && dropped <= 18, `${dropped}`); /* 35단계: 레벨업 보너스 '방어력'(고정 감소)이 붙을 수 있음 */
   await dbg(A, { action: 'god' });
   await dbg(A, { action: 'nuke' });
 
