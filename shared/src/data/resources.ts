@@ -154,3 +154,33 @@ export function oreColorOf(kind: string): OreColor | null {
   const def = RESOURCES[kind as ResourceKind];
   return def && def.gives in ORE_COLORS ? ORE_COLORS[def.gives as OreType] : null;
 }
+
+// ───────────────────────── 37단계: 채집 판정 (그림 크기 기준) ─────────────────────────
+/**
+ * 채집 판정은 충돌 반지름(나무는 줄기만)이 아니라 그림 크기에 맞춘다 (그림보다 약간 크게).
+ *   r  = 그림 반 너비 + 여유
+ *   up = 밑동에서 위로 그림이 올라간 길이 (나무 윗부분을 때려도 맞게: 밑동~위쪽을 잇는 세로 막대 모양 판정)
+ * 서버·화면이 같은 값을 쓴다.
+ */
+export const RESOURCE_HIT: Record<ResourceKind, { r: number; up: number }> = {
+  tree: { r: 24, up: 34 },
+  rock: { r: 22, up: 10 },
+  ore_vein: { r: 22, up: 10 },
+  copper_vein: { r: 22, up: 10 },
+  gold_vein: { r: 22, up: 10 },
+  crystal_node: { r: 21, up: 12 },
+};
+
+/** 자원 판정 막대(밑동 ~ 위쪽)에서 (px, py) 에 가장 가까운 점 */
+export function resourceHitPoint(kind: string, nx: number, ny: number, px: number, py: number): { x: number; y: number } {
+  const h = RESOURCE_HIT[kind as ResourceKind] ?? RESOURCE_HIT.rock;
+  const top = ny - h.up;
+  return { x: nx, y: Math.max(top, Math.min(ny, py)) };
+}
+
+/** 플레이어 (px, py) 에서 자원까지 판정 거리 (판정 막대까지 거리 - 판정 반지름). 0 이하면 그림에 닿음 */
+export function resourceGap(kind: string, nx: number, ny: number, px: number, py: number): number {
+  const h = RESOURCE_HIT[kind as ResourceKind] ?? RESOURCE_HIT.rock;
+  const q = resourceHitPoint(kind, nx, ny, px, py);
+  return Math.hypot(q.x - px, q.y - py) - h.r;
+}

@@ -28,6 +28,21 @@ export class HealthBar {
     markHealthBar(this.fill);
   }
 
+  /** 37단계: 풀에서 다시 쓸 때 (너비·색 다시, 상태 처음으로) */
+  reset(width: number, color: number) {
+    this.width = width;
+    this.color = color;
+    this.ratio = -1;
+    this.suppressed = false;
+    this.always = false;
+    this.owner = true;
+    this.culled = false;
+    this.bg.setDisplaySize(width + 2, 5);
+    this.fill.setDisplaySize(width, 3).setTint(color);
+    this.apply();
+    return this;
+  }
+
   get objects() {
     return [this.bg, this.fill];
   }

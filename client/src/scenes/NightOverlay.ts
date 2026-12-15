@@ -65,6 +65,14 @@ export class NightOverlay {
     return NIGHT_DARKNESS * (phaseLeft / twilight);
   }
 
+  /** 37단계: 게임 시작 때 한 번 미리 그려 둠 (첫 밤에 빛 붓 만들기·첫 그리기로 화면이 끊기지 않게) */
+  warm() {
+    const v = this.scene.cameras.main.worldView;
+    this.update(0.5, [{ x: v.centerX, y: v.centerY, radius: 120 }, { x: v.centerX + 60, y: v.centerY, radius: 90, solid: true }], -1e9);
+    this.lastDraw = -1e9;
+    this.update(0, [], 0);
+  }
+
   update(darkness: number, lights: Light[], time: number) {
     const visible = darkness > 0.01;
     this.rt.setVisible(visible);

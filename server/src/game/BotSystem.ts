@@ -201,6 +201,10 @@ interface Runtime {
   lastX: number;
   lastY: number;
   stuckMs: number;
+  /** 37단계: 채집봇이 1.5초 넘게 건물에 막혀 건물 통과 중 · 통과하면서 건물 안에 들어간 적 있음 · 켠 시각 */
+  ghost?: boolean;
+  ghostIn?: boolean;
+  ghostAt?: number;
   /** 건축봇: 지금 하는 일 (업그레이드·합치기·수리 대상) */
   job?: { kind: "up" | "merge" | "fix"; id: string };
   /** 30단계: 철거할 건물 · 철거해도 되는 시각 (말풍선을 먼저 보여 줌) */
@@ -435,6 +439,7 @@ export class BotSystem {
     b.dead = true;
     b.say = "";
     b.carry = 0;
+    if (r.ghost) this.setGhost(b, r, false);
     r.carry = {};
     r.goal = undefined;
     r.respawnAt = this.ctx.now() + BOTS.respawnMs;
@@ -1272,6 +1277,13 @@ export class BotSystem {
 
   private move(b: Bot, r: Runtime, dtMs: number) {
     const g = r.goal;
+    // 37단계: 건물 통과 끝 — 목적지에 닿았거나(건물 밖일 때) 건물을 지나 밖으로 나옴 · 4초 동안 건물에 못 들어갔으면
+    if (r.ghost) {
+      const inside = this.overlapsBuilding(r.x, r.y);
+      if (inside) r.ghostIn = true;
+      const done = !g || Math.hypot(g.x - r.x, g.y - r.y) <= g.near || r.ghostIn || this.ctx.now() - (r.ghostAt ?? 0) > 4000;
+      if (done && !inside) this.setGhost(b, r, false);
+    }
     if (!g) {
       r.stuckMs = 0;
       return;
@@ -1283,7 +1295,7 @@ export class BotSystem {
       return;
     }
     const now = this.ctx.now();
-    const pass = passesBuildings(b.role);
+    const pass = passesBuildings(b.role) || !!r.ghost;
     // 길찾기: 목표 칸이 바뀌었거나 1.5초마다 / 막혔을 때
     const gtx = Math.floor(g.x / TILE_SIZE);
     const gty = Math.floor(g.y / TILE_SIZE);
@@ -1304,12 +1316,44 @@ export class BotSystem {
     const next = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, pass ? this.passWorld : this.ctx.world, false, BOTS.speed);
     const moved = Math.hypot(next.x - r.x, next.y - r.y);
     r.stuckMs = moved < BOTS.speed * (dtMs / 1000) * 0.2 ? r.stuckMs + dtMs : Math.max(0, r.stuckMs - dtMs);
+    // 37단계: 채집봇이 1.5초 넘게 제자리 — 건물 때문이면 건물 통과 (건축봇처럼 60% 투명), 나무·돌·맵 끝 때문이면 다른 자원으로
+    if (b.role === "gatherer" && !pass && r.stuckMs > BOTS.ghostAfterMs) {
+      const tryPass = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, this.passWorld, false, BOTS.speed);
+      if (Math.hypot(tryPass.x - r.x, tryPass.y - r.y) > moved + 0.5) {
+        this.setGhost(b, r, true);
+        r.pathKey = "";
+      } else if (r.node) {
+        r.skipNodes.add(r.node);
+        r.goal = undefined;
+        r.step = undefined;
+        r.thinkAt = 0;
+      }
+      r.stuckMs = 0;
+    }
     r.x = next.x;
     r.y = next.y;
     b.x = Math.round(next.x);
     b.y = Math.round(next.y);
     if (moved > 0.5) this.face(b, ix, iy);
     void PLAYER_SPEED;
+  }
+
+  /** 37단계: 건물 통과 켜기/끄기 */
+  private setGhost(b: Bot, r: Runtime, on: boolean) {
+    r.ghost = on;
+    r.ghostIn = false;
+    r.ghostAt = this.ctx.now();
+    if (b.ghost !== on) b.ghost = on;
+  }
+
+  /** (x, y) 의 봇 몸이 건물 칸에 걸쳐 있나 */
+  private overlapsBuilding(x: number, y: number): boolean {
+    const rad = PLAYER_RADIUS - 2;
+    const w = this.ctx.world;
+    for (const [ox, oy] of [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad]]) {
+      if (w.isSolidTile(Math.floor((x + ox) / TILE_SIZE), Math.floor((y + oy) / TILE_SIZE), "player")) return true;
+    }
+    return false;
   }
 
   /** 길찾기 창 (WIN × WIN 칸) 안에서 플로우 필드로 다음 칸. 창 밖 목표면 창 가장자리 쪽으로 */

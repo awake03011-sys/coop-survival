@@ -18,6 +18,11 @@ import {
   ATTACK_ARC_COS,
   ATTACK_COOLDOWN_MS,
   ATTACK_REACH,
+  HARVEST_REACH,
+  HARVEST_LAG_SLACK,
+  HARVEST_TOUCH_GAP,
+  resourceGap,
+  resourceHitPoint,
   BASE_STORAGE,
   BOSSES,
   BUILD_RANGE,
@@ -200,7 +205,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMinute } from "../../../shared/src/constants";
+import { DARKNESS, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -2095,17 +2100,25 @@ export class GameRoom extends Room<GameState> {
     this.hitMonster(by, rt, to.id, damage, (to.x - from.x) / d, (to.y - from.y) / d);
   }
 
-  /** 사거리 안(조준 방향 앞쪽) 가장 가까운 자원 */
+  /**
+   * 사거리 안(조준 방향 앞쪽) 가장 가까운 자원 하나.
+   * 37단계: 판정은 그림 크기(RESOURCE_HIT) 기준 + 서버 위치가 화면보다 조금 뒤처지는 만큼 넉넉히 (HARVEST_LAG_SLACK).
+   *         앞쪽은 반원보다 조금 넓게 (옆으로 살짝 뒤 −0.25 까지), 딱 붙어 있으면 방향 상관없이.
+   */
   private findHarvestTarget(player: Player, aim: { x: number; y: number } | null) {
     let best: { entry: ResourceEntry; dist: number } | null = null;
-    this.resourceGrid.query(player.x, player.y, PLAYER_RADIUS + 20 + ATTACK_REACH, (e) => {
+    const reach = HARVEST_REACH + HARVEST_LAG_SLACK;
+    this.resourceGrid.query(player.x, player.y, reach + 60, (e) => {
       if (!e.node.alive) return;
-      const dx = e.x - player.x;
-      const dy = e.y - player.y;
-      const d = Math.hypot(dx, dy);
-      if (d > PLAYER_RADIUS + e.r + ATTACK_REACH || (best && d >= best.dist)) return;
-      if (aim && (dx * aim.x + dy * aim.y) / (d || 1) < 0) return;
-      best = { entry: e, dist: d };
+      const gap = resourceGap(e.node.kind, e.x, e.y, player.x, player.y);
+      if (gap > reach || (best && gap >= best.dist)) return;
+      if (aim && gap > HARVEST_TOUCH_GAP) {
+        const q = resourceHitPoint(e.node.kind, e.x, e.y, player.x, player.y);
+        const dx = q.x - player.x;
+        const dy = q.y - player.y;
+        if ((dx * aim.x + dy * aim.y) / (Math.hypot(dx, dy) || 1) < -0.25) return;
+      }
+      best = { entry: e, dist: gap };
     });
     return best as { entry: ResourceEntry; dist: number } | null;
   }
@@ -2340,7 +2353,8 @@ export class GameRoom extends Room<GameState> {
   /** 36단계: 배고픔 — 시간이 지나면 줄고, 0이면 체력이 천천히 닳음 (체력 1 까지만) */
   private updateHunger(dtMs: number) {
     if (this.state.gameOver || this.state.paused) return;
-    const per = hungerPerMinute(this.state.difficulty) * (dtMs / 60_000);
+    // 37단계: 하루(낮 + 밤) 기준 — 쉬움 3일 · 보통 2일 · 어려움 1.5일 · 악몽 1일 만에 100 → 20
+    const per = hungerPerMs(this.state.difficulty, config.dayMs + config.nightMs) * dtMs;
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
       if (!rt || p.dead || p.picking) return;
@@ -2511,7 +2525,7 @@ export class GameRoom extends Room<GameState> {
     // 21단계 환생 "든든한 밥"
     const healed = Math.min(Math.round(MEAL_HEAL * (1 + (this.runtime.get(client.sessionId)?.levels.hearty ?? 0) * SPECIAL.heartyPerLv)), player.maxHp - player.hp);
     player.hp += healed;
-    player.hunger = Math.min(HUNGER.max, player.hunger + HUNGER.mealFill);
+    player.hunger = Math.min(HUNGER.max, player.hunger + hungerMealFill(this.state.difficulty));
     this.floatAt(player.x, player.y - 30, healed > 0 ? `🍲 +${healed} · 🍙 배불러요` : "🍙 배불러요", "#5cff8a", client.sessionId);
   }
 
@@ -2923,7 +2937,7 @@ export class GameRoom extends Room<GameState> {
     if (this.state.meal <= 0) return client.send("buildError", { reason: "회복식이 없어요" });
     if (t.hp >= t.maxHp && t.hunger >= HUNGER.max - 5) return client.send("buildError", { reason: `${t.name}님은 체력도 배도 가득 찼어요` });
     this.state.meal--;
-    t.hunger = Math.min(HUNGER.max, t.hunger + HUNGER.mealFill);
+    t.hunger = Math.min(HUNGER.max, t.hunger + hungerMealFill(this.state.difficulty));
     const healed = Math.min(Math.round(MEAL_HEAL * (1 + (this.runtime.get(targetId)?.levels.hearty ?? 0) * SPECIAL.heartyPerLv)), t.maxHp - t.hp);
     t.hp += healed;
     this.floatAt(t.x, t.y - 30, `🍲 +${healed}`, "#5cff8a", targetId);
@@ -3384,6 +3398,9 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(client.sessionId);
     const rt = this.runtime.get(client.sessionId);
     if (!player || !rt) return;
+    // 37단계: 산 봇 수 — 바로 반영 (0.25초 뒤 팀 봇 수를 다시 맞춤). 예전엔 접속할 때 값만 써서 게임 중에 산 봇이 안 나왔음
+    const nb = Number((msg as { bots?: unknown } | null)?.bots);
+    if (Number.isFinite(nb) && !this.state.noRebirth) rt.bots = Math.max(0, Math.min(BOT_SHOP_MAX, Math.floor(nb)));
     const checked = validateLevels((msg as { levels?: unknown } | null)?.levels);
     if (!checked.ok) return client.send("statsRejected", { reason: checked.reason });
     if (this.state.gameOver) {

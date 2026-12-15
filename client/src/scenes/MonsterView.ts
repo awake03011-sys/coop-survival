@@ -93,6 +93,8 @@ export class MonsterView {
   /** 땅속 (흙더미로 표시, 공격 불가) */
   burrowed = false;
   private shadow?: Phaser.GameObjects.Image;
+  /** 37단계: 풀에서 빌린 그림 묶음 (보통 몬스터) — destroy 때 풀로 돌려줌 */
+  private parts?: Parts;
 
   /** 22단계: AI 마을 건물 (마을 색을 입힌 건물 그림) */
   readonly rivalBuilding: boolean;
@@ -124,6 +126,9 @@ export class MonsterView {
     this.aiCls = kind === "rv_ai" ? rival?.look || "warrior" : undefined;
     const sprite = this.aiCls ? playerSprite(this.aiCls) : MONSTER_SPRITES[kind];
     this.structure = !!def.structure;
+    // 37단계: 보통 몬스터는 풀에서 그림·그림자·체력바·컨테이너를 빌려 씀 (밤 웨이브가 몰려올 때 새로 만들지 않게)
+    const parts = !this.rivalBuilding && !this.structure && !this.boss && !this.aiCls ? takeParts(scene) : undefined;
+    this.parts = parts;
     if (this.rivalBuilding) {
       // 22단계: AI 마을 건물 — 기존 건물 그림에 마을 색. 촌장 집은 마을 그림 (2x2 칸)
       this.body = scene.add.sprite(0, 0, "zombie");
@@ -137,14 +142,19 @@ export class MonsterView {
     } else if (sprite && scene.textures.exists(animKey(sprite.base, "walk"))) {
       this.sprite = sprite;
       this.baseScale = sprite.scale;
-      this.body = scene.add.sprite(0, 0, animKey(sprite.base, "walk"), 0).setOrigin(0.5, sprite.originY).setScale(sprite.scale);
+      this.body = (parts ? parts.body.setTexture(animKey(sprite.base, "walk"), 0) : scene.add.sprite(0, 0, animKey(sprite.base, "walk"), 0)).setOrigin(0.5, sprite.originY).setScale(sprite.scale);
       this.body.anims.play(animKey(sprite.base, "walk"));
     } else {
       // 그림 파일이 없으면 예전처럼 코드로 그린 텍스처
-      this.body = scene.add.sprite(0, 0, scene.textures.exists(kind) ? kind : "zombie");
+      const key = scene.textures.exists(kind) ? kind : "zombie";
+      if (parts) {
+        parts.body.anims.stop();
+        this.body = parts.body.setTexture(key).setOrigin(0.5).setScale(1);
+      } else this.body = scene.add.sprite(0, 0, key);
     }
     this.topY = this.rivalBuilding ? (kind === "rv_hall" ? -40 : -22) : this.structure ? -88 : sprite ? sprite.top - 6 : -r - 8;
-    this.bar = new HealthBar(scene, 0, this.topY, this.boss ? 24 : this.rivalBuilding ? (kind === "rv_hall" ? 60 : 28) : this.structure ? 100 : Math.max(24, r * 2), 0xff8aa8);
+    const barW = this.boss ? 24 : this.rivalBuilding ? (kind === "rv_hall" ? 60 : 28) : this.structure ? 100 : Math.max(24, r * 2);
+    this.bar = parts ? parts.bar.reset(barW, 0xff8aa8) : new HealthBar(scene, 0, this.topY, barW, 0xff8aa8);
     this.bar.set(1);
     // AI 마을 건물: 다치기 전에는 체력바를 숨김 (벽이 많아서)
     if (this.rivalBuilding) this.showBar(false);
@@ -155,7 +165,11 @@ export class MonsterView {
     this.floatBar = !this.boss && !this.rivalBuilding && !this.structure;
     this.barY = this.topY;
     if (this.floatBar) this.bar.setDepth(BAR_DEPTH).setPosition(x, y + this.barY);
-    this.container = scene.add.container(x, y, this.floatBar ? [this.body] : [this.body, ...this.bar.objects]);
+    if (parts) {
+      this.container = parts.container.setPosition(x, y);
+      this.container.addToDisplayList();
+      for (const o of this.bar.objects) o.addToDisplayList();
+    } else this.container = scene.add.container(x, y, this.floatBar ? [this.body] : [this.body, ...this.bar.objects]);
     if (kind === "rv_hall") {
       // 업그레이드 단계 (작은 숫자) — 25단계: 벽·탑이 많아져서 촌장 집에만
       this.lvText = scene.add.text(kind === "rv_hall" ? 26 : 11, kind === "rv_hall" ? 22 : 9, "", { fontSize: "10px", fontStyle: "bold", color: "#ffffff", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5);
@@ -163,7 +177,9 @@ export class MonsterView {
       this.setRivalLv(rival?.lv ?? 1);
     }
     // 발밑 그림자 (날아다니는 몹은 땅에 흐리게, 몸은 떠 있음)
-    if (!this.structure) {
+    if (parts) {
+      this.shadow = parts.shadow.setPosition(0, r * 0.55).setDisplaySize(r * 2.1, r * 0.75).setAlpha(this.flying ? 0.35 : 0.7);
+    } else if (!this.structure) {
       this.shadow = scene.add.image(0, r * 0.55, "shadow").setDisplaySize(r * 2.1, r * 0.75).setAlpha(this.flying ? 0.35 : 0.7);
       this.container.addAt(this.shadow, 0);
     }
@@ -255,9 +271,7 @@ export class MonsterView {
         g.lineStyle(3, rc, 0.95).strokeEllipse(cx, cy, rw, rh);
         g.fillStyle(rc, 0.22).fillEllipse(cx, cy, rw, rh);
       }));
-      const label = this.scene.add
-        .text(0, this.topY - 6, `🎯 사냥꾼 ${MONSTERS[this.kind].name}`, { fontSize: "12px", fontStyle: "bold", color: soft ? "#ffb14a" : "#ff6a5a", stroke: "#000000", strokeThickness: 4 })
-        .setOrigin(0.5, 1);
+      const label = takeLabel(this.scene, `🎯 사냥꾼 ${MONSTERS[this.kind].name}`, "12px", soft ? "#ffb14a" : "#ff6a5a").setPosition(0, this.topY - 6);
       this.container.addAt(ring, 0);
       this.container.add(label);
       this.hunterTag = [ring, label];
@@ -272,20 +286,16 @@ export class MonsterView {
     const text = list.length ? `${list.map((k) => AFFIXES[k].icon + AFFIXES[k].name).join(" · ")} ${MONSTERS[this.kind]?.name ?? ""}` : "";
     if (text === this.affixText) return;
     this.affixText = text;
-    if (!text) {
-      this.affixTag?.destroy();
+    // 37단계: 이름표는 풀에서 (같은 글이면 다시 그리지 않음 — 글 그리기·텍스처 올리기가 웨이브 렉의 큰 몫이었음)
+    if (this.affixTag) {
+      this.container.remove(this.affixTag);
+      giveLabel(this.affixTag);
       this.affixTag = undefined;
-      return;
     }
+    if (!text) return;
     const color = list.length >= 3 ? "#ff9f43" : list.length === 2 ? "#ffd84a" : "#fff2b0";
-    if (!this.affixTag) {
-      this.affixTag = this.scene.add
-        .text(0, 0, "", { fontSize: "11px", fontStyle: "bold", color, stroke: "#000000", strokeThickness: 4 })
-        .setOrigin(0.5, 1)
-        .setVisible(this.detail);
-      this.container.add(this.affixTag);
-    }
-    this.affixTag.setText(text).setColor(color);
+    this.affixTag = takeLabel(this.scene, text, "11px", color).setVisible(this.detail);
+    this.container.add(this.affixTag);
     this.affixTag.y = this.topY * ELITE.sizeMul - 10;
   }
 
@@ -775,9 +785,40 @@ export class MonsterView {
     // 사라지는 연기
     const puff = this.scene.add.image(this.container.x, this.container.y, "puff").setDepth(this.container.depth);
     this.scene.tweens.add({ targets: puff, scale: 2.2, alpha: 0, duration: 400, onComplete: () => puff.destroy() });
+    this.eyes?.destroy();
+    if (this.parts) {
+      // 37단계: 풀로 돌려줌 — 이름표도 풀로, 나머지 덧붙인 것(정예 후광·고리·풀숲 등)만 없앰
+      const labels = [this.affixTag, this.hunterTag?.[1] as Phaser.GameObjects.Text | undefined].filter((t): t is Phaser.GameObjects.Text => !!t);
+      for (const t of labels) {
+        this.container.remove(t);
+        giveLabel(t);
+      }
+      this.affixTag = undefined;
+      giveParts(this.parts);
+      this.parts = undefined;
+      return;
+    }
     this.container.destroy();
     if (this.floatBar) this.bar.destroy();
-    this.eyes?.destroy();
+  }
+
+  /** 37단계: 게임 시작 때 미리 만들어 두기 — 그림 묶음 풀 · 정예·사냥꾼 고리 그림 */
+  static prewarm(scene: Phaser.Scene, n = 90) {
+    for (let i = poolOf(scene).parts.length; i < n; i++) giveParts(makeParts(scene));
+    // 정예·사냥꾼 이름표 글 상자도 몇 개 (만드는 비용을 미리)
+    const labels = poolOf(scene).labels;
+    const made: Phaser.GameObjects.Text[] = [];
+    for (let i = labels.length; i < 16; i++) made.push(scene.add.text(0, 0, " ", { fontSize: "11px", fontStyle: "bold", color: "#fff2b0", stroke: "#000000", strokeThickness: 4 }).setOrigin(0.5, 1));
+    for (const t of made) giveLabel(t);
+    for (const def of Object.values(MONSTERS)) {
+      if (def.structure || def.rival) continue;
+      const r = def.radius;
+      const rr = Math.round(r * ELITE.sizeMul + 5);
+      ringTexture(scene, `elite_ring_${rr}`, rr * 2 + 8, rr * 2 + 8, (g, cx, cy) => {
+        g.lineStyle(5, 0x8a5a00, 0.6).strokeCircle(cx, cy, rr);
+        g.lineStyle(2.5, 0xffd84a, 1).strokeCircle(cx, cy, rr);
+      });
+    }
   }
 }
 
@@ -821,4 +862,89 @@ function ringTexture(scene: Phaser.Scene, key: string, w: number, h: number, dra
   g.generateTexture(key, w, h);
   g.destroy();
   return key;
+}
+
+
+// ───────── 37단계: 몬스터 그림 풀 ─────────
+/** 보통 몬스터 하나의 그림 묶음: 컨테이너 [그림자, 몸] + 따로 그리는 체력바 */
+interface Parts {
+  container: Phaser.GameObjects.Container;
+  body: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  bar: HealthBar;
+}
+const POOL_MAX = 220;
+const LABEL_MAX = 60;
+const pools = new WeakMap<Phaser.Scene, { parts: Parts[]; labels: Phaser.GameObjects.Text[] }>();
+function poolOf(scene: Phaser.Scene) {
+  let p = pools.get(scene);
+  if (!p) {
+    p = { parts: [], labels: [] };
+    pools.set(scene, p);
+    // 장면이 끝나면 (타이틀로 나가기) 풀도 비움
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => pools.delete(scene));
+  }
+  return p;
+}
+
+function makeParts(scene: Phaser.Scene): Parts {
+  const body = scene.add.sprite(0, 0, "zombie");
+  const shadow = scene.add.image(0, 0, "shadow");
+  const container = scene.add.container(0, 0, [shadow, body]);
+  const bar = new HealthBar(scene, 0, 0, 24, 0xff8aa8).setDepth(BAR_DEPTH);
+  return { container, body, shadow, bar };
+}
+
+function takeParts(scene: Phaser.Scene): Parts {
+  return poolOf(scene).parts.pop() ?? makeParts(scene);
+}
+
+function giveParts(p: Parts) {
+  const scene = p.container.scene;
+  if (!scene) return;
+  const pool = poolOf(scene);
+  scene.tweens.killTweensOf([p.container, p.body, p.shadow]);
+  // 덧붙인 것(정예 후광·고리·풀숲·보호막 등) 없앰
+  for (const o of [...p.container.list]) {
+    if (o === p.body || o === p.shadow) continue;
+    scene.tweens.killTweensOf(o);
+    o.destroy();
+  }
+  if (pool.parts.length >= POOL_MAX) {
+    p.container.destroy();
+    p.bar.destroy();
+    return;
+  }
+  p.body.anims.stop();
+  p.body.setPosition(0, 0).setAngle(0).setFlip(false, false).clearTint().setAlpha(1).setVisible(true);
+  p.shadow.setVisible(true).setAlpha(0.7);
+  p.container.setAlpha(1).setScale(1).setAngle(0).setVisible(true);
+  p.container.removeFromDisplayList();
+  p.bar.setCulled(false);
+  for (const o of p.bar.objects) o.removeFromDisplayList();
+  pool.parts.push(p);
+}
+
+function takeLabel(scene: Phaser.Scene, text: string, size: string, color: string): Phaser.GameObjects.Text {
+  const pool = poolOf(scene).labels;
+  const key = `${size}|${color}|${text}`;
+  let i = pool.findIndex((t) => t.getData("k") === key);
+  if (i < 0) i = pool.length - 1;
+  const t = i >= 0 ? pool.splice(i, 1)[0] : scene.add.text(0, 0, "", { fontSize: size, fontStyle: "bold", color, stroke: "#000000", strokeThickness: 4 }).setOrigin(0.5, 1);
+  if (t.getData("k") !== key) {
+    // 글이 다를 때만 다시 그림
+    t.setFontSize(size).setColor(color).setText(text);
+    t.setData("k", key);
+  }
+  return t.setVisible(true).setAlpha(1).setScale(1);
+}
+
+function giveLabel(t: Phaser.GameObjects.Text) {
+  const scene = t.scene;
+  if (!scene) return;
+  scene.tweens.killTweensOf(t);
+  const pool = poolOf(scene).labels;
+  if (pool.length >= LABEL_MAX) return void t.destroy();
+  t.removeFromDisplayList();
+  pool.push(t);
 }

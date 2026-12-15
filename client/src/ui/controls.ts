@@ -413,7 +413,7 @@ export class Controls {
     this.dashBtn.classList.toggle("empty", charges <= 0);
   }
 
-  // ───────── 33단계: B / V 건설 단축키 메뉴 (PC) ─────────
+  // ───────── 33단계: B / V (37단계: + N) 건설 단축키 메뉴 (PC) ─────────
   private hkMenu = $id("hk-menu");
   hotkeyMenu: BuildMenuId | null = null;
 
@@ -425,9 +425,10 @@ export class Controls {
     const head = document.createElement("div");
     head.className = "hk-head";
     head.textContent = `${m.icon} ${m.name} (${m.key})`;
-    const other = BUILD_MENUS.find((x) => x.id !== menu)!;
+    // 37단계: 다른 메뉴 둘 (B · V · N) · WASD 로 계속 움직일 수 있음
+    const others = BUILD_MENUS.filter((x) => x.id !== menu).map((x) => `${x.key} ${x.name}`).join(" · ");
     const sub = document.createElement("small");
-    sub.textContent = ` 글자 키로 고르기 · ${other.key} ${other.name} · Shift 누른 채 놓으면 계속 짓기 · Esc 닫기`;
+    sub.textContent = ` 글자 키로 고르기 · ${others} · WASD 이동 · Shift 누른 채 놓으면 계속 짓기 · Esc 닫기`;
     head.append(sub);
     el.append(head);
     const grid = document.createElement("div");
@@ -467,7 +468,7 @@ export class Controls {
       btn.dataset.kind = kind;
       btn.innerHTML = `<span class="key">${i + 1}</span><span class="b-icon">${def.icon}</span><span class="b-name"></span><small></small>`;
       btn.querySelector(".b-name")!.textContent = def.name;
-      // 33단계: 건설 단축키 글자 (B·W = B 메뉴에서 W)
+      // 33단계: 건설 단축키 글자 (B·L = B 메뉴에서 L)
       const hk = hotkeyOf(kind);
       if (hk) {
         const tag = document.createElement("span");
