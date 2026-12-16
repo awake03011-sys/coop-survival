@@ -64,6 +64,23 @@ export const NEST = {
   hpPerPlayer: 0.6,
 };
 
+/**
+ * 39-3단계: 보스 구역 (모서리 수호자 · 모험 달님)
+ * - 구역 밖에 있는 공격자(플레이어 · 봇 · 포탑 · 그들이 쏜 투사체)의 피해는 0
+ * - 봇은 사람이 구역 안에서 싸우는 동안만 이 보스를 공격
+ */
+export const BOSS_ZONE = {
+  /** 둥지 가운데에서 구역 반지름 (px) — 수호자가 따라오는 한계(leashRadius 470)보다 조금 넓게 */
+  nestRadius: 560,
+  /** 사람이 이 시간 안에 구역 안에서 보스를 때렸으면 "싸우는 중" (ms) */
+  fightMs: 6000,
+  /** "너무 멀어서 닿지 않아요" 알림 간격 (사람마다, ms) */
+  noticeMs: 3000,
+  /** 땅 경계 색 (연한 보라 · 금색) */
+  color: 0xc9a8ff,
+  accent: 0xffe08a,
+};
+
 /** 수호자 처치 보상 (팀 창고, 보관 한도 무시) + 모두 처치 수 + 능력 선택 */
 export const GUARDIAN_REWARD = {
   stock: { gold: 20, crystal: 10, iron: 30, copper: 25 } as Partial<Stock>,

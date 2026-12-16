@@ -1,8 +1,10 @@
 import { extrudedTileset, EXTRUDE_MARGIN, EXTRUDE_SPACING } from "../assets/extrude";
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
+import { drawBossZone } from "./bossZone";
 import {
   ALTAR,
+  BOSS_ZONE,
   canUpgrade,
   buildingArmor,
   CHILL_MUL,
@@ -487,7 +489,12 @@ export class GameScene extends Phaser.Scene {
   monsterAddPeak = 0;
   private addMonsterViewFn?: (m: any, id: string) => void;
   private addMonsterView(m: any, id: string) {
-    this.addMonsterViewFn?.(m, id);
+    // 39-3단계 버그 수정: 들어올 때 이미 있던 몬스터는 onAdd 가 함수 준비 전에 바로 불려서 처음 3마리(둥지 수호자 등)가 안 그려졌음 → 대기열로
+    if (!this.addMonsterViewFn) {
+      this.monsterAddQueue.push({ m, id });
+      return;
+    }
+    this.addMonsterViewFn(m, id);
   }
   private flushMonsterAdds() {
     if (this.monsterAddedThisFrame > this.monsterAddPeak) this.monsterAddPeak = this.monsterAddedThisFrame;
@@ -2047,6 +2054,18 @@ export class GameScene extends Phaser.Scene {
       view.hit();
       const mine = e.by === this.room.sessionId;
       const big = view.boss ? 18 : 0;
+      if (e.zone) {
+        // 39-3단계: 보스 구역 밖에서 때림 → 💫 방어막만 반짝 (피해 숫자 없음)
+        const now = this.time.now;
+        if (now - (this.zoneFxAt.get(e.id) ?? -Infinity) > 280) {
+          this.zoneFxAt.set(e.id, now);
+          this.zoneFxCount++;
+          const ring = this.add.circle(view.x, view.y - 10, 40 + big).setStrokeStyle(4, BOSS_ZONE.color, 0.9).setFillStyle(BOSS_ZONE.color, 0.18).setDepth(view.y / 10000 + 12);
+          this.tweens.add({ targets: ring, scale: { from: 0.8, to: 1.35 }, alpha: { from: 1, to: 0 }, duration: 420, onComplete: () => ring.destroy() });
+          this.floatText(view.x, view.y - 44 - big, "💫", false, "#e6d4ff");
+        }
+        return;
+      }
       if (e.blocked) {
         this.effects.blocked(view.x, view.y);
         if (mine) this.floatText(view.x, view.y - 38, "🛡️ 막음!", true, "#c8d0e0");
@@ -2127,6 +2146,7 @@ export class GameScene extends Phaser.Scene {
     );
     this.room.onMessage("dawnCoins", (e: { coins: number }) => showToast(`🌅 새 아침! 별사탕 코인 +${e.coins} (배치도를 살 수 있어요 · K 키)`));
     this.room.onMessage("notice", (e: { text: string }) => showToast(e.text, 2600));
+    this.room.onMessage("zoneBlocked", (e: { text: string }) => showToast(e.text, 2200));
     this.room.onMessage("rivalRevive", (e: { key: string }) => {
       const def = RIVALS[e.key as keyof typeof RIVALS];
       if (!def) return;
@@ -3433,7 +3453,7 @@ export class GameScene extends Phaser.Scene {
 
   // ───────────────────────── 9단계: 수호자 둥지 / 제단 / 업그레이드 / 일시정지 ─────────────────────────
 
-  private nestMarks: { ground: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text }[] = [];
+  private nestMarks: { ground: Phaser.GameObjects.Image; label: Phaser.GameObjects.Text; zone: Phaser.GameObjects.Graphics }[] = [];
   private altarCores: Phaser.GameObjects.Image[] = [];
   private altarGlow?: Phaser.GameObjects.Arc;
   /** 업그레이드 창이 가리키는 칸 */
@@ -3459,6 +3479,9 @@ export class GameScene extends Phaser.Scene {
   }
   private upgradeKey = "";
   private nestWarnKey = "";
+  /** 39-3단계: 💫 방어막 효과 (몬스터마다 너무 자주 안 그리게) · 그린 수 (테스트) */
+  private zoneFxAt = new Map<string, number>();
+  zoneFxCount = 0;
 
   /** 둥지 바닥 무늬 + 이름, 가운데 제단 */
   private createLandmarks() {
@@ -3474,7 +3497,9 @@ export class GameScene extends Phaser.Scene {
         .text(n.x, n.y - NEST.aggroRadius - 10, n.name, { fontSize: "20px", fontStyle: "bold", color: n.color, stroke: "#000000", strokeThickness: 5 })
         .setOrigin(0.5)
         .setDepth(2);
-      this.nestMarks.push({ ground, label });
+      // 39-3단계: 보스 구역 경계 (구역 밖에서는 수호자에게 피해가 들어가지 않음)
+      const zone = drawBossZone(this, n.x, n.y, BOSS_ZONE.nestRadius);
+      this.nestMarks.push({ ground, label, zone });
     });
     // 제단 (2×2 칸) + 핵 4개 자리
     this.altarGlow = this.add.circle(ALTAR.x, ALTAR.y, 60).setFillStyle(0xb070ff, 0.18).setDepth(2);
@@ -3507,6 +3532,7 @@ export class GameScene extends Phaser.Scene {
     this.nestMarks.forEach((m, i) => {
       const dead = (down & (1 << i)) !== 0;
       m.ground.setAlpha(dead ? 0.18 : 0.55);
+      m.zone.setVisible(!dead);
       m.label.setText(dead ? `${NESTS[i].name} (처치)` : NESTS[i].name).setAlpha(dead ? 0.6 : 1);
     });
   }
