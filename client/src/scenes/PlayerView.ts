@@ -236,7 +236,46 @@ export class PlayerView {
   }
 
   private labelText() {
+    // 42단계 오늘의 영감 "이름표가 ???"
+    if (this.mystery) return "???";
     return `${this.classIcon ? this.classIcon + " " : ""}${this.name}${this.isLocal ? " (나)" : ""}`;
+  }
+
+  // ───────────────────────── 42단계: 오늘의 영감 ─────────────────────────
+
+  private mystery = false;
+  /** 이름표를 "???" 로 (모두의 화면에서 10초) */
+  setMystery(on: boolean) {
+    if (this.mystery === on) return;
+    this.mystery = on;
+    this.levelText.setVisible(!on);
+    if (!this.ghost) this.label.setText(this.labelText());
+    this.layoutLabel();
+  }
+
+  private paintBits = 0;
+  private paintTag?: Phaser.GameObjects.Text;
+  /** 상태 비트: 꼬마(작아짐) · 낮잠(💤 · 기울어짐) · 신나는 발걸음(👟) · 미끌미끌(💦) */
+  setPaint(bits: number) {
+    if (bits === this.paintBits) return;
+    this.paintBits = bits;
+    const tiny = (bits & 2) !== 0;
+    const nap = (bits & 8) !== 0;
+    this.scene.tweens.killTweensOf(this.body);
+    this.scene.tweens.add({ targets: this.body, scale: this.spec.scale * (this.isBot ? 0.8 : 1) * (tiny ? 0.62 : 1), angle: nap ? 14 : 0, duration: 260, ease: "Back.Out" });
+    const tags = `${nap ? "💤" : ""}${bits & 1 ? "👟" : ""}${bits & 4 ? "💦" : ""}${tiny ? "🐣" : ""}`;
+    if (!tags) {
+      this.paintTag?.setVisible(false);
+      return;
+    }
+    if (!this.paintTag) {
+      this.paintTag = this.scene.add.text(0, this.spec.top - 24, "", { fontSize: "14px", fontFamily: "sans-serif" }).setOrigin(0.5, 1);
+      this.container.add(this.paintTag);
+    }
+    this.paintTag.setText(tags).setVisible(true);
+  }
+  get paintState() {
+    return this.paintBits;
   }
 
   /** 직업 아이콘 */

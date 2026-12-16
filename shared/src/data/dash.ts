@@ -41,6 +41,7 @@ export const DASH_CLASSES: Record<string, DashClassDef> = {
   unicorn: { charges: 2, distanceMul: 1, rainbow: true },
   moonbunny: { charges: 2, distanceMul: 1, rainbow: true },
   boxcat: { charges: 1, distanceMul: 0.8, invulnMs: 600, sidestep: true },
+  painter: { charges: 1, distanceMul: 1 },
 };
 
 export function dashClass(cls: string | undefined): DashClassDef {

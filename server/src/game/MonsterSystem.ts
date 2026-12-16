@@ -61,6 +61,7 @@ import type {
 } from "../../../shared/src/messages";
 import { CollisionWorld, distanceToTile, findFreeSpot, moveCircle } from "../../../shared/src/movement";
 import { SpatialGrid } from "../../../shared/src/spatial";
+import { PAINT_SUMMON } from "../../../shared/src/data/painter";
 import { GameState, Monster, Player } from "../rooms/schema";
 import { FlowField } from "./FlowField";
 
@@ -254,6 +255,8 @@ interface MonsterRuntime {
   tag?: string;
   /** 36단계: 보스가 도발에 걸렸는지 (도발 id · 다시 정하는 시각 · 걸림) */
   tauntRoll?: { key: string; until: number; ok: boolean };
+  /** 42단계: 숨은 화가의 "그림" — 우리 편 (주인 · 사라지는 시각 · 맞받아치기 시각) */
+  ally?: { owner: string; until: number; hurtAt: number };
 }
 
 /** 36단계: AI 근접 직업(전사 등)이 일하다가 알아채는 거리 (사냥꾼은 활 사거리) */
@@ -1523,7 +1526,7 @@ export class MonsterSystem {
   waveAlive(): number {
     let n = 0;
     this.monsters.forEach((m) => {
-      if (!m.home && !m.rival && !m.tag && !m.wild && !m.external) n++;
+      if (!m.home && !m.rival && !m.tag && !m.wild && !m.external && !m.ally) n++;
     });
     return n;
   }
@@ -1534,7 +1537,7 @@ export class MonsterSystem {
     let total = 0;
     this.monsters.forEach((m) => {
       total++;
-      const g = m.rival ? `rival_${m.rival.role}` : m.home ? (m.home.nest >= 0 ? "nest" : "home") : m.tag ? `tag_${m.tag}` : m.wild ? "wild" : m.def.structure ? "structure" : "hostile";
+      const g = m.ally ? "ally" : m.rival ? `rival_${m.rival.role}` : m.home ? (m.home.nest >= 0 ? "nest" : "home") : m.tag ? `tag_${m.tag}` : m.wild ? "wild" : m.def.structure ? "structure" : "hostile";
       by[g] = (by[g] ?? 0) + 1;
     });
     return { total, queue: this.spawnQueue.length, by, hostiles: this.ctx.state.hostiles, cap: DIFFICULTY.maxAlive, wave: this.wave?.count ?? 0 };
@@ -1558,7 +1561,7 @@ export class MonsterSystem {
   private updateHostiles() {
     let n = 0;
     this.monsters.forEach((m) => {
-      if (!m.home && (!m.rival || m.rival.role === "raid")) n++;
+      if (!m.home && !m.ally && (!m.rival || m.rival.role === "raid")) n++;
     });
     if (this.ctx.state.hostiles !== n) this.ctx.state.hostiles = n;
   }
@@ -1758,6 +1761,106 @@ export class MonsterSystem {
     this.ctx.broadcast("bossPhase", { id: m.id, phase: boss.phase, name: ph.name, x: Math.round(m.x), y: Math.round(m.y) });
   }
 
+  // ───────────────────────── 42단계: 숨은 화가 "그림" (우리 편 보스) ─────────────────────────
+
+  /** 그림 소환: 보스를 power 배 세기로, 우리 편으로. 그림 id */
+  spawnAlly(kind: BossKind, x: number, y: number, owner: string, power: number, lifeMs: number): string {
+    const hp = Math.max(1, Math.round(this.bossHp(kind) * power));
+    const id = this.spawn({ kind, hp }, { x, y });
+    const m = this.monsters.get(id)!;
+    m.boss = undefined; // 보스 기술(패턴)은 쓰지 않고 몸으로만 싸움
+    m.def = { ...m.def, damage: Math.max(1, Math.round(m.def.damage * power)) };
+    m.ally = { owner, until: this.ctx.now() + lifeMs, hurtAt: 0 };
+    m.persistent = true; // 아침이 와도 남음 (30초 뒤 저절로 녹음)
+    m.schema.ally = true;
+    this.updateHostiles();
+    return id;
+  }
+
+  /** 그 사람의 그림 (없으면 undefined) */
+  allyOf(owner: string): string | undefined {
+    for (const m of this.monsters.values()) if (m.ally?.owner === owner) return m.id;
+    return undefined;
+  }
+
+  /** 그림이 녹아 사라짐 (melt 이벤트) */
+  meltAlly(id: string, why: "time" | "hurt" | "replace" = "time") {
+    const m = this.monsters.get(id);
+    if (!m?.ally) return;
+    this.ctx.broadcast("paintMelt", { id, x: Math.round(m.x), y: Math.round(m.y), kind: m.kind, why });
+    this.remove(id);
+  }
+
+  /** 테스트용: 그림 정보 */
+  allyInfo() {
+    const now = this.ctx.now();
+    const out: { id: string; kind: string; owner: string; hp: number; maxHp: number; damage: number; left: number; x: number; y: number }[] = [];
+    for (const m of this.monsters.values()) {
+      if (m.ally) out.push({ id: m.id, kind: m.kind, owner: m.ally.owner, hp: m.schema.hp, maxHp: m.schema.maxHp, damage: m.def.damage, left: Math.max(0, Math.round(m.ally.until - now)), x: Math.round(m.x), y: Math.round(m.y) });
+    }
+    return out;
+  }
+
+  /**
+   * 그림의 생각: 가까운 적에게 가서 때림 (처치 보상은 주인에게). 적이 없으면 주인을 따라감.
+   * 닿아 있는 적은 1초마다 그림을 맞받아침 (그래서 체력이 의미가 있음)
+   */
+  private thinkAlly(m: MonsterRuntime, dt: number, now: number) {
+    const a = m.ally!;
+    if (now >= a.until) return this.meltAlly(m.id, "time");
+    const S = PAINT_SUMMON;
+    const owner = this.ctx.state.players.get(a.owner);
+    let best: MonsterRuntime | undefined;
+    let bestD: number = S.seek;
+    let hurt = 0;
+    this.grid.query(m.x, m.y, S.seek + 40, (o) => {
+      if (o === m || o.ally || o.burrow || o.taming || !this.monsters.has(o.id)) return;
+      if (o.def.structure && !o.rival && !o.campSite) return;
+      const d = Math.hypot(o.x - m.x, o.y - m.y);
+      if (d <= m.def.radius + o.def.radius + MONSTER_REACH && !o.def.structure && !(o.stunUntil > now)) hurt += o.def.damage;
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    });
+    if (hurt > 0 && now - a.hurtAt >= 1000) {
+      a.hurtAt = now;
+      m.schema.hp = Math.max(0, m.schema.hp - Math.round(hurt));
+      this.ctx.broadcast("monsterHit", { id: m.id, by: "", damage: Math.round(hurt), killed: m.schema.hp === 0 } satisfies MonsterHitEvent);
+      if (m.schema.hp === 0) return this.meltAlly(m.id, "hurt");
+    }
+    // 주인이 너무 멀면 (순간이동 등) 옆으로
+    if (owner && !owner.dead && Math.hypot(owner.x - m.x, owner.y - m.y) > S.leash) {
+      m.x = owner.x + 40;
+      m.y = owner.y + 10;
+      this.syncPosition(m);
+      return;
+    }
+    if (best) {
+      const t = best as MonsterRuntime;
+      const dx = t.x - m.x;
+      const dy = t.y - m.y;
+      const d = Math.hypot(dx, dy) || 1;
+      this.face(m, dx, dy);
+      if (d <= m.def.radius + t.def.radius + MONSTER_REACH + 4) {
+        if (now - m.lastAttackAt >= m.def.attackCooldownMs) {
+          m.lastAttackAt = now;
+          this.emitAttack(m, t.x, t.y);
+          this.damage(t.id, m.def.damage, a.owner, dx / d, dy / d);
+        }
+        return;
+      }
+      this.move(m, dx / d, dy / d, dt, now, [], false);
+      return;
+    }
+    if (owner && !owner.dead) {
+      const dx = owner.x - m.x;
+      const dy = owner.y - m.y;
+      const d = Math.hypot(dx, dy);
+      if (d > S.follow) this.move(m, dx / d, dy / d, dt, now, [], false);
+    }
+  }
+
   /** 테스트용: 지정 위치에 몬스터 하나 */
   spawnAt(kind: MonsterKind, x: number, y: number, elite = false) {
     const boss = !!MONSTERS[kind].boss;
@@ -1772,7 +1875,7 @@ export class MonsterSystem {
   /** 범위 안 몬스터 후보 (땅속 두더지는 제외: 맞출 수 없음) */
   forEachNear(x: number, y: number, range: number, cb: (id: string, m: { x: number; y: number; radius: number; boss: boolean }) => void) {
     this.grid.query(x, y, range + 32, (m) => {
-      if (this.monsters.has(m.id) && !m.burrow) cb(m.id, { x: m.x, y: m.y, radius: m.def.radius, boss: !!m.def.boss });
+      if (this.monsters.has(m.id) && !m.burrow && !m.ally) cb(m.id, { x: m.x, y: m.y, radius: m.def.radius, boss: !!m.def.boss });
     });
   }
 
@@ -1933,7 +2036,8 @@ export class MonsterSystem {
     const lm = this.monsters.get(id);
     if (lm?.lurk !== undefined) this.revealAmbush(lm.lurk);
     const m = this.monsters.get(id);
-    if (!m || m.burrow) return { dealt: 0, killed: false };
+    // 42단계: 우리 편 그림은 플레이어·포탑·스킬에 맞지 않음
+    if (!m || m.burrow || m.ally) return { dealt: 0, killed: false };
     // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
     if (m.taming) return { dealt: 0, killed: false };
     // 41단계 시점 비틀기: 납작해진 동안 받는 피해 증가
@@ -2173,6 +2277,7 @@ export class MonsterSystem {
       }
       if (!this.monsters.has(m.id)) return; // 이번 틱에 자폭함
       if (m.external) return; // 25단계: 달님 (MoonBoss 가 움직임)
+      if (m.ally) return void this.thinkAlly(m, dt, now);
       if (m.def.structure) {
         // 22단계: AI 마을 포탑·함정 (움직이지 않고 플레이어를 공격)
         // 25단계: 아무도 둘레에 없는 요새의 포탑·함정은 건너뜀

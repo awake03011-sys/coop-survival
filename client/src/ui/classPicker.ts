@@ -14,7 +14,7 @@ import {
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
 import { isKey } from "../keymap";
-import { WHISPER_SWIPE_PX, whisper, whisper2, type WhisperRule, type WhisperStep } from "../../../shared/src/data/whisper";
+import { WHISPER_SWIPE_PX, whisper, whisper2, whisper3, type WhisperRule, type WhisperStep } from "../../../shared/src/data/whisper";
 
 const KEY = "coop-survival.class";
 /**
@@ -78,7 +78,7 @@ function keyStep(e: KeyboardEvent): WhisperStep | undefined {
  */
 export function setupClassPicker(room: Room) {
   const $ = getStateCallbacks(room);
-  /** 41단계: 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이) */
+  /** 41단계: 방 상태 hidden 의 비트 (HIDDEN_BIT) */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const roomOpen = (key: HiddenKey) => ((Number((room.state as any).hidden) || 0) & HIDDEN_BIT[key]) !== 0;
   /** 고를 수 있는 직업인가 (히든은 이 방에서 찾은 뒤에만) */
@@ -289,6 +289,8 @@ export function setupClassPicker(room: Room) {
   const secrets: { key: HiddenKey; rule: WhisperRule; spot: string; taps: number[] }[] = [
     { key: "moon", rule: whisper(), spot: "class-moon", taps: [] },
     { key: "box", rule: whisper2(), spot: "class-critters", taps: [] },
+    // 42단계: 셋째 비밀은 한 단계뿐 (자리 · 횟수는 whisper.ts) — 직업 선택 창이 열려 있을 때만
+    { key: "admin", rule: whisper3(), spot: "set-version", taps: [] },
   ];
   let armed: (typeof secrets)[number] | undefined;
   let armedAt = -Infinity;
@@ -317,6 +319,12 @@ export function setupClassPicker(room: Room) {
       if (sec.taps.length >= sec.rule.taps) {
         for (const o of secrets) o.taps = [];
         seq = [];
+        if (sec.rule.steps.length === 0) {
+          armed = undefined;
+          armedAt = -Infinity;
+          room.send("secret", { s: 1, k: sec.key });
+          return;
+        }
         armed = sec;
         armedAt = now;
         room.send("secret", { s: 1, k: sec.key });

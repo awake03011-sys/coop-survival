@@ -6308,6 +6308,20 @@ body.touch .class-cards {
   box-shadow: 0 0 14px rgba(200, 224, 255, 0.55);
 }
 
+.class-card[data-cls="painter"] .c-art {
+  width: 34px;
+  height: 34px;
+  margin: -2px 0 -2px;
+  background: url("/assets/sprites/players/painter_walk.png") 0 0 / 136px 34px no-repeat;
+  image-rendering: auto;
+}
+/* 42단계: 숨은 화가 칸 — 파스텔 무지개 테두리 (빨강 없음) */
+.class-card[data-cls="painter"].hidden-friend {
+  border-color: #ffd6f0;
+  background: linear-gradient(160deg, rgba(90, 70, 140, 0.8), rgba(60, 120, 150, 0.72));
+  box-shadow: 0 0 12px rgba(255, 214, 240, 0.55), 0 0 4px rgba(160, 230, 255, 0.6);
+}
+
 /* 펼친 설명 칸 */
 #class-detail {
   margin: 8px auto 0;
@@ -6437,4 +6451,188 @@ body.br-curl-soft #class-modal .modal-card {
   0% { transform: scale(1, 1); }
   40% { transform: scale(1.12, 0.86); }
   100% { transform: scale(1, 1); }
+}
+
+/* ───────────────────────── 42단계: 숨은 화가 ───────────────────────── */
+/* 오늘의 영감: 화면 위 귀여운 이름표 (빨강 없음) */
+#inspire-banner {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 58px);
+  transform: translate(-50%, -24px) scale(0.6);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 60;
+  padding: 6px 18px 8px;
+  border-radius: 999px;
+  text-align: center;
+  color: #4a3470;
+  background: #fff8ff;
+  border: 3px solid #e6d2ff;
+  box-shadow: 0 4px 0 rgba(90, 60, 140, 0.25), 0 0 18px rgba(255, 230, 255, 0.6);
+  transition: opacity 0.25s, transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+  white-space: nowrap;
+}
+#inspire-banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+#inspire-banner .ib-sub { font-size: 11px; opacity: 0.75; }
+#inspire-banner .ib-main { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
+#inspire-banner.ib-good { background: #f0fff4; border-color: #a8f0c0; }
+#inspire-banner.ib-bad { background: #f4f0ff; border-color: #c8b8ff; }
+#inspire-banner.ib-odd { background: #fffbe8; border-color: #ffe08a; }
+body.touch #inspire-banner { top: calc(env(safe-area-inset-top, 0px) + 40px); }
+body.touch #inspire-banner .ib-main { font-size: 16px; }
+
+/* 연필 스케치 세상: 화면 가장자리 종이 느낌 */
+body.sketch-world::after {
+  content: "✏️";
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  font-size: 26px;
+  z-index: 55;
+  pointer-events: none;
+  animation: sketch-wiggle 0.6s ease-in-out infinite alternate;
+}
+@keyframes sketch-wiggle {
+  from { transform: rotate(-12deg); }
+  to { transform: rotate(12deg) translateY(-3px); }
+}
+
+/* 그림 복권 긁기 창 */
+#scratch-card {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 14, 40, 0.55);
+}
+#scratch-card[hidden] { display: none; }
+#scratch-card .sc-box {
+  background: #fffaf2;
+  color: #4a3470;
+  border-radius: 18px;
+  border: 3px solid #f2d8ff;
+  padding: 12px 16px 14px;
+  text-align: center;
+  box-shadow: 0 6px 0 rgba(80, 50, 120, 0.3);
+  max-width: 92vw;
+}
+#scratch-card .sc-title { font-weight: 800; font-size: 18px; margin-bottom: 6px; }
+#scratch-card .sc-title small { display: block; font-weight: 400; font-size: 11px; opacity: 0.7; }
+#scratch-card .sc-art { position: relative; margin: 0 auto; touch-action: none; user-select: none; }
+#scratch-card .sc-art img,
+#scratch-card .sc-art canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: auto;
+}
+#scratch-card .sc-cover { cursor: grab; transition: opacity 0.5s; }
+#scratch-card .sc-cover.gone { opacity: 0; pointer-events: none; }
+#scratch-card .sc-cover.off { opacity: 0.5; pointer-events: none; }
+#scratch-card .sc-prize {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 46px;
+  filter: drop-shadow(0 2px 0 rgba(255, 255, 255, 0.9));
+}
+#scratch-card .sc-prize.none { font-size: 38px; }
+#scratch-card .sc-msg { margin: 8px 0 8px; font-size: 14px; min-height: 20px; }
+#scratch-card .sc-btns { display: flex; gap: 8px; justify-content: center; }
+#scratch-card .sc-btns button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 700;
+  background: #efe2ff;
+  color: #4a3470;
+}
+#scratch-card .sc-btns .sc-all { background: #fff0b8; }
+
+/* 42단계: 설정 창 맨 아래 작은 버전 글씨 · 직업 선택 창의 ⚙️ */
+.set-version {
+  margin: 4px 0 0;
+  font-size: 10px;
+  opacity: 0.45;
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+#class-modal .modal-card { position: relative; }
+#class-settings {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
+}
+
+/* 42단계: 숨은 화가 해금 "숨은 관리자 모드" (빨강 없음) */
+#hidden-reveal.painter-reveal { background: rgba(30, 22, 56, 0.55); }
+#hidden-reveal .pr-type {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 18px);
+  left: 50%;
+  transform: translateX(-50%);
+  font: 600 14px/1.2 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color: #e8f6ff;
+  letter-spacing: 1px;
+  text-shadow: 0 0 6px rgba(160, 220, 255, 0.7);
+  white-space: nowrap;
+}
+#hidden-reveal .pr-caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: #c8f0ff;
+  animation: pr-caret 0.8s steps(1) infinite;
+}
+#hidden-reveal .pr-type.done { opacity: 0.6; transition: opacity 0.6s; }
+@keyframes pr-caret { 50% { opacity: 0; } }
+#hidden-reveal .pr-sweep {
+  position: absolute;
+  left: -10vw;
+  top: 50%;
+  width: 120vw;
+  transform: translateY(-50%) rotate(-9deg);
+  clip-path: inset(0 100% 0 0);
+  pointer-events: none;
+}
+#hidden-reveal .pr-sweep img { width: 100%; height: auto; display: block; image-rendering: auto; opacity: 0.92; }
+#hidden-reveal .pr-sweep.go { transition: clip-path 700ms cubic-bezier(0.4, 0.1, 0.3, 1); clip-path: inset(0 0 0 0); }
+#hidden-reveal .pr-sweep.fade { transition: opacity 900ms; opacity: 0.25; }
+#hidden-reveal .pr-stage {
+  position: relative;
+  opacity: 0;
+  transform: scale(0.3) rotate(-10deg);
+}
+#hidden-reveal .pr-stage.in {
+  transition: transform 520ms cubic-bezier(0.2, 1.5, 0.4, 1), opacity 260ms;
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+#hidden-reveal .pr-art {
+  width: min(46vw, 300px);
+  height: auto;
+  image-rendering: auto;
+  filter: drop-shadow(0 0 16px rgba(255, 230, 250, 0.75));
+  transform-origin: 50% 85%;
+}
+#hidden-reveal .pr-stage.in .pr-art { animation: pr-wave 900ms ease-in-out 520ms 2 alternate; }
+#hidden-reveal.soft .pr-stage.in .pr-art { animation: none; }
+@keyframes pr-wave {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg) translateY(-6px); }
 }

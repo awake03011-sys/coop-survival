@@ -26,6 +26,7 @@ export function setupBossBar(room: Room) {
     let bestRank = 0;
     const me = state.players.get(room.sessionId);
     bosses.forEach((m) => {
+      if (m.ally) return; // 42단계: 숨은 화가의 그림(우리 편)은 보스 체력바에 안 나옴
       let rank = 0;
       if (m.kind === "moon") rank = 4;
       else if (m.kind === "overlord") rank = 3;

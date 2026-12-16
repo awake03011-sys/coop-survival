@@ -35,6 +35,8 @@ export interface PlacementContext {
   adventure?: boolean;
   /** 18단계: 이미 있는 건물 종류인지 (한 세계에 하나만 짓는 건물) */
   hasKind?: (kind: string) => boolean;
+  /** 42단계: 짓는 사람의 직업 (직업 전용 건물) */
+  builderCls?: string;
   /** 18단계: 꾸미기 설치권으로 공짜로 지음 (재료 검사 안 함) */
   free?: boolean;
 }
@@ -66,6 +68,8 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
   const def = BUILDINGS[kind];
   if (def.adventureOnly && !ctx.adventure) return `${def.name}은(는) 모험 모드에서만 지을 수 있어요`;
   if (def.unique && ctx.hasKind?.(kind)) return `${def.name}은(는) 하나만 지을 수 있어요`;
+  // 42단계: 직업 전용 건물 (그림 복권 이젤 = 숨은 화가)
+  if (def.classOnly && ctx.builderCls !== undefined && ctx.builderCls !== def.classOnly) return `${def.name}은(는) 숨은 화가만 지을 수 있어요`;
   const tiles = buildingTiles(kind, tx, ty);
   const limit = ctx.mapTiles ?? MAP_TILES;
   for (const t of tiles) {

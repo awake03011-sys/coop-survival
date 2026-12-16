@@ -528,7 +528,10 @@ export class MonsterView {
           this.outlineFrame = this.body.frame;
           this.outline.setTexture(this.body.texture.key, this.body.frame.name);
         }
-        this.outline.setFlipX(this.facingRight).setScale(this.body.scaleX * 1.12, this.body.scaleY * 1.12);
+        const om = this.allyName ? 1.07 : 1.12;
+        this.outline.setFlipX(this.facingRight).setScale(this.body.scaleX * om, this.body.scaleY * om);
+        // 42단계: 그림(우리 편)은 테두리가 무지개빛으로 천천히 돎 (빨강을 건너뛰는 파스텔)
+        if (this.allyName) this.outline.setTintFill(allyHue(t));
       }
       // 감속되면 애니메이션도 느리게
       this.body.anims.timeScale = this.slowed ? 0.45 : 1;
@@ -685,6 +688,48 @@ export class MonsterView {
         { scaleY: 1, scaleX: 1, duration: 300, ease: "Back.Out" },
       ],
     }) as unknown as Phaser.Tweens.Tween;
+  }
+
+  // ───────────────────────── 42단계: 숨은 화가 ─────────────────────────
+
+  /** 그림(우리 편 보스): 무지개 테두리 + 이름표 "🎨 그림 골렘" */
+  private allyName?: string;
+  private allyLabel?: Phaser.GameObjects.Text;
+  setAlly() {
+    if (this.allyName) return;
+    this.allyName = MONSTERS[this.kind]?.name ?? "";
+    const sp = this.sprite;
+    if (sp && !this.outline) {
+      this.outline = this.scene.add.sprite(0, this.body.y, this.body.texture.key, 0).setOrigin(0.5, sp.originY).setScale(sp.scale * 1.07).setTintFill(allyHue(0));
+      this.container.addAt(this.outline, this.container.getIndex(this.body));
+    }
+    this.halo?.setTint(0xbfe6ff);
+    this.allyLabel = this.scene.add
+      .text(0, this.topY - 8, `🎨 그림 ${this.allyName}`, { fontSize: "13px", fontFamily: "sans-serif", fontStyle: "bold", color: "#fff6ff", stroke: "#5a3a8a", strokeThickness: 4 })
+      .setOrigin(0.5, 1);
+    this.container.add(this.allyLabel);
+  }
+  get isAlly() {
+    return !!this.allyName;
+  }
+
+  /** 오늘의 영감 "몬스터 댄스 타임": ms 동안 좌우로 흔들흔들 + 음표 */
+  private danceTween?: Phaser.Tweens.Tween;
+  private danceNote?: Phaser.GameObjects.Text;
+  dance(ms: number) {
+    this.danceTween?.stop();
+    this.container.setAngle(0);
+    this.danceTween = this.scene.tweens.add({
+      targets: this.container, angle: { from: -12, to: 12 }, duration: 260, yoyo: true, repeat: Math.max(0, Math.floor(ms / 520) - 1), ease: "Sine.InOut",
+      onComplete: () => this.container.setAngle(0), onStop: () => this.container.setAngle(0),
+    });
+    const top = this.sprite ? this.sprite.top : -30;
+    if (!this.danceNote) {
+      this.danceNote = this.scene.add.text(0, top - 4, "♪", { fontFamily: "sans-serif", fontSize: "18px", fontStyle: "bold", color: "#fff2a0", stroke: "#4a3070", strokeThickness: 4 }).setOrigin(0.5, 1);
+      this.container.add(this.danceNote);
+    }
+    this.danceNote.setVisible(true);
+    this.scene.time.delayedCall(ms, () => this.danceNote?.setVisible(false));
   }
 
   /** 방패병: 서버가 알려준 바라보는 방향 (방패가 그쪽) */
@@ -979,4 +1024,10 @@ function giveLabel(t: Phaser.GameObjects.Text) {
   if (pool.length >= LABEL_MAX) return void t.destroy();
   t.removeFromDisplayList();
   pool.push(t);
+}
+
+/** 42단계: 그림 테두리 색 — 노랑 → 초록 → 하늘 → 보라 → 분홍 사이를 오감 (빨강 없음) */
+export function allyHue(t: number): number {
+  const h = 0.13 + 0.75 * (0.5 + 0.5 * Math.sin(t / 700));
+  return Phaser.Display.Color.HSVToRGB(h, 0.45, 1).color;
 }

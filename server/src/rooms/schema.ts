@@ -26,6 +26,8 @@ export class Player extends Schema {
   @type("string") nameColor = "";
   @type("string") petDeco = "";
   @type("uint16") xp = 0;
+  /** 42단계: 오늘의 영감 상태 비트 (PAINT_BIT: 신나는 발걸음·꼬마·미끌·낮잠) */
+  @type("uint8") paint = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;
   /** 직업 (shared/src/data/classes.ts) */
@@ -235,6 +237,8 @@ export class Monster extends Schema {
   /** 26단계: 정예 특성 ("fast,explode") · 보호막 켜짐 */
   @type("string") affix = "";
   @type("boolean") shield = false;
+  /** 42단계: 숨은 화가의 "그림" — 우리 편 보스 (무지개 테두리) */
+  @type("boolean") ally = false;
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */

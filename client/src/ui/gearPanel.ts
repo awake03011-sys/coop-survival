@@ -168,7 +168,7 @@ function itemCard(it: GearItem, title = "") {
 }
 
 function clsName(c: string) {
-  return ({ warrior: "전사", hunter: "사냥꾼", builder: "건축가", gatherer: "채집가", unicorn: "유니콘", moonbunny: "아기 달토끼", boxcat: "상자 고양이" } as Record<string, string>)[c] ?? c;
+  return ({ warrior: "전사", hunter: "사냥꾼", builder: "건축가", gatherer: "채집가", unicorn: "유니콘", moonbunny: "아기 달토끼", boxcat: "상자 고양이", painter: "숨은 화가" } as Record<string, string>)[c] ?? c;
 }
 
 function renderDetail(adv: boolean) {

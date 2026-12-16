@@ -105,6 +105,7 @@ import {
 } from "../../../shared/src/constants";
 import type {
   HuhEvent,
+  InspireEvent,
   BlastEvent,
   BossCastEvent,
   BossDefeatedEvent,
@@ -143,6 +144,10 @@ import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
+import { INSPIRE_BY_ID, PAINT_BIT, SLIPPERY_FOLLOW, paintSpeedMul } from "../../../shared/src/data/painter";
+import { PainterFx, PASTEL } from "./PainterFx";
+import { openScratch } from "../ui/scratchCard";
+import { LOTTERY } from "../../../shared/src/data/painter";
 import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music } from "../audio/music";
@@ -284,6 +289,11 @@ export class GameScene extends Phaser.Scene {
   private shop?: ShopView;
   private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
   private effects!: Effects;
+  private painterFx!: PainterFx;
+  /** 42단계 그림 복권: 오늘 남은 장수 (긁은 뒤 서버가 알려 줌) */
+  private lottoLeft?: number;
+  /** 42단계 오늘의 영감 "이름표가 ???" 끝나는 시각 */
+  private mysteryUntil = 0;
   private chat?: ReturnType<typeof setupChat>;
   private dmgNumbers!: DamageNumbers;
   /** 내 스킬 쿨타임 (서버 skill 이벤트 기준) */
@@ -377,6 +387,9 @@ export class GameScene extends Phaser.Scene {
     this.nightSky = new NightSky(this);
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement, this.adv ? { geo: this.adv.geo, fog: fogStore } : undefined);
     this.effects = new Effects(this);
+    // 42단계: 숨은 화가 효과 (액자 테두리 · 물감 · 붓 자국 · 오늘의 영감)
+    this.painterFx = new PainterFx(this, this.effects);
+    this.events.once("shutdown", () => this.painterFx.destroy());
     if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
     // 26단계: 더 몰아치게 (몰이 · 필드 이벤트 · 콤보 · 정예 특성) — 모험·생존 모두
     this.frenzy = new FrenzyView(this, this.room, this.effects);
@@ -549,6 +562,7 @@ export class GameScene extends Phaser.Scene {
       view.setTaunt(!!bot && bot.role === "guard" && !bot.dead);
     });
     const now = performance.now();
+    this.updatePainter(time, now);
     this.effects.update(this.time.now);
     this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
@@ -616,6 +630,7 @@ export class GameScene extends Phaser.Scene {
   /** 건설 바 비용/잠금, 스킬 쿨타임, 회복식 버튼 */
   private updateControls() {
     const cls = classOf(this.localPlayer?.cls);
+    this.controls.setClass(this.localPlayer?.cls ?? "", !!cls.noAttack);
     this.controls.updateBuildInfo({
       stock: this.stock(),
       discountLevel: this.myLevels().discount,
@@ -746,9 +761,11 @@ export class GameScene extends Phaser.Scene {
       });
     }
     // 우체통 · 밥그릇 · 표지판
-    this.buildings.forEach((b) => {
+    this.buildings.forEach((b, id) => {
       if (!b.complete) return;
       const d = Math.hypot(b.cx - me.x, b.cy - me.y);
+      // 42단계: 그림 복권 이젤 — 누구나 긁기 (하루 3장)
+      if (b.kind === "easel" && d < LOTTERY.range) add("scratch", "🎨", `그림 복권 긁기${this.lottoLeft !== undefined ? ` (오늘 ${this.lottoLeft}장 남음)` : ""}`, b.cx, b.cy, () => openScratch(this.room, id, (left) => (this.lottoLeft = left)), -10);
       if (b.kind === "deco_mailbox" && b.hasLetter && d < MAILBOX.range * 2.5) add("mail", "💌", "편지 받기", b.cx, b.cy, () => this.room.send("takeMail"));
       if (b.kind === "bowl_food" && d < PET_YARD.useRange) add("bowl", "🥣", "밥그릇에 쿠키 넣기", b.cx, b.cy, () => this.tryFillBowl({ tx: b.tx, ty: b.ty }));
     });
@@ -1363,9 +1380,18 @@ export class GameScene extends Phaser.Scene {
     return { x, y };
   }
 
+  /** 42단계 "미끌미끌 물감 비": 입력이 천천히 따라옴 (보내기 전에 부드럽게 → 서버·예측이 같은 입력) */
+  private slip = { x: 0, y: 0 };
   private fixedTick() {
     if (!this.prediction) return;
-    const input = this.readMoveInput();
+    let input = this.readMoveInput();
+    if ((this.localPlayer?.paint ?? 0) & PAINT_BIT.slippery) {
+      this.slip.x += (input.x - this.slip.x) * SLIPPERY_FOLLOW;
+      this.slip.y += (input.y - this.slip.y) * SLIPPERY_FOLLOW;
+      const sx = round2(this.slip.x);
+      const sy = round2(this.slip.y);
+      input = { x: Math.abs(sx) < 0.02 ? 0 : sx, y: Math.abs(sy) < 0.02 ? 0 : sy };
+    } else this.slip = { x: input.x, y: input.y };
     this.lastInput = input;
     const before = this.prediction.position;
     const bx = before.x;
@@ -1414,7 +1440,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -1457,6 +1483,8 @@ export class GameScene extends Phaser.Scene {
       if (isLocal) $(player).listen("lv", (lv: number) => collection.max("bestLevel", lv));
       $(player).listen("shield", (shield: number) => view.setShield(shield));
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
+      // 42단계: 오늘의 영감 상태 (꼬마 · 낮잠 · 신나는 발걸음 · 미끌미끌)
+      $(player).listen("paint", (bits: number) => view.setPaint(bits ?? 0));
       // 28단계: 새로 들어옴·부활 무적
       let safeToastPending = false;
       $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
@@ -1677,13 +1705,17 @@ export class GameScene extends Phaser.Scene {
       $(m).listen("affix", (a: string) => view.setAffix(a ?? ""));
       $(m).listen("shield", (on: boolean) => view.setShield(!!on));
       $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
+      // 42단계: 숨은 화가의 그림 (우리 편 보스)
+      $(m).listen("ally", (on: boolean) => {
+        if (on) view.setAlly();
+      });
       if (m.kind === "shield") $(m).listen("face", (face: number) => view.setFace(face));
       if (MONSTERS[m.kind as MonsterKind]?.boss) {
         $(m).listen("phase", (phase: number) => view.setPhase(phase));
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
-      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival && m.look !== "lurk") this.introduceMonster(m.kind as MonsterKind);
+      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival && m.look !== "lurk" && !m.ally) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -1858,6 +1890,7 @@ export class GameScene extends Phaser.Scene {
       const p = this.players.get(e.id);
       if (!p) return;
       p.swing(e.ax, e.ay);
+      if (classOf(this.room.state.players.get(e.id)?.cls).noAttack) this.brushSparkle(p.container.x, p.container.y, { x: e.ax, y: e.ay });
       const v = this.hearVolume(p.container.x, p.container.y) * 0.6;
       if (classOf(this.room.state.players.get(e.id)?.cls).punch) sfx.punch3d(v);
       else sfx.swing(v);
@@ -2036,6 +2069,13 @@ export class GameScene extends Phaser.Scene {
         if (v && me && Math.hypot(me.x - e.tx!, me.y - e.ty!) < 420) this.shake(isSoftScreen() ? 120 : 260, isSoftScreen() ? 0.003 : 0.009);
       });
       if (e.skill === "paw_stomp") sfx.pawFall(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y) * 0.8);
+      // 42단계 그림 소환: 무지개 붓 자국 → 그림 보스
+      if (e.skill === "paint_summon") {
+        this.painterFx.brush(e.tx ?? e.x, e.ty ?? e.y);
+        sfx.brush(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y));
+        const name = MONSTERS[e.kind as MonsterKind]?.name;
+        if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
+      }
       if (mine) {
         gameEvents.emit("skill", { skill: e.skill });
         if (e.skill === "whirlwind") this.shake(160, 0.005);
@@ -2060,6 +2100,18 @@ export class GameScene extends Phaser.Scene {
       }
       if (near) sfx.huh(e.first ? 0.5 : 0.7);
     });
+    // 42단계 숨은 화가: 액자 안 적 물감 범벅 · 그림이 녹아 사라짐 · 오늘의 영감
+    this.room.onMessage("paintSplash", (e: { ids: string[] }) => {
+      for (const id of e.ids) {
+        const m = this.monsters.get(id);
+        if (m) this.painterFx.splash(m.x, m.y);
+      }
+    });
+    this.room.onMessage("paintMelt", (e: { id: string; x: number; y: number; why?: string }) => {
+      this.painterFx.melt(e.x, e.y);
+      sfx.melt(this.hearVolume(e.x, e.y));
+    });
+    this.room.onMessage("inspire", (e: InspireEvent) => this.onInspire(e));
     // 41단계: 끝판왕 달님이 상자 고양이를 처음 보고 놀람 (한 번)
     this.room.onMessage("moonSay", (e: { x: number; y: number; text: string }) => {
       this.floatText(e.x, e.y - 120, `🌙 ${e.text}`, true, "#fff2b0");
@@ -2394,6 +2446,11 @@ export class GameScene extends Phaser.Scene {
   private tryDash() {
     if (!this.canAct || !this.localView || !this.prediction || !this.localPlayer) return;
     if (this.localPlayer.picking) return;
+    // 42단계 오늘의 영감 "낮잠": 대시도 못 함 (서버와 같음)
+    if ((this.localPlayer.paint ?? 0) & PAINT_BIT.nap) {
+      this.floatText(this.localView.container.x, this.localView.container.y - 40, "💤 쿨쿨…", false, "#c8d8ff");
+      return;
+    }
     if ((this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
       this.floatText(this.localView.container.x, this.localView.container.y - 40, "💨 숨 고르는 중", false, "#b6f0ff");
       return;
@@ -2435,6 +2492,80 @@ export class GameScene extends Phaser.Scene {
    * 가까이 있는 사람 화면만 · 부드러운 화면이면 약하게. 납작해진 몬스터는 종이처럼 쓰러짐
    */
   private tiltTimer?: number;
+  // ───────────────────────── 42단계: 숨은 화가 ─────────────────────────
+
+  /** 붓 휘두르기: 붓끝 물감 반짝 */
+  private brushSparkle(x: number, y: number, aim: { x: number; y: number }) {
+    this.effects.burst(x + aim.x * 22, y + aim.y * 22 - 12, { texture: "spark", tint: PASTEL, count: 7, speed: [30, 90], lifespan: 380, scale: [0.9, 0] });
+  }
+
+  /** 프레임마다: 화가 액자 테두리 · "???" 이름표 끝 */
+  private updatePainter(time: number, now: number) {
+    const painters: { x: number; y: number }[] = [];
+    this.room.state.players.forEach((p: any, sid: string) => {
+      if (!classOf(p.cls).paintFrame || p.dead || p.picking) return;
+      const v = this.players.get(sid);
+      if (v) painters.push({ x: v.container.x, y: v.container.y });
+    });
+    this.painterFx.update(time, painters);
+    if (this.mysteryUntil > 0 && now >= this.mysteryUntil) {
+      this.mysteryUntil = 0;
+      this.players.forEach((v) => v.setMystery(false));
+      this.botViews.forEach((v) => v.setMystery(false));
+    }
+  }
+
+  /** 오늘의 영감 결과 (모두의 화면) */
+  private onInspire(e: InspireEvent) {
+    const mine = e.by === this.room.sessionId;
+    const painter = this.room.state.players.get(e.by)?.name ?? "";
+    this.painterFx.banner(e, painter);
+    sfx.inspire(e.group, mine ? 0.8 : this.hearVolume(e.x, e.y) * 0.8 + 0.2);
+    switch (e.id) {
+      case "rainbow_rain":
+        this.painterFx.rain(e.x, e.y, e.r ?? 320, false);
+        break;
+      case "candy_rain":
+        this.painterFx.rain(e.x, e.y, 160, true);
+        break;
+      case "cool_reset":
+        // 내 쿨타임이 풀렸으면 화면의 쿨타임 표시도 0 으로 (이 스킬 자신의 쿨타임은 곧 오는 skill 이벤트가 다시 정함)
+        if (e.ids?.includes(this.room.sessionId)) {
+          this.skillReadyAt = 0;
+          this.skill2ReadyAt = 0;
+          this.dashSpent = 0;
+          const me = this.localView?.container;
+          if (me) this.floatText(me.x, me.y - 44, "⏰ 쿨타임 싹!", true, "#c8f0ff");
+        }
+        break;
+      case "happy_feet":
+        for (const id of e.ids ?? []) {
+          const v = this.players.get(id);
+          if (v) this.effects.burst(v.container.x, v.container.y, { texture: "spark", tint: [0xb6f09a, 0xfff2b0], count: 10, speed: [40, 120], lifespan: 500, scale: [1, 0] });
+        }
+        break;
+      case "slippery":
+        this.painterFx.slipRain(e.ms);
+        break;
+      case "dance":
+        for (const id of e.mons ?? []) this.monsters.get(id)?.dance(e.ms);
+        break;
+      case "sketch":
+        this.painterFx.sketch(e.ms);
+        break;
+      case "duck": {
+        const d = INSPIRE_BY_ID.duck;
+        this.painterFx.duck(e.x, e.y, d.length ?? 1400, e.ms, e.dir ?? 1);
+        break;
+      }
+      case "mystery":
+        this.mysteryUntil = performance.now() + e.ms;
+        this.players.forEach((v) => v.setMystery(true));
+        this.botViews.forEach((v) => v.setMystery(true));
+        break;
+    }
+  }
+
   private paperTilt(e: SkillEvent, mine: boolean) {
     const dur = e.dur ?? 3000;
     for (const id of e.flat ?? []) this.monsters.get(id)?.flatten(dur);
@@ -2520,6 +2651,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.localView.swing(aim.x, aim.y);
+    // 42단계 숨은 화가: 붓 휘두르기 — 붓끝에서 물감 반짝 (피해 없음)
+    if (classOf(this.localPlayer?.cls).noAttack) this.brushSparkle(me.x, me.y, aim);
     // 38단계: 채집이면 타격 순간에 바로 "깡" (서버 확인은 뒤에서)
     if (harvestRes) this.predictHarvest(harvestRes);
     if (classOf(this.localPlayer?.cls).punch && !harvestRes) sfx.punch3d();
@@ -2685,10 +2818,13 @@ export class GameScene extends Phaser.Scene {
 
   private findMonsterTarget(maxRange?: number): MonsterView | undefined {
     if (!this.prediction) return;
+    // 42단계 숨은 화가: 공격을 못 하니 몬스터를 노리지 않음 (붓은 나무·돌 쪽으로)
+    if (classOf(this.localPlayer?.cls).noAttack) return;
     const me = this.prediction.position;
     let best: MonsterView | undefined;
     let bestDist = Infinity;
     this.monsters.forEach((m) => {
+      if (m.isAlly) return; // 우리 편 그림
       const d = Math.hypot(m.x - me.x, m.y - me.y);
       const lc = classOf(this.localPlayer?.cls);
       const far = lc.bow?.range ?? lc.tteok?.range; // 39단계: 떡 던지기도 원거리
@@ -3494,10 +3630,13 @@ export class GameScene extends Phaser.Scene {
     this.preview.setPosition(x, y).setSize(span, span).setFillStyle(color, 0.3).setStrokeStyle(2, color, 0.9);
 
     const texture = this.textures.exists(kind) ? kind : "building_default";
+    this.previewGhost.setScale(1);
     if (kind.startsWith("deco_") && this.textures.exists(kind)) {
       this.previewGhost.setTexture(kind, 0).setOrigin(0.5, 1).setPosition(x + TILE_SIZE / 2, y + TILE_SIZE + 4);
     } else if (kind === "pet_house") {
       this.previewGhost.setTexture(kind).setOrigin(0.5, 1).setPosition(x + span / 2, y + span);
+    } else if (kind === "easel" && this.textures.exists("easel_lottery")) {
+      this.previewGhost.setTexture("easel_lottery").setOrigin(0.5, 1).setPosition(x + span / 2, y + span + 6).setScale(0.5);
     } else if (this.selectedKind === "shop" && this.textures.exists("shop_building")) {
       this.previewGhost.setTexture("shop_building", 0).setOrigin(0.5, 1).setPosition(x + span / 2, y + span);
     } else if (FLAT_BUILDINGS.has(this.selectedKind)) {

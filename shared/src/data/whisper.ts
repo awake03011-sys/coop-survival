@@ -18,6 +18,8 @@ export interface WhisperRule {
 const W = "6d4947b1beab8684f2ffecd9d87665794e5b363d2c";
 /** 41단계: 두 번째 숨은 친구 (같은 모양, 다른 값) */
 const W2 = "027a42be9bf8cb332f0c6946bdc5bf8e6b51333a17";
+/** 42단계: 세 번째 숨은 친구 (첫 단계만, 둘째 단계 없음) */
+const W3 = "161c76645546a9a887";
 
 function decode(hex: string, seed: number, step: number): WhisperRule {
   let s = "";
@@ -28,6 +30,7 @@ function decode(hex: string, seed: number, step: number): WhisperRule {
 
 let cached: WhisperRule | undefined;
 let cached2: WhisperRule | undefined;
+let cached3: WhisperRule | undefined;
 
 export function whisper(): WhisperRule {
   return (cached ??= decode(W, 0x5a, 13));
@@ -36,6 +39,11 @@ export function whisper(): WhisperRule {
 /** 41단계: 두 번째 숨은 친구 규칙 */
 export function whisper2(): WhisperRule {
   return (cached2 ??= decode(W2, 0x37, 29));
+}
+
+/** 42단계: 세 번째 숨은 친구 규칙 (steps 는 비어 있음) */
+export function whisper3(): WhisperRule {
+  return (cached3 ??= decode(W3, 0x21, 17));
 }
 
 /** 화면 스와이프로 인정하는 최소 거리 (px) */

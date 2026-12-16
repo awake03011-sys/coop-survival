@@ -249,6 +249,41 @@ export interface SkillEvent {
   /** 41단계 시점 비틀기: 납작해진 몬스터 id · 시간 (ms) */
   flat?: string[];
   dur?: number;
+  /** 42단계 그림 소환: 그림(우리 편 보스) id · 보스 종류 */
+  ally?: string;
+  kind?: string;
+  /** 42단계 오늘의 영감: 나온 결과 */
+  inspire?: string;
+}
+/** 42단계 숨은 화가 "오늘의 영감" 결과 (모두에게) */
+export interface InspireEvent {
+  /** INSPIRES id · 무리 · 이름 · 아이콘 */
+  id: string;
+  group: string;
+  name: string;
+  icon: string;
+  /** 부른 화가 (sessionId) · 자리 */
+  by: string;
+  x: number;
+  y: number;
+  /** 지속 (ms, 0 = 한 번) · 범위 */
+  ms: number;
+  r?: number;
+  /** 영향을 받은 플레이어 (쿨타임 초기화 · 신나는 발걸음 · 무지개 비) / 춤추는 몬스터 */
+  ids?: string[];
+  mons?: string[];
+  /** 고무 오리: 굴러가는 방향 (1 = 오른쪽) */
+  dir?: number;
+}
+/** 42단계 그림 복권 긁기 결과 (긁은 사람에게만) */
+export interface ScratchResult {
+  ok: boolean;
+  reason?: string;
+  prize?: string;
+  name?: string;
+  icon?: string;
+  /** 오늘 남은 장수 */
+  left: number;
 }
 /** 41단계 상자 고양이: 멍해진 몬스터 머리 위에 "?" (first: 처음 본 적 "이게 뭐지?") */
 export interface HuhEvent {

@@ -10,14 +10,18 @@ import { MONSTERS, RIVAL_KEYS } from "../../../shared/src/constants";
  * - 텍스처 키: `<그림이름>_walk` / `_attack` / `_hit`, 애니메이션 키도 같음
  *   (slime_small 은 slime 그림을 작게)
  */
-export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny", "boxcat"] as const;
+export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny", "boxcat", "painter"] as const;
 /**
  * 41단계 히든 상자 고양이: 3D 렌더 그림 (112x112 칸) — 0.5배로, LINEAR(부드럽게) 필터로 그림.
  * 다른 캐릭터(픽셀 아트, NEAREST)와 일부러 달라 보이게 (그림자·빛이 입체)
  */
-export const SMOOTH_PLAYERS: Record<string, { frame: number; scale: number }> = { boxcat: { frame: 112, scale: 0.5 } };
+export const SMOOTH_PLAYERS: Record<string, { frame: number; scale: number }> = {
+  boxcat: { frame: 112, scale: 0.5 },
+  // 42단계 숨은 화가: 128 칸 부드러운 그림 — 그림 README 대로 0.48배, LINEAR
+  painter: { frame: 128, scale: 0.48 },
+};
 /** 41단계: 상자 고양이 해금 연출 큰 그림(224x224) · 차원 발(256x256) — LINEAR */
-export const SMOOTH_ART = ["boxcat_reveal_x2", "stomp_paw"] as const;
+export const SMOOTH_ART = ["boxcat_reveal_x2", "stomp_paw", "painter_reveal", "brush_stroke", "easel_lottery", "easel_lottery_open"] as const;
 /** 39단계 히든 아기 달토끼: 떡 투사체(12x12) · 해금 연출 큰 그림(224x224) — 모두 NEAREST */
 export const HIDDEN_ART = ["proj_tteok", "moonbunny_reveal_x4"] as const;
 const MONSTER_ART = ["zombie", "wolf", "skeleton", "troll", "bomb_bat", "mole", "spider", "shield", "shaman", "slime", "giant_bat"] as const;
@@ -109,6 +113,8 @@ const HEAD: Record<string, { x: number; y: number; eyeY: number }> = {
   moonbunny: { x: 27, y: 14, eyeY: 24 },
   // 41단계: 112 칸 그림을 0.5배로 그리니 56 칸 기준 자리 (머리 = 상자 위 고양이)
   boxcat: { x: 27, y: 9, eyeY: 20 },
+  // 42단계: 128 칸 0.48배 — 베레모가 칸 위쪽 끝까지 닿아 56 칸 기준으로는 음수
+  painter: { x: 28, y: -2, eyeY: 20 },
 };
 /** 모자 크기 배율 (32x24 그림) — 16단계 수정: 이전보다 1.5배 */
 export const HAT_SCALE = PLAYER_SCALE * 0.8 * 1.5;

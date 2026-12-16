@@ -19,6 +19,7 @@ export function isRevealPlaying(): boolean {
 export function playHiddenReveal(opts: { cls?: string; names?: string[]; onSlot?: () => void }) {
   if (playing) return;
   if (opts.cls === "boxcat") return playBoxReveal(opts);
+  if (opts.cls === "painter") return playPainterReveal(opts);
   playing = true;
   const soft = isSoftScreen();
   const root = document.createElement("div");
@@ -210,6 +211,99 @@ function playBoxReveal(opts: { names?: string[]; onSlot?: () => void }) {
   at(3200, () => opts.onSlot?.());
   at(5600, () => (root.style.opacity = "0"));
   at(6150, () => {
+    root.remove();
+    playing = false;
+  });
+}
+
+/**
+ * 42단계: 숨은 화가 해금 연출 "숨은 관리자 모드"
+ * 화면 위쪽 작은 글씨 "관리자 모드…" 가 타자기처럼 쳐짐 → 무지개 붓 자국이 화면을 크게 쓱 가로지름
+ * → 가운데에 화가(painter_reveal.png)가 붓을 들고 등장 → "✨ 히든 캐릭터 해금! 숨은 화가 ✨" → 선택 화면에 칸 (onSlot)
+ *
+ * - 빨간색 없음 (붓 자국은 노랑 · 연두 · 하늘 · 보라 · 분홍). 번쩍임은 붓이 지나간 뒤 한 번뿐 (1초에 2번 이하)
+ * - 부드러운 화면이면 번쩍임 · 붓 흔들림을 약하게. 효과음은 새로 합성 (sfx.typeKey · rainbowSweep · twinkle)
+ */
+function playPainterReveal(opts: { names?: string[]; onSlot?: () => void }) {
+  playing = true;
+  const soft = isSoftScreen();
+  // 설정 창은 닫고 (직업 선택 창 위에서 연출이 보이게)
+  const settings = document.getElementById("settings-modal");
+  if (settings) settings.hidden = true;
+  const root = document.createElement("div");
+  root.id = "hidden-reveal";
+  root.className = "painter-reveal";
+  if (soft) root.classList.add("soft");
+  const flash = document.createElement("div");
+  flash.className = "hr-flash";
+  const type = document.createElement("div");
+  type.className = "pr-type";
+  const typed = document.createElement("span");
+  const caret = document.createElement("i");
+  caret.className = "pr-caret";
+  type.append(typed, caret);
+  const sweep = document.createElement("div");
+  sweep.className = "pr-sweep";
+  const stroke = document.createElement("img");
+  stroke.src = "assets/hidden/brush_stroke.png";
+  stroke.alt = "";
+  stroke.draggable = false;
+  sweep.append(stroke);
+  const stage = document.createElement("div");
+  stage.className = "pr-stage";
+  const art = document.createElement("img");
+  art.className = "pr-art";
+  art.src = "assets/hidden/painter_reveal.png";
+  art.alt = "숨은 화가";
+  art.draggable = false;
+  stage.append(art);
+  const title = document.createElement("div");
+  title.className = "hr-title";
+  title.textContent = "✨ 히든 캐릭터 해금! 숨은 화가 ✨";
+  const by = document.createElement("div");
+  by.className = "hr-sub";
+  by.textContent = finderLine(opts.names);
+  root.append(flash, type, sweep, stage, title, by);
+  document.body.append(root);
+
+  const at = (ms: number, fn: () => void) => window.setTimeout(fn, ms);
+  // 1) "관리자 모드…" 타자기
+  const text = "관리자 모드…";
+  [...text].forEach((ch, i) =>
+    at(120 + i * 115, () => {
+      typed.textContent += ch;
+      sfx.typeKey(0.8);
+    }),
+  );
+  // 2) 무지개 붓 자국이 화면을 크게 쓱 (왼쪽 → 오른쪽으로 칠해짐)
+  at(1250, () => {
+    sweep.classList.add("go");
+    sfx.rainbowSweep();
+  });
+  // 붓이 지나간 뒤 부드러운 빛 한 번 (흰 보라)
+  at(2000, () => {
+    flash.style.background = "#f8f0ff";
+    flash.style.opacity = String(soft ? 0.18 : 0.55);
+    void flash.offsetWidth;
+    flash.style.transition = "opacity 520ms ease-out";
+    flash.style.opacity = "0";
+  });
+  // 3) 화가가 붓을 들고 등장
+  at(2150, () => {
+    stage.classList.add("in");
+    type.classList.add("done");
+  });
+  // 4) 큰 글씨 · 찾은 사람
+  at(2850, () => {
+    title.classList.add("show");
+    by.classList.add("show");
+    sfx.twinkle(0.7);
+    sparkles(root, 22);
+    sweep.classList.add("fade");
+  });
+  at(3250, () => opts.onSlot?.());
+  at(5800, () => (root.style.opacity = "0"));
+  at(6350, () => {
     root.remove();
     playing = false;
   });
