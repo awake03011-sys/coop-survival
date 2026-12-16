@@ -46,6 +46,8 @@ export function layout() {
   const hud = $("hud");
   const hp = $("hp");
   const mm = $("minimap");
+  // 40단계: 폰 · 아이패드는 정보창을 한 줄로 접어 두고 자리를 CSS 로 고정 → 상태 줄 아래 작은 줄만 쌓기
+  if (touch) return phoneLayout();
   if (!shown(hud)) return;
   const hudR = hud.getBoundingClientRect();
 
@@ -94,104 +96,6 @@ export function layout() {
   const help = $("help");
   const tut = $("tutorial");
   const h = window.innerHeight;
-  const w = window.innerWidth;
-  if (touch) {
-    // 빠른 칸: 조이스틱(왼쪽 168px)과 버튼 묶음 사이에 들어가면 맨 아래, 아니면 💬·😊 줄 위
-    const ctl = $("controls");
-    const ctlLeft = shown(ctl) ? ctl.getBoundingClientRect().left : w;
-    let chatBottom = 176;
-    if (shown(quick)) {
-      const qw = quick.getBoundingClientRect().width;
-      const gapL = 168;
-      const gapR = ctlLeft - 6;
-      quick.style.transform = "none";
-      if (gapR - gapL >= qw) {
-        setPx(quick, "left", gapL + (gapR - gapL - qw) / 2);
-        setPx(quick, "bottom", 8);
-      } else {
-        setPx(quick, "left", 12);
-        setPx(quick, "bottom", 176 + 46);
-        chatBottom = 176 + 46 + quick.getBoundingClientRect().height + 6;
-      }
-    }
-    // 건설 바가 떠 있으면 💬·😊 줄은 그 위로
-    const bb = $("build-bar");
-    if (shown(bb)) {
-      const br = bb.getBoundingClientRect();
-      if (br.left < 100) chatBottom = Math.max(chatBottom, h - br.top + 6);
-    }
-    // 21단계: 가로 화면처럼 낮을 때 HUD 가 길어져 체력 줄이 💬·😊 줄과 겹치면 HUD 를 줄임 (인원·난이도 숨김)
-    // 23단계: 줄인 HUD 를 잠깐 풀었다 다시 줄이는 깜빡임(스타일 재계산)은 크기가 바뀔 때만
-    const sizeKey = `${w}x${h}:${chatBottom}`;
-    const syncHud = () => setVar("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
-    if (sizeKey !== hudSizeKey || !hud.classList.contains("compact")) {
-      hudSizeKey = sizeKey;
-      hud.classList.remove("compact");
-      syncHud();
-      if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
-        hud.classList.add("compact");
-        syncHud();
-      }
-    } else syncHud();
-    // 35단계: HUD 를 줄여도 체력 줄이 💬·😊 줄에 닿으면 (폰 가로처럼 아주 낮은 화면)
-    // 그 줄을 맨 아래 조이스틱 오른쪽 빈 곳으로 내림 (빠른 칸이 그 오른쪽에 있을 때만)
-    let rowLeft: number | null = null;
-    let rowHidden = false;
-    if (shown(hp) && hp.getBoundingClientRect().bottom + 4 > h - chatBottom - 38) {
-      const qr = shown(quick) ? quick.getBoundingClientRect() : null;
-      const ROW_L = 168, ROW_W = 2 * 44;
-      // 건설 바가 그 자리를 덮으면 내리지 않음 (건설 바 위쪽 줄 그대로)
-      const br = shown(bb) ? bb.getBoundingClientRect() : null;
-      const barHit = !!br && br.left < ROW_L + ROW_W && br.right > ROW_L && br.bottom > h - 12 - 38 - 4;
-      if (!barHit && (!qr || qr.left >= ROW_L + ROW_W || qr.bottom < h - 60)) {
-        rowLeft = ROW_L;
-        chatBottom = 12;
-      } else if (barHit) {
-        // 건설 바까지 떠서 둘 곳이 없으면 건설하는 동안만 💬·😊 버튼을 숨김 (바를 닫으면 다시 보임)
-        rowHidden = true;
-      }
-    }
-    // 폰: 위 왼쪽에 체력 → 튜토리얼 → 능력 → 펫 표시 순으로 쌓기
-    //  - 오른쪽 미니맵과 같은 높이면 미니맵 왼쪽까지만 (넘치면 줄바꿈)
-    //  - 아래 💬·😊 줄까지 내려오면 그 칸은 접어 둔다 (가로 화면처럼 좁을 때 · 펫은 메뉴의 펫 탭에서 볼 수 있음)
-    const mmR = shown(mm) && !mm.classList.contains("big") ? mm.getBoundingClientRect() : null;
-    const limit = h - chatBottom - 38 - 6;
-    let top = shown(hp) ? hp.getBoundingClientRect().bottom + 6 : hudR.bottom + 6;
-    for (const el of [tut, perk, pet]) {
-      if (!el) continue;
-      el.classList.remove("squeezed");
-      if (!shown(el)) continue;
-      setPx(el, "bottom", null);
-      el.style.bottom = "auto";
-      setPx(el, "top", top);
-      const left = el.getBoundingClientRect().left;
-      const maxW = mmR && top < mmR.bottom + 4 ? mmR.left - 8 - left : w - 12 - left;
-      const want = `${Math.max(120, Math.round(maxW))}px`;
-      if (el.style.boxSizing !== "border-box") el.style.boxSizing = "border-box";
-      if (el.style.maxWidth !== want) el.style.maxWidth = want;
-      const r = el.getBoundingClientRect();
-      if (r.bottom > limit) {
-        el.classList.add("squeezed");
-        continue;
-      }
-      top = r.bottom + 6;
-    }
-    const chatBtn = $("btn-chat");
-    if (chat && !chat.classList.contains("typing")) {
-      setPx(chat, "bottom", rowLeft === null ? chatBottom : chatBottom + 46);
-      setPx(chat, "left", rowLeft);
-    }
-    for (const el of [emote, chatBtn]) el?.classList.toggle("layout-hidden", rowHidden);
-    if (emote) {
-      setPx(emote, "bottom", chatBottom);
-      setPx(emote, "left", rowLeft === null ? null : rowLeft + 44);
-    }
-    if (chatBtn) {
-      setPx(chatBtn, "bottom", chatBottom);
-      setPx(chatBtn, "left", rowLeft);
-    }
-    return;
-  }
   // PC: 빠른 칸은 아래 설명 줄 위
   if (quick) {
     quick.style.transform = "";
@@ -220,4 +124,78 @@ export function layout() {
   }
   if (emote) setPx(emote, "bottom", y);
   if (chat) setPx(chat, "bottom", y);
+}
+
+/**
+ * 40단계: 폰 · 아이패드 (body.touch)
+ * - 위쪽: 한 줄 정보(#hud-mini) · 상태 줄(#hp) · 오른쪽 위 아이콘(#corner-icons) · 미니맵 자리는 CSS
+ * - 상태 줄 바로 아래 작은 줄로 물약 · 어둠 · 능력 · 튜토리얼 · 펫 표시를 차례로 (미니맵과 같은 높이면 그 왼쪽까지)
+ *   왼쪽 💬·😊 줄까지 내려오면 그 칸은 접어 둠
+ * - 빠른 칸 · 💬 · 😊 · 버튼 묶음은 CSS 자리 그대로 (예전 단계에서 넣은 인라인 위치는 지움)
+ */
+function phoneLayout() {
+  const hp = $("hp");
+  const mini = $("hud-mini");
+  const corner = $("corner-icons");
+  const mm = $("minimap");
+  const h = window.innerHeight;
+  const w = window.innerWidth;
+  let topBottom = 0;
+  for (const el of [mini, hp, corner]) if (shown(el)) topBottom = Math.max(topBottom, el.getBoundingClientRect().bottom);
+  setVar("--hud-bottom", `${Math.round(topBottom || 70)}px`);
+  const mmR = shown(mm) && !mm.classList.contains("big") ? mm.getBoundingClientRect() : null;
+  if (mmR) setVar("--minimap-bottom", `${Math.round(mmR.bottom)}px`);
+
+  const quick = $("quickbar");
+  const chat = $("chat");
+  const emote = $("btn-emote");
+  const chatBtn = $("btn-chat");
+  for (const el of [quick, emote, chatBtn]) {
+    if (!el) continue;
+    setPx(el, "left", null);
+    setPx(el, "bottom", null);
+    el.classList.remove("layout-hidden");
+  }
+  if (quick && quick.style.transform) quick.style.transform = "";
+  if (chat && !chat.classList.contains("typing")) {
+    setPx(chat, "left", null);
+    setPx(chat, "bottom", null);
+  }
+  // 건설 바가 💬 · 😊 를 덮으면 건설하는 동안만 숨김 (바를 닫으면 다시 보임)
+  const bb = $("build-bar");
+  const br = shown(bb) ? bb.getBoundingClientRect() : null;
+  for (const el of [emote, chatBtn]) {
+    if (!el || !br) continue;
+    const r = el.getBoundingClientRect();
+    if (r.left < br.right && br.left < r.right && r.top < br.bottom && br.top < r.bottom) el.classList.add("layout-hidden");
+  }
+  // 왼쪽 💬 줄 위 끝 (여기까지 내려오면 접기)
+  let limit = h - 8;
+  for (const el of [chatBtn, emote, quick]) if (shown(el)) limit = Math.min(limit, el.getBoundingClientRect().top - 6);
+  // 오른쪽 위 아이콘 묶음과 같은 높이면 그 왼쪽까지만
+  const cr = shown(corner) ? corner.getBoundingClientRect() : null;
+
+  let top = (shown(hp) ? hp.getBoundingClientRect().bottom : topBottom) + 4;
+  for (const id of ["potion-row", "dark-row", "perk-row", "tutorial", "pet-badge"]) {
+    const el = $(id);
+    if (!el) continue;
+    el.classList.remove("squeezed");
+    if (!shown(el)) continue;
+    if (el.style.bottom !== "auto") el.style.bottom = "auto";
+    setPx(el, "top", top);
+    setPx(el, "left", 6);
+    let right = w - 6;
+    if (mmR && top < mmR.bottom + 4) right = Math.min(right, mmR.left - 8);
+    if (cr && top < cr.bottom + 4) right = Math.min(right, cr.left - 8);
+    const maxW = right - 6;
+    const want = `${Math.max(120, Math.round(maxW))}px`;
+    if (el.style.boxSizing !== "border-box") el.style.boxSizing = "border-box";
+    if (el.style.maxWidth !== want) el.style.maxWidth = want;
+    const r = el.getBoundingClientRect();
+    if (r.bottom > limit) {
+      el.classList.add("squeezed");
+      continue;
+    }
+    top = r.bottom + 4;
+  }
 }

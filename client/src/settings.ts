@@ -21,13 +21,15 @@ export interface Settings {
   photoHideBars: boolean;
   /** 38단계: 성능 표시 (F3 · 폰은 설정에서) — FPS · 가장 긴 프레임 · 그리기 호출 · 몬스터 · 핑 · 서버 틱 */
   perfHud: boolean;
+  /** 40단계: 떠다니는 조이스틱 (폰 · 아이패드) — 켜면 화면 아무 데나 누른 자리에 생김, 끄면 왼쪽 아래 고정 */
+  floatStick: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true, perfHud: false };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true, perfHud: false, floatStick: false };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -52,6 +54,7 @@ function load(): Settings {
       photoHideNames: typeof raw.photoHideNames === "boolean" ? raw.photoHideNames : DEFAULTS.photoHideNames,
       photoHideBars: typeof raw.photoHideBars === "boolean" ? raw.photoHideBars : DEFAULTS.photoHideBars,
       perfHud: typeof raw.perfHud === "boolean" ? raw.perfHud : DEFAULTS.perfHud,
+      floatStick: typeof raw.floatStick === "boolean" ? raw.floatStick : DEFAULTS.floatStick,
     };
   } catch {
     return { ...DEFAULTS };

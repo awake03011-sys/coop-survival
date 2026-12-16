@@ -37,12 +37,15 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
 const overlapsOf = (p) => p.evaluate(() => {
   const vis = (e) => e && !e.hidden && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getClientRects().length > 0;
   const ids = ['hud', 'hp', 'minimap', 'quickbar', 'btn-chat', 'btn-emote', 'pet-badge', 'perk-row', 'help', 'tutorial', 'potion-row', 'btn-menu', 'btn-build', 'btn-interact', 'btn-skill', 'btn-action', 'build-bar'];
+  // 40단계: 폰 · 아이패드는 오른쪽 위 아이콘 · 한 줄 정보 · 부채꼴 버튼도 (PC 는 이 버튼들이 상태 줄 안에 있음)
+  if (document.body.classList.contains('touch')) ids.push('hud-mini', 'btn-pause', 'btn-collection', 'btn-settings', 'btn-dash', 'btn-skill2');
   const items = [];
   for (const id of ids) { const e = document.getElementById(id); if (vis(e)) { const r = e.getBoundingClientRect(); if (r.width > 0) items.push({ id, r }); } }
   // 버튼 아래 작은 이름표도 포함
   for (const id of ['btn-menu', 'btn-build', 'btn-interact']) { const s = document.querySelector(`#${id} small`); if (vis(s)) items.push({ id: id + '-label', r: s.getBoundingClientRect() }); }
   const chatLines = document.querySelectorAll('#chat-log .chat-line'); if (chatLines.length) { const a = chatLines[0].getBoundingClientRect(), b = chatLines[chatLines.length - 1].getBoundingClientRect(); items.push({ id: 'chat-log', r: { left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: a.top, bottom: b.bottom } }); }
-  if (document.body.classList.contains('touch')) { const h = innerHeight; items.push({ id: 'joystick', r: { left: 40, right: 160, top: h - 160, bottom: h - 40 } }); }
+  // 조이스틱 자리 (40단계: 실제 조이스틱 위치 · 크기를 읽음)
+  if (document.body.classList.contains('touch')) { const j = window.__game.game.scene.getScene('game').joystick; const b = j.base, rr = b.radius; items.push({ id: 'joystick', r: { left: b.x - rr, right: b.x + rr, top: b.y - rr, bottom: b.y + rr } }); }
   const out = [];
   const W = innerWidth, H = innerHeight;
   for (const it of items) { if (it.r.left < -1 || it.r.top < -1 || it.r.right > W + 1 || it.r.bottom > H + 1) out.push(`${it.id} 화면 밖`); }

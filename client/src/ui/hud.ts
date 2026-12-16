@@ -14,7 +14,11 @@ export function setupHud(room: Room) {
 
   hud.hidden = false;
   // 폰 화면에서 HUD 아래 요소들의 기준 (창고 줄이 줄바꿈되면 HUD 가 길어짐)
-  const syncHudBottom = () => document.documentElement.style.setProperty("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
+  // 40단계: 폰 · 아이패드는 정보창을 접어 두므로 layout.ts 가 위쪽 묶음 아래 끝으로 갱신
+  const syncHudBottom = () => {
+    if (document.body.classList.contains("touch")) return;
+    document.documentElement.style.setProperty("--hud-bottom", `${Math.round(hud.getBoundingClientRect().bottom)}px`);
+  };
   new ResizeObserver(syncHudBottom).observe(hud);
   syncHudBottom();
   $id("hp").hidden = false;

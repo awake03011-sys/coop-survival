@@ -1,14 +1,23 @@
 import Phaser from "phaser";
+import { getSettings } from "../settings";
 
-const RADIUS = 60;
-const THUMB_RADIUS = 28;
-const MARGIN = 40;
+// 40단계: 조금 작게 (예전 60 · 28 · 40)
+const RADIUS = 50;
+const THUMB_RADIUS = 23;
+const MARGIN = 22;
 const DEAD_ZONE = 0.15;
+/** 40단계: 고정 조이스틱 — 가운데에서 이 거리 안을 누르면 조이스틱 */
+const FIXED_GRAB = RADIUS + 46;
+/** 40단계: 떠다니는 조이스틱 — 이보다 짧고 덜 움직인 터치는 탭 (자원 고르기 · 펫 · 밥그릇) */
+const TAP_MS = 260;
+const TAP_PX = 14;
 
 /**
  * 모바일용 가상 조이스틱.
- * 화면 왼쪽 절반을 (손가락으로) 터치하면 그 위치에 조이스틱이 나타나고, 드래그 방향/거리로 이동 벡터(-1~1)를 만든다.
- * 터치 기기에서는 손을 떼고 있을 때도 왼쪽 아래에 반투명하게 표시된다.
+ * 40단계: 두 가지 (설정 "떠다니는 조이스틱")
+ *  - 고정(기본): 왼쪽 아래 자리를 누르면 그 자리 가운데를 기준으로 움직임 (나머지 화면은 탭 그대로)
+ *  - 떠다니는: 화면 아무 데나 누른 자리에 조이스틱이 생김. 짧게 톡 누르면 탭으로 넘겨줌 (onTap)
+ * 드래그 방향/거리로 이동 벡터(-1~1)를 만든다. 터치 기기에서는 손을 떼고 있을 때도 왼쪽 아래에 반투명하게 표시된다.
  */
 export class VirtualJoystick {
   /** 현재 입력 벡터 (길이 0~1) */
@@ -93,12 +102,22 @@ export class VirtualJoystick {
     this.buildMode = on;
   }
 
+  /** 40단계: 떠다니는 조이스틱에서 짧게 톡 누른 탭 (GameScene 이 자원 고르기 등으로 씀) */
+  onTap?: (pointer: Phaser.Input.Pointer) => void;
+  private downAt = 0;
+
+  floating() {
+    return getSettings().floatStick;
+  }
+
   /** 이 자리를 누르면 조이스틱이 되는지 */
   inStickZone(x: number, y: number) {
     const w = this.scene.scale.width;
     const h = this.scene.scale.height;
-    if (!this.buildMode) return x <= w / 2;
-    return x <= Math.min(w * 0.45, 260) && y >= h - 250;
+    if (this.buildMode) return x <= Math.min(w * 0.45, 260) && y >= h - 250;
+    if (this.floating()) return true;
+    const c = this.idlePosition();
+    return Math.hypot(x - c.x, y - c.y) <= FIXED_GRAB;
   }
 
   get active() {
@@ -152,10 +171,14 @@ export class VirtualJoystick {
     if (this.scene.input.manager.pointers.filter((p) => p.isDown && p.wasTouch).length >= 2) return;
 
     this.pointerId = pointer.id;
-    this.origin.set(pointer.x, pointer.y);
-    this.base.setPosition(pointer.x, pointer.y).setVisible(true);
-    this.thumb.setPosition(pointer.x, pointer.y).setVisible(true);
+    this.downAt = performance.now();
+    // 고정 조이스틱은 늘 왼쪽 아래 가운데가 기준 (건설 모드 구석도 같음) · 떠다니는 조이스틱은 누른 자리
+    const c = this.floating() && !this.buildMode ? { x: pointer.x, y: pointer.y } : this.idlePosition();
+    this.origin.set(c.x, c.y);
+    this.base.setPosition(c.x, c.y).setVisible(true);
+    this.thumb.setPosition(c.x, c.y).setVisible(true);
     this.vector.set(0, 0);
+    if (!this.floating() || this.buildMode) this.onMove(pointer);
   }
 
   private onMove(pointer: Phaser.Input.Pointer) {
@@ -182,7 +205,9 @@ export class VirtualJoystick {
 
   private onUp(pointer: Phaser.Input.Pointer) {
     if (pointer.id !== this.pointerId) return;
+    const tap = this.floating() && !this.buildMode && performance.now() - this.downAt < TAP_MS && Math.hypot(pointer.x - this.origin.x, pointer.y - this.origin.y) < TAP_PX;
     this.pointerId = null;
     this.resetToIdle();
+    if (tap) this.onTap?.(pointer);
   }
 }
