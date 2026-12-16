@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { setupViewportFix } from "./ui/viewportFix";
 import { Client, Room } from "colyseus.js";
 import { getServerUrl } from "./config";
 import { GameScene } from "./scenes/GameScene";
@@ -184,11 +185,13 @@ async function start() {
     scene: [new GameScene(room)],
   });
   registerGame(game);
+  // 40-2단계: 화면을 돌리거나 주소창이 숨거나 나와도 캔버스 · 카메라가 화면을 꽉 채우게
+  const syncViewport = setupViewportFix(game);
 
   // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
   if (new URLSearchParams(window.location.search).has("debug")) {
     setupPhotoMode(game);
-    Object.assign(window, { __game: { room, game, progression, audio, music, sfx, fog: fogStore, resIconUrl, setPhotoMode } });
+    Object.assign(window, { __game: { syncViewport, room, game, progression, audio, music, sfx, fog: fogStore, resIconUrl, setPhotoMode } });
   }
 }
 

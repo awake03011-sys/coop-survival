@@ -4937,7 +4937,7 @@ body.at-title #party-list { display: none; }
 #bot-roles .br-ok { border: none; border-radius: 10px; background: #ffb347; color: #3a2410; font-weight: bold; padding: 6px 18px; cursor: pointer; }
 
 /* ───────── 30단계: UI 크기 (--ui-scale: 폰 기본 0.7 · 설정 50~120%) ───────── */
-:root { --ui-scale: 1; }
+:root { --ui-scale: 1; --hud-k: 1; --tap-k: 1; --panel-k: 1; }
 #toast { transform: translateX(-50%) scale(var(--ui-scale)); transform-origin: top center; cursor: pointer; pointer-events: auto; }
 #tame-pop { transform: translateX(-50%) scale(var(--ui-scale)); transform-origin: top center; pointer-events: auto; cursor: pointer; }
 @keyframes tame-in {
@@ -5898,22 +5898,22 @@ body.hr-shake-soft #class-modal .modal-card {
  */
 body.touch #hud-mini {
   position: fixed;
-  top: max(4px, env(safe-area-inset-top));
+  top: max(calc(4px * var(--hud-k)), env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 12;
   display: flex;
   align-items: center;
-  gap: 7px;
-  max-width: calc(100vw - 12px);
-  height: 24px;
-  padding: 0 10px;
+  gap: calc(7px * var(--hud-k));
+  max-width: calc(100vw - calc(12px * var(--hud-k)));
+  height: calc(24px * var(--hud-k));
+  padding: 0 calc(10px * var(--hud-k));
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--hud-k));
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--hud-k));
   font-weight: bold;
   white-space: nowrap;
   overflow: hidden;
@@ -5923,15 +5923,15 @@ body:not(.touch) #hud-mini,
 body.at-title #hud-mini,
 body.touch:has(#hud[hidden]) #hud-mini { display: none; }
 #hud-mini .hm-final { color: #ffd86b; }
-#hud-mini .hm-res { display: inline-flex; align-items: center; gap: 1px; }
+#hud-mini .hm-res { display: inline-flex; align-items: center; gap: calc(1px * var(--hud-k)); }
 #hud-mini .hm-res .ri, #hud-mini .hm-res img, #hud-mini .hm-res i { transform: scale(0.8); }
-#hud-mini .hm-more { opacity: 0.6; font-size: 10px; }
+#hud-mini .hm-more { opacity: 0.6; font-size: calc(10px * var(--hud-k)); }
 body.touch.hud-open #hud-mini .hm-more { transform: rotate(180deg); }
 /* 전체 정보: 접혀 있다가 누르면 한 줄 아래로 펼쳐짐 */
 body.touch #hud { display: none; }
 body.touch.hud-open #hud:not([hidden]) {
   display: flex;
-  top: calc(max(4px, env(safe-area-inset-top)) + 28px);
+  top: calc(max(calc(4px * var(--hud-k)), env(safe-area-inset-top)) + calc(28px * var(--hud-k)));
   z-index: 30;
   cursor: pointer;
 }
@@ -5944,19 +5944,19 @@ body.touch #btn-ready-night { display: none !important; }
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px 10px;
-  margin: 0 0 6px;
-  padding: 5px 10px;
-  border-radius: 10px;
+  gap: calc(6px * var(--hud-k)) calc(10px * var(--hud-k));
+  margin: 0 0 calc(6px * var(--hud-k));
+  padding: calc(5px * var(--hud-k)) calc(10px * var(--hud-k));
+  border-radius: calc(10px * var(--hud-k));
   background: rgba(0, 0, 0, 0.4);
   color: #fff;
-  font-size: 13px;
+  font-size: calc(13px * var(--hud-k));
   width: 100%;
   box-sizing: border-box;
 }
-#room-strip .rs-code b { letter-spacing: 2px; font-size: 15px; }
+#room-strip .rs-code b { letter-spacing: 2px; font-size: calc(15px * var(--hud-k)); }
 #room-strip .rs-code small { opacity: 0.75; margin-left: 4px; }
-#room-strip button { min-height: 36px; padding: 4px 12px; border: 0; border-radius: 9px; font: inherit; font-weight: bold; cursor: pointer; }
+#room-strip button { min-height: max(36px, calc(36px * var(--hud-k))); padding: calc(4px * var(--hud-k)) calc(12px * var(--hud-k)); border: 0; border-radius: calc(9px * var(--hud-k)); font: inherit; font-weight: bold; cursor: pointer; }
 #room-strip .rs-copy { background: #4caf6a; color: #fff; }
 #room-strip .rs-ready { background: #3a3560; color: #fff; }
 #room-strip .rs-ready.on { background: #2e7d4f; }
@@ -5965,21 +5965,21 @@ body.touch #btn-ready-night { display: none !important; }
 
 /* 상태 줄: 레벨 · 체력 · 배고픔 · 경험치를 얇은 한 묶음으로 */
 body.touch #hp {
-  top: calc(max(4px, env(safe-area-inset-top)) + 28px);
-  left: 6px;
-  padding: 3px 7px;
-  gap: 5px;
-  border-radius: 9px;
+  top: calc(max(calc(4px * var(--hud-k)), env(safe-area-inset-top)) + calc(28px * var(--hud-k)));
+  left: calc(6px * var(--hud-k));
+  padding: calc(3px * var(--hud-k)) calc(7px * var(--hud-k));
+  gap: calc(5px * var(--hud-k));
+  border-radius: calc(9px * var(--hud-k));
 }
-body.touch #lv-badge { font-size: 11px; padding: 0 5px; }
-body.touch #hp .bars { gap: 2px; }
-body.touch .hp-bar { width: 84px; height: 7px; }
-body.touch .xp-bar { width: 84px; height: 3px; }
-body.touch .hunger-row { width: 84px; height: 5px; }
+body.touch #lv-badge { font-size: calc(11px * var(--hud-k)); padding: 0 calc(5px * var(--hud-k)); }
+body.touch #hp .bars { gap: calc(2px * var(--hud-k)); }
+body.touch .hp-bar { width: calc(84px * var(--hud-k)); height: calc(7px * var(--hud-k)); }
+body.touch .xp-bar { width: calc(84px * var(--hud-k)); height: calc(3px * var(--hud-k)); }
+body.touch .hunger-row { width: calc(84px * var(--hud-k)); height: calc(5px * var(--hud-k)); }
 body.touch .hunger-ico { display: none; }
-body.touch .hunger-bar { height: 4px; }
-body.touch #hp-text { font-size: 11px; min-width: 22px; }
-body.touch #hunger-icon { font-size: 11px; }
+body.touch .hunger-bar { height: calc(4px * var(--hud-k)); }
+body.touch #hp-text { font-size: calc(11px * var(--hud-k)); min-width: 22px; }
+body.touch #hunger-icon { font-size: calc(11px * var(--hud-k)); }
 /* 환생은 일시정지 창의 "환생" 으로 (폰 위쪽 줄을 짧게) */
 body.touch #btn-rebirth { display: none; }
 
@@ -5987,11 +5987,11 @@ body.touch #btn-rebirth { display: none; }
 #corner-icons { display: none; }
 body.touch #corner-icons {
   position: fixed;
-  top: calc(max(4px, env(safe-area-inset-top)) + 28px);
-  right: 6px;
+  top: calc(max(calc(4px * var(--hud-k)), env(safe-area-inset-top)) + calc(28px * var(--hud-k)));
+  right: calc(6px * var(--hud-k));
   z-index: 12;
   display: flex;
-  gap: 4px;
+  gap: calc(4px * var(--hud-k));
 }
 body.at-title #corner-icons,
 body.touch:has(#hp[hidden]) #corner-icons { display: none; }
@@ -6000,16 +6000,16 @@ body.touch #corner-icons #btn-menu {
   position: relative;
   right: auto;
   bottom: auto;
-  width: 34px;
-  height: 34px;
+  width: max(36px, calc(34px * var(--hud-k)));
+  height: max(36px, calc(34px * var(--hud-k)));
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--hud-k));
   background: rgba(0, 0, 0, 0.5);
   color: #fff;
-  font-size: 17px;
-  line-height: 34px;
+  font-size: calc(17px * var(--hud-k));
+  line-height: max(36px, calc(34px * var(--hud-k)));
   box-shadow: none;
 }
 body.touch #corner-icons button::after {
@@ -6022,13 +6022,13 @@ body.touch #corner-icons small { display: none; }
 
 /* 미니맵: 화면 너비의 22%, 누르면 크게 */
 body.touch #minimap {
-  top: calc(max(4px, env(safe-area-inset-top)) + 68px);
-  right: 6px;
-  width: min(22vw, 150px);
+  top: calc(max(calc(4px * var(--hud-k)), env(safe-area-inset-top)) + calc(34px * var(--hud-k)) + max(36px, calc(34px * var(--hud-k))));
+  right: calc(6px * var(--hud-k));
+  width: calc(min(22vw, 150px) * var(--hud-k));
 }
 body.touch #minimap.big,
 body.adventure.touch #minimap.big {
-  width: min(86vw, 420px);
+  width: min(86vw, calc(420px * var(--hud-k)), calc(100vh - 120px));
 }
 /* 배치도 버튼 · 파티 목록은 메뉴 안 (📐 배치도 탭 · K 키 그대로) */
 body.touch #party-list { display: none; }
@@ -6036,76 +6036,200 @@ body.touch #party-list { display: none; }
 /* 상태 줄 아래 작은 줄 (layout.ts 가 위치를 정함) */
 body.touch #potion-row,
 body.touch #dark-row {
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 8px;
+  font-size: calc(11px * var(--hud-k));
+  padding: calc(2px * var(--hud-k)) calc(7px * var(--hud-k));
+  border-radius: calc(8px * var(--hud-k));
 }
-body.touch #perk-row { gap: 2px; }
+body.touch #perk-row { gap: calc(2px * var(--hud-k)); }
 body.touch #perk-row > * { transform: scale(0.85); transform-origin: left center; }
 
 /* 오른쪽 아래: ⚔️ 공격을 기준으로 부채꼴 (안쪽 반지름 90 · 바깥 152) — 서로 겹치지 않음 · 모두 44px 이상 */
 body.touch #controls {
-  right: max(6px, env(safe-area-inset-right));
-  bottom: max(14px, env(safe-area-inset-bottom));
-  width: 204px;
-  height: 204px;
+  right: max(calc(6px * var(--tap-k)), env(safe-area-inset-right));
+  bottom: max(calc(14px * var(--tap-k)), env(safe-area-inset-bottom));
+  width: calc(204px * var(--tap-k));
+  height: calc(204px * var(--tap-k));
 }
-body.touch #controls #btn-action { right: 0; bottom: 0; width: 72px; height: 72px; font-size: 30px; }
-body.touch #controls #btn-skill { right: 8px; bottom: 98px; width: 56px; height: 56px; font-size: 24px; }
-body.touch #controls #btn-dash { right: 72px; bottom: 72px; width: 56px; height: 56px; font-size: 22px; }
-body.touch #controls #btn-interact { right: 98px; bottom: 8px; width: 56px; height: 56px; font-size: 24px; }
-body.touch #controls #btn-skill2 { right: 68px; bottom: 152px; width: 50px; height: 50px; font-size: 20px; }
-body.touch #controls #btn-build { right: 152px; bottom: 68px; width: 50px; height: 50px; font-size: 20px; }
-body.touch #controls #btn-interact small { bottom: -13px; max-width: 80px; font-size: 10px; }
-body.touch #controls #btn-build small { bottom: -12px; font-size: 10px; }
+body.touch #controls #btn-action { right: 0; bottom: 0; width: max(36px, calc(72px * var(--tap-k))); height: max(36px, calc(72px * var(--tap-k))); font-size: calc(30px * var(--tap-k)); }
+body.touch #controls #btn-skill { right: calc(8px * var(--tap-k)); bottom: calc(98px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(24px * var(--tap-k)); }
+body.touch #controls #btn-dash { right: calc(72px * var(--tap-k)); bottom: calc(72px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(22px * var(--tap-k)); }
+body.touch #controls #btn-interact { right: calc(98px * var(--tap-k)); bottom: calc(8px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(24px * var(--tap-k)); }
+body.touch #controls #btn-skill2 { right: calc(68px * var(--tap-k)); bottom: calc(152px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
+body.touch #controls #btn-build { right: calc(152px * var(--tap-k)); bottom: calc(68px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
+body.touch #controls #btn-interact small { bottom: -13px; max-width: calc(80px * var(--tap-k)); font-size: calc(10px * var(--tap-k)); }
+body.touch #controls #btn-build small { bottom: -12px; font-size: calc(10px * var(--tap-k)); }
 
 /* 왼쪽: 💬 · 😊 는 작게 왼쪽 가장자리에 세로로 · 빠른 칸은 조금 작게 (조이스틱 위 · 모두 44px) */
 body.touch #btn-chat,
 body.touch #btn-emote {
-  left: max(6px, env(safe-area-inset-left));
+  left: max(calc(6px * var(--tap-k)), env(safe-area-inset-left));
   right: auto;
-  width: 44px;
-  height: 44px;
-  font-size: 19px;
+  width: max(36px, calc(44px * var(--tap-k)));
+  height: max(36px, calc(44px * var(--tap-k)));
+  font-size: calc(19px * var(--tap-k));
 }
-body.touch #btn-emote { bottom: 146px; }
-body.touch #btn-chat { bottom: 196px; }
+body.touch #btn-emote { bottom: calc(146px * var(--tap-k)); }
+body.touch #btn-chat { bottom: calc(196px * var(--tap-k)); }
 body.touch #btn-chat.layout-hidden,
 body.touch #btn-emote.layout-hidden { display: none; }
 body.touch #chat:not(.typing) {
-  left: 56px;
-  bottom: 196px;
-  width: min(250px, calc(100vw - 280px));
+  left: calc(56px * var(--tap-k));
+  bottom: calc(196px * var(--tap-k));
+  width: min(calc(250px * var(--tap-k)), calc(100vw - calc(280px * var(--tap-k))));
 }
 body.touch #quickbar {
-  left: 56px;
-  bottom: 146px;
+  left: calc(calc(12px * var(--tap-k)) + max(36px, calc(44px * var(--tap-k))));
+  bottom: calc(146px * var(--tap-k));
   transform: none;
-  gap: 4px;
+  gap: calc(4px * var(--tap-k));
 }
-body.touch .quick-slot { width: 44px; height: 44px; }
-body.touch .quick-slot .quick-emoji { font-size: 18px; }
+body.touch .quick-slot { width: max(36px, calc(44px * var(--tap-k))); height: max(36px, calc(44px * var(--tap-k))); }
+body.touch .quick-slot .quick-emoji { font-size: calc(18px * var(--tap-k)); }
 /* 건설 바: 세로 화면에서는 부채꼴 버튼 묶음 바로 위 (가로 화면은 예전처럼 맨 아래 조이스틱과 버튼 사이) */
-body.touch #build-bar { bottom: 226px; }
+body.touch #build-bar { bottom: calc(226px * var(--tap-k)); }
 /* 낮은 세로 화면(≤760px): 바가 화면 가운데(내 캐릭터)를 가리지 않게 낮추고, 그 자리의 스킬1 · 스킬2 는 건설하는 동안만 숨김 */
 @media (max-height: 760px) and (orientation: portrait) {
-  body.touch #build-bar { bottom: 160px; }
+  body.touch #build-bar { bottom: calc(160px * var(--tap-k)); }
   body.touch.build-open #controls #btn-skill,
   body.touch.build-open #controls #btn-skill2 { display: none; }
 }
 @media (max-height: 500px) {
-  body.touch #build-bar { bottom: 6px; }
+  body.touch #build-bar { bottom: calc(6px * var(--tap-k)); }
 }
 /* 작은 폰(≤374px): 빠른 칸 4개가 부채꼴 버튼(스킬2)에 닿지 않게 간격만 좁힘 (칸은 44px 그대로) */
 @media (max-width: 374px) {
-  body.touch #quickbar { left: 52px; gap: 2px; }
+  body.touch #quickbar { left: calc(calc(8px * var(--tap-k)) + max(36px, calc(44px * var(--tap-k)))); gap: calc(2px * var(--tap-k)); }
 }
 /* 가로 화면: 위쪽을 한 줄로 (정보 줄 가운데 · 상태 줄 왼쪽 · 아이콘 오른쪽) */
 @media (orientation: landscape) {
   body.touch #hp,
-  body.touch #corner-icons { top: max(4px, env(safe-area-inset-top)); }
-  body.touch #hud-mini { top: max(9px, env(safe-area-inset-top)); max-width: calc(100vw - 420px); }
-  body.touch.hud-open #hud:not([hidden]) { top: 40px; }
-  body.touch #minimap { top: 44px; width: min(16vw, 140px, calc(100vh - 272px)); }
-  body.touch #chat:not(.typing) { width: min(260px, calc(100vw - 480px)); }
+  body.touch #corner-icons { top: max(calc(4px * var(--hud-k)), env(safe-area-inset-top)); }
+  body.touch #hud-mini { top: max(calc(9px * var(--hud-k)), env(safe-area-inset-top)); max-width: calc(100vw - calc(420px * var(--hud-k))); }
+  body.touch.hud-open #hud:not([hidden]) { top: calc(40px * var(--hud-k)); }
+  body.touch #minimap { top: calc(max(calc(4px * var(--hud-k)), env(safe-area-inset-top)) + max(36px, calc(34px * var(--hud-k))) + calc(6px * var(--hud-k))); width: min(calc(min(16vw, 140px) * var(--hud-k)), calc(100vh - calc(272px * var(--hud-k)))); }
+  body.touch #chat:not(.typing) { width: min(calc(260px * var(--tap-k)), calc(100vw - calc(480px * var(--tap-k)))); }
+}
+
+/* ═════════ 40-2단계: 폰 메뉴 — 작은 탭 한 줄(가로로 밀기) + 고른 창은 그 아래 불투명하게 (body.touch 만) ═════════ */
+body.touch {
+  --sheet-top: calc(max(4px, env(safe-area-inset-top)) + max(42px, calc(42px * var(--hud-k))) + 4px);
+}
+body.touch #menu-tabs {
+  top: max(4px, env(safe-area-inset-top));
+  left: max(4px, env(safe-area-inset-left));
+  right: max(4px, env(safe-area-inset-right));
+  transform: none;
+  height: max(42px, calc(42px * var(--hud-k)));
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+  background: rgb(40, 24, 60);
+}
+body.touch #menu-tabs::-webkit-scrollbar { display: none; }
+body.touch #menu-tabs button {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 3px;
+  min-width: max(36px, calc(36px * var(--hud-k)));
+  height: 100%;
+  padding: 0 calc(8px * var(--hud-k));
+  border-radius: 8px;
+  white-space: nowrap;
+}
+body.touch #menu-tabs button span { font-size: calc(16px * var(--hud-k)); }
+body.touch #menu-tabs button small { font-size: calc(12px * var(--hud-k)); }
+/* ✕ 는 밀어도 늘 오른쪽 끝에 */
+body.touch #menu-tabs .menu-close {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  margin-left: auto;
+  justify-content: center;
+  background: rgb(78, 48, 104);
+  font-size: calc(16px * var(--hud-k));
+}
+/* 방 코드 · 초대 링크 · 준비 는 탭 줄 끝에 작게 (✕ 앞) */
+body.touch #menu-tabs #room-strip {
+  flex: none;
+  flex-basis: auto;
+  order: 0;
+  flex-wrap: nowrap;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 0 6px;
+  gap: 5px;
+  font-size: calc(11px * var(--hud-k));
+  white-space: nowrap;
+  border-radius: 8px;
+}
+body.touch #menu-tabs #room-strip .rs-code b { font-size: calc(13px * var(--hud-k)); letter-spacing: 1px; }
+body.touch #menu-tabs #room-strip button { height: 100%; min-height: 0; padding: 0 calc(8px * var(--hud-k)); font-size: calc(11px * var(--hud-k)); }
+
+/* 고른 창: 탭 줄 바로 아래, 화면 너비에 맞게 · 불투명 · UI 크기(--panel-k)를 따라 */
+body.touch.menu-open #bag-panel,
+body.touch.menu-open #gear-panel,
+body.touch.menu-open #cook-panel,
+body.touch.menu-open #pet-panel,
+body.touch.menu-open #bp-panel {
+  position: fixed;
+  top: var(--sheet-top);
+  left: max(4px, env(safe-area-inset-left));
+  right: auto;
+  bottom: auto;
+  width: calc((100vw - 8px) / var(--panel-k));
+  max-width: none;
+  max-height: calc((100vh - var(--sheet-top) - 8px) / var(--panel-k));
+  max-height: calc((100dvh - var(--sheet-top) - 8px) / var(--panel-k));
+  margin: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  transform: scale(var(--panel-k));
+  transform-origin: top left;
+  z-index: 65;
+}
+body.touch.menu-open #bag-panel,
+body.touch.menu-open #cook-panel,
+body.touch.menu-open #bp-panel { background: rgb(40, 28, 20); }
+body.touch.menu-open #gear-panel { background: rgb(34, 26, 22); }
+/* 도감 · 모자 · 환생: 화면을 덮는 창도 탭 줄 아래부터 */
+body.touch.menu-open #collection-modal,
+body.touch.menu-open #rebirth-modal {
+  top: var(--sheet-top);
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 0 0 0 max(4px, env(safe-area-inset-left));
+  background: rgba(10, 8, 30, 0.75);
+  z-index: 65;
+}
+body.touch.menu-open #collection-modal > .modal-card,
+body.touch.menu-open #rebirth-modal > .modal-card {
+  width: calc((100vw - 8px) / var(--panel-k));
+  max-width: none;
+  max-height: calc((100vh - var(--sheet-top) - 8px) / var(--panel-k));
+  max-height: calc((100dvh - var(--sheet-top) - 8px) / var(--panel-k));
+  margin: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  transform: scale(var(--panel-k));
+  transform-origin: top left;
+}
+/* 큰 지도: 탭 줄 아래 가운데, 화면 안에 */
+body.touch.menu-open #minimap.big {
+  top: var(--sheet-top);
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 8px), calc(100vh - var(--sheet-top) - 8px), 520px);
+  z-index: 65;
 }

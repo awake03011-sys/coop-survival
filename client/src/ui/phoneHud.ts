@@ -109,7 +109,12 @@ export function setupPhoneHud(room: Room) {
     const card = document.querySelector("#class-modal .modal-card");
     const classOpen = !$("class-modal")?.hidden;
     const host = isMenuOpen() && tabs && !tabs.hidden ? tabs : classOpen && me?.picking && card ? card : null;
-    if (host && stripEl.parentElement !== host) host.prepend(stripEl);
+    // 40-2단계: 메뉴에서는 탭 줄 끝(✕ 앞)에 작게 · 직업 창에서는 맨 위
+    if (host && stripEl.parentElement !== host) {
+      const close = host === tabs ? host.querySelector(".menu-close") : null;
+      if (close) host.insertBefore(stripEl, close);
+      else host.prepend(stripEl);
+    }
     if (!host && stripEl.parentElement) stripEl.remove();
     if (host) {
       stripEl.querySelector(".rs-code b")!.textContent = room.roomId;

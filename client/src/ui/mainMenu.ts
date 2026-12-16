@@ -14,9 +14,9 @@ import { closeBlueprints, isBlueprintsOpen, openBlueprints } from "./blueprintPa
  * 탭을 누르면 그 창이 열리고, 창을 닫으면(Esc · ✕) 탭 줄도 사라진다.
  */
 
-export type MenuTab = "bag" | "gear" | "cook" | "pet" | "bp" | "dex" | "hat" | "map";
+export type MenuTab = "bag" | "gear" | "cook" | "pet" | "bp" | "dex" | "hat" | "map" | "rebirth";
 
-const TABS: { id: MenuTab; icon: string; name: string; advOnly?: boolean }[] = [
+const TABS: { id: MenuTab; icon: string; name: string; advOnly?: boolean; touchOnly?: boolean }[] = [
   { id: "bag", icon: "🎒", name: "가방", advOnly: true },
   // 27단계: 장비 (생존·모험 모두)
   { id: "gear", icon: "⚔️", name: "장비" },
@@ -27,7 +27,12 @@ const TABS: { id: MenuTab; icon: string; name: string; advOnly?: boolean }[] = [
   { id: "dex", icon: "📖", name: "도감" },
   { id: "hat", icon: "👒", name: "모자" },
   { id: "map", icon: "🗺️", name: "지도" },
+  // 40-2단계: 폰은 위쪽 줄에 환생 버튼이 없어서 메뉴 탭으로 (PC 는 상태 줄 버튼 그대로)
+  { id: "rebirth", icon: "🌟", name: "환생", touchOnly: true },
 ];
+
+const isTouch = () => document.body.classList.contains("touch");
+const rebirthModal = () => document.getElementById("rebirth-modal");
 
 export interface MenuHooks {
   nearPetHouse: () => boolean;
@@ -61,11 +66,15 @@ export function setupMainMenu(r: Room, adv: boolean, h: MenuHooks) {
   bar.textContent = "";
   for (const t of TABS) {
     if (t.advOnly && !adv) continue;
+    if (t.touchOnly && !isTouch()) continue;
     const b = document.createElement("button");
     b.type = "button";
     b.dataset.tab = t.id;
     b.innerHTML = `<span>${t.icon}</span><small>${t.name}</small>`;
-    b.addEventListener("click", () => showTab(t.id));
+    b.addEventListener("click", () => {
+      if (ghostClick()) return;
+      showTab(t.id);
+    });
     bar.append(b);
   }
   const x = document.createElement("button");
@@ -73,9 +82,19 @@ export function setupMainMenu(r: Room, adv: boolean, h: MenuHooks) {
   x.className = "menu-close";
   x.setAttribute("aria-label", "메뉴 닫기");
   x.textContent = "✕";
-  x.addEventListener("click", () => closeMenu());
+  x.addEventListener("click", () => {
+    if (ghostClick()) return;
+    closeMenu();
+  });
   bar.append(x);
 }
+
+/**
+ * 40-2단계: ☰ 는 누르는 순간(pointerdown) 열려서, 손을 뗄 때 오는 click 이 그 자리에 새로 뜬 탭을 눌러 버림
+ * (UI 를 작게 하면 ☰ 자리가 탭 줄 안) → 연 직후 잠깐은 탭 click 을 무시
+ */
+let openedAt = 0;
+const ghostClick = () => performance.now() - openedAt < 350;
 
 export function isMenuOpen() {
   return active;
@@ -94,6 +113,8 @@ export function openMenu(tab?: MenuTab) {
   if (!bar) return;
   active = true;
   bar.hidden = false;
+  openedAt = performance.now();
+  document.body.classList.add("menu-open");
   showTab(tab ?? last ?? (adventure ? "bag" : "cook"));
   gameEvents.emit("menu", { open: true });
 }
@@ -102,6 +123,7 @@ export function closeMenu() {
   active = false;
   current = undefined;
   if (bar) bar.hidden = true;
+  document.body.classList.remove("menu-open");
   closeAll();
 }
 
@@ -112,12 +134,13 @@ export function updateMainMenu() {
     active = false;
     current = undefined;
     if (bar) bar.hidden = true;
+    document.body.classList.remove("menu-open");
   }
 }
 
 function anyOpen() {
   const col = document.getElementById("collection-modal");
-  return isBagOpen() || isGearOpen() || isBlueprintsOpen() || isCookOpen() || isPetPanelOpen() || (!!col && !col.hidden) || !!hooks?.isMapBig();
+  return isBagOpen() || isGearOpen() || isBlueprintsOpen() || isCookOpen() || isPetPanelOpen() || (!!col && !col.hidden) || !!hooks?.isMapBig() || !!(rebirthModal() && !rebirthModal()!.hidden);
 }
 
 function closeAll() {
@@ -129,6 +152,8 @@ function closeAll() {
   const col = document.getElementById("collection-modal");
   if (col) col.hidden = true;
   if (hooks?.isMapBig()) hooks.setMapBig(false);
+  const rb = rebirthModal();
+  if (rb) rb.hidden = true;
 }
 
 function showTab(tab: MenuTab) {
@@ -137,9 +162,20 @@ function showTab(tab: MenuTab) {
   closeAll();
   active = true;
   if (bar) bar.hidden = false;
+  document.body.classList.add("menu-open");
   current = tab;
   last = tab;
   bar?.querySelectorAll<HTMLButtonElement>("button[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  // 40-2단계: 폰 탭 줄은 가로로 밀어서 넘김 → 고른 탭이 보이게
+  //   (scrollIntoView 는 화면 전체까지 밀어 버려서 탭 줄만 직접 밈)
+  const btn = bar?.querySelector<HTMLButtonElement>(`button[data-tab="${tab}"]`);
+  if (bar && btn && isTouch()) {
+    const closeW = (bar.querySelector(".menu-close") as HTMLElement | null)?.offsetWidth ?? 0;
+    const L = btn.offsetLeft;
+    const R = L + btn.offsetWidth;
+    if (L < bar.scrollLeft) bar.scrollLeft = Math.max(0, L - 4);
+    else if (R > bar.scrollLeft + bar.clientWidth - closeW) bar.scrollLeft = R - bar.clientWidth + closeW + 4;
+  }
   switch (tab) {
     case "bag":
       openBag(room);
@@ -164,6 +200,9 @@ function showTab(tab: MenuTab) {
       break;
     case "map":
       hooks?.setMapBig(true);
+      break;
+    case "rebirth":
+      (document.getElementById("btn-rebirth") as HTMLButtonElement | null)?.click();
       break;
   }
 }

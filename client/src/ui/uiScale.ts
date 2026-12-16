@@ -15,17 +15,29 @@ export function effectiveUiScale(): number {
   return s > 0 ? s : isNarrow() ? UI_SCALE_NARROW : 1;
 }
 
+/**
+ * 40-2단계: 폰 · 아이패드 화면 배치(40단계)가 따라가는 배율
+ * 자동 기본값(폰 70% · 큰 화면 100%)일 때 1 → 40단계 모양 그대로, 50% 면 작게 · 120% 면 크게
+ */
+export function hudScale(): number {
+  return effectiveUiScale() / (isNarrow() ? UI_SCALE_NARROW : 1);
+}
+
 let started = false;
 let last = "";
 
 export function applyUiScale() {
   const narrow = isNarrow();
   const scale = effectiveUiScale();
-  const key = `${narrow}|${scale}`;
+  const k = hudScale();
+  const key = `${narrow}|${scale}|${k}`;
   if (key === last) return;
   last = key;
   document.body.classList.toggle("narrow", narrow);
   document.documentElement.style.setProperty("--ui-scale", String(scale));
+  // 40-2단계: 메뉴 창 배율(너무 작거나 크지 않게) · 화면 배치 배율(--hud-k)은 layout.ts 가 화면에 들어가는지 보고 정함
+  document.documentElement.style.setProperty("--panel-k", String(Math.round(Math.min(1.4, Math.max(0.72, k)) * 1000) / 1000));
+  window.dispatchEvent(new Event("hud-scale"));
 }
 
 export function startUiScale() {
