@@ -5,17 +5,20 @@ import {
   CLASSES,
   ClassId,
   DEFAULT_CLASS,
-  HIDDEN_CLASS,
+  HIDDEN_BIT,
+  HIDDEN_OF,
+  type HiddenKey,
+  hiddenKeyOf,
   isClassId,
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
 import { isKey } from "../keymap";
-import { WHISPER_SWIPE_PX, whisper, type WhisperStep } from "../../../shared/src/data/whisper";
+import { WHISPER_SWIPE_PX, whisper, whisper2, type WhisperRule, type WhisperStep } from "../../../shared/src/data/whisper";
 
 const KEY = "coop-survival.class";
 /**
- * 39-4단계: 숨은 친구는 방(판)마다 — 해금 여부는 서버 방 상태(hiddenOpen)에만 있음.
+ * 39-4단계: 숨은 친구는 방(판)마다 — 해금 여부는 서버 방 상태(hidden 비트)에만 있음.
  * 39단계의 브라우저 영구 해금 기록은 더 쓰지 않고 지움.
  */
 const OLD_HIDDEN_KEY = "coop-survival.hidden.v1";
@@ -75,10 +78,14 @@ function keyStep(e: KeyboardEvent): WhisperStep | undefined {
  */
 export function setupClassPicker(room: Room) {
   const $ = getStateCallbacks(room);
+  /** 41단계: 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이) */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const roomOpen = () => (room.state as any).hiddenOpen === true;
+  const roomOpen = (key: HiddenKey) => ((Number((room.state as any).hidden) || 0) & HIDDEN_BIT[key]) !== 0;
   /** 고를 수 있는 직업인가 (히든은 이 방에서 찾은 뒤에만) */
-  const canPick = (id: ClassId) => !CLASSES[id].hidden || roomOpen();
+  const canPick = (id: ClassId) => {
+    const key = hiddenKeyOf(id);
+    return !key || roomOpen(key);
+  };
   const modal = $id("class-modal");
   const cards = $id("class-cards");
   const row = $id("gameover-class");
@@ -87,6 +94,48 @@ export function setupClassPicker(room: Room) {
     remember(cls);
     room.send("chooseClass", { cls });
   };
+
+  // 41단계: 작은 카드 (아이콘 · 이름 · 한 줄) — 자세한 설명은 아래 칸에 펼침
+  // PC: 마우스를 올리면 펼쳐지고 누르면 시작 · 터치: 한 번 누르면 펼쳐지고, 한 번 더(또는 "시작") 누르면 시작
+  const detail = document.createElement("div");
+  detail.id = "class-detail";
+  detail.hidden = true;
+  cards.after(detail);
+  let openId: ClassId | undefined;
+  const showDetail = (id: ClassId | undefined, pinned: boolean) => {
+    if (!id) {
+      detail.hidden = true;
+      openId = undefined;
+      cardOf.forEach((c) => c.classList.remove("open"));
+      return;
+    }
+    const card = cardOf.get(id);
+    const more = card?.querySelector(".c-more");
+    if (!card || !more) return;
+    detail.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "cd-head";
+    head.textContent = `${CLASSES[id].icon} ${CLASSES[id].name}`;
+    detail.append(head, ...[...more.children].map((n) => n.cloneNode(true)));
+    if (pinned) {
+      const go = document.createElement("button");
+      go.type = "button";
+      go.className = "cd-go";
+      go.textContent = "▶ 이 친구로 시작";
+      go.addEventListener("click", () => choose(id));
+      detail.append(go);
+      openId = id;
+      cardOf.forEach((c, k) => c.classList.toggle("open", k === id));
+    }
+    detail.dataset.cls = id;
+    detail.hidden = false;
+    // 낮은 화면(가로 폰): 펼친 설명이 창 아래로 넘치면 창 안에서만 내려 보여 줌 (페이지는 안 움직임)
+    if (pinned) {
+      const box = modal.querySelector<HTMLElement>(".modal-card");
+      if (box && box.scrollHeight > box.clientHeight) box.scrollTop = box.scrollHeight;
+    }
+  };
+  const touchNow = () => document.body.classList.contains("touch");
 
   const preselect = lastClass();
   const cardOf = new Map<ClassId, HTMLButtonElement>();
@@ -98,11 +147,11 @@ export function setupClassPicker(room: Room) {
     card.className = "class-card";
     card.dataset.cls = id;
     card.classList.toggle("selected", id === preselect);
-    const add = (cls: string, text: string) => {
+    const add = (parent: HTMLElement, cls: string, text: string) => {
       const el = document.createElement("span");
       el.className = cls;
       el.textContent = text;
-      card.append(el);
+      parent.append(el);
     };
     if (def.hidden) {
       card.classList.add("hidden-friend");
@@ -110,33 +159,38 @@ export function setupClassPicker(room: Room) {
       const art = document.createElement("span");
       art.className = "c-art";
       card.append(art);
-    } else add("c-icon", def.icon);
-    add("c-name", def.name);
-    add(
-      "c-desc",
-      def.hidden ? "🌟 유니콘의 모든 능력 + 달토끼 능력" : def.description,
-    );
-    add(
-      "c-skill",
-      `${def.skill.icon} ${def.skill.name} (${def.skill.cooldownMs / 1000}초): ${def.skill.description}`,
-    );
-    if (def.hidden && def.skill2)
-      add(
-        "c-skill",
-        `${def.skill2.icon} ${def.skill2.name} (두 번째 스킬): ${def.skill2.description}`,
-      );
-    if (def.hidden && def.tteok)
-      add(
-        "c-desc",
-        "🍡 떡 던지기: 맞은 몬스터 2초 느려짐 · 아군이 맞으면 체력 조금",
-      );
-    add("c-level", `⬆️ 레벨업마다 ${CLASS_LEVEL_BONUS[id].text}`);
-    card.addEventListener("click", () => choose(id));
+    } else add(card, "c-icon", def.icon);
+    add(card, "c-name", def.name);
+    add(card, "c-short", def.short ?? def.description);
+    // 자세한 설명 (카드 안에는 숨겨 두고, 펼칠 때 아래 칸으로 복사)
+    const more = document.createElement("span");
+    more.className = "c-more";
+    add(more, "c-desc", def.description);
+    add(more, "c-skill", `${def.skill.icon} ${def.skill.name} (${def.skill.cooldownMs / 1000}초): ${def.skill.description}`);
+    if (def.skill2) add(more, "c-skill", `${def.skill2.icon} ${def.skill2.name} (두 번째 스킬 · ${def.skill2.cooldownMs / 1000}초): ${def.skill2.description}`);
+    if (def.tteok) add(more, "c-desc", "🍡 떡 던지기: 맞은 몬스터 2초 느려짐 · 아군이 맞으면 체력 조금");
+    if (def.puzzle) add(more, "c-desc", "❓ 이게 뭐지?: 처음 다가온 적은 1초 멍해짐 (적마다 한 번) · 🐾 옆으로 비켜서기(대시): 0.6초 무적");
+    add(more, "c-level", `⬆️ 레벨업마다 ${CLASS_LEVEL_BONUS[id].text}`);
+    card.append(more);
+    card.addEventListener("click", () => {
+      if (touchNow() && openId !== id) return showDetail(id, true);
+      choose(id);
+    });
+    card.addEventListener("mouseenter", () => {
+      if (!touchNow() && !openId) showDetail(id, false);
+    });
+    card.addEventListener("mouseleave", () => {
+      if (!touchNow() && !openId) showDetail(restId(), false);
+    });
+    // 히든 친구는 언제나 맨 뒤 (찾은 순서대로)
     cards.append(card);
     cardOf.set(id, card);
     cards.style.setProperty("--cols", String(cardOf.size));
   };
   for (const id of CLASS_IDS) if (canPick(id)) addCard(id);
+  // PC: 설명 칸은 늘 보임 (평소엔 지난번 직업) — 마우스를 올려도 카드 자리가 움직이지 않게
+  const restId = () => (touchNow() ? undefined : cardOf.has(preselect) ? preselect : DEFAULT_CLASS);
+  showDetail(restId(), false);
 
   const label = document.createElement("span");
   label.textContent = "다음 판 직업:";
@@ -156,49 +210,52 @@ export function setupClassPicker(room: Room) {
   for (const id of CLASS_IDS) if (canPick(id)) addRowButton(id);
 
   /** 해금되면 직업 칸·다음 판 버튼에 히든 친구 추가 */
-  const showHidden = (fresh: boolean) => {
-    addCard(HIDDEN_CLASS, fresh);
-    addRowButton(HIDDEN_CLASS);
+  const showHidden = (cls: ClassId, fresh: boolean) => {
+    addCard(cls, fresh);
+    addRowButton(cls);
   };
 
-  // 39-4단계: 게임 중에 숨은 친구가 나타나면 직업 칸을 다시 열어 한 번만 아기 달토끼로 바꿀 수 있게
-  let swapOpen = false;
+  // 39-4단계: 게임 중에 숨은 친구가 나타나면 직업 칸을 다시 열어 한 번만 그 친구로 바꿀 수 있게
+  let swapTo: ClassId | undefined;
   const keepBtn = document.createElement("button");
   keepBtn.type = "button";
   keepBtn.id = "class-keep";
   keepBtn.textContent = "지금 직업 그대로 할게요";
   keepBtn.hidden = true;
-  cards.after(keepBtn);
+  detail.after(keepBtn);
   const closeSwap = () => {
-    if (!swapOpen) return;
-    swapOpen = false;
+    if (!swapTo) return;
+    swapTo = undefined;
     modal.classList.remove("swap");
+    cardOf.forEach((c) => c.classList.remove("swap-ok"));
     keepBtn.hidden = true;
     const me = room.state.players.get(room.sessionId);
     modal.hidden = !me?.picking;
   };
   keepBtn.addEventListener("click", closeSwap);
-  const offerSwap = () => {
+  const offerSwap = (cls: ClassId) => {
     const me = room.state.players.get(room.sessionId);
-    if (!me || me.picking || room.state.gameOver || me.cls === HIDDEN_CLASS) return;
-    swapOpen = true;
+    if (!me || me.picking || room.state.gameOver || me.cls === cls) return;
+    swapTo = cls;
     modal.classList.add("swap");
+    cardOf.forEach((c, k) => c.classList.toggle("swap-ok", k === cls));
     keepBtn.hidden = false;
     modal.hidden = false;
-    showToast("🐰 지금 아기 달토끼로 바꿀 수 있어요 (한 번만)", 3200);
+    showToast(`${CLASSES[cls].icon} 지금 ${CLASSES[cls].name}(으)로 바꿀 수 있어요 (한 번만)`, 3200);
   };
 
   $(room.state).players.onAdd((player: any, sessionId: string) => {
     if (sessionId !== room.sessionId) return;
     $(player).listen("picking", (picking: boolean) => {
-      if (swapOpen && !picking) return;
+      if (swapTo && !picking) return;
       modal.hidden = !picking;
+      showDetail(picking ? restId() : undefined, false);
     });
     $(player).listen("cls", (cls: string, prev: string | undefined) => {
       rowButtons.forEach((btn, id) =>
         btn.classList.toggle("selected", id === cls),
       );
-      if (swapOpen && cls === HIDDEN_CLASS) closeSwap();
+      if (swapTo && cls === swapTo) closeSwap();
       if (prev !== undefined && isClassId(cls) && room.state.gameOver)
         showToast(`다음 판은 ${CLASSES[cls].icon} ${CLASSES[cls].name}!`);
     });
@@ -206,57 +263,72 @@ export function setupClassPicker(room: Room) {
 
   room.onMessage("classError", (e: { reason: string }) => showToast(e.reason));
 
-  // ── 39단계: 숨은 친구 ──
-  // 해금 연출은 방 안 모두에게, 해금은 그 방(판) 전체에 (39-4단계: 방 상태 hiddenOpen — 중간에 들어온 사람 · 이어하기도)
-  $(room.state).listen("hiddenOpen" as never, (open: boolean) => {
-    if (open && !isRevealPlaying()) showHidden(false);
+  // ── 39단계: 숨은 친구 (41단계: 둘) ──
+  // 해금 연출은 방 안 모두에게, 해금은 그 방(판) 전체에 (방 상태 hidden 비트 — 중간에 들어온 사람 · 이어하기도)
+  $(room.state).listen("hidden" as never, () => {
+    if (isRevealPlaying()) return;
+    for (const key of Object.keys(HIDDEN_OF) as HiddenKey[]) if (roomOpen(key)) showHidden(HIDDEN_OF[key], false);
   });
-  room.onMessage("hiddenReveal", (e: { by?: string[] }) => {
+  room.onMessage("hiddenReveal", (e: { cls?: string; by?: string[] }) => {
+    const cls: ClassId = isClassId(e.cls) && CLASSES[e.cls].hidden ? e.cls : HIDDEN_OF.moon;
+    const key = hiddenKeyOf(cls) ?? "moon";
     playHiddenReveal({
+      cls,
       names: e.by,
       onSlot: () => {
-        if (!roomOpen()) return;
-        showHidden(true);
-        offerSwap();
+        if (!roomOpen(key)) return;
+        showHidden(cls, true);
+        offerSwap(cls);
       },
     });
   });
 
   // 39-2단계: 한 사람 · 한 기기로 두 단계 (자세한 값은 whisper.ts).
-  // 1단계 = 로고 누르기(마우스·손가락 모두), 2단계 = 방향 입력 (PC 방향키 · 터치 기기 스와이프)
-  const rule = whisper();
-  let taps: number[] = [];
+  // 1단계 = 로고의 정해진 자리 누르기(마우스·손가락 모두), 2단계 = 방향 입력 (PC 방향키 · WASD · 터치 기기 스와이프)
+  // 41단계: 비밀이 둘 — 자리와 순서가 다름. 둘째 단계는 첫 단계를 마친 비밀 하나만 받음
+  const secrets: { key: HiddenKey; rule: WhisperRule; spot: string; taps: number[] }[] = [
+    { key: "moon", rule: whisper(), spot: "class-moon", taps: [] },
+    { key: "box", rule: whisper2(), spot: "class-critters", taps: [] },
+  ];
+  let armed: (typeof secrets)[number] | undefined;
   let armedAt = -Infinity;
   let seq: WhisperStep[] = [];
-  const armed = () => performance.now() - armedAt <= rule.nextMs;
+  const isArmed = () => !!armed && performance.now() - armedAt <= armed.rule.nextMs;
   const step = (d: WhisperStep) => {
-    if (modal.hidden || !armed()) return;
+    if (modal.hidden || !isArmed() || !armed) return;
+    const steps = armed.rule.steps;
     seq.push(d);
-    if (seq.length > rule.steps.length) seq = seq.slice(-rule.steps.length);
-    if (seq.length === rule.steps.length && seq.every((c, i) => c === rule.steps[i])) {
+    if (seq.length > steps.length) seq = seq.slice(-steps.length);
+    if (seq.length === steps.length && seq.every((c, i) => c === steps[i])) {
+      const key = armed.key;
       seq = [];
+      armed = undefined;
       armedAt = -Infinity;
-      room.send("secret", { s: 2 });
+      room.send("secret", { s: 2, k: key });
     }
   };
-  $id("class-moon").addEventListener("pointerdown", (e: PointerEvent) => {
-    if (modal.hidden || !e.isTrusted) return;
-    const now = performance.now();
-    taps = taps.filter((t) => now - t <= rule.tapMs);
-    taps.push(now);
-    if (taps.length >= rule.taps) {
-      taps = [];
-      seq = [];
-      armedAt = now;
-      room.send("secret", { s: 1 });
-    }
-  });
+  for (const sec of secrets) {
+    const el = document.getElementById(sec.spot);
+    el?.addEventListener("pointerdown", (e: PointerEvent) => {
+      if (modal.hidden || !e.isTrusted) return;
+      const now = performance.now();
+      sec.taps = sec.taps.filter((t) => now - t <= sec.rule.tapMs);
+      sec.taps.push(now);
+      if (sec.taps.length >= sec.rule.taps) {
+        for (const o of secrets) o.taps = [];
+        seq = [];
+        armed = sec;
+        armedAt = now;
+        room.send("secret", { s: 1, k: sec.key });
+      }
+    });
+  }
   secretCleanup?.();
   const onKey = (e: KeyboardEvent) => {
     if (modal.hidden || !e.isTrusted || e.repeat) return;
     const d = keyStep(e);
     if (d) step(d);
-    else if (armed()) seq = [];
+    else if (isArmed()) seq = [];
   };
   let start: { x: number; y: number } | undefined;
   const onTouchStart = (e: TouchEvent) => {

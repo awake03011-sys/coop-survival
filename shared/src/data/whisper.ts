@@ -16,16 +16,26 @@ export interface WhisperRule {
 }
 
 const W = "6d4947b1beab8684f2ffecd9d87665794e5b363d2c";
+/** 41단계: 두 번째 숨은 친구 (같은 모양, 다른 값) */
+const W2 = "027a42be9bf8cb332f0c6946bdc5bf8e6b51333a17";
+
+function decode(hex: string, seed: number, step: number): WhisperRule {
+  let s = "";
+  for (let i = 0; i < hex.length / 2; i++) s += String.fromCharCode(parseInt(hex.slice(i * 2, i * 2 + 2), 16) ^ ((seed + i * step) & 255));
+  const [a, b, c, d] = s.split(".");
+  return { taps: Number(a), tapMs: Number(b), nextMs: Number(c), steps: d.split("") as WhisperStep[] };
+}
 
 let cached: WhisperRule | undefined;
+let cached2: WhisperRule | undefined;
 
 export function whisper(): WhisperRule {
-  if (cached) return cached;
-  let s = "";
-  for (let i = 0; i < W.length / 2; i++) s += String.fromCharCode(parseInt(W.slice(i * 2, i * 2 + 2), 16) ^ ((0x5a + i * 13) & 255));
-  const [a, b, c, d] = s.split(".");
-  cached = { taps: Number(a), tapMs: Number(b), nextMs: Number(c), steps: d.split("") as WhisperStep[] };
-  return cached;
+  return (cached ??= decode(W, 0x5a, 13));
+}
+
+/** 41단계: 두 번째 숨은 친구 규칙 */
+export function whisper2(): WhisperRule {
+  return (cached2 ??= decode(W2, 0x37, 29));
 }
 
 /** 화면 스와이프로 인정하는 최소 거리 (px) */

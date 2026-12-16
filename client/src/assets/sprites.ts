@@ -10,7 +10,14 @@ import { MONSTERS, RIVAL_KEYS } from "../../../shared/src/constants";
  * - 텍스처 키: `<그림이름>_walk` / `_attack` / `_hit`, 애니메이션 키도 같음
  *   (slime_small 은 slime 그림을 작게)
  */
-export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny"] as const;
+export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny", "boxcat"] as const;
+/**
+ * 41단계 히든 상자 고양이: 3D 렌더 그림 (112x112 칸) — 0.5배로, LINEAR(부드럽게) 필터로 그림.
+ * 다른 캐릭터(픽셀 아트, NEAREST)와 일부러 달라 보이게 (그림자·빛이 입체)
+ */
+export const SMOOTH_PLAYERS: Record<string, { frame: number; scale: number }> = { boxcat: { frame: 112, scale: 0.5 } };
+/** 41단계: 상자 고양이 해금 연출 큰 그림(224x224) · 차원 발(256x256) — LINEAR */
+export const SMOOTH_ART = ["boxcat_reveal_x2", "stomp_paw"] as const;
 /** 39단계 히든 아기 달토끼: 떡 투사체(12x12) · 해금 연출 큰 그림(224x224) — 모두 NEAREST */
 export const HIDDEN_ART = ["proj_tteok", "moonbunny_reveal_x4"] as const;
 const MONSTER_ART = ["zombie", "wolf", "skeleton", "troll", "bomb_bat", "mole", "spider", "shield", "shaman", "slime", "giant_bat"] as const;
@@ -45,7 +52,11 @@ const make = (base: string, frame: number, scale: number): SpriteSpec => ({
 
 /** 플레이어 그림 (32px 정도 크기로) */
 export const PLAYER_SCALE = 0.62;
-export const playerSprite = (cls: string | undefined): SpriteSpec => make(isPlayerArt(cls) ? cls : "warrior", 56, PLAYER_SCALE);
+export const playerSprite = (cls: string | undefined): SpriteSpec => {
+  const base = isPlayerArt(cls) ? cls : "warrior";
+  const smooth = SMOOTH_PLAYERS[base];
+  return smooth ? make(base, smooth.frame, PLAYER_SCALE * smooth.scale) : make(base, 56, PLAYER_SCALE);
+};
 const isPlayerArt = (c: unknown): c is (typeof PLAYER_CLASSES)[number] => (PLAYER_CLASSES as readonly string[]).includes(c as string);
 
 /** 몬스터 종류 → 그림 (크기는 충돌 반지름에 맞춤) */
@@ -96,6 +107,8 @@ const HEAD: Record<string, { x: number; y: number; eyeY: number }> = {
   gatherer: { x: 28, y: 11, eyeY: 18 },
   unicorn:  { x: 25, y: 11, eyeY: 19 },
   moonbunny: { x: 27, y: 14, eyeY: 24 },
+  // 41단계: 112 칸 그림을 0.5배로 그리니 56 칸 기준 자리 (머리 = 상자 위 고양이)
+  boxcat: { x: 27, y: 9, eyeY: 20 },
 };
 /** 모자 크기 배율 (32x24 그림) — 16단계 수정: 이전보다 1.5배 */
 export const HAT_SCALE = PLAYER_SCALE * 0.8 * 1.5;
@@ -114,7 +127,7 @@ export function hatOffset(cls: string | undefined, hat: string, facingRight: boo
 const ART: { base: string; dir: string; frame: number; file?: string }[] = [
   ...PET_ART.map((b) => ({ base: b, dir: "pets", frame: 56 })),
   ...PET_ART.flatMap((b) => PET_GROWN_STAGES.map((st) => ({ base: `${b}_${st}`, dir: "pets", frame: 56 }))),
-  ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: 56 })),
+  ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: SMOOTH_PLAYERS[b]?.frame ?? 56 })),
   ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
   ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),
   ...[1, 2, 3].map((n) => ({ base: `moon_p${n}`, dir: "moon", frame: 224, file: `assets/moon/moon_p${n}` })),
@@ -180,6 +193,7 @@ export function preloadSprites(scene: Phaser.Scene) {
   }
   for (const k of MOON_PROJ) scene.load.image(k, `assets/moon/${k}.png`);
   for (const k of HIDDEN_ART) scene.load.image(k, `assets/hidden/${k}.png`);
+  for (const k of SMOOTH_ART) scene.load.image(k, `assets/hidden/${k}.png`);
   for (let t = 1; t <= 4; t++) for (const p of FORT_SRC) scene.load.image(fortSrcKey(t, p), `assets/fortress/t${t}_${p}.png`);
   for (const a of ART) {
     for (const s of STATES) {

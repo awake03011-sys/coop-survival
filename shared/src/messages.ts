@@ -243,6 +243,18 @@ export interface SkillEvent {
   x0?: number;
   y0?: number;
   zz?: number[];
+  /** 41단계 차원 발 내려찍기: 발이 떨어질 자리 */
+  tx?: number;
+  ty?: number;
+  /** 41단계 시점 비틀기: 납작해진 몬스터 id · 시간 (ms) */
+  flat?: string[];
+  dur?: number;
+}
+/** 41단계 상자 고양이: 멍해진 몬스터 머리 위에 "?" (first: 처음 본 적 "이게 뭐지?") */
+export interface HuhEvent {
+  ids: string[];
+  ms: number;
+  first?: boolean;
 }
 /** 수리/치료 같은 숫자 띄우기 */
 export interface FloatEvent {

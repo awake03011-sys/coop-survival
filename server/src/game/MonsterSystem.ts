@@ -209,6 +209,10 @@ interface MonsterRuntime {
   stunUntil: number;
   /** 20단계: 지금 받아먹는 중 (다른 사람이 같이 못 길들임) */
   taming?: boolean;
+  /** 41단계 상자 고양이: 이미 "이게 뭐지?" 했음 (적마다 한 번) · 시점 비틀기로 납작해진 동안 받는 피해 배율 */
+  puzzled?: boolean;
+  paperUntil?: number;
+  paperMul?: number;
   /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
   fleeing?: boolean;
   boss?: BossRuntime;
@@ -1804,6 +1808,54 @@ export class MonsterSystem {
     return true;
   }
 
+  /** 41단계: 멍해짐 ("?") — 기절과 같음. 보스는 30%, 끝판왕(밤의 군주 · 달님)은 안 됨. 멍해졌으면 true */
+  daze(id: string, ms: number, now: number): boolean {
+    const m = this.monsters.get(id);
+    if (!m || m.external || m.kind === "overlord") return false;
+    m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms * 0.3 : ms));
+    return true;
+  }
+
+  /** 41단계 테스트: 몬스터별 기절·종이 남은 시간 */
+  boxInfo() {
+    const now = this.ctx.now();
+    const out: { id: string; kind: string; hp: number; stun: number; paper: number; mul: number; puzzled: boolean }[] = [];
+    for (const m of this.monsters.values()) out.push({
+      id: m.id, kind: m.kind, hp: m.schema.hp,
+      stun: Math.max(0, Math.round(m.stunUntil - now)),
+      paper: Math.max(0, Math.round((m.paperUntil ?? 0) - now)), mul: m.paperMul ?? 1, puzzled: !!m.puzzled,
+    });
+    return out;
+  }
+
+  /** 41단계 "이게 뭐지?": 상자 고양이를 처음 본 적만 (적마다 한 번). 멍해졌으면 true */
+  puzzle(id: string, ms: number, now: number): boolean {
+    const m = this.monsters.get(id);
+    if (!m || m.puzzled || m.burrow || m.schema.burrowed) return false;
+    m.puzzled = true;
+    return this.daze(id, ms, now);
+  }
+
+  /** 41단계 차원 발 내려찍기: 기절 (보스는 bossMs, 끝판왕은 피해만) */
+  stomp(id: string, ms: number, bossMs: number, now: number) {
+    const m = this.monsters.get(id);
+    if (!m || m.external || m.kind === "overlord") return;
+    m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? bossMs : ms));
+  }
+
+  /**
+   * 41단계 시점 비틀기: 종이처럼 납작 — ms 동안 받는 피해 ×mul, 움직이지 못함 (보스는 bossMs 만, 끝판왕은 피해 배율만).
+   * 납작해졌으면 true
+   */
+  flatten(id: string, ms: number, bossMs: number, mul: number, now: number): boolean {
+    const m = this.monsters.get(id);
+    if (!m || m.burrow || m.schema.burrowed) return false;
+    m.paperUntil = now + ms;
+    m.paperMul = mul;
+    if (!m.external && m.kind !== "overlord") m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? bossMs : ms));
+    return true;
+  }
+
   /** 펫 길들이기: 길들일 수 있으면 펫 종류 (일반 밤 손님만, 20단계: 체력 조건 없음) */
   tameable(id: string): PetKind | null {
     const m = this.monsters.get(id);
@@ -1884,6 +1936,8 @@ export class MonsterSystem {
     if (!m || m.burrow) return { dealt: 0, killed: false };
     // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
     if (m.taming) return { dealt: 0, killed: false };
+    // 41단계 시점 비틀기: 납작해진 동안 받는 피해 증가
+    if (m.paperUntil && this.ctx.now() < m.paperUntil) amount *= m.paperMul ?? 1;
     // 39-3단계: 보스 구역 — 구역 밖 공격자는 피해 0 (💫 방어막). 사람이 구역 안에서 때리면 "싸우는 중"
     if (m.zone && !this.zoneBypass) {
       const a = this.ctx.attackerPos?.(by);

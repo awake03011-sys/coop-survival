@@ -41,4 +41,10 @@ async function startServer(port, env = {}, opts = {}) {
   throw new Error(`서버가 ${port} 에서 뜨지 않음`);
 }
 
-module.exports = { ROOT, OUT, outDir, startServer };
+// 41단계: 터치 기기에서 직업 카드를 누르면 설명만 펼쳐짐 → "▶ 이 친구로 시작" 을 눌러 고름 (PC 는 이미 골라져 있어 그냥 지나감)
+async function confirmPick(p) {
+  await new Promise((r) => setTimeout(r, 150));
+  if (await p.isVisible('#class-detail .cd-go').catch(() => false)) await p.click('#class-detail .cd-go').catch(() => {});
+}
+
+module.exports = { ROOT, OUT, outDir, startServer, confirmPick };

@@ -16,8 +16,9 @@ export function isRevealPlaying(): boolean {
   return playing;
 }
 
-export function playHiddenReveal(opts: { names?: string[]; onSlot?: () => void }) {
+export function playHiddenReveal(opts: { cls?: string; names?: string[]; onSlot?: () => void }) {
   if (playing) return;
+  if (opts.cls === "boxcat") return playBoxReveal(opts);
   playing = true;
   const soft = isSoftScreen();
   const root = document.createElement("div");
@@ -122,4 +123,94 @@ function sparkles(root: HTMLElement, n: number) {
     root.append(s);
     window.setTimeout(() => s.remove(), 1700);
   }
+}
+
+/** 누가 찾았는지 한 줄 */
+function finderLine(names?: string[]): string {
+  const n = (names ?? []).filter(Boolean);
+  return n.length >= 2 ? `${n[0]} 님 덕분에 모두 숨은 친구를 만났어요!` : n.length === 1 ? `${n[0]} 님이 숨은 친구를 찾았어요!` : "숨은 친구를 찾았어요!";
+}
+
+/**
+ * 41단계: 상자 고양이 해금 연출 — "차원이 열리는" 느낌 (달토끼의 쿠구궁 착지와 다르게)
+ * 화면이 종이처럼 살짝 말리며 3D 로 기울어짐 → 가운데 틈이 열림 → 틈에서 상자 고양이(3D 렌더)가 빙글 돌며 떨어져 "툭"
+ * → 머리 위 "?" → 큰 글씨 · 작은 글씨 "어? 여기 왜 다 납작해?" → 선택 화면에 칸 (onSlot)
+ *
+ * - 빨간색 없음 (보라 · 하늘 · 하얀색). 번쩍임은 틈이 열릴 때 한 번뿐 (1초에 2번 이하)
+ * - 부드러운 화면이면 기울기 · 번쩍임 약하게. 효과음은 새로 합성 (sfx.dimension · boxLand · huh · twinkle)
+ */
+function playBoxReveal(opts: { names?: string[]; onSlot?: () => void }) {
+  playing = true;
+  const soft = isSoftScreen();
+  const root = document.createElement("div");
+  root.id = "hidden-reveal";
+  root.className = "box-reveal";
+  const flash = document.createElement("div");
+  flash.className = "hr-flash";
+  const rift = document.createElement("div");
+  rift.className = "br-rift";
+  const stage = document.createElement("div");
+  stage.className = "br-stage";
+  const art = document.createElement("img");
+  art.className = "br-art";
+  art.src = "assets/hidden/boxcat_reveal_x2.png";
+  art.alt = "상자 고양이";
+  art.draggable = false;
+  const huh = document.createElement("span");
+  huh.className = "br-huh";
+  huh.textContent = "?";
+  stage.append(art, huh);
+  const title = document.createElement("div");
+  title.className = "hr-title";
+  title.textContent = "✨ 히든 캐릭터 해금! 상자 고양이 ✨";
+  const sub = document.createElement("div");
+  sub.className = "hr-sub";
+  sub.textContent = "어? 여기 왜 다 납작해?";
+  const by = document.createElement("div");
+  by.className = "hr-sub br-by";
+  by.textContent = finderLine(opts.names);
+  root.append(flash, rift, stage, title, sub, by);
+  document.body.append(root);
+
+  const at = (ms: number, fn: () => void) => window.setTimeout(fn, ms);
+  // 1) 화면이 종이처럼 말리며 3D 로 기울어짐
+  sfx.dimension();
+  document.body.classList.add(soft ? "br-curl-soft" : "br-curl");
+  // 2) 가운데 틈이 열림 (하얀빛 한 번)
+  at(700, () => {
+    rift.classList.add("open");
+    flash.style.background = "#f4f0ff";
+    flash.style.opacity = String(soft ? 0.25 : 0.7);
+    void flash.offsetWidth;
+    flash.style.transition = "opacity 500ms ease-out";
+    flash.style.opacity = "0";
+  });
+  // 3) 틈에서 빙글 돌며 떨어짐 → "툭"
+  at(1250, () => stage.classList.add("fall"));
+  at(2150, () => {
+    sfx.boxLand();
+    stage.classList.add("landed");
+    dust(root, art);
+  });
+  // 4) 머리 위 "?"
+  at(2450, () => {
+    huh.classList.add("show");
+    sfx.huh();
+  });
+  // 5) 큰 글씨 · 작은 글씨 → 틈이 닫히고 화면이 펴짐
+  at(2800, () => {
+    title.classList.add("show");
+    sub.classList.add("show");
+    by.classList.add("show");
+    sfx.twinkle(0.7);
+    sparkles(root, 20);
+    rift.classList.remove("open");
+    document.body.classList.remove("br-curl", "br-curl-soft");
+  });
+  at(3200, () => opts.onSlot?.());
+  at(5600, () => (root.style.opacity = "0"));
+  at(6150, () => {
+    root.remove();
+    playing = false;
+  });
 }

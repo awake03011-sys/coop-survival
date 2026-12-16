@@ -65,7 +65,7 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   check('방 만들기 → 주소에 방 코드', A.url().includes(`room=${code}`), A.url());
   check('오디오 켜짐 (클릭으로 unlock)', await A.evaluate(() => window.__game.audio.ready));
   check('배경음 낮 분위기', await A.evaluate(() => window.__game.music.currentMood === 'day'));
-  await A.click(`.class-card[data-cls="warrior"]`);
+  await A.click(`.class-card[data-cls="warrior"]`); await E2E.confirmPick(A);
   await sleep(300);
   check('닉네임 표시 (앞뒤 공백 정리)', (await me(A)).name === '나무꾼', (await me(A)).name);
   const labelOk = await A.evaluate(() => { const sc = window.__game.game.scene.getScene('game'); return sc.localView.label.text; });
@@ -82,7 +82,7 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   await B.fill('#title-name', '아주아주긴닉네임입니다요');
   await B.click('#title-join');
   await waitGame(B);
-  await B.click(`.class-card[data-cls="gatherer"]`);
+  await B.click(`.class-card[data-cls="gatherer"]`); await E2E.confirmPick(B);
   await sleep(300);
   const bname = (await me(B)).name;
   check('긴 닉네임은 10자로 자름', bname === '아주아주긴닉네임입니', bname);
@@ -95,7 +95,7 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   await C.click('#title-join');
   await waitGame(C);
   check('빈 닉네임 → P3, 소문자 코드도 참가', (await me(C)).name === 'P3', (await me(C)).name);
-  await C.click(`.class-card[data-cls="builder"]`);
+  await C.click(`.class-card[data-cls="builder"]`); await E2E.confirmPick(C);
 
   // ── 없는 방 → 타이틀에 오류 ──
   const D = await page({ viewport: { width: 800, height: 600 } });

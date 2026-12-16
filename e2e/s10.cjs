@@ -73,7 +73,11 @@ const resourcesSig = (p) => p.evaluate(() => { let n = 0, alive = 0, sum = 0; wi
   const browser = await chromium.launch();
   const errors = [];
   const newPage = async (opts) => { const ctx = await browser.newContext(opts); const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); return p; };
-  const pickClass = async (p, cls) => { await p.click(`.class-card[data-cls="${cls}"]`); await sleep(300); };
+  // 41단계: 터치 기기는 한 번 누르면 설명이 펼쳐지고 "이 친구로 시작" 으로 고름
+  const pickClass = async (p, cls) => {
+    await p.click(`.class-card[data-cls="${cls}"]`); await sleep(300);
+    await E2E.confirmPick(p); await sleep(150);
+  };
 
   // ───────── 1. 새 판 + 진행 ─────────
   const A = await newPage({ viewport: { width: 1200, height: 760 } });

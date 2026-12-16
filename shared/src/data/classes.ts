@@ -2,8 +2,8 @@
 // 직업은 판마다 고를 수 있고, 같은 직업을 여러 명이 골라도 된다.
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
-export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump";
+export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt";
 
 export interface SkillDef {
   id: SkillId;
@@ -32,6 +32,10 @@ export interface SkillDef {
   jump?: number;
   sleepMs?: number;
   bossSleepMs?: number;
+  /** 41단계 차원 발 내려찍기: 고를 수 있는 거리(px) · 그림자가 커지는 시간(ms) · 보스 기절 시간 */
+  castRange?: number;
+  delayMs?: number;
+  bossStunMs?: number;
 }
 
 export interface ClassDef {
@@ -73,6 +77,16 @@ export interface ClassDef {
   unicornPowers?: boolean;
   /** 39단계: 히든 직업 — 해금하기 전에는 직업 선택 화면에 안 나옴 */
   hidden?: boolean;
+  /** 41단계: 어느 비밀로 열리나 (moon: 아기 달토끼 · box: 상자 고양이) */
+  secret?: HiddenKey;
+  /** 41단계: 직업 칸의 한 줄 설명 (없으면 description) */
+  short?: string;
+  /** 41단계: 이 직업처럼 장비를 낌 (상자 고양이 → 전사 무기) */
+  gearLike?: ClassId;
+  /** 41단계 3D 냥냥펀치: 근접으로 맞은 적이 이 확률로 dazeMs 동안 멍해짐 ("?") */
+  punch?: { dazeChance: number; dazeMs: number };
+  /** 41단계 "이게 뭐지?": 처음 radius 안에 들어온 적은 dazeMs 동안 멍해짐 (적마다 한 번) */
+  puzzle?: { radius: number; dazeMs: number };
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
@@ -144,6 +158,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     beam: undefined,
     tteok: { range: 260, damage: 9, slowMul: 0.5, slowMs: 2000, allyHeal: 4 },
     hidden: true,
+    secret: "moon",
+    short: "유니콘 능력 + 떡 던지기 · 보름달 점프",
     skill: {
       id: "moon_jump", name: "보름달 점프", icon: "🌕", description: "짧게 순간이동 · 내려앉은 자리 주변 몬스터를 3초 재움 (보스 1초, 끝판왕 제외)",
       cooldownMs: 12000, jump: 150, radius: 120, sleepMs: 3000, bossSleepMs: 1000,
@@ -151,11 +167,43 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     // 유니콘 스킬(별똥별 비)은 두 번째 스킬 키
     skill2: UNICORN.skill,
   },
+  // 41단계 히든: 상자 고양이 — 2D 세상에 잘못 들어온 3D 친구. 유니콘 능력은 없고 자기 능력만 (근접 · 전사 무기)
+  boxcat: {
+    name: "상자 고양이", icon: "📦",
+    description: "2D 세상에 잘못 들어온 3D 친구 · 3D 냥냥펀치(20% 확률로 적이 1초 멍해짐) · 처음 다가온 적은 \"이게 뭐지?\" 하고 1초 멍해짐 · 체력 +30",
+    short: "3D 냥냥펀치 · 차원 발 내려찍기 · 시점 비틀기",
+    hpBonus: 30, meleeMul: 1.35, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    punch: { dazeChance: 0.2, dazeMs: 1000 },
+    puzzle: { radius: 90, dazeMs: 1000 },
+    gearLike: "warrior",
+    hidden: true,
+    secret: "box",
+    skill: {
+      id: "paw_stomp", name: "차원 발 내려찍기", icon: "🐾",
+      description: "고른 자리에 그림자가 커진 뒤 거대한 3D 고양이 발이 \"쿵\" — 넓은 범위 큰 피해 + 1.5초 기절 (보스는 절반, 끝판왕은 피해만)",
+      cooldownMs: 14000, castRange: 230, delayMs: 800, radius: 110, damage: 55, stunMs: 1500, bossStunMs: 750,
+    },
+    skill2: {
+      id: "paper_tilt", name: "시점 비틀기", icon: "🌀",
+      description: "3초 동안 세상이 3D로 기울어짐 — 주변 적은 종이처럼 납작하게 넘어져 못 움직이고 받는 피해 +30%",
+      cooldownMs: 25000, radius: 240, durationMs: 3000, takenMul: 1.3, bossMs: 1000,
+    },
+  },
 };
 
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
-/** 39단계: 히든 직업 */
+/** 39단계: 히든 직업 (아기 달토끼) */
 export const HIDDEN_CLASS: ClassId = "moonbunny";
+/** 41단계: 히든 직업은 둘 — 비밀마다 하나 */
+export type HiddenKey = "moon" | "box";
+export const HIDDEN_KEYS: HiddenKey[] = ["moon", "box"];
+export const HIDDEN_OF: Record<HiddenKey, ClassId> = { moon: "moonbunny", box: "boxcat" };
+/** 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이) */
+export const HIDDEN_BIT: Record<HiddenKey, number> = { moon: 1, box: 2 };
+/** 히든 직업이면 그 비밀 (아니면 undefined) */
+export function hiddenKeyOf(id: string | undefined): HiddenKey | undefined {
+  return isClassId(id) && CLASSES[id].hidden ? (CLASSES[id].secret ?? "moon") : undefined;
+}
 export const DEFAULT_CLASS: ClassId = "warrior";
 
 export function isClassId(v: unknown): v is ClassId {

@@ -55,7 +55,8 @@ const progress = (bots) => JSON.stringify({ version: 1, points: 0, levels: {}, t
     // 39-4단계: 해금은 방(판)마다 — 테스트 명령으로 이 방을 해금 (해금 방법 자체는 t39h)
     await A.evaluate(() => window.__game.room.send('debug', { action: 'hiddenOpen' }));
     await A.waitForFunction(() => !!document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'), null, { timeout: 5000 }).catch(() => {});
-    const card = await A.evaluate(() => { const c = document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'); return c ? c.innerText : ''; });
+    // 41단계: 자세한 설명은 접힌 칸(.c-more)에 있어 textContent 로 읽음
+    const card = await A.evaluate(() => { const c = document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'); return c ? c.textContent : ''; });
     check('해금 후: 직업 선택에 아기 달토끼 칸 · "유니콘의 모든 능력 + 달토끼 능력"', /아기 달토끼/.test(card) && /유니콘의 모든 능력 \+ 달토끼 능력/.test(card), card.replace(/\n/g, ' ').slice(0, 120));
     await A.screenshot({ path: OUT + 'picker_unlocked.png' });
     await A.click('#class-cards .class-card[data-cls="moonbunny"]'); await sleep(700);

@@ -40,7 +40,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
     await p.evaluate(() => { window.__harv = []; window.__perf = null; window.__spawns = []; const r = window.__game.room;
       r.onMessage('harvest', (e) => window.__harv.push(e)); r.onMessage('perf', (e) => (window.__perf = e));
       r.onMessage('buildError', (e) => (window.__berr = e.reason)); });
-    await p.click(`.class-card[data-cls="${cls}"]`);
+    await p.click(`.class-card[data-cls="${cls}"]`); await E2E.confirmPick(p);
     await sleep(300);
     return p;
   };

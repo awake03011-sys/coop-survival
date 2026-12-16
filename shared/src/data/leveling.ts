@@ -72,6 +72,7 @@ export const CLASS_LEVEL_BONUS: Record<ClassId, { per: Partial<LevelBonus>; text
   gatherer: { per: { gatherFlat: 1 },       text: "채집량 +1" },
   unicorn:  { per: { auraHeal: 1 },         text: "오라 회복량 +1" },
   moonbunny: { per: { auraHeal: 1 },        text: "오라 회복량 +1" },
+  boxcat:   { per: { flatArmor: 1 },        text: "방어력 +1 (받는 피해 1 감소)" },
 };
 
 /** 건설 비용 감소 최대치 (레벨 보너스 + 능력 합) */

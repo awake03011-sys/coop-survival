@@ -204,14 +204,30 @@ export class PlayerView {
     }
   }
 
-  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer/unicorn) */
+  /** 직업 그림 바꾸기 (cls: warrior/hunter/builder/gatherer/unicorn/moonbunny/boxcat) */
   setSprite(cls: string | undefined) {
     const spec = playerSprite(cls);
     if (spec.base === this.spec.base || !this.scene.textures.exists(animKey(spec.base, "walk"))) return;
     this.spec = spec;
     this.body.anims.stop();
     this.body.setTexture(animKey(spec.base, "walk"), 0);
+    // 41단계: 칸 크기가 다른 그림(상자 고양이 112칸 × 0.5)도 같은 크기로
+    this.body.setScale(spec.scale);
     this.placeHat();
+  }
+
+  /** 41단계 상자 고양이 "옆으로 비켜서기": 몸이 90도 돌아 얇아졌다가 (ms 동안) 돌아옴 */
+  sidestep(ms: number) {
+    const sx = this.spec.scale * (this.isBot ? 0.8 : 1);
+    this.scene.tweens.killTweensOf(this.body);
+    this.scene.tweens.chain({
+      targets: this.body,
+      tweens: [
+        { scaleX: sx * 0.12, duration: 90, ease: "Quad.Out" },
+        { scaleX: sx * 0.12, alpha: 0.75, duration: Math.max(0, ms - 220) },
+        { scaleX: sx, alpha: 1, duration: 130, ease: "Back.Out" },
+      ],
+    });
   }
 
   /** 지금 그림 (테스트·확인용) */

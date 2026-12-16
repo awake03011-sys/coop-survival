@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { CANVAS_TEXTURES, SHAPE_TEXTURES } from "./textures";
-import { createAnimations, HIDDEN_ART, preloadSprites } from "./sprites";
+import { createAnimations, HIDDEN_ART, preloadSprites, SMOOTH_ART, SMOOTH_PLAYERS } from "./sprites";
 import { ORE_COLORS, ORE_ROCK, REGIONS, type OreType } from "../../../shared/src/constants";
 
 export { GRASS_VARIANTS } from "./textures";
@@ -73,6 +73,10 @@ export function createTextures(scene: Phaser.Scene) {
   // 픽셀 그림은 확대해도 번지지 않게
   for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS, ...HIDDEN_ART, "moonbunny_walk", "moonbunny_attack", "moonbunny_hit"]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+  }
+  // 41단계: 3D 렌더 그림(상자 고양이)은 부드럽게
+  for (const key of [...SMOOTH_ART, ...Object.keys(SMOOTH_PLAYERS).flatMap((b) => [`${b}_walk`, `${b}_attack`, `${b}_hit`])]) {
+    if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
   createAnimations(scene);
   // 17단계: 몬스터 진지 (깃발 펄럭 2칸) · 순간이동 돌 (켜짐 3칸 반복)

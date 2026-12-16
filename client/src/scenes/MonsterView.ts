@@ -655,6 +655,38 @@ export class MonsterView {
     });
   }
 
+  /** 41단계 상자 고양이: 멍해진 적 머리 위에 "?" (ms 동안) */
+  private huhText?: Phaser.GameObjects.Text;
+  private huhTimer?: Phaser.Time.TimerEvent;
+  huh(ms: number) {
+    const top = this.sprite ? this.sprite.top : -30;
+    if (!this.huhText) {
+      this.huhText = this.scene.add
+        .text(0, top - 6, "?", { fontFamily: "sans-serif", fontSize: "20px", fontStyle: "bold", color: "#fff6c8", stroke: "#3a2a60", strokeThickness: 4 })
+        .setOrigin(0.5, 1);
+      this.container.add(this.huhText);
+    }
+    this.huhText.setVisible(true).setScale(0.4).setY(top - 6);
+    this.scene.tweens.add({ targets: this.huhText, scale: 1, duration: 220, ease: "Back.Out" });
+    this.huhTimer?.remove();
+    this.huhTimer = this.scene.time.delayedCall(ms, () => this.huhText?.setVisible(false));
+  }
+
+  /** 41단계 시점 비틀기: 종이처럼 납작하게 넘어짐 (ms 동안) → 다시 일어남 */
+  private flatTween?: Phaser.Tweens.Tween;
+  flatten(ms: number) {
+    this.flatTween?.stop();
+    this.container.setScale(1, 1);
+    this.flatTween = this.scene.tweens.chain({
+      targets: this.container,
+      tweens: [
+        { scaleY: 0.22, scaleX: 1.25, duration: 220, ease: "Quad.In" },
+        { scaleY: 0.22, duration: Math.max(0, ms - 520) },
+        { scaleY: 1, scaleX: 1, duration: 300, ease: "Back.Out" },
+      ],
+    }) as unknown as Phaser.Tweens.Tween;
+  }
+
   /** 방패병: 서버가 알려준 바라보는 방향 (방패가 그쪽) */
   private faceAngle?: number;
   setFace(face: number) {

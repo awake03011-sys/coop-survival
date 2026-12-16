@@ -24,6 +24,9 @@ import type { SavedAdventure } from "../../../shared/src/save";
 import type { MonsterSystem } from "../game/MonsterSystem";
 import type { GameState } from "../rooms/schema";
 
+/** 41단계: 끝판왕 달님이 상자 고양이를 처음 보고 하는 말 */
+export const MOON_BOX_LINE = "어…? 너 왜 두꺼워…? 이 세상은 다 납작한데…! 꿈인가…?";
+
 export interface MoonContext {
   state: GameState;
   monsters: MonsterSystem;
@@ -119,6 +122,8 @@ export class MoonBoss {
   /** 꺼 둔 동안 회복 계산용 (실제 시각) */
   private regenAt = Date.now();
   private bob = 0;
+  /** 41단계: 상자 고양이를 보고 놀라는 말은 한 번만 */
+  private saidBox = false;
   /** 디버그: 탄 · 피해 기록 (테스트) · 저절로 기술 쓰기 멈춤 (테스트에서 한 기술만 볼 때) */
   casts: Record<string, number> = {};
   hold = false;
@@ -201,6 +206,10 @@ export class MoonBoss {
     } else this.farSince = 0;
 
     const alive = players.filter((p) => !p.dead && Math.hypot(p.x - this.lairX, p.y - this.lairY) <= MOON.sleepDist);
+    if (!this.saidBox && alive.some((p) => this.ctx.state.players.get(p.id)?.cls === "boxcat")) {
+      this.saidBox = true;
+      this.ctx.broadcast("moonSay", { x: Math.round(this.x), y: Math.round(this.y), text: MOON_BOX_LINE });
+    }
     this.move(dtMs, now, alive);
     this.touch(now, alive);
     this.runTimers(now);
