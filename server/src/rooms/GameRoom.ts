@@ -728,6 +728,17 @@ export class GameRoom extends Room<GameState> {
         if (!data) throw new Error("저장된 판이 없어요");
         this.roomId = code;
         this.restore(data);
+        // 54단계: 끝난 판(모두 쓰러짐 · 여기서 마치기)은 다시 열 수 없음 · 장부보다 예전 날로 돌아가지 않음
+        const run = await endlessLedger.getRun(this.runId).catch(() => null);
+        if (run?.ended) {
+          this.runClosed = true; // 방이 치워질 때(onDispose) 다시 저장하지 않게
+          await saves.remove(code).catch(() => undefined);
+          throw new Error("이미 끝난 판이에요 (다시 이어할 수 없어요)");
+        }
+        if (run && this.state.endlessFrom > 0 && run.day > endlessDay(this.state.day, this.state.endlessFrom)) {
+          console.log(`[room ${code}] endless resume: day ${this.state.day} → ${this.state.endlessFrom + run.day} (장부)`);
+          this.state.day = this.state.endlessFrom + run.day;
+        }
       } finally {
         GameRoom.opening.delete(code);
       }
@@ -1011,6 +1022,9 @@ export class GameRoom extends Room<GameState> {
     this.updateNightReady();
     console.log(`[room ${this.roomId}] ${client.sessionId} left`);
   }
+
+  /** 54단계: 끝난 판을 억지로 열려다 막힌 방 — 저장하지 않음 */
+  private runClosed = false;
 
   async onDispose() {
     // 모두 나가면 마지막 상태를 저장 (게임 오버면 저장 안 함)
@@ -6632,6 +6646,7 @@ export class GameRoom extends Room<GameState> {
       cores: this.state.cores,
       // 53단계: 무한 생존 상태
       endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts) } : undefined,
+      runId: this.runId,
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
       score: { helper: this.scoreHelper, bosses: this.scoreBosses },
@@ -6662,6 +6677,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 저장 (차례대로). 게임 오버면 하지 않음 */
   private saveGame(reason: "dawn" | "exit" | "leave" | "auto" | "endless"): Promise<SaveData | null> {
+    if (this.runClosed) return Promise.resolve(null);
     if (this.state.gameOver) return Promise.resolve(null);
     const tb = performance.now();
     const data = this.buildSave();
@@ -6808,6 +6824,7 @@ export class GameRoom extends Room<GameState> {
     this.state.paused = false;
     this.state.restartIn = 0;
     // 53단계: 무한 생존 이어하기 (모험 모드 저장에는 없음)
+    this.runId = typeof data.runId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(data.runId) ? data.runId : GameRoom.newRunId();
     const ef = Math.floor(Number(data.endless?.from) || 0);
     this.state.endlessFrom = !this.adv && ef > 0 && ef <= data.day ? ef : 0;
     this.endlessAsk = false;

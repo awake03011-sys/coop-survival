@@ -82,6 +82,8 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
           }
         }
         console.error(err, resumeErr);
+        // 54단계: 끝난 판(모두 쓰러짐 · 여기서 마치기)은 다시 열 수 없음
+        if (msg.includes("끝난 판")) throw new Error(`방 "${code}" 은 ${msg}`);
         throw new Error(`방 "${code}" 에 들어갈 수 없어요. (없는 방이거나 4명이 꽉 찼어요)`);
       }
     }
