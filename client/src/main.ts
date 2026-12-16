@@ -102,6 +102,8 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
 }
 
 async function start() {
+  // 44단계: 타이틀 화면에서도 배경음 상태를 자동 테스트가 볼 수 있게
+  if (new URLSearchParams(window.location.search).has("debug")) Object.assign(window, { __audio: { audio, music } });
   // 진행 상황 저장소: 나중에 계정/스팀 저장으로 바꿀 때는 이 줄만 바꾸면 된다
   const progression = await Progression.load(new LocalStorageProgressStore());
   // 29-2단계: 배치도 잠금 안내에 쓰는 "내가 산 봇 수"

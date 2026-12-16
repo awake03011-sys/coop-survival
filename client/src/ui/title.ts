@@ -56,7 +56,7 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
   errorEl.textContent = opts.error ?? "";
   errorEl.hidden = !opts.error;
 
-  music.setMood("day");
+  music.setMood("title");
 
   return new Promise((resolve) => {
     const cleanup = () => {

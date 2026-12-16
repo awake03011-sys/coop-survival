@@ -158,13 +158,14 @@ const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1
   await A.mouse.click(600, 600); await sleep(200);
   const snd = await A.evaluate(async () => {
     const { audio, music } = window.__game;
-    const urls = ['assets/audio/music/day.ogg', 'assets/audio/music/night.ogg', 'assets/audio/sfx/swing.wav', 'assets/audio/sfx/monster_hit.wav', 'assets/audio/sfx/explosion.wav', 'assets/audio/sfx/heal.wav'];
+    const urls = ['assets/audio/bgm/2_day_village.mp3', 'assets/audio/bgm/3_night_wave.mp3', 'assets/audio/sfx/swing.wav', 'assets/audio/sfx/monster_hit.wav', 'assets/audio/sfx/explosion.wav', 'assets/audio/sfx/heal.wav'];
     const bufs = await Promise.all(urls.map((u) => audio.load(u)));
     await new Promise((r) => setTimeout(r, 300));
     return { decoded: bufs.map((b) => (b ? Math.round(b.duration * 10) / 10 : null)), mood: music.currentMood, file: music.playingFile, ready: audio.ready };
   });
   check('팩 소리 파일 디코딩', snd.decoded.every((d) => d > 0), JSON.stringify(snd.decoded));
-  check('밤 배경음: 팩 음악 재생', snd.mood === 'night' && snd.file, JSON.stringify(snd));
+  // 44단계: 보스(리치)가 체력바에 나와 있으면 보스 곡
+  check('밤 배경음: 곡 재생 (보스가 있으면 보스 곡)', (snd.mood === 'night' || snd.mood === 'boss') && snd.file, JSON.stringify(snd));
   // 볼륨 0 이면 버스도 0 (설정 볼륨 그대로)
   const vol = await A.evaluate(async () => {
     const { audio } = window.__game;

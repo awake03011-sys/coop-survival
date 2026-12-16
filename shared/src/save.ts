@@ -91,6 +91,8 @@ export interface SavedPlayer {
   /** 19단계: 펫 이름 · 기분 / 펫 마당에서 쉬는 펫들 (모험 모드) */
   petName?: string;
   petMood?: number;
+  /** 44단계: 펫 숨기기 */
+  petHidden?: boolean;
   yard?: { kind: string; xp?: number; name?: string; mood?: number }[];
   /** 27단계: 장비 (장착 · 가방) — 서버가 다시 검사해서 불러옴 */
   gear?: { eq: unknown[]; bag: unknown[] };

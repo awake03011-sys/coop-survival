@@ -730,6 +730,11 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
     this.onMessage("skill3", act((client, msg) => this.handleSkill3(client, msg)));
+    // 44단계: 내 펫 숨기기 / 보이기 (모두의 화면에서 · 능력은 그대로)
+    this.onMessage("petHide", (client, msg: { on?: unknown }) => {
+      if (!this.state.players.has(client.sessionId)) return;
+      this.pets.setHidden(client.sessionId, msg?.on === true);
+    });
     // 39단계: 히든 친구 (직업 선택 화면에서 터치 기기 + 키보드 기기 합동)
     this.onMessage("secret", (client, msg) => this.handleSecret(client, msg));
     this.onMessage("scratch", act((client, msg) => this.handleScratch(client, msg)));
@@ -6022,6 +6027,7 @@ export class GameRoom extends Room<GameState> {
       petXp: this.state.pets.get(sessionId)?.xp || undefined,
       petName: this.state.pets.get(sessionId)?.name || undefined,
       petMood: this.state.pets.get(sessionId)?.mood,
+      petHidden: this.pets.isHidden(sessionId) || undefined,
       yard: this.pets.restingKeys(sessionId).map((k) => this.pets.data(k)!).filter(Boolean),
       bag: p.bag.size > 0 ? Object.fromEntries(p.bag.entries()) : undefined,
       gear: this.gear.save(sessionId),
@@ -6278,6 +6284,8 @@ export class GameRoom extends Room<GameState> {
     p.y = saved.y;
     this.unstick(p);
     this.offerPerks(p, Math.max(0, saved.perkPending | 0));
+    // 44단계: 펫 숨기기 (펫보다 먼저 → 되살린 펫도 숨김)
+    this.pets.setHidden(sessionId, !!saved.petHidden);
     // 15단계: 펫 되살리기
     if (isPetKind(saved.pet) && !this.state.gameOver) {
       this.pets.add(sessionId, saved.pet, p.x - PET.followDist, p.y, saved.petXp ?? 0, { name: cleanPetName(saved.petName), mood: saved.petMood });

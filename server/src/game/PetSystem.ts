@@ -5,6 +5,7 @@ import {
   PET_MOOD,
   PET_TREAT,
   PET_YARD,
+  PET_HIDE,
   petLevel,
   petStage,
   PETS,
@@ -45,6 +46,8 @@ export interface PetData {
 interface PetRuntime {
   x: number;
   y: number;
+  /** 44단계: 숨긴 펫은 위치를 이 시각에만 보냄 (렉 줄이기) */
+  syncAt?: number;
   /** 능력 타이머 (ms) */
   timer: number;
   regenFrac: number;
@@ -106,6 +109,29 @@ export class PetSystem {
     pet.mood = Math.max(PET_MOOD.floor, Math.min(PET_MOOD.max, Math.round(data.mood ?? PET_MOOD.start)));
   }
 
+  /** 44단계: 펫을 숨긴 주인들 (새로 생긴 펫도 숨김) */
+  private hiddenOwners = new Set<string>();
+
+  /** 44단계: 이 사람의 펫 모두 숨기기 / 보이기 (능력은 그대로) */
+  setHidden(owner: string, on: boolean) {
+    if (on) this.hiddenOwners.add(owner);
+    else this.hiddenOwners.delete(owner);
+    this.ctx.state.pets.forEach((p, key) => {
+      if (key !== owner && p.owner !== owner) return;
+      p.hidden = on;
+      // 다시 보일 때는 바로 지금 자리로
+      const rt = this.runtime.get(key);
+      if (!on && rt && !p.resting) {
+        p.x = Math.max(0, Math.round(rt.x));
+        p.y = Math.max(0, Math.round(rt.y));
+      }
+    });
+  }
+
+  isHidden(owner: string) {
+    return this.hiddenOwners.has(owner);
+  }
+
   private newRuntime(x: number, y: number): PetRuntime {
     return { x, y, timer: 0, regenFrac: 0, moodFrac: 0, xpFrac: 0, patAt: 0 };
   }
@@ -115,6 +141,7 @@ export class PetSystem {
     const pet = new Pet();
     this.fill(pet, { kind, xp, ...extra });
     pet.owner = owner;
+    pet.hidden = this.hiddenOwners.has(owner);
     // 16단계: 좌표는 부호 없는 16비트 → 0 아래로 내려가지 않게
     pet.x = Math.max(0, Math.round(x));
     pet.y = Math.max(0, Math.round(y));
@@ -129,6 +156,7 @@ export class PetSystem {
     this.fill(pet, data);
     pet.owner = owner;
     pet.resting = true;
+    pet.hidden = this.hiddenOwners.has(owner);
     const home = this.ctx.yardHome?.();
     const a = Math.random() * Math.PI * 2;
     const r = 20 + Math.random() * (PET_YARD.roam - 30);
@@ -286,8 +314,12 @@ export class PetSystem {
         rt.x += (dx / d) * step;
         rt.y += (dy / d) * step;
       }
-      pet.x = Math.max(0, Math.round(rt.x));
-      pet.y = Math.max(0, Math.round(rt.y));
+      // 44단계: 숨긴 펫은 아무도 그리지 않으니 위치는 1초에 한 번만 (능력 · 쓰다듬기 거리용)
+      if (!pet.hidden || now >= (rt.syncAt ?? 0)) {
+        pet.x = Math.max(0, Math.round(rt.x));
+        pet.y = Math.max(0, Math.round(rt.y));
+        if (pet.hidden) rt.syncAt = now + PET_HIDE.syncMs;
+      }
       if (rt.happyUntil !== undefined && now >= rt.happyUntil) {
         rt.happyUntil = undefined;
         pet.happy = false;

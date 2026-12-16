@@ -13,6 +13,7 @@ import {
   PetKind,
 } from "../../../shared/src/constants";
 import { showToast } from "./hud";
+import { savedMyPetHidden, setMyPetHidden } from "../petHide";
 
 /**
  * 19단계: 펫 창 — 내 펫을 누르거나(P · 펫 배지) 열기
@@ -63,7 +64,7 @@ function build() {
   panel.id = "pet-panel";
   panel.hidden = true;
   panel.innerHTML = `
-    <div class="pet-head"><b>🐾 내 펫</b><small>P · 펫을 눌러서 열기</small><button type="button" class="pet-close" aria-label="닫기">✕</button></div>
+    <div class="pet-head"><b>🐾 내 펫</b><small>P · 펫을 눌러서 열기</small><button type="button" class="pet-hide" title="숨겨도 펫 능력은 그대로예요"></button><button type="button" class="pet-close" aria-label="닫기">✕</button></div>
     <div class="pet-main"></div>
     <div class="pet-yard"></div>`;
   document.body.appendChild(panel);
@@ -81,12 +82,30 @@ function build() {
     if (!t || !room) return;
     if (t.classList.contains("pet-name-save")) saveName();
     else if (t.classList.contains("pet-pat")) room.send("petPat");
+    else if (t.classList.contains("pet-hide")) {
+      const on = !myPetHidden();
+      setMyPetHidden(room, on);
+      showToast(on ? "🙈 내 펫을 숨겼어요 (모두의 화면에서 안 보여요 · 능력은 그대로)" : "👀 내 펫이 다시 보여요");
+      renderKey = "";
+      window.setTimeout(render, 150);
+    }
     else if (t.classList.contains("pet-rest")) room.send("petRest");
     else if (t.dataset.swap) {
       if (!nearHouse()) return showToast("🏠 펫 집 가까이에서 바꿀 수 있어요");
       room.send("petSwap", { key: t.dataset.swap });
     }
   });
+}
+
+/** 지금 내 펫이 숨겨져 있는지 (펫이 있으면 서버 값, 없으면 저장해 둔 값) */
+function myPetHidden(): boolean {
+  if (!room) return false;
+  let hidden: boolean | undefined;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  room.state.pets?.forEach((p: any) => {
+    if (p.owner === room!.sessionId && hidden === undefined) hidden = !!p.hidden;
+  });
+  return hidden ?? savedMyPetHidden() ?? false;
 }
 
 function saveName() {
@@ -111,9 +130,14 @@ function render() {
   // 21단계: 생존 모드에서도 펫 집 · 펫 마당
   const adv = true;
   const near = adv && nearHouse();
-  const key = JSON.stringify([pet && [pet.kind, pet.xp, pet.name, pet.mood, pet.happy], resting.map((r) => [r.key, r.p.kind, r.p.xp, r.p.mood, r.p.name]), near, adv]);
+  const hiddenNow = myPetHidden();
+  const key = JSON.stringify([pet && [pet.kind, pet.xp, pet.name, pet.mood, pet.happy], resting.map((r) => [r.key, r.p.kind, r.p.xp, r.p.mood, r.p.name]), near, adv, hiddenNow]);
   if (key === renderKey) return;
   renderKey = key;
+  // 44단계: 숨기기 / 보이기 버튼
+  const hideBtn = panel.querySelector<HTMLButtonElement>(".pet-hide")!;
+  hideBtn.textContent = hiddenNow ? "👀 보이기" : "🙈 숨기기";
+  hideBtn.classList.toggle("on", hiddenNow);
   const main = panel.querySelector<HTMLDivElement>(".pet-main")!;
   const focused = document.activeElement?.classList.contains("pet-name-input");
   if (!pet || !isPetKind(pet.kind)) {

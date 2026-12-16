@@ -200,3 +200,11 @@ export function beautyScore(kinds: Iterable<string>): number {
 
 /** 19단계: 옮기기 · 돌리기 되는 건물 (꾸미기 탭 전부) */
 export const FENCE_TURN: Record<string, string> = { fence_h: "fence_v", fence_v: "fence_h" };
+
+/** 44단계: 펫 숨기기 (펫 창 버튼 · 설정 "다른 사람 펫도 숨기기") */
+export const PET_HIDE = {
+  /** 숨긴 펫의 위치는 이 간격(ms)으로만 보냄 (아무도 그리지 않으니 렉 줄이기) */
+  syncMs: 1000,
+  /** 브라우저 저장 키 (내 펫 숨기기 · 한 번이라도 누르면 저장, 다음 판·이어하기에도) */
+  storageKey: "coop-survival.petHidden",
+};

@@ -23,13 +23,15 @@ export interface Settings {
   perfHud: boolean;
   /** 40단계: 떠다니는 조이스틱 (폰 · 아이패드) — 켜면 화면 아무 데나 누른 자리에 생김, 끄면 왼쪽 아래 고정 */
   floatStick: boolean;
+  /** 44단계: 다른 사람 펫도 숨기기 (내 화면에서만 · 렉 줄이기) */
+  hideOtherPets: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true, perfHud: false, floatStick: false };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, photoHideNames: true, photoHideBars: true, perfHud: false, floatStick: false, hideOtherPets: false };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -55,6 +57,7 @@ function load(): Settings {
       photoHideBars: typeof raw.photoHideBars === "boolean" ? raw.photoHideBars : DEFAULTS.photoHideBars,
       perfHud: typeof raw.perfHud === "boolean" ? raw.perfHud : DEFAULTS.perfHud,
       floatStick: typeof raw.floatStick === "boolean" ? raw.floatStick : DEFAULTS.floatStick,
+      hideOtherPets: typeof raw.hideOtherPets === "boolean" ? raw.hideOtherPets : DEFAULTS.hideOtherPets,
     };
   } catch {
     return { ...DEFAULTS };

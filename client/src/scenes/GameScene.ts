@@ -152,7 +152,7 @@ import { openScratch } from "../ui/scratchCard";
 import { LOTTERY } from "../../../shared/src/data/painter";
 import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
-import { music } from "../audio/music";
+import { music, type Mood } from "../audio/music";
 import { sfx } from "../audio/sfx";
 import { PerfHud } from "../ui/perfHud";
 import { CommandCard } from "../ui/commandCard";
@@ -164,7 +164,8 @@ import { PortalView } from "../adventure/PortalView";
 import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
-import { getSettings, isSoftScreen, spaceIsAttack, updateSettings } from "../settings";
+import { getSettings, isSoftScreen, onSettingsChange, spaceIsAttack, updateSettings } from "../settings";
+import { sendSavedPetHidden } from "../petHide";
 import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
 import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
@@ -530,6 +531,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number) {
+    // 44단계: 배경음 (보스 체력바 · 직업 선택 등은 0.5초마다 살펴봄)
+    if (time >= this.musicCheckAt) {
+      this.musicCheckAt = time + 500;
+      this.updateMusic();
+    }
     this.flushMonsterAdds();
     this.updateSelection();
     this.updateUnicornAura(time);
@@ -1762,6 +1768,8 @@ export class GameScene extends Phaser.Scene {
         // 21단계: 주인의 펫 장식 (환생 꾸미기)
         const deco = this.room.state.players.get(pet.owner)?.petDeco;
         view.setDeco(deco && isPetDecoId(deco) ? PET_DECOS[deco].icon : "");
+        // 44단계: 숨긴 펫 (주인이 숨김 · 설정 "다른 사람 펫도 숨기기")
+        view.setHidden(this.petHiddenFor(pet));
         if (mine) this.updatePetBadge(pet.kind);
       };
       refresh();
@@ -1775,6 +1783,10 @@ export class GameScene extends Phaser.Scene {
         if (mine) this.updatePetBadge(pet.kind);
       });
     });
+    // 44단계: 저장해 둔 "내 펫 숨기기" 를 서버에 알림 · 설정이 바뀌면 다시 적용
+    sendSavedPetHidden(this.room);
+    const offPetSetting = onSettingsChange(() => this.applyPetHidden());
+    this.events.once("shutdown", () => offPetSetting?.());
     $(state).pets.onRemove((_pet: any, key: string) => {
       this.pets.get(key)?.destroy();
       this.pets.delete(key);
@@ -4762,10 +4774,38 @@ export class GameScene extends Phaser.Scene {
     return Math.max(0, Math.min(1, 1 - (d - HEAR_FULL) / HEAR_FADE));
   }
 
-  /** 배경음 분위기: 낮/밤, 게임 오버면 조용히 */
+  /** 44단계: 이 펫을 내 화면에서 숨길지 */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private petHiddenFor(pet: any): boolean {
+    return !!pet.hidden || (pet.owner !== this.room.sessionId && getSettings().hideOtherPets);
+  }
+
+  private applyPetHidden() {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.pets.forEach((pet: any, key: string) => this.pets.get(key)?.setHidden(this.petHiddenFor(pet)));
+  }
+
+  /**
+   * 44단계 배경음: 직업 선택 · 끝남(엔딩) = 자장가 · 보스 체력바가 보이면 보스전 · 모험 모드 = 들판 · 생존 = 낮/밤.
+   * 일시정지면 조용히. 보스가 쓰러지면 체력바가 사라지니 원래 곡으로 돌아감.
+   */
+  private musicCheckAt = 0;
   private updateMusic() {
     const s = this.room.state;
-    music.setMood(s.gameOver || s.paused ? "off" : s.phase === "night" ? "night" : "day");
+    const me = s.players.get(this.room.sessionId);
+    const boss = !(document.getElementById("boss-bar")?.hidden ?? true);
+    const mood: Mood = s.paused
+      ? "off"
+      : s.gameOver || !me || me.picking
+        ? "title"
+        : boss
+          ? "boss"
+          : s.mode === "adventure"
+            ? "adventure"
+            : s.phase === "night"
+              ? "night"
+              : "day";
+    music.setMood(mood);
   }
 
   /** 데미지 숫자: 튀어오르며 커졌다 작아짐 (13-A: 풀링된 비트맵 글자, 화면 밖이면 건너뜀) */

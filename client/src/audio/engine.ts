@@ -2,7 +2,7 @@ import { onSettingsChange } from "../settings";
 
 /**
  * Web Audio 공용 엔진: AudioContext 와 효과음/배경음 볼륨 버스.
- * 소리 파일 없이 오실레이터와 노이즈로 직접 만든다 (sfx.ts, music.ts).
+ * 효과음은 오실레이터 · 노이즈 · 소리 파일 (sfx.ts), 배경음은 mp3 곡 (music.ts, 44단계).
  *
  * 브라우저는 사용자가 화면을 누르기 전에는 소리를 막으므로, 첫 클릭/키 입력 때 unlock() 한다.
  */
@@ -28,7 +28,29 @@ class AudioEngine {
     const unlock = () => this.unlock();
     window.addEventListener("pointerdown", unlock, { capture: true });
     window.addEventListener("keydown", unlock, { capture: true });
+    // 44단계: 폰에서 화면을 끄거나 다른 앱으로 가면 소리(배경음 · 효과음) 멈춤, 돌아오면 다시
+    const onVisible = () => {
+      if (!this.ctx) return;
+      if (document.hidden) {
+        this.pausedByHide = true;
+        if (this.ctx.state === "running") void this.ctx.suspend();
+      } else if (this.pausedByHide) {
+        this.pausedByHide = false;
+        void this.ctx.resume();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pagehide", () => {
+      if (this.ctx?.state === "running") {
+        this.pausedByHide = true;
+        void this.ctx.suspend();
+      }
+    });
+    window.addEventListener("pageshow", onVisible);
   }
+
+  /** 44단계: 화면이 숨겨져서 멈춘 상태인지 */
+  pausedByHide = false;
 
   /** 사용자 입력 안에서 호출: 오디오 시작 (이미 켜져 있으면 아무것도 안 함) */
   unlock() {
@@ -46,7 +68,7 @@ class AudioEngine {
       this.applyVolumes();
       this.unlockListeners.forEach((fn) => fn());
     }
-    if (this.ctx.state === "suspended") void this.ctx.resume();
+    if (this.ctx.state === "suspended" && !document.hidden) void this.ctx.resume();
   }
 
   /** 오디오가 켜지면 호출 (이미 켜져 있으면 바로) */
@@ -80,6 +102,12 @@ class AudioEngine {
       this.buffers.set(url, p);
     }
     return p;
+  }
+
+  /** 44단계: 불러온 소리를 잊기 (배경음 곡은 디코딩하면 커서 최근 것만 남김) */
+  forget(url: string) {
+    this.buffers.delete(url);
+    this.loaded.delete(url);
   }
 
   /** 이미 불러온 소리 (없으면 undefined, 실패했으면 null) */

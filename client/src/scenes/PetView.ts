@@ -86,6 +86,7 @@ export class PetView {
 
   /** 19단계: 자람 축하 — 반짝이 + 통통 커지기 */
   celebrate() {
+    if (this.hidden) return;
     const { scene } = this;
     const x = this.container.x;
     const y = this.container.y - 14;
@@ -114,6 +115,7 @@ export class PetView {
 
   /** 19단계: 쓰다듬기 — 하트가 퐁퐁 */
   patted() {
+    if (this.hidden) return;
     const { scene } = this;
     for (let i = 0; i < 3; i++) {
       const t = scene.add
@@ -149,11 +151,28 @@ export class PetView {
     return !!this.roam;
   }
 
+  /** 44단계: 숨긴 펫 (주인이 숨김 · 설정 "다른 사람 펫도 숨기기") — 그리지 않음 */
+  hidden = false;
+  setHidden(on: boolean) {
+    if (on === this.hidden) return;
+    this.hidden = on;
+    this.container.setVisible(!on);
+    if (on) this.body.anims.stop();
+  }
+
   pushSnapshot(x: number, y: number) {
     this.interp.push(x, y);
   }
 
   update() {
+    if (this.hidden) {
+      // 숨긴 펫: 자리만 따라가고(다시 보일 때 튀지 않게) 그림 · 움직임 계산은 쉼
+      if (!this.roam) {
+        const pos = this.interp.sample();
+        this.container.setPosition(pos.x, pos.y);
+      }
+      return;
+    }
     const prevX = this.container.x;
     const prevY = this.container.y;
     const now = this.scene.time.now;
@@ -227,6 +246,7 @@ export class PetView {
 
   /** 화면에서 누른 자리가 이 펫 위인지 */
   hitTest(x: number, y: number) {
+    if (this.hidden) return false;
     const cy = this.container.y + this.spec.top / 2;
     return Math.abs(x - this.container.x) <= 18 && Math.abs(y - cy) <= Math.max(16, -this.spec.top / 2 + 6);
   }
