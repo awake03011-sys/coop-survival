@@ -114,7 +114,7 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   rv_trap:   { name: "마을 함정", radius: 13, speed: 0, hp: 60, damage: 0, buildingDamage: 0, attackCooldownMs: 900, food: 0, knockback: 0, structure: true, rival: true },
   rv_hut:    { name: "마을 건물", radius: 15, speed: 0, hp: 100, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true, rival: true },
   moon: { name: "잠꾸러기 달님", radius: 74, speed: 46, hp: 65000, damage: 40, buildingDamage: 0, attackCooldownMs: 700, food: 0, knockback: 0, boss: true,
-    description: "체력이 저장돼요 — 몇 주에 걸쳐 조금씩 깎아요. 기술 예고(빨간 표시)를 보고 피하세요" },
+    description: "체력이 저장돼요 — 몇 주에 걸쳐 조금씩 깎아요. 기술 예고(노랑·보라 표시)를 보고 피하세요" },
   overlord: { name: "천둥 먹구름 왕", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
 };
 
@@ -371,6 +371,11 @@ export interface BossPhase {
   speedMul: number;
   /** 페이즈가 바뀔 때 소환하는 졸개 */
   summon?: { kinds: MonsterKind[]; count: number };
+  /** 45-2단계 수호자 "화남": 패턴을 시작할 때 이 확률로 다른 패턴 하나를 같이 (섞어 쓰기) */
+  mix?: number;
+  /** 화남 표시 (💢) · 바뀔 때 무적 시간 (없으면 FINAL.phaseInvulnMs) */
+  rage?: boolean;
+  invulnMs?: number;
 }
 
 export interface BossDef {
@@ -392,24 +397,30 @@ export interface BossDef {
 
 export const BOSSES = {
   golem: {
-    patternEveryMs: [3500, 5500],
+    // 45-2단계: 간격 20% 짧게 + 기술 2개 (땅울림 · 두더지 부르기)
+    patternEveryMs: [2800, 4400],
     hpMul: 1,
     patterns: [
       { id: "slam", name: "내려찍기", radius: 120, damage: 30, delayMs: 1100, buildingDamage: 150 },
       { id: "boulders", name: "바위 던지기", count: 4, radius: 50, damage: 24, delayMs: 1300, range: 520 },
       { id: "charge", name: "돌진", speed: 330, durationMs: 1100, damage: 28, windupMs: 700, buildingDamage: 250 },
+      { id: "nova", name: "땅울림", rings: 3, gap: 80, width: 32, damage: 24, delayMs: 1000, stepMs: 400 },
+      { id: "summon", name: "두더지 부르기", kind: "mole", count: 3 },
     ],
     reward: { gold: 12, crystal: 4, iron: 25, copper: 15 },
     bonusKills: 15,
     bonusPerk: true,
   },
   lich: {
-    patternEveryMs: [3000, 4800],
+    // 45-2단계: 간격 20% 짧게 + 기술 2개 (별사탕 나선 · 냄비 떨구기)
+    patternEveryMs: [2400, 3840],
     hpMul: 1,
     patterns: [
       { id: "barrage", name: "별사탕 탄막", count: 14, damage: 12, speed: 260, range: 380, waves: 2 },
       { id: "summon", name: "새총 너구리 소환", kind: "skeleton", count: 4 },
       { id: "blink", name: "순간이동", distance: 150 },
+      { id: "spiral", name: "별사탕 나선", arms: 3, waves: 9, intervalMs: 230, turn: 0.34, damage: 11, speed: 240, range: 400 },
+      { id: "boulders", name: "냄비 떨구기", count: 4, radius: 46, damage: 18, delayMs: 1200, range: 480 },
     ],
     reward: { gold: 15, crystal: 8, copper: 20, iron: 20 },
     bonusKills: 20,
@@ -419,43 +430,56 @@ export const BOSSES = {
 
 // 9단계 수호자·끝판왕 패턴 (둥지 위치·보상은 data/guardians.ts)
 Object.assign(BOSSES, {
+  // 45-2단계: 기술 3개씩 더 · 간격(쿨타임) 약 35% 짧게 · 체력 50% 아래 "화남" (GUARDIAN_RAGE 표)
   fire_guardian: {
-    patternEveryMs: [2600, 4000], hpMul: 1, engage: 520,
+    patternEveryMs: [1700, 2600], hpMul: 1, engage: 520,
     patterns: [
       { id: "slam", name: "화염 폭발", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 300, fx: "fire" },
       { id: "boulders", name: "화염 운석", count: 7, radius: 62, damage: 45, delayMs: 1200, range: 560, fx: "fire" },
       { id: "barrage", name: "불꽃 소용돌이", count: 20, damage: 26, speed: 300, range: 460, waves: 3, fx: "fire" },
       { id: "charge", name: "불꽃 돌진", speed: 420, durationMs: 1000, damage: 50, windupMs: 650, buildingDamage: 400, fx: "fire" },
+      { id: "spiral", name: "고추씨 나선", arms: 3, waves: 12, intervalMs: 200, turn: 0.36, damage: 22, speed: 280, range: 480, fx: "fire" },
+      { id: "nova", name: "매운 열기 파동", rings: 4, gap: 90, width: 36, damage: 42, delayMs: 950, stepMs: 360, fx: "fire" },
+      { id: "summon", name: "불꽃 늑대 부르기", kind: "wolf", count: 2 },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
   frost_guardian: {
-    patternEveryMs: [2800, 4200], hpMul: 1, engage: 520,
+    patternEveryMs: [1800, 2700], hpMul: 1, engage: 520,
     patterns: [
       { id: "barrage", name: "얼음 파편", count: 22, damage: 24, speed: 280, range: 480, waves: 2, fx: "ice", chillMs: 2500 },
       { id: "boulders", name: "얼음 기둥", count: 6, radius: 58, damage: 42, delayMs: 1300, range: 560, fx: "ice", chillMs: 3000 },
       { id: "nova", name: "눈보라 파동", rings: 4, gap: 85, width: 34, damage: 40, delayMs: 900, stepMs: 380, fx: "ice", chillMs: 3000 },
       { id: "slam", name: "서리 내려찍기", radius: 140, damage: 50, delayMs: 1100, buildingDamage: 250, fx: "ice", chillMs: 3500 },
+      { id: "charge", name: "눈덩이 굴러가기", speed: 400, durationMs: 1100, damage: 46, windupMs: 700, buildingDamage: 300, fx: "ice", chillMs: 2500 },
+      { id: "spiral", name: "눈송이 나선", arms: 4, waves: 10, intervalMs: 230, turn: 0.3, damage: 20, speed: 250, range: 460, fx: "ice", chillMs: 2000 },
+      { id: "summon", name: "꼬마 눈사람 부르기", kind: "shield", count: 2, kinds: ["shield", "giant_bat"] },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
   venom_guardian: {
-    patternEveryMs: [2600, 3800], hpMul: 1, engage: 520,
+    patternEveryMs: [1700, 2500], hpMul: 1, engage: 520,
     patterns: [
       { id: "puddles", name: "독버섯 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 800, fx: "venom" },
       { id: "barrage", name: "독침 난사", count: 18, damage: 24, speed: 320, range: 460, waves: 2, fx: "venom" },
       { id: "summon", name: "털실 거미 소환", kind: "spider", count: 5, elite: true },
       { id: "charge", name: "독 돌진", speed: 400, durationMs: 1000, damage: 45, windupMs: 600, buildingDamage: 300, fx: "venom" },
+      { id: "spiral", name: "포자 나선", arms: 5, waves: 9, intervalMs: 220, turn: 0.28, damage: 20, speed: 260, range: 460, fx: "venom" },
+      { id: "nova", name: "독가루 파동", rings: 4, gap: 88, width: 34, damage: 40, delayMs: 900, stepMs: 360, fx: "venom" },
+      { id: "boulders", name: "독버섯 떨구기", count: 6, radius: 56, damage: 42, delayMs: 1150, range: 560, fx: "venom" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
   shadow_guardian: {
-    patternEveryMs: [2400, 3600], hpMul: 1, engage: 520,
+    patternEveryMs: [1600, 2400], hpMul: 1, engage: 520,
     patterns: [
       { id: "blink", name: "소리 없는 날갯짓", distance: 120 },
       { id: "spiral", name: "별빛 나선", arms: 4, waves: 10, intervalMs: 220, turn: 0.32, damage: 22, speed: 260, range: 460, fx: "shadow" },
       { id: "summon", name: "밤 친구 소환", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], elite: true },
       { id: "slam", name: "밤하늘 손바닥", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 250, fx: "shadow" },
+      { id: "charge", name: "급강하", speed: 480, durationMs: 900, damage: 50, windupMs: 600, buildingDamage: 300, fx: "shadow" },
+      { id: "nova", name: "어둠 파동", rings: 4, gap: 90, width: 34, damage: 42, delayMs: 900, stepMs: 340, fx: "shadow" },
+      { id: "boulders", name: "깃털 비", count: 7, radius: 54, damage: 40, delayMs: 1100, range: 560, fx: "shadow" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
@@ -494,6 +518,26 @@ Object.assign(BOSSES, {
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
 } satisfies Partial<Record<BossKind, BossDef>>);
+
+/**
+ * 45-2단계: 모서리 수호자 "화남" — 체력이 below 아래로 내려가면
+ * 패턴 간격 × everyMul · 이동 속도 × speedMul · 패턴을 시작할 때 mix 확률로 다른 패턴 하나를 같이 (섞어 쓰기)
+ * (화가가 그림으로 부른 수호자는 패턴을 안 쓰므로 상관없음)
+ */
+export const GUARDIAN_RAGE = { below: 0.5, name: "💢 화남!", everyMul: 0.7, speedMul: 1.25, mix: 0.45, invulnMs: 700 };
+
+for (const k of ["fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian"] as const) {
+  const b = (BOSSES as Record<string, BossDef>)[k];
+  const { below, name, everyMul, speedMul, mix, invulnMs } = GUARDIAN_RAGE;
+  b.phases = [{ below, name: `${MONSTERS[k].name} ${name}`, everyMul, speedMul, mix, invulnMs, rage: true, patterns: b.patterns }];
+}
+
+/**
+ * 45-2단계: 보스 공격 예고 색 (빨간색은 쓰지 않음)
+ * - ground: 땅에 떨어지는 것 (원 · 돌진 띠 · 파동 고리) = 노랑
+ * - volley: 보스 몸에서 쏘는 탄막 · 소환 = 보라
+ */
+export const BOSS_WARN = { ground: 0xffd84a, volley: 0xb98cff, barrageMs: 650 };
 
 const BOSS_ORDER: BossKind[] = ["golem", "lich"];
 

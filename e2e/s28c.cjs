@@ -79,12 +79,12 @@ const waitAlive = async (p) => { for (let i = 0; i < 40; i++) { const m = await 
     await sleep(700);
     const shots1 = await scene(A, 'return g.moon.activeShots');
     await clean(A); await A.screenshot({ path: OUT + 'moon_p1_stars.png' });
-    check('별 탄막: 빨간 고리 예고 → 원형 발사', shots1 >= 12, `${shots1}`);
+    check('별 탄막: 보라 고리 예고 → 원형 발사', shots1 >= 12, `${shots1}`);
     await dbg(A, { action: 'moonCast', skill: 'pillow' }); await sleep(350);
     await clean(A); await A.screenshot({ path: OUT + 'moon_p1_pillow.png' });
     const casts = await ev(A, 'moonCast');
     const pil = casts.find(c => c.e.skill === 'pillow');
-    check('베개 폭탄: 떨어질 곳 빨간 원 (내 자리 포함)', pil && pil.e.spots.length >= 3 && pil.e.warnMs >= 600);
+    check('베개 폭탄: 떨어질 곳 노란 원 (내 자리 포함)', pil && pil.e.spots.length >= 3 && pil.e.warnMs >= 600);
     await sleep(900);
     check('베개 터짐', (await ev(A, 'moonBlast')).some(e => e.e.fx === 'pillow'));
     // 졸음 방울: 맞으면 느려지고 아픔 (무적 끄고, 저절로 쓰는 기술은 잠깐 멈춤)
@@ -176,7 +176,7 @@ const waitAlive = async (p) => { for (let i = 0; i < 40; i++) { const m = await 
     await clean(A); await A.screenshot({ path: OUT + 'moon_p2_crescent.png' });
     const cc = (await ev(A, 'moonCast'));
     const met = cc.filter(c => c.e.skill === 'meteor').pop();
-    check('별똥별 비: 떨어질 곳 빨간 예고', met && met.e.spots.length >= 4 && met.e.warnMs >= 800);
+    check('별똥별 비: 떨어질 곳 노란 예고', met && met.e.spots.length >= 4 && met.e.warnMs >= 800);
     check('초승달 칼날 부메랑 (나갔다 돌아옴)', cc.some(c => c.e.skill === 'crescent' && c.e.dirs.length >= 3));
     await sleep(1200);
     check('별똥별 떨어짐', (await ev(A, 'moonBlast')).some(e => e.e.fx === 'meteor'));

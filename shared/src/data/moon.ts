@@ -1,11 +1,12 @@
 // 25단계: 모험 모드 최종 보스 "잠꾸러기 달님" (11시 구석, LANDMARKS final_lair).
 // - 체력은 끝판왕(천둥 먹구름 왕)의 수천 배. 저장돼서 몇 주에 걸쳐 조금씩 깎음 (도망쳐도 그대로, 아무도 없을 때만 아주 천천히 회복)
-// - 기술을 쉴 새 없이 쏨 (짧은 쿨타임) → 근접하기 거의 불가능. 모든 공격은 빨간 예고가 먼저 보임
+// - 기술을 쉴 새 없이 쏨 (짧은 쿨타임) → 근접하기 거의 불가능. 모든 공격은 노랑·보라 예고가 먼저 보임 (45-2단계: 빨간색 안 씀)
+// - 45-2단계: 페이즈마다 새 패턴 (자장가 음표 · 별빛 소용돌이 · 쉬지 않는 별비 탄막) · 쉬는 틈 줄임
 // - 숫자만 바꾸면 조정됨. 서버: server/src/adventure/MoonBoss.ts · 화면: client/src/adventure/MoonView.ts
 
 import { MONSTERS } from "./difficulty";
 
-export type MoonSkill = "star" | "zzz" | "pillow" | "crescent" | "meteor" | "beam" | "summon";
+export type MoonSkill = "star" | "zzz" | "pillow" | "crescent" | "meteor" | "beam" | "summon" | "lullaby" | "spiral";
 export type MoonShotKind = "star" | "zzz" | "crescent";
 
 export interface MoonPhaseDef {
@@ -48,13 +49,26 @@ export const MOON = {
   pillow:   { cdMs: 2300, warnMs: 900, radius: 84, damage: 34, push: 140, close: 220, extra: 2 },
   crescent: { cdMs: 2500, warnMs: 450, count: 3, spread: 0.42, speed: 380, outMs: 1150, radius: 16, damage: 30 },
   meteor:   { cdMs: 3200, warnMs: 1150, perPlayer: 4, scatter: 190, radius: 62, damage: 40 },
-  beam:     { cdMs: 7600, warnMs: 1000, arms: 2, length: 600, width: 26, turn: 0.95, durationMs: 4200, tickMs: 350, damage: 22 },
+  beam:     { cdMs: 11000, warnMs: 1000, arms: 2, length: 600, width: 26, turn: 0.95, durationMs: 4200, tickMs: 350, damage: 22 },
+  /** 45-2단계 1페이즈 새 패턴: 자장가 음표 — 한 명에게 부채꼴 음표를 volleys 번 연달아 (방향은 예고 때 정해짐 → 옆으로 비키면 됨) */
+  lullaby:  { cdMs: 2600, warnMs: 600, volleys: 3, everyMs: 240, count: 5, spread: 0.2, speed: 270, range: 600, radius: 12, damage: 18 },
+  /** 45-2단계 2페이즈 새 패턴: 별빛 소용돌이 — arms 갈래 별이 돌면서 waves 번 (갈래 사이가 넓어 사이로 피함) */
+  spiral:   { cdMs: 4200, warnMs: 700, arms: 4, waves: 14, everyMs: 150, turn: 0.2, speed: 220, range: 640, radius: 12, damage: 20 },
   summon:   { cdMs: 12000, warnMs: 700, count: 4, kinds: ["wolf", "troll", "spider", "giant_bat", "shaman"] as const, max: 10 },
+  /**
+   * 45-2단계 3페이즈 새 패턴: 쉬지 않는 별비 — everyMs 마다 달 둘레로 별 고리 (다른 기술과 함께 계속)
+   * - 고리에는 늘 gapSlots 칸이 비어 있는 "피할 길"이 있고, 웨이브마다 turn 라디안씩만 움직임 (길 너비보다 작게 → 따라가면 됨)
+   * - flipEvery 웨이브마다 도는 방향이 바뀜 · 회전 광선을 쏘는 동안은 피할 길이 beamExtra 칸 더 넓어짐 (광선은 길이 600 밖으로 물러나 피함)
+   * - 매 웨이브 warnMs 전에 보라 고리 + 피할 길(흰 부채꼴) 예고
+   */
+  storm:    { everyMs: 520, warnMs: 380, count: 24, gapSlots: 5, beamExtra: 3, turn: 0.1, flipEvery: 8, speed: 200, range: 720, radius: 11, damage: 16 },
   phases: [
-    { below: 1.0,  name: "1페이즈 쿨쿨",     skills: ["star", "zzz", "pillow"], gapMs: 700, cdMul: 1, warnMul: 1, speedMul: 1 },
-    { below: 0.66, name: "2페이즈 뒤척뒤척", skills: ["star", "zzz", "pillow", "crescent", "meteor"], gapMs: 560, cdMul: 0.85, warnMul: 0.92, speedMul: 1.12 },
-    { below: 0.33, name: "3페이즈 버럭",     skills: ["star", "zzz", "pillow", "crescent", "meteor", "beam", "summon"], gapMs: 420, cdMul: 0.65, warnMul: 0.8, speedMul: 1.28 },
+    { below: 1.0,  name: "1페이즈 쿨쿨",     skills: ["star", "zzz", "pillow", "lullaby"], gapMs: 480, cdMul: 0.85, warnMul: 1, speedMul: 1 },
+    { below: 0.66, name: "2페이즈 뒤척뒤척", skills: ["star", "zzz", "pillow", "lullaby", "crescent", "meteor", "spiral"], gapMs: 360, cdMul: 0.72, warnMul: 0.92, speedMul: 1.12 },
+    { below: 0.33, name: "3페이즈 버럭",     skills: ["star", "zzz", "pillow", "lullaby", "crescent", "meteor", "spiral", "beam", "summon"], gapMs: 260, cdMul: 0.58, warnMul: 0.85, speedMul: 1.25 },
   ] as MoonPhaseDef[],
+  /** 이 페이즈부터 쉬지 않는 별비 */
+  stormFrom: 2,
   /** 페이즈가 바뀔 때 잠깐 무적 (연출) */
   phaseInvulnMs: 2200,
   /** 처치 보상: 특별 모자 · 코인 */

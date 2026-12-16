@@ -1,4 +1,5 @@
 import Phaser from "phaser";
+import { BOSS_WARN } from "../../../shared/src/data/difficulty";
 
 export interface BurstOpts {
   /** 텍스처 (assets/textures.ts): particle, spark, chip, puff */
@@ -314,7 +315,7 @@ export class Effects {
   }
 
   /** 고리(도넛) 경고: 그 고리 안에 있으면 맞음 */
-  warnRing(x: number, y: number, inner: number, outer: number, ms: number, color = 0xff3b30) {
+  warnRing(x: number, y: number, inner: number, outer: number, ms: number, color: number = BOSS_WARN.ground) {
     const w = outer - inner;
     const mid = (inner + outer) / 2;
     const c = this.scene.add.circle(x, y, mid).setStrokeStyle(w, color, 0.22).setDepth(954);
@@ -326,8 +327,8 @@ export class Effects {
     });
   }
 
-  /** 보스 공격 경고: 빨간 원이 차오르다가 터짐 */
-  warnCircle(x: number, y: number, radius: number, ms: number, color = 0xff3b30) {
+  /** 보스 공격 경고: 노란 원이 차오르다가 터짐 (45-2단계: 빨간색 대신 노랑 · 보라) */
+  warnCircle(x: number, y: number, radius: number, ms: number, color: number = BOSS_WARN.ground) {
     const outline = this.scene.add.circle(x, y, radius).setStrokeStyle(2, color, 0.9).setFillStyle(color, 0.12).setDepth(954);
     const fill = this.scene.add.circle(x, y, radius).setFillStyle(color, 0.28).setDepth(954).setScale(0);
     this.scene.tweens.add({ targets: fill, scale: 1, duration: ms, ease: "Linear" });
@@ -337,12 +338,12 @@ export class Effects {
     });
   }
 
-  /** 돌진 경고: 진행 방향의 빨간 띠 */
-  warnLine(x: number, y: number, dx: number, dy: number, length: number, width: number, ms: number) {
+  /** 돌진 경고: 진행 방향의 노란 띠 */
+  warnLine(x: number, y: number, dx: number, dy: number, length: number, width: number, ms: number, color: number = BOSS_WARN.ground) {
     const r = this.scene.add
-      .rectangle(x, y, length, width, 0xff3b30, 0.22)
+      .rectangle(x, y, length, width, color, 0.22)
       .setOrigin(0, 0.5)
-      .setStrokeStyle(2, 0xff3b30, 0.8)
+      .setStrokeStyle(2, color, 0.8)
       .setRotation(Math.atan2(dy, dx))
       .setDepth(954);
     this.scene.tweens.add({ targets: r, alpha: { from: 0.5, to: 1 }, duration: 120, yoyo: true, repeat: Math.floor(ms / 240) });

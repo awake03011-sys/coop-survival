@@ -69,7 +69,8 @@ export function setupBossBar(room: Room) {
       bar.dataset.phase = String(mo?.phase ?? 0);
     } else if (boss) {
       const def = MONSTERS[boss.kind as MonsterKind];
-      const phase = boss.kind === "overlord" ? ` · ${(boss.phase ?? 0) + 1}페이즈` : "";
+      // 45-2단계: 모서리 수호자는 체력 50% 아래에서 화남 (phase 1)
+      const phase = boss.kind === "overlord" ? ` · ${(boss.phase ?? 0) + 1}페이즈` : (boss.phase ?? 0) >= 1 ? " 💢 화남" : "";
       name.textContent = `👑 ${def?.name ?? "보스"}${phase}${boss.invuln ? " (무적)" : ""}${gloves(boss)}`;
       const ratio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
       fill.style.width = `${ratio * 100}%`;

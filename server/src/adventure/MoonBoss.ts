@@ -70,6 +70,8 @@ interface Shot {
   r: number;
   damage: number;
   hit: Set<string>;
+  /** 45-2단계 자장가 음표: 졸음 방울 그림이지만 느려지지 않음 */
+  noSlow?: boolean;
 }
 
 interface Timer {
@@ -118,6 +120,11 @@ export class MoonBoss {
   private beams: Beam[] = [];
   /** 광선 쏘는 동안 제자리 */
   private rootUntil = 0;
+  /** 45-2단계 3페이즈 쉬지 않는 별비: 다음 웨이브 · 피할 길 방향 · 도는 방향 · 웨이브 수 */
+  private stormAt = 0;
+  private stormAngle = 0;
+  private stormDir = 1;
+  private stormWave = 0;
   private touchAt = new Map<string, number>();
   /** 꺼 둔 동안 회복 계산용 (실제 시각) */
   private regenAt = Date.now();
@@ -127,6 +134,8 @@ export class MoonBoss {
   /** 디버그: 탄 · 피해 기록 (테스트) · 저절로 기술 쓰기 멈춤 (테스트에서 한 기술만 볼 때) */
   casts: Record<string, number> = {};
   hold = false;
+  /** 테스트: hold 중에도 별비만 계속 */
+  stormOnly = false;
   /** 45단계 신사의 결투: 한 판(이 모험 세계)에 결투한 수 · 이긴 수 (저장) */
   duel = { used: 0, wins: 0, lastEnd: -Infinity };
 
@@ -219,6 +228,7 @@ export class MoonBoss {
     this.runTimers(now);
     this.updateShots(now, alive);
     this.updateBeams(now, alive);
+    if ((!this.hold || this.stormOnly) && alive.length > 0 && this.phase >= MOON.stormFrom && now >= this.invulnUntil) this.storm(now, alive);
     if (!this.hold && alive.length > 0 && now >= this.gcdAt && now >= this.invulnUntil) this.cast(now, alive);
     this.flush();
   }
@@ -231,6 +241,8 @@ export class MoonBoss {
     this.ctx.monsters.setExternal(this.body, { phase: this.phase });
     this.gcdAt = now + MOON.openMs;
     this.cds.clear();
+    this.stormWave = 0;
+    this.stormAt = now + MOON.openMs;
     this.sync();
     this.ctx.broadcast("moonWake", { id: this.body, x: Math.round(this.x), y: Math.round(this.y), phase: this.phase });
   }
@@ -332,6 +344,8 @@ export class MoonBoss {
   private enterPhase(ph: number) {
     const now = this.ctx.now();
     this.phase = ph;
+    this.stormWave = 0;
+    this.stormAt = now + MOON.phaseInvulnMs;
     this.invulnUntil = now + MOON.phaseInvulnMs;
     this.gcdAt = now + MOON.phaseInvulnMs;
     this.sync();
@@ -416,7 +430,92 @@ export class MoonBoss {
         return this.castBeam(now, target);
       case "summon":
         return this.castSummon(now);
+      case "lullaby":
+        return this.castLullaby(now, target);
+      case "spiral":
+        return this.castSpiral(now);
     }
+  }
+
+  /** 45-2단계 1페이즈: 자장가 음표 — 한 명에게 부채꼴을 여러 번 (방향은 예고 때 고정) */
+  private castLullaby(now: number, target: { x: number; y: number }) {
+    const L = MOON.lullaby;
+    const warnMs = this.warn("lullaby");
+    const sp = L.speed * MOON.phases[this.phase].speedMul;
+    const base = Math.atan2(target.y - this.y, target.x - this.x);
+    const dirs: number[] = [];
+    for (let i = 0; i < L.count; i++) dirs.push(base + (i - (L.count - 1) / 2) * L.spread);
+    this.ctx.broadcast("moonCast", { skill: "lullaby", x: Math.round(this.x), y: Math.round(this.y), warnMs, dirs: dirs.map((a) => Math.round(a * 1000) / 1000), length: L.range, volleys: L.volleys });
+    for (let v = 0; v < L.volleys; v++) {
+      this.timers.push({
+        at: now + warnMs + v * L.everyMs,
+        run: () => {
+          for (const a of dirs) this.fire("zzz", this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp, (L.range / sp) * 1000, L.radius, L.damage, undefined, true);
+        },
+      });
+    }
+  }
+
+  /** 45-2단계 2페이즈: 별빛 소용돌이 — 갈래 별이 돌면서 (시작 갈래 방향 · 도는 쪽을 예고) */
+  private castSpiral(now: number) {
+    const S = MOON.spiral;
+    const warnMs = this.warn("spiral");
+    const sp = S.speed * MOON.phases[this.phase].speedMul;
+    const a0 = Math.random() * Math.PI * 2;
+    const turn = (Math.random() < 0.5 ? -1 : 1) * S.turn;
+    this.ctx.broadcast("moonCast", { skill: "spiral", x: Math.round(this.x), y: Math.round(this.y), warnMs, a0: Math.round(a0 * 1000) / 1000, turn, arms: S.arms, length: S.range });
+    for (let w = 0; w < S.waves; w++) {
+      this.timers.push({
+        at: now + warnMs + w * S.everyMs,
+        run: () => {
+          for (let k = 0; k < S.arms; k++) {
+            const a = a0 + w * turn + (k / S.arms) * Math.PI * 2;
+            this.fire("star", this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp, (S.range / sp) * 1000, S.radius, S.damage);
+          }
+        },
+      });
+    }
+  }
+
+  /**
+   * 45-2단계 3페이즈: 쉬지 않는 별비. 고리에 늘 "피할 길"(gapSlots 칸)이 비어 있고 조금씩만 돈다.
+   * 회전 광선을 쏘는 동안은 길이 더 넓어짐.
+   */
+  private storm(now: number, alive: { x: number; y: number }[]) {
+    const S = MOON.storm;
+    if (now < this.stormAt) return;
+    if (this.stormWave === 0) {
+      // 처음 길은 누군가 쪽으로 (시작부터 갇히지 않게)
+      const t = alive[Math.floor(Math.random() * alive.length)];
+      this.stormAngle = Math.atan2(t.y - this.y, t.x - this.x);
+    }
+    this.stormAt = now + S.everyMs;
+    this.stormWave++;
+    const gap = this.stormAngle;
+    const step = (Math.PI * 2) / S.count;
+    const slots = S.gapSlots + (this.beams.length > 0 ? S.beamExtra : 0);
+    const half = (slots * step) / 2;
+    this.casts.storm = (this.casts.storm ?? 0) + 1;
+    this.ctx.broadcast("moonCast", { skill: "storm", x: Math.round(this.x), y: Math.round(this.y), warnMs: S.warnMs, a0: Math.round(gap * 1000) / 1000, half: Math.round(half * 1000) / 1000, length: S.range, speed: Math.round(S.speed * MOON.phases[this.phase].speedMul) });
+    this.timers.push({
+      at: now + S.warnMs,
+      run: () => {
+        const sp = S.speed * MOON.phases[this.phase].speedMul;
+        // 피할 길 가운데에서 반 칸씩 벌어진 자리부터 나머지 칸에만
+        for (let i = 0; i < S.count - slots; i++) {
+          const a = gap + half + step / 2 + i * step;
+          this.fire("star", this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp, (S.range / sp) * 1000, S.radius, S.damage);
+        }
+      },
+    });
+    this.stormAngle += S.turn * this.stormDir;
+    if (this.stormWave % S.flipEvery === 0) this.stormDir = -this.stormDir;
+  }
+
+  /** 테스트: 별비 피할 길 (방향 · 반 너비 라디안) */
+  stormGap() {
+    const S = MOON.storm;
+    return { angle: this.stormAngle, half: (S.gapSlots * Math.PI * 2) / S.count / 2, wave: this.stormWave };
   }
 
   /** 1: 별 탄막 원형 발사 (두 번, 두 번째는 반 칸 돌려서) */
@@ -550,9 +649,9 @@ export class MoonBoss {
 
   // ───────────────────────── 탄 · 폭발 · 광선 ─────────────────────────
 
-  private fire(kind: MoonShotKind, x: number, y: number, vx: number, vy: number, life: number, r: number, damage: number, outMs?: number) {
+  private fire(kind: MoonShotKind, x: number, y: number, vx: number, vy: number, life: number, r: number, damage: number, outMs?: number, noSlow?: boolean) {
     const id = this.shotId++;
-    this.shots.push({ id, kind, x0: x, y0: y, vx, vy, t0: this.ctx.now(), life, outMs, r, damage, hit: new Set() });
+    this.shots.push({ id, kind, x0: x, y0: y, vx, vy, t0: this.ctx.now(), life, outMs, r, damage, hit: new Set(), noSlow });
     this.newShots.push([id, SHOT_KINDS.indexOf(kind), Math.round(x), Math.round(y), Math.round(vx), Math.round(vy), Math.round(life), outMs ?? 0]);
   }
 
@@ -578,7 +677,7 @@ export class MoonBoss {
         if (s.hit.has(key)) continue;
         s.hit.add(key);
         this.ctx.damagePlayer(p.id, s.damage);
-        if (s.kind === "zzz") this.ctx.chillPlayer(p.id, MOON.zzz.slowMs);
+        if (s.kind === "zzz" && !s.noSlow) this.ctx.chillPlayer(p.id, MOON.zzz.slowMs);
         if (s.kind !== "crescent") {
           gone = true;
           break;
@@ -672,6 +771,7 @@ export class MoonBoss {
       hp: Math.round(this.hp), max: MOON.hp, frac: this.hp / MOON.hp, phase: this.phase, awake: this.awake, down: this.down,
       x: Math.round(this.x), y: Math.round(this.y), lairX: Math.round(this.lairX), lairY: Math.round(this.lairY),
       shots: this.shots.length, beams: this.beams.length, body: this.body ?? null, casts: this.casts, team: [...this.team], firstAt: this.firstAt,
+      storm: this.stormGap(),
     };
   }
 
