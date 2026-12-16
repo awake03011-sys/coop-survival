@@ -6233,3 +6233,208 @@ body.touch.menu-open #minimap.big {
   width: min(calc(100vw - 8px), calc(100vh - var(--sheet-top) - 8px), 520px);
   z-index: 65;
 }
+
+/* ═════════ 41단계: 직업 선택 화면 줄이기 · 상자 고양이 ═════════
+ * 직업 7개(히든 2개 포함)가 폰 세로에서도 스크롤 없이 한 화면에: 작은 카드(아이콘 · 이름 · 한 줄)
+ * 자세한 설명은 아래 칸(#class-detail)에 펼침 — PC 는 마우스를 올리면, 터치는 한 번 누르면 */
+#class-modal .modal-card {
+  max-width: min(96vw, 860px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 10px 12px 12px;
+  box-sizing: border-box;
+}
+#class-modal h2 { font-size: 18px; margin: 2px 0 0; }
+#class-modal .rebirth-note { font-size: 11px; margin: 2px 0 6px; }
+.class-logo { width: 150px; margin: 0 auto -2px; }
+
+/* 로고 그림의 "Critters" 글자 자리 (보이지 않음) */
+#class-critters {
+  position: absolute;
+  left: 2%;
+  top: 43%;
+  width: 49%;
+  height: 25%;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.class-cards,
+body.touch .class-cards {
+  grid-template-columns: repeat(var(--cols, 5), minmax(0, 112px));
+  justify-content: center;
+  gap: 6px;
+}
+.class-card {
+  position: relative;
+  gap: 1px;
+  padding: 6px 4px 7px;
+  min-height: 92px;
+  justify-content: flex-start;
+  border-radius: 10px;
+}
+.class-card .c-icon { font-size: 24px; line-height: 30px; height: 30px; }
+.class-card .c-name { font-size: 13px; line-height: 1.15; word-break: keep-all; }
+.class-card .c-short {
+  font-size: 10.5px;
+  line-height: 1.25;
+  opacity: 0.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.class-card .c-more { display: none; }
+.class-card.open,
+.class-card:hover { border-color: #9ad0ff; }
+.class-card.open { box-shadow: 0 0 0 2px #9ad0ff inset; }
+.class-card .c-art {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  background-size: 120px 30px;
+  transform: none;
+}
+.class-card[data-cls="boxcat"] .c-art {
+  width: 34px;
+  height: 34px;
+  margin: -2px 0 -2px;
+  background: url("/assets/sprites/players/boxcat_walk.png") 0 0 / 136px 34px no-repeat;
+  image-rendering: auto;
+}
+.class-card[data-cls="boxcat"].hidden-friend {
+  border-color: #c8e0ff;
+  background: linear-gradient(160deg, rgba(40, 70, 110, 0.78), rgba(110, 90, 70, 0.72));
+  box-shadow: 0 0 14px rgba(200, 224, 255, 0.55);
+}
+
+/* 펼친 설명 칸 */
+#class-detail {
+  margin: 8px auto 0;
+  max-width: 560px;
+  padding: 8px 12px 10px;
+  border-radius: 12px;
+  background: rgba(20, 16, 40, 0.92);
+  border: 1px solid rgba(154, 208, 255, 0.5);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+#class-detail[hidden] { display: none; }
+/* PC: 창은 위쪽에 붙이고 설명 칸 높이를 잡아 둠 → 마우스를 올려 설명이 바뀌어도 카드가 움직이지 않음 */
+body:not(.touch) #class-modal { align-items: flex-start; padding-top: max(12px, 6vh); }
+body:not(.touch) #class-detail { min-height: 118px; box-sizing: border-box; }
+#class-detail .cd-head { font-weight: 800; font-size: 15px; }
+#class-detail .c-desc,
+#class-detail .c-skill,
+#class-detail .c-level { font-size: 12px; line-height: 1.35; }
+#class-detail .c-desc { opacity: 0.9; }
+#class-detail .c-skill { color: #9ad0ff; }
+#class-detail .c-level { color: #ffc8ea; }
+#class-detail .cd-go {
+  position: sticky;
+  bottom: 0;
+  align-self: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  margin-top: 6px;
+  min-height: 40px;
+  padding: 6px 20px;
+  border: 0;
+  border-radius: 10px;
+  background: #ffd34d;
+  color: #2a2040;
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+/* 폰 세로: 4칸 × 2줄 */
+@media (max-width: 520px) {
+  .class-cards,
+  body.touch .class-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .class-logo { width: 130px; }
+}
+/* 낮은 가로 화면: 로고 더 작게 · 안내 줄 숨김 */
+@media (max-height: 500px) {
+  .class-logo { width: 104px; }
+  #class-modal .rebirth-note { display: none; }
+  .class-card { min-height: 80px; }
+}
+
+/* 게임 중 숨은 친구가 나타났을 때 — 새로 찾은 친구만 고를 수 있게 */
+#class-modal.swap .class-card:not(.hidden-friend) { opacity: 0.35; pointer-events: none; }
+#class-modal.swap .class-card.hidden-friend:not(.swap-ok) { opacity: 0.35; pointer-events: none; }
+
+/* ── 시점 비틀기: 캔버스가 3D 로 기울어지며 아래 책상(종이 판 밑)이 드러남 ── */
+#game { perspective: 900px; perspective-origin: 50% 40%; }
+#game canvas { transition: transform 450ms cubic-bezier(0.3, 0.9, 0.3, 1), box-shadow 450ms; transform-origin: 50% 70%; }
+body.paper-tilt #game { background: repeating-linear-gradient(90deg, #8a6a48 0 46px, #7d5f40 46px 92px); }
+body.paper-tilt #game canvas {
+  transform: rotateX(var(--tilt, 24deg)) scale(0.9);
+  box-shadow: 0 30px 40px rgba(20, 10, 0, 0.55), 0 0 0 3px #f4ecd8;
+}
+
+/* ── 상자 고양이 해금 연출: 차원이 열림 ── */
+body.br-curl #game canvas,
+body.br-curl #class-modal .modal-card {
+  transition: transform 700ms cubic-bezier(0.3, 0.9, 0.3, 1), border-radius 700ms;
+  transform: perspective(800px) rotateX(16deg) rotateZ(-2deg) skewX(-3deg) scale(0.92);
+  border-radius: 0 0 40% 6% / 0 0 18% 4%;
+}
+body.br-curl-soft #game canvas,
+body.br-curl-soft #class-modal .modal-card {
+  transition: transform 700ms ease;
+  transform: perspective(800px) rotateX(6deg) scale(0.97);
+}
+#class-modal .modal-card { transition: transform 600ms ease; }
+#hidden-reveal.box-reveal { background: rgba(16, 22, 48, 0.5); perspective: 700px; }
+.box-reveal .br-rift {
+  position: absolute;
+  left: 50%;
+  top: 8%;
+  width: 0;
+  height: 70%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #ffffff 0%, #c8e0ff 18%, #6a5ad8 45%, rgba(40, 24, 90, 0.95) 70%, rgba(40, 24, 90, 0) 100%);
+  box-shadow: 0 0 40px 10px rgba(180, 200, 255, 0.55);
+  opacity: 0;
+  transition: width 500ms cubic-bezier(0.2, 1.2, 0.4, 1), opacity 300ms;
+}
+.box-reveal .br-rift.open { width: min(34vw, 180px); opacity: 1; }
+.box-reveal .br-stage {
+  position: relative;
+  transform: translateY(-70vh) scale(0.2) rotateY(0deg);
+  opacity: 0;
+}
+.box-reveal .br-stage.fall {
+  transition: transform 900ms cubic-bezier(0.45, 0, 0.85, 0.5), opacity 200ms;
+  transform: translateY(0) scale(1) rotateY(720deg);
+  opacity: 1;
+}
+.box-reveal .br-stage.landed { animation: br-bump 300ms ease-out; }
+.box-reveal .br-art {
+  display: block;
+  width: min(48vw, 224px);
+  height: auto;
+  image-rendering: auto;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.35)) drop-shadow(0 0 14px rgba(200, 224, 255, 0.6));
+}
+.box-reveal .br-huh {
+  position: absolute;
+  left: 50%;
+  top: -8%;
+  font-size: clamp(32px, 8vw, 56px);
+  font-weight: 900;
+  color: #fff6c8;
+  text-shadow: 0 3px 0 #3a2a60, 0 0 12px #c8e0ff;
+  transform: translateX(-50%) scale(0);
+}
+.box-reveal .br-huh.show { transition: transform 300ms cubic-bezier(0.2, 1.8, 0.4, 1); transform: translateX(-50%) scale(1); }
+.box-reveal .br-by { font-size: 12px; opacity: 0; }
+@keyframes br-bump {
+  0% { transform: scale(1, 1); }
+  40% { transform: scale(1.12, 0.86); }
+  100% { transform: scale(1, 1); }
+}

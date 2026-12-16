@@ -65,7 +65,7 @@ function watchReveal() {
   const roomOf = (p) => p.evaluate(() => window.__game.room.roomId);
   const revealed = (ps) => Promise.all(ps.map(p => p.evaluate(() => !!document.getElementById('hidden-reveal') || window.__rv.start > 0)));
   // 39-4단계: 해금 = 방 상태 (브라우저 영구 기록 아님)
-  const unlocked = (ps) => Promise.all(ps.map(p => p.evaluate(() => window.__game.room.state.hiddenOpen === true)));
+  const unlocked = (ps) => Promise.all(ps.map(p => p.evaluate(() => (window.__game.room.state.hidden & 1) !== 0)));
   const hasCard = (p) => p.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'));
   const tryBunny = async (p) => {
     await p.evaluate(() => { window.__ce = []; window.__game.room.onMessage('classError', (e) => window.__ce.push(e.reason)); window.__game.room.send('chooseClass', { cls: 'moonbunny' }); });
@@ -199,7 +199,7 @@ function watchReveal() {
     await sleep(1500);
     const R = await open({}, kcode, false);
     await sleep(800);
-    const rs = await R.evaluate(() => ({ code: window.__game.room.roomId, open: window.__game.room.state.hiddenOpen }));
+    const rs = await R.evaluate(() => ({ code: window.__game.room.roomId, open: (window.__game.room.state.hidden & 1) !== 0 }));
     check('이어하기: 같은 판이면 해금 유지', rs.code === kcode && rs.open === true && await hasCard(R), JSON.stringify(rs));
     const tr = await tryBunny(R);
     check('이어하기: 달토끼 고르기', tr.cls === 'moonbunny', JSON.stringify(tr));

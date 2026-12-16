@@ -334,6 +334,61 @@ export const sfx = {
       for (const [f, d] of [[1568, 0], [1976, 0.05], [2349, 0.1]] as const) tone({ type: "triangle", freq: f, dur: 0.18, vol: 0.1, delay: d }, v);
     });
   },
+  /** 41단계 상자 고양이: 3D 냥냥펀치 "뽁" (말랑한 젤리 발바닥) */
+  punch3d(vol = 1) {
+    play("punch3d", 60, vol, (v) => {
+      tone({ type: "sine", freq: 340, to: 170, dur: 0.12, vol: 0.28 }, v);
+      tone({ type: "triangle", freq: 900, to: 520, dur: 0.06, vol: 0.08 }, v);
+      noise({ dur: 0.05, filter: "lowpass", freq: 1800, vol: 0.12 }, v);
+    });
+  },
+  /** 41단계: "?" 멍해짐 (물음표 뿅) */
+  huh(vol = 1) {
+    play("huh", 140, vol, (v) => {
+      tone({ type: "sine", freq: 520, to: 880, dur: 0.16, vol: 0.1 }, v);
+      tone({ type: "sine", freq: 880, to: 700, dur: 0.12, vol: 0.06, delay: 0.14 }, v);
+    });
+  },
+  /** 41단계 차원 발: 그림자가 커지는 동안 위에서 내려오는 "휘이잉" */
+  pawFall(vol = 1) {
+    play("pawFall", 300, vol, (v) => {
+      noise({ dur: 0.8, filter: "bandpass", freq: 500, to: 1600, vol: 0.16, attack: 0.5 }, v);
+      tone({ type: "sine", freq: 220, to: 520, dur: 0.8, vol: 0.06, attack: 0.6 }, v);
+    });
+  },
+  /** 41단계 차원 발: 거대한 발이 "쿵" (낮고 둥근 소리 + 땅 울림) */
+  pawStomp(vol = 1) {
+    play("pawStomp", 200, vol, (v) => {
+      tone({ type: "sine", freq: 95, to: 32, dur: 0.6, vol: 0.6 }, v);
+      tone({ type: "triangle", freq: 180, to: 60, dur: 0.25, vol: 0.25 }, v);
+      noise({ dur: 0.35, filter: "lowpass", freq: 900, to: 120, vol: 0.45 }, v);
+    });
+  },
+  /** 41단계 시점 비틀기: 종이가 "사락" 넘어가며 세상이 기울어짐 */
+  paperTilt(vol = 1) {
+    play("paperTilt", 500, vol, (v) => {
+      for (let i = 0; i < 5; i++) noise({ dur: 0.09, filter: "highpass", freq: 2200 + i * 300, vol: 0.12, delay: i * 0.05 }, v);
+      tone({ type: "sine", freq: 300, to: 140, dur: 0.7, vol: 0.12, attack: 0.1 }, v);
+      tone({ type: "triangle", freq: 600, to: 1200, dur: 0.5, vol: 0.05, delay: 0.25 }, v);
+    });
+  },
+  /** 41단계 해금: 차원이 열리는 소리 (종이 말림 + 낮게 우우웅 + 맑은 울림) */
+  dimension(vol = 1) {
+    play("dimension", 800, vol, (v) => {
+      for (let i = 0; i < 8; i++) noise({ dur: 0.08, filter: "highpass", freq: 1800 + i * 250, vol: 0.1, delay: i * 0.07 }, v);
+      tone({ type: "sine", freq: 110, to: 220, dur: 1.4, vol: 0.25, attack: 0.4 }, v);
+      tone({ type: "sine", freq: 165, to: 330, dur: 1.4, vol: 0.12, attack: 0.5 }, v);
+      [660, 990, 1320].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.7, vol: 0.06, delay: 0.9 + i * 0.12 }, v));
+    });
+  },
+  /** 41단계 해금: 상자가 "툭" 착지 (종이 상자 소리) */
+  boxLand(vol = 1) {
+    play("boxLand", 200, vol, (v) => {
+      tone({ type: "sine", freq: 160, to: 80, dur: 0.18, vol: 0.4 }, v);
+      noise({ dur: 0.08, filter: "bandpass", freq: 900, vol: 0.3 }, v);
+      noise({ dur: 0.06, filter: "bandpass", freq: 1400, vol: 0.15, delay: 0.09 }, v);
+    });
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

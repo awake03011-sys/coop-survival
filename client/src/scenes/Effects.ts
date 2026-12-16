@@ -416,6 +416,46 @@ export class Effects {
     }
   }
 
+  /**
+   * 41단계 상자 고양이 "차원 발 내려찍기": 고른 자리에 그림자가 delayMs 동안 커진 뒤,
+   * 화면 위에서 거대한 3D 고양이 발(stomp_paw, LINEAR)이 내려와 "쿵". onLand(보였나) 는 착지 순간
+   */
+  pawStomp(x: number, y: number, radius: number, delayMs: number, visible: boolean, onLand: (visible: boolean) => void) {
+    const shown = visible && !this.cull(this.inView(x, y, VIEW_MARGIN + radius));
+    if (!shown) {
+      this.scene.time.delayedCall(delayMs, () => onLand(false));
+      return;
+    }
+    const shadow = this.scene.add.ellipse(x, y, radius * 2, radius * 1.1, 0x241a30, 0.5).setDepth(5).setScale(0.12).setAlpha(0.15);
+    this.scene.tweens.add({ targets: shadow, scale: 1, alpha: 0.55, duration: delayMs, ease: "Quad.In" });
+    const fall = Math.min(220, delayMs * 0.35);
+    const scale = (radius * 2.1) / 256;
+    const paw = this.scene.add.image(x, y - 560, "stomp_paw").setOrigin(0.5, 0.86).setScale(scale).setDepth(958).setAlpha(0.98);
+    this.scene.tweens.add({
+      targets: paw,
+      y,
+      delay: delayMs - fall,
+      duration: fall,
+      ease: "Quad.In",
+      onComplete: () => {
+        onLand(true);
+        this.ring(x, y, radius, 0xfff2d8, 4);
+        this.ring(x, y, radius * 0.6, 0xd8b890, 3, 60);
+        this.burst(x, y, { texture: "puff", tint: [0xf2e6d8, 0xffffff, 0xd8c8b0], count: 16, speed: [60, radius * 2.2], lifespan: 600, scale: [1.4, 2.2] });
+        // 꾹 눌렀다가 다시 하늘로 (차원 너머로 돌아감)
+        this.scene.tweens.chain({
+          targets: paw,
+          tweens: [
+            { scaleY: scale * 0.9, scaleX: scale * 1.06, duration: 90, yoyo: true },
+            { y: y - 600, alpha: 0, delay: 260, duration: 380, ease: "Quad.In" },
+          ],
+          onComplete: () => paw.destroy(),
+        });
+        this.scene.tweens.add({ targets: shadow, alpha: 0, scale: 1.2, delay: 300, duration: 400, onComplete: () => shadow.destroy() });
+      },
+    });
+  }
+
   /** 별똥별 하나: 비스듬히 떨어져 반짝 */
   private starFall(x: number, y: number) {
     if (!this.inView(x, y)) return;

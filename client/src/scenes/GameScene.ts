@@ -104,6 +104,7 @@ import {
   GROUP_DOUBLE_MS,
 } from "../../../shared/src/constants";
 import type {
+  HuhEvent,
   BlastEvent,
   BossCastEvent,
   BossDefeatedEvent,
@@ -1857,7 +1858,9 @@ export class GameScene extends Phaser.Scene {
       const p = this.players.get(e.id);
       if (!p) return;
       p.swing(e.ax, e.ay);
-      sfx.swing(this.hearVolume(p.container.x, p.container.y) * 0.6);
+      const v = this.hearVolume(p.container.x, p.container.y) * 0.6;
+      if (classOf(this.room.state.players.get(e.id)?.cls).punch) sfx.punch3d(v);
+      else sfx.swing(v);
     });
 
     // 38단계: 2초마다 핑 (왕복 시간 · 서버 틱 시간 · 몬스터 수) → 채집 확인 대기 · 성능 표시(F3)
@@ -2009,6 +2012,7 @@ export class GameScene extends Phaser.Scene {
           gameEvents.emit("skill", { skill: e.skill });
         }
         if (e.skill === "thorn_roar") this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
+        if (e.skill === "paper_tilt") this.paperTilt(e, mine);
         this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
         sfx.skill(this.hearVolume(e.x, e.y));
         const pv = this.players.get(e.id);
@@ -2025,6 +2029,13 @@ export class GameScene extends Phaser.Scene {
       sfx.skill(this.hearVolume(e.x, e.y));
       // 39단계 보름달 점프: 잠든 몬스터 머리 위에 💤
       if (e.zz) for (let i = 0; i + 1 < e.zz.length; i += 2) this.floatText(e.zz[i], e.zz[i + 1] - 30, "💤", mine, "#c8d8ff");
+      // 41단계 차원 발 내려찍기: 고른 자리에 그림자 → 위에서 거대한 발
+      if (e.skill === "paw_stomp" && e.tx !== undefined && e.ty !== undefined) this.effects.pawStomp(e.tx, e.ty, cls.skill.radius ?? 110, cls.skill.delayMs ?? 800, mine || this.hearVolume(e.tx, e.ty) > 0.3, (v: boolean) => {
+        sfx.pawStomp(this.hearVolume(e.tx!, e.ty!));
+        const me = this.localView?.container;
+        if (v && me && Math.hypot(me.x - e.tx!, me.y - e.ty!) < 420) this.shake(isSoftScreen() ? 120 : 260, isSoftScreen() ? 0.003 : 0.009);
+      });
+      if (e.skill === "paw_stomp") sfx.pawFall(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y) * 0.8);
       if (mine) {
         gameEvents.emit("skill", { skill: e.skill });
         if (e.skill === "whirlwind") this.shake(160, 0.005);
@@ -2038,6 +2049,22 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("skillError", (e: BuildErrorEvent) => showToast(e.reason));
+    // 41단계 상자 고양이: 멍해진 적 머리 위에 "?"
+    this.room.onMessage("huh", (e: HuhEvent) => {
+      let near = false;
+      for (const id of e.ids) {
+        const m = this.monsters.get(id);
+        if (!m) continue;
+        m.huh(e.ms);
+        if (!near && this.hearVolume(m.x, m.y) > 0.3) near = true;
+      }
+      if (near) sfx.huh(e.first ? 0.5 : 0.7);
+    });
+    // 41단계: 끝판왕 달님이 상자 고양이를 처음 보고 놀람 (한 번)
+    this.room.onMessage("moonSay", (e: { x: number; y: number; text: string }) => {
+      this.floatText(e.x, e.y - 120, `🌙 ${e.text}`, true, "#fff2b0");
+      showToast(`🌙 잠꾸러기 달님: "${e.text}"`, 4200);
+    });
 
     this.room.onMessage("float", (e: FloatEvent) => this.floatText(e.x, e.y, e.text, e.by === this.room.sessionId, e.color));
 
@@ -2398,6 +2425,29 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (def.shove) this.effects.ring(x1, y1, 26, 0xffd27a, 2);
+    // 41단계 상자 고양이 "옆으로 비켜서기": 깊이 방향으로 비켜섬 (몸이 90도 돌아 얇아 보임)
+    if (def.sidestep) this.players.get(e.id)?.sidestep(def.invulnMs ?? 600);
+  }
+
+  /**
+   * 41단계 시점 비틀기: 3초 동안 화면이 3D 로 기울어지며 "2D 세상이 사실 종이 판" 이었다는 게 드러남.
+   * 게임 캔버스를 감싼 #game 에 CSS 3D 변환(perspective + rotateX)을 잠깐 줌 (폰에서도 가벼움).
+   * 가까이 있는 사람 화면만 · 부드러운 화면이면 약하게. 납작해진 몬스터는 종이처럼 쓰러짐
+   */
+  private tiltTimer?: number;
+  private paperTilt(e: SkillEvent, mine: boolean) {
+    const dur = e.dur ?? 3000;
+    for (const id of e.flat ?? []) this.monsters.get(id)?.flatten(dur);
+    sfx.paperTilt(this.hearVolume(e.x, e.y));
+    const me = this.localView?.container;
+    if (!mine && (!me || Math.hypot(me.x - e.x, me.y - e.y) > 700)) return;
+    const host = document.getElementById("game");
+    if (!host) return;
+    const soft = isSoftScreen();
+    document.body.classList.add("paper-tilt");
+    host.style.setProperty("--tilt", soft ? "10deg" : "24deg");
+    window.clearTimeout(this.tiltTimer);
+    this.tiltTimer = window.setTimeout(() => document.body.classList.remove("paper-tilt"), dur);
   }
 
   /** 내 캐릭터 아래 대시 충전 점 + 폰 버튼 점 */
@@ -2472,7 +2522,8 @@ export class GameScene extends Phaser.Scene {
     this.localView.swing(aim.x, aim.y);
     // 38단계: 채집이면 타격 순간에 바로 "깡" (서버 확인은 뒤에서)
     if (harvestRes) this.predictHarvest(harvestRes);
-    sfx.swing();
+    if (classOf(this.localPlayer?.cls).punch && !harvestRes) sfx.punch3d();
+    else sfx.swing();
     this.room.send("attack", { ax: round2(aim.x), ay: round2(aim.y) });
   }
 
@@ -2599,7 +2650,22 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const aim = this.skillAim();
-    this.room.send("skill", { ax: round2(aim.x), ay: round2(aim.y) });
+    // 41단계 차원 발 내려찍기: 고른 자리까지의 거리 (마우스 자리 → 가까운 적)
+    const d = classOf(this.localPlayer?.cls).skill.castRange ? this.skillDist() : undefined;
+    this.room.send("skill", { ax: round2(aim.x), ay: round2(aim.y), ...(d !== undefined ? { d: Math.round(d) } : {}) });
+  }
+
+  /** 41단계: 스킬을 쓸 자리까지 거리 (PC 마우스 자리 → 가까운 적 → 없으면 서버가 정함) */
+  private skillDist(): number | undefined {
+    if (!this.localView) return;
+    const me = this.localView.container;
+    const pointer = this.input.activePointer;
+    if (this.mouseActive && !pointer.wasTouch) {
+      pointer.updateWorldPoint(this.cameras.main);
+      return Math.hypot(pointer.worldX - me.x, pointer.worldY - me.y);
+    }
+    const t = this.findMonsterTarget(400);
+    return t ? Math.hypot(t.x - me.x, t.y - me.y) : undefined;
   }
 
   /** 스킬 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */

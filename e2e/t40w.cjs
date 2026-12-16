@@ -29,7 +29,7 @@ const OPP = { u: 'd', d: 'u', l: 'r', r: 'l' };
     await sleep(500);
     return p;
   };
-  const unlocked = (p) => p.evaluate(() => window.__game.room.state.hiddenOpen === true);
+  const unlocked = (p) => p.evaluate(() => (window.__game.room.state.hidden & 1) !== 0);
   // 1단계: 로고 누르기
   const press = async (p) => {
     await p.locator('#class-moon').scrollIntoViewIfNeeded();

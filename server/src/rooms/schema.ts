@@ -321,8 +321,11 @@ export class GameState extends Schema {
   @type("string") nextDifficulty = "";
   /** 21단계: 이 방은 환생 능력 없이 (방 만들 때 고름, 이어하기는 그대로) */
   @type("boolean") noRebirth = false;
-  /** 39-4단계: 이 방(판)에서 숨은 친구(아기 달토끼)를 찾았나 — 방마다 새로 숨겨짐, 이어하기 저장에 들어감 */
-  @type("boolean") hiddenOpen = false;
+  /**
+   * 39-4단계: 이 방(판)에서 찾은 숨은 친구 — 방마다 새로 숨겨짐, 이어하기 저장에 들어감.
+   * 41단계: 둘이 되어 비트로 (1: 아기 달토끼 · 2: 상자 고양이). GameState 는 필드가 64개 한도라 하나로 묶음
+   */
+  @type("uint8") hidden = 0;
   @type("uint32") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;

@@ -28,6 +28,9 @@ export interface DashClassDef {
   shove?: number;
   /** 유니콘: 지나간 자리에 무지개 반짝이 */
   rainbow?: boolean;
+  /** 41단계 상자 고양이 "옆으로 비켜서기": 무적 시간 (ms, 기본 DASH.invulnMs) · 깊이 방향으로 비켜서는 연출 */
+  invulnMs?: number;
+  sidestep?: boolean;
 }
 
 export const DASH_CLASSES: Record<string, DashClassDef> = {
@@ -37,6 +40,7 @@ export const DASH_CLASSES: Record<string, DashClassDef> = {
   gatherer: { charges: 1, distanceMul: 1.5 },
   unicorn: { charges: 2, distanceMul: 1, rainbow: true },
   moonbunny: { charges: 2, distanceMul: 1, rainbow: true },
+  boxcat: { charges: 1, distanceMul: 0.8, invulnMs: 600, sidestep: true },
 };
 
 export function dashClass(cls: string | undefined): DashClassDef {
