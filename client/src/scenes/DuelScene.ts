@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import type { Room } from "colyseus.js";
-import { BOSS_DUEL, DUEL, FOX_DUEL, isDuelBoss, type DuelBossDef } from "../../../shared/src/data/duel";
+import { BOSS_DUEL, DUEL, DUEL_STAGE, FOX_DUEL, STAGE_HAZARDS, isDuelBoss, type DuelBossDef } from "../../../shared/src/data/duel";
 import type { DuelFx } from "../../../shared/src/duel";
 import { duelStore, type DuelSnap } from "../duel/store";
 import { playerSprite } from "../assets/sprites";
@@ -60,6 +60,10 @@ export class DuelScene extends Phaser.Scene {
   private fans = new Map<string, Fan>();
   private fansAt = 0;
   private dimUntil = 0;
+  /** 48단계 부엉이 깃털 소나기: 화면 가장자리 어두움 */
+  private vg!: Phaser.GameObjects.Graphics;
+  private darkUntil = 0;
+  private darkMs = 1;
   private lockOn = false;
   private introDone = false;
 
@@ -83,6 +87,8 @@ export class DuelScene extends Phaser.Scene {
     this.pg = this.add.graphics().setDepth(30);
     this.fg = this.add.graphics().setDepth(40);
     this.dim = this.add.rectangle(W / 2, H / 2, W * 3, H * 3, 0x120d30, 0).setDepth(25);
+    this.vg = this.add.graphics().setDepth(66);
+    this.darkUntil = 0;
     this.refreshFans(true);
     // 장갑 (던지기 연출)
     this.glove = this.add.text(DUEL.startFox, GROUND - 80, "🧤", { fontSize: "40px" }).setOrigin(0.5).setDepth(50);
@@ -243,6 +249,8 @@ export class DuelScene extends Phaser.Scene {
     this.intro(time);
     this.dim.setAlpha(time < this.dimUntil ? 0.55 : this.lockOn ? 0.35 : 0);
     this.drawProjs(snap, time);
+    this.drawHazards(snap, time);
+    this.drawDark(time);
     this.drawFx(snap, time);
     // 관중 폴짝
     for (const f of this.fans.values()) {
@@ -436,6 +444,27 @@ export class DuelScene extends Phaser.Scene {
             g.strokePath();
           }
           break;
+        case "blade": {
+          // 48단계 초승달 칼날: 예고 = 무대 끝에서 반짝이는 화살표 (높게/낮게) · 날아오면 하늘빛 초승달
+          if (wait) {
+            const ex = x < W / 2 ? DUEL.wall + 18 : W - DUEL.wall - 18;
+            const a = 0.45 + Math.abs(Math.sin(t * 12)) * 0.5;
+            g.fillStyle(0xcfe4ff, a);
+            const d = x < W / 2 ? 1 : -1;
+            g.fillTriangle(ex + d * 18, sy - 15, ex - d * 6, sy - 29, ex - d * 6, sy - 1);
+            g.lineStyle(2, 0xffffff, a);
+            g.strokeCircle(ex, sy - 15, 20);
+          } else {
+            g.fillStyle(0xcfe4ff, 1);
+            g.slice(x, sy - 15, 26, -Math.PI / 2, Math.PI / 2, dir < 0);
+            g.fillPath();
+            g.fillStyle(0x1b1840, 1);
+            g.fillCircle(x - dir * 10, sy - 15, 20);
+            g.fillStyle(0xffffff, 0.35);
+            g.fillCircle(x - dir * 30, sy - 15, 6);
+          }
+          break;
+        }
         case "lullaby":
           // 자장가 파동: 커다란 하늘빛 물결 + 음표
           g.fillStyle(0x9fd8ff, 0.32);
@@ -454,6 +483,110 @@ export class DuelScene extends Phaser.Scene {
           g.fillCircle(x, sy - 12, 10);
       }
     }
+  }
+
+  // ───────────────────────── 48단계: 무대 기술 ─────────────────────────
+
+  /** 떨어지는 것: 1초 전 바닥 그림자 (점점 진해지고 커짐) → 위에서 떨어짐 · 독 웅덩이 */
+  private drawHazards(snap: DuelSnap | null, time: number) {
+    const g = this.pg;
+    if (!snap) return;
+    const t = time / 1000;
+    const P = STAGE_HAZARDS[(duelStore.start?.kind ?? "fire_guardian") as keyof typeof STAGE_HAZARDS]?.puddle;
+    for (const [x, w, left] of snap.pd ?? []) {
+      // 독 웅덩이 (초록 · 보라 보글보글, 사라질 때 옅어짐)
+      const a = Math.min(1, left / 10);
+      const [c1, c2] = P?.colors ?? [0x7fd65a, 0xb07cff];
+      g.fillStyle(c1, 0.55 * a);
+      g.fillEllipse(x, GROUND + 4, w * 2.2, 18);
+      g.fillStyle(c2, 0.5 * a);
+      g.fillEllipse(x + 6, GROUND + 3, w * 1.3, 10);
+      for (let i = 0; i < 3; i++) {
+        const by = GROUND - ((t * 40 + i * 13) % 26);
+        g.fillStyle(i % 2 ? c1 : c2, 0.8 * a);
+        g.fillCircle(x - w * 0.6 + i * w * 0.6, by, 3 + (i % 2));
+      }
+    }
+    for (const [, kind, x, y, k, w] of snap.hd ?? []) {
+      // 그림자 (예고) — 빨간색 없음, 짙은 남색 + 종류 색 테두리
+      const col = kind === "flame" ? 0xffa23a : kind === "ice" ? 0xbfe8ff : kind === "spore" ? 0x9be36a : kind === "feather" ? 0xb9a3ff : 0xffe066;
+      const sz = 0.7 + 0.3 * Math.min(1, k);
+      g.fillStyle(0x0b0a24, 0.45 + 0.3 * Math.min(1, k));
+      g.fillEllipse(x, GROUND + 3, w * 2.8 * sz, 20 * sz);
+      g.lineStyle(3, col, 0.6 + 0.4 * Math.abs(Math.sin(t * 10)));
+      g.strokeEllipse(x, GROUND + 3, w * 2.8 * sz, 20 * sz);
+      // 그림자 위 ▼ 표시 (통통 튀며 "여기 떨어져요")
+      if (y > DUEL_STAGE.fallFrom * 0.5) {
+        const ay = GROUND - 34 - Math.abs(Math.sin(t * 8)) * 8;
+        g.fillStyle(col, 0.95);
+        g.fillTriangle(x - 9, ay - 12, x + 9, ay - 12, x, ay);
+        g.lineStyle(2, 0x0b0a24, 0.6);
+        g.strokeTriangle(x - 9, ay - 12, x + 9, ay - 12, x, ay);
+      }
+      if (y > DUEL_STAGE.fallFrom) continue;
+      const sy = GROUND - y;
+      switch (kind) {
+        case "flame":
+          g.fillStyle(0xffa23a, 0.95);
+          g.fillCircle(x, sy - 16, 16);
+          g.fillTriangle(x - 14, sy - 22, x + 14, sy - 22, x, sy - 52);
+          g.fillStyle(0xffe066, 1);
+          g.fillCircle(x, sy - 14, 8);
+          break;
+        case "ice":
+          g.fillStyle(0xbfe8ff, 0.95);
+          g.fillTriangle(x - 13, sy - 40, x + 13, sy - 40, x, sy);
+          g.lineStyle(2, 0xffffff, 0.9);
+          g.lineBetween(x - 4, sy - 36, x, sy - 8);
+          break;
+        case "spore":
+          for (let i = 0; i < 5; i++) {
+            g.fillStyle(i % 2 ? 0x9be36a : 0xc28aff, 0.95);
+            g.fillCircle(x + Math.cos(t * 8 + i) * 9, sy - 14 + Math.sin(t * 9 + i) * 7, 6);
+          }
+          break;
+        case "feather":
+          g.fillStyle(0xb9a3ff, 1);
+          g.fillEllipse(x + Math.sin(t * 12 + x) * 5, sy - 12, 12, 30);
+          g.lineStyle(2, 0xffffff, 0.8);
+          g.lineBetween(x, sy - 26, x, sy + 2);
+          break;
+        case "bolt":
+          g.lineStyle(6, 0xffe066, 1);
+          g.beginPath();
+          g.moveTo(x, sy - 60);
+          g.lineTo(x + 10, sy - 36);
+          g.lineTo(x - 8, sy - 22);
+          g.lineTo(x + 4, sy);
+          g.strokePath();
+          break;
+        default:
+          // 별똥별: 꼬리 + 별
+          g.fillStyle(0xfff6c8, 0.5);
+          g.fillTriangle(x - 5, sy - 20, x + 5, sy - 20, x + 26, sy - 90);
+          this.star(g, x, sy - 14, 14, 0xffe066, t * 5);
+      }
+    }
+  }
+
+  /** 화면 가장자리 어두움 (부엉이) — 가운데는 보이게 */
+  private drawDark(time: number) {
+    const g = this.vg;
+    g.clear();
+    if (time >= this.darkUntil) return;
+    const k = (this.darkUntil - time) / this.darkMs;
+    const a = Math.min(1, k * 3, (1 - k) * 6 + 0.2) * 0.85;
+    const c = 0x0b0a24;
+    const e = 190;
+    // 위 · 아래 · 왼쪽 · 오른쪽 띠 (바깥 진하게 → 안쪽 투명)
+    g.fillGradientStyle(c, c, c, c, a, a, 0, 0);
+    g.fillRect(-W, -H, W * 3, H + e);
+    g.fillGradientStyle(c, c, c, c, 0, 0, a, a);
+    g.fillRect(-W, H - e, W * 3, H + e);
+    g.fillGradientStyle(c, c, c, c, a, 0, a, 0);
+    g.fillRect(-W, -H, W + e, H * 3);
+    g.fillGradientStyle(c, c, c, c, 0, a, 0, a);
+    g.fillRect(W - e, -H, W + e, H * 3);
   }
 
   private star(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, rot = 0) {
@@ -538,6 +671,21 @@ export class DuelScene extends Phaser.Scene {
         break;
       case "jump":
         this.addFx({ kind: "dust", x: (fx.who === "fox" ? this.fox : this.boss).x, y: GROUND, dur: 300 });
+        break;
+      case "hazard": {
+        const hz = STAGE_HAZARDS[(duelStore.start?.kind ?? "fire_guardian") as keyof typeof STAGE_HAZARDS];
+        if (hz) this.addFx({ kind: "word", x: W / 2, y: 110, dur: 1200, color: 0xffe066, n: 26 }, `${hz.icon} ${hz.name}!`);
+        break;
+      }
+      case "land":
+        this.addFx({ kind: "dust", x: fx.x, y: GROUND, dur: 300 });
+        break;
+      case "slip":
+        this.addFx({ kind: "word", x: this.fox.x, y: GROUND - 150, dur: 900, color: 0xbfe8ff, n: 24 }, "미끌~!");
+        break;
+      case "dark":
+        this.darkUntil = time + fx.ms;
+        this.darkMs = fx.ms;
         break;
       case "roar":
         this.addFx({ kind: "word", x: W / 2, y: 150, dur: 1400, color: 0xffe066, n: 34 }, "📣 관중의 함성!");

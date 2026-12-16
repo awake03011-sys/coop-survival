@@ -160,7 +160,7 @@ function hudCrowded(k: number) {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const rects: DOMRect[] = [];
-  for (const id of ["hud-mini", "hp", "corner-icons", "minimap", "quickbar", "btn-chat", "btn-emote", "btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-skill3", "btn-build"]) {
+  for (const id of ["hud-mini", "hp", "corner-icons", "minimap", "quickbar", "btn-chat", "btn-emote", "btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-skill3", "btn-skill4", "btn-build"]) {
     const el = $(id);
     if (!shown(el) || (id === "minimap" && el.classList.contains("big"))) continue;
     const r = el.getBoundingClientRect();
@@ -178,7 +178,7 @@ function hudCrowded(k: number) {
   for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (overlaps(rects[i], rects[j], 0)) return true;
   return false;
 }
-const FAN_IDS = ["btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-skill3", "btn-build"];
+const FAN_IDS = ["btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-skill3", "btn-skill4", "btn-build"];
 /** 빠른 칸이 오른쪽 아래 부채꼴 버튼에 닿으면 (UI 를 크게 했을 때) 부채꼴 위로 올림 */
 function placeQuickbar() {
   const quick = $("quickbar");

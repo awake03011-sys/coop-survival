@@ -178,3 +178,40 @@ export function rollLottery(rnd: () => number = Math.random, goodBonus = 0): Lot
   }
   return list[list.length - 1];
 }
+
+// ───────────────────────── 48단계: 네 번째 스킬 "명화 낙하" ─────────────────────────
+// 스킬을 누르고 땅을 찍으면(PC 마우스 · 폰 탭, 취소 가능) → 모두의 화면에 화가 눈 컷인 →
+// 찍은 자리에 무지개 표적 원이 delayMs 동안 좁아짐 → 하늘에서 거대한 물감 통이 "펑!"
+// 아군 · 봇 · 건물은 안 다침. 터진 자리는 물감 바닥이 남아 몬스터가 느려짐.
+export const MASTER_DROP = {
+  /** 재료: 팀 창고의 광석 종류마다 이만큼씩 */
+  cost: 1000,
+  ores: ["ore", "copper_ore", "gold_ore", "crystal_ore"] as (keyof Stock)[],
+  cooldownMs: 180_000,
+  /** 한 판에 최대 */
+  perRun: 5,
+  /** 화가에게서 이 거리 안을 찍을 수 있음 (px) */
+  castRange: 900,
+  /** 표적 원이 좁아지는 시간 → 떨어짐 (ms) */
+  delayMs: 10_000,
+  /** 터지는 범위 (px) · 표적 원이 끝에 좁아지는 크기 */
+  radius: 350,
+  endRadius: 70,
+  /** 일반 몬스터 피해 (거의 다 쓰러짐) · 보스는 최대 체력 비율 · 끝판왕은 더 적게 */
+  normalDamage: 3000,
+  bossFrac: 0.3,
+  finalFrac: 0.15,
+  /** 끝판왕 (생존 천둥 먹구름 왕 · 모험 잠꾸러기 달님) */
+  finals: ["overlord", "moon"] as string[],
+  /** 물감 바닥: 남는 시간 · 그 위 몬스터 속도 배율 (보스는 덜 느려짐) · 다시 거는 간격 */
+  puddleMs: 10_000,
+  slowMul: 0.45,
+  slowEveryMs: 400,
+  /** 컷인 시간 (ms) */
+  cutinMs: 800,
+} as const;
+
+/** 광석이 모자란 양 (없으면 빈 목록) */
+export function masterDropShort(stock: Partial<Record<string, number>>): { id: string; need: number }[] {
+  return MASTER_DROP.ores.map((id) => ({ id: id as string, need: Math.max(0, MASTER_DROP.cost - Math.floor(stock[id] ?? 0)) })).filter((s) => s.need > 0);
+}

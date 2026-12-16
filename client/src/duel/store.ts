@@ -20,6 +20,9 @@ export interface DuelSnap {
   ch: number;
   ro: number;
   lk: number;
+  /** 48단계 무대 기술: 떨어지는 것 [id, 종류, x, y, 예고 0~1, 반쪽 너비] · 독 웅덩이 [x, 반쪽 너비, 남은 0.1초] */
+  hd?: [number, string, number, number, number, number][];
+  pd?: [number, number, number][];
 }
 export interface DuelEndMsg {
   win: boolean;

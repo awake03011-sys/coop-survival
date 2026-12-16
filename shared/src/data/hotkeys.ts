@@ -123,6 +123,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "skill2", name: "두 번째 스킬", group: "basic", code: "KeyX" },
   // 43-2단계: 숨은 친구의 세 번째 스킬 (Q · X 다음 C) — 고급 단축키 "요리"는 L 로 옮김
   { id: "skill3", name: "세 번째 스킬 (숨은 친구)", group: "basic", code: "KeyC" },
+  // 48단계: 네 번째 스킬 (숨은 화가 "명화 낙하") — F. 고급 단축키 "강화"는 M 으로 옮김
+  { id: "skill4", name: "네 번째 스킬 (숨은 화가)", group: "basic", code: "KeyF" },
   { id: "interact", name: "상호작용", group: "basic", code: "KeyE" },
   // 45단계: 여우신사 — 보스 근처에서 결투 신청 (비어 있던 J)
   { id: "duelChallenge", name: "🧤 결투 신청 (여우신사)", group: "basic", code: "KeyJ" },
@@ -152,7 +154,7 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "camBot", name: "봇 보기", group: "bot", code: "KeyC", ctx: "bot" },
   { id: "advCook", name: "요리", group: "adv", code: "KeyL", adv: true },
   { id: "advReady", name: "밤 준비", group: "adv", code: "KeyR", adv: true },
-  { id: "advForge", name: "강화", group: "adv", code: "KeyF", adv: true },
+  { id: "advForge", name: "강화", group: "adv", code: "KeyM", adv: true },
   { id: "advWarp", name: "순간이동", group: "adv", code: "KeyG", adv: true },
   { id: "advGive", name: "건네주기", group: "adv", code: "KeyH", adv: true },
   { id: "advEmote", name: "이모티콘", group: "adv", code: "KeyT", adv: true },
@@ -177,7 +179,7 @@ export const KEY_ACTIONS: KeyAction[] = [
 export const KEY_ACTION_BY_ID: Record<string, KeyAction> = Object.fromEntries(KEY_ACTIONS.map((a) => [a.id, a]));
 
 /** 골랐을 때(건물·봇) 버튼판 키가 가려도 되는 늘 켜진 동작 (스타크래프트처럼 고른 것의 명령이 먼저) */
-export const SHADOWABLE = new Set(["skill2", "skill3", "menu", "bots"]);
+export const SHADOWABLE = new Set(["skill2", "skill3", "skill4", "menu", "bots"]);
 /** 설정에서 고를 수 없는 키 */
 export const RESERVED_CODES = new Set(["Escape", "MetaLeft", "MetaRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "ContextMenu", "CapsLock", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"]);
 

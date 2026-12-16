@@ -93,7 +93,7 @@ export class DuelSystem {
     const u = this.useOf(key);
     u.used++;
     this.run = {
-      sim: new DuelSim(kind), foxId, bossId, bossKind: kind, bossName: BOSS_DUEL[kind].name, useKey: key, round: u.used,
+      sim: new DuelSim(kind, Math.random, { diff: s.difficulty }), foxId, bossId, bossKind: kind, bossName: BOSS_DUEL[kind].name, useKey: key, round: u.used,
       cheerAt: new Map(), botCheerAt: new Map(), dry: opts.dry,
     };
     this.syncGloves(true);
@@ -269,6 +269,9 @@ export class DuelSystem {
     if (!r) return { ok: false };
     const s = r.sim;
     if (op === "ai" && ["on", "off", "guard", "shoot"].includes(msg.mode as string)) s.ai = msg.mode as DuelAiMode;
+    // 48단계: 무대 기술 켜기/끄기 · 지금 바로 한 번
+    if (op === "hazards") s.hazardsOn = msg.on !== false;
+    if (op === "hazard") s.castHazard();
     if (op === "set") {
       const n = (k: string) => (typeof msg[k] === "number" ? (msg[k] as number) : undefined);
       if (n("foxHp") !== undefined) s.fox.hp = n("foxHp")!;
@@ -282,6 +285,8 @@ export class DuelSystem {
       if (msg.reset) {
         for (const f of [s.fox, s.boss]) Object.assign(f, { act: "idle", move: "", mt: 0, stun: 0, vx: 0, vy: 0, y: 0, presses: [], hist: [] });
         s.projs = [];
+        s.drops = [];
+        s.puddles = [];
       }
     }
     return { ok: true, sim: s.info() };

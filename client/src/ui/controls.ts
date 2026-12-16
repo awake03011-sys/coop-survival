@@ -62,6 +62,8 @@ export class Controls {
   private skill2Btn = $id<HTMLButtonElement>("btn-skill2");
   /** 43-2단계: 세 번째 스킬 (숨은 친구, C) */
   private skill3Btn = $id<HTMLButtonElement>("btn-skill3");
+  /** 48단계: 네 번째 스킬 (숨은 화가 명화 낙하, F) */
+  private skill4Btn = $id<HTMLButtonElement>("btn-skill4");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
   private giveBtn = $id<HTMLButtonElement>("btn-give");
@@ -98,6 +100,7 @@ export class Controls {
       onSkill: () => void;
       onSkill2: () => void;
       onSkill3: () => void;
+      onSkill4: () => void;
       onEat: () => void;
       onCook: () => void;
       onGive: () => void;
@@ -119,6 +122,7 @@ export class Controls {
     press(this.skillBtn, handlers.onSkill);
     press(this.skill2Btn, handlers.onSkill2);
     press(this.skill3Btn, handlers.onSkill3);
+    press(this.skill4Btn, handlers.onSkill4);
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
     press(this.giveBtn, handlers.onGive);
@@ -301,6 +305,33 @@ export class Controls {
     b.classList.toggle("on", on);
     const sec = b.querySelector(".cd-text")!;
     const t = text ?? (ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "");
+    if (sec.textContent !== t) sec.textContent = t;
+  }
+
+  /**
+   * 48단계: 네 번째 스킬 버튼 (숨은 화가만 · 없으면 숨김). text: 남은 횟수 다 쓰면 "✖" · on: 자리 고르는 중
+   */
+  setSkill4(icon: string | null, name: string, remainingMs: number, totalMs: number, text?: string, on = false, key = "F") {
+    const b = this.skill4Btn;
+    if (!icon) {
+      if (!b.hidden) b.hidden = true;
+      return;
+    }
+    if (b.hidden) b.hidden = false;
+    if (b.dataset.icon !== icon || b.dataset.key !== key) {
+      b.dataset.icon = icon;
+      b.dataset.key = key;
+      b.querySelector(".icon")!.textContent = icon;
+      b.querySelector(".key")!.textContent = key;
+      b.title = `${name} (${key})`;
+    }
+    const ratio = text ? 1 : totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    b.style.setProperty("--cd", String(ratio));
+    b.classList.toggle("cooling", ratio > 0);
+    b.classList.toggle("on", on);
+    const sec = b.querySelector(".cd-text")!;
+    const s = Math.ceil(remainingMs / 1000);
+    const t = text ?? (ratio > 0 ? (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s)) : "");
     if (sec.textContent !== t) sec.textContent = t;
   }
 

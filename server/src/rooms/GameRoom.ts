@@ -206,7 +206,7 @@ import { FlowField } from "../game/FlowField";
 import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
-import { PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
+import { MASTER_DROP, PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, masterDropShort, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
 import { type SkillDef, CLASSES, DARKNESS, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
@@ -260,6 +260,9 @@ type PlayerRuntime = {
   /** 43-2단계: 세 번째 스킬 (숨은 친구) · 밤에 마지막으로 쓴 날 (밤마다 1번) */
   skill3ReadyAt?: number;
   skill3NightDay?: number;
+  /** 48단계: 네 번째 스킬 (숨은 화가 "명화 낙하") · 이번 판에 쓴 수 */
+  skill4ReadyAt?: number;
+  skill4Used?: number;
   /** 43-2단계 깜짝 상자: 상자 속에 숨어 있는 끝 시각 (그동안 몬스터가 대상으로 못 삼음) */
   boxUntil?: number;
   /** 43-2단계 티타임: 무적 끝 시각 */
@@ -744,6 +747,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
     this.onMessage("skill3", act((client, msg) => this.handleSkill3(client, msg)));
+    this.onMessage("skill4", act((client, msg) => this.handleSkill4(client, msg)));
     // 45단계: 신사의 결투 — 신청 · 결투 입력 · 폰 기술 버튼 · 관중 응원
     this.onMessage("duelStart", (client, msg: unknown) => {
       const id = (msg as { id?: unknown } | null)?.id;
@@ -930,6 +934,7 @@ export class GameRoom extends Room<GameState> {
     this.monsters.rescaleBosses();
     // 45단계: 결투 중에 들어오면 관중석으로 (화면 준비 뒤)
     if (this.duels.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.duels.sendSnapshot(client), 1000);
+    if (this.masterDrops.length) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.sendMasterDrops(client), 1000);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
@@ -978,6 +983,7 @@ export class GameRoom extends Room<GameState> {
     this.duels.syncGloves();
     this.updateSafe();
     this.updateDark(now);
+    this.updateMasterDrops(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     this.state.players.forEach((player, sessionId) => {
@@ -1257,6 +1263,9 @@ export class GameRoom extends Room<GameState> {
         rt.pending = undefined;
         rt.gatherFrac = 0;
         rt.skillReadyAt = 0;
+        // 48단계 명화 낙하: 한 판에 5번 · 쿨타임도 새 판에서 처음부터
+        rt.skill4ReadyAt = 0;
+        rt.skill4Used = 0;
         rt.padReadyAt = 0;
         rt.onPad = undefined;
         this.addStock(startBonusFor(rt.levels.startRes));
@@ -2750,6 +2759,99 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("skill", event);
   }
 
+  // ───────────────────────── 48단계: 숨은 화가 "명화 낙하" ─────────────────────────
+
+  /** 떨어지는 중 · 물감 바닥 (바깥 세상 시간 — 결투 · 일시정지 중엔 멈춤) */
+  private masterDrops: { id: number; sid: string; x: number; y: number; at: number; boomed: boolean; until: number; slowAt: number }[] = [];
+  private masterDropId = 1;
+
+  /** 네 번째 스킬 (F): 찍은 자리 { x, y } → 광석 확인 · 빼기 → 모두에게 컷인 + 표적 */
+  private handleSkill4(client: Client, msg?: unknown) {
+    const sid = client.sessionId;
+    const player = this.state.players.get(sid);
+    const rt = this.runtime.get(sid);
+    if (!player || !rt || player.dead || player.picking || this.state.gameOver) return;
+    const skill = classOf(player.cls).skill4;
+    if (!skill || skill.id !== "masterpiece_drop") return;
+    const M = MASTER_DROP;
+    const m = (msg ?? {}) as { x?: unknown; y?: unknown };
+    const x = Number(m.x);
+    const y = Number(m.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const now = this.gameTime;
+    const err = (reason: string) => client.send("skillError", { reason, slot: 4 });
+    if ((rt.skill4Used ?? 0) >= M.perRun) return err(`명화 낙하는 한 판에 ${M.perRun}번까지예요`);
+    if (now < (rt.skill4ReadyAt ?? 0) - 150) return err(`${Math.ceil(((rt.skill4ReadyAt ?? 0) - now) / 1000)}초 뒤에 쓸 수 있어요`);
+    if (Math.hypot(x - player.x, y - player.y) > M.castRange + 20) return err("너무 멀어요 (조금 더 가까이 찍어 주세요)");
+    const short = masterDropShort(this.state as unknown as Record<string, number>);
+    if (short.length) {
+      const list = short.map((s) => `${RESOURCE_TYPES[s.id as keyof typeof RESOURCE_TYPES].label} ${s.need}개`).join(" · ");
+      return client.send("skillError", { reason: `광석이 모자라요: ${list}`, slot: 4, short });
+    }
+    for (const id of M.ores) this.state[id] -= M.cost;
+    rt.skill4Used = (rt.skill4Used ?? 0) + 1;
+    rt.skill4ReadyAt = now + M.cooldownMs;
+    const tx = Math.round(Math.max(0, Math.min(this.state.mapWidth, x)));
+    const ty = Math.round(Math.max(0, Math.min(this.state.mapHeight || this.state.mapWidth, y)));
+    const id = this.masterDropId++;
+    this.masterDrops.push({ id, sid, x: tx, y: ty, at: now + M.delayMs, boomed: false, until: now + M.delayMs + M.puddleMs, slowAt: 0 });
+    const event: SkillEvent = { id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs: M.cooldownMs, slot: 4, tx, ty, dur: M.delayMs, left: M.perRun - rt.skill4Used };
+    this.broadcast("skill", event);
+    // 모두의 화면: 화가 눈 컷인 + 무지개 표적 (늦게 온 사람은 masterDrop 으로)
+    this.broadcast("masterDrop", { id, by: sid, name: player.name, x: tx, y: ty, ms: M.delayMs });
+  }
+
+  private updateMasterDrops(now: number) {
+    if (!this.masterDrops.length) return;
+    const M = MASTER_DROP;
+    for (const d of this.masterDrops) {
+      if (!d.boomed && now >= d.at) {
+        d.boomed = true;
+        this.masterBoom(d);
+      }
+      // 물감 바닥: 그 위 몬스터 느려짐 (아군 그림 · 펫은 안 느려짐 — forEachNear 가 우리 편은 빼고 줌)
+      if (d.boomed && now < d.until && now >= d.slowAt) {
+        d.slowAt = now + M.slowEveryMs;
+        this.monsters.forEachNear(d.x, d.y, M.radius, (id, m) => {
+          if (Math.hypot(m.x - d.x, m.y - d.y) <= M.radius + m.radius) this.monsters.slow(id, M.slowMul, M.slowEveryMs + 200, now);
+        });
+      }
+    }
+    this.masterDrops = this.masterDrops.filter((d) => now < d.until);
+  }
+
+  /** "펑!" — 반경 안 몬스터: 일반은 아주 큰 피해 · 보스 최대 체력 30% · 끝판왕 15%. 아군 · 봇 · 건물은 그대로 */
+  private masterBoom(d: { id: number; sid: string; x: number; y: number }) {
+    const M = MASTER_DROP;
+    const hits: { id: string; dmg: number; killed: boolean }[] = [];
+    const targets: { id: string; boss: boolean }[] = [];
+    this.monsters.forEachNear(d.x, d.y, M.radius, (id, m) => {
+      if (Math.hypot(m.x - d.x, m.y - d.y) <= M.radius + m.radius) targets.push({ id, boss: m.boss });
+    });
+    for (const t of targets) {
+      const info = this.monsters.info(t.id);
+      if (!info) continue;
+      let amount: number = M.normalDamage;
+      if (info.boss) {
+        const final = M.finals.includes(info.kind);
+        // 달님은 진짜 체력이 따로 (결투 결과와 같은 방식)
+        const max = info.kind === "moon" ? this.state.moon.max || info.maxHp : info.maxHp;
+        amount = Math.max(1, Math.ceil(max * (final ? M.finalFrac : M.bossFrac)));
+      }
+      const r = this.monsters.forceDamage(t.id, amount, d.sid);
+      hits.push({ id: t.id, dmg: Math.round(r.dealt), killed: r.killed });
+    }
+    this.broadcast("masterBoom", { id: d.id, x: d.x, y: d.y, r: M.radius, ms: M.puddleMs, hits: hits.length, kills: hits.filter((h) => h.killed).length });
+  }
+
+  /** 늦게 들어온 사람에게: 지금 떨어지는 중인 명화 */
+  private sendMasterDrops(client: Client) {
+    const now = this.gameTime;
+    for (const d of this.masterDrops) {
+      if (!d.boomed) client.send("masterDrop", { id: d.id, by: d.sid, x: d.x, y: d.y, ms: d.at - now, late: true });
+    }
+  }
+
   /** 43-2단계 떡방아 잔치: 반경 안 아군(사람 · 봇) 배고픔 가득 · 체력 회복 · 잠깐 빨라짐 */
   private castTteokParty(sid: string, player: Player): Partial<SkillEvent> {
     const T = TTEOK_PARTY;
@@ -3861,7 +3963,19 @@ export class GameRoom extends Room<GameState> {
         srt.skill3ReadyAt = 0;
         // 43-2단계: { night: true } 면 이번 밤 1번도 다시
         if ((msg as { night?: unknown }).night === true) srt.skill3NightDay = -1;
+        // 48단계: 명화 낙하 쿨타임 · { uses: true } 면 한 판 횟수도
+        srt.skill4ReadyAt = 0;
+        if ((msg as { uses?: unknown }).uses === true) srt.skill4Used = 0;
       }
+      return;
+    }
+    if (action === "masterInfo") {
+      // { action: "masterInfo" } — 48단계 테스트: 명화 낙하 상태
+      const mrt = this.runtime.get(client.sessionId);
+      client.send("masterInfo", {
+        ready: Math.max(0, Math.round((mrt?.skill4ReadyAt ?? 0) - this.gameTime)), used: mrt?.skill4Used ?? 0,
+        drops: this.masterDrops.map((d) => ({ x: d.x, y: d.y, in: d.at - this.gameTime, boomed: d.boomed, left: d.until - this.gameTime })),
+      });
       return;
     }
     if (action === "hiddenInfo") {

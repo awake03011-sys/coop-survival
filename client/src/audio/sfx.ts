@@ -515,6 +515,21 @@ export const sfx = {
     play("fanBye", 300, vol, (v) => [1568, 1319, 1047, 784].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.16, vol: 0.06, delay: i * 0.07 }, v)));
   },
   /** 티타임: 차 따르는 쪼르르 */
+  /** 48단계 명화 낙하 컷인: 휘릭 + 반짝 세 음 */
+  masterCutin(vol = 1) {
+    play("masterCutin", 600, vol, (v) => {
+      noise({ dur: 0.35, filter: "bandpass", freq: 900, to: 3200, vol: 0.07, attack: 0.03 }, v);
+      [784, 988, 1319].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.12, vol: 0.06, delay: 0.25 + i * 0.09 }, v));
+    });
+  },
+  /** 48단계 명화 낙하 "펑!": 낮은 쿵 + 물감 철퍽 */
+  masterBoom(vol = 1) {
+    play("masterBoom", 400, vol, (v) => {
+      tone({ type: "sine", freq: 140, to: 40, dur: 0.5, vol: 0.22 }, v);
+      noise({ dur: 0.45, filter: "lowpass", freq: 1400, to: 300, vol: 0.14 }, v);
+      [523, 659, 784, 1047].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.1, vol: 0.04, delay: 0.18 + i * 0.06 }, v));
+    });
+  },
   teaPour(vol = 1) {
     play("teaPour", 500, vol, (v) => {
       noise({ dur: 0.7, filter: "bandpass", freq: 1200, to: 2200, vol: 0.05, attack: 0.08 }, v);

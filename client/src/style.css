@@ -339,15 +339,18 @@ body {
 }
 
 /* 43-2단계: 세 번째 스킬 (숨은 친구) — 두 번째 스킬과 같은 모양, 연보라 테두리 · 켜져 있으면(상자 속) 반짝 */
-#btn-skill3 {
+#btn-skill3,
+#btn-skill4 {
   width: 56px;
   height: 56px;
   font-size: 24px;
   overflow: hidden;
   border-color: #c9b4ff !important;
 }
-#btn-skill3[hidden] { display: none !important; }
-#btn-skill3::after {
+#btn-skill3[hidden],
+#btn-skill4[hidden] { display: none !important; }
+#btn-skill3::after,
+#btn-skill4::after {
   content: "";
   position: absolute;
   left: 0;
@@ -357,7 +360,8 @@ body {
   background: rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
-#btn-skill3 .cd-text {
+#btn-skill3 .cd-text,
+#btn-skill4 .cd-text {
   position: absolute;
   inset: 0;
   display: flex;
@@ -369,6 +373,10 @@ body {
   z-index: 1;
 }
 #btn-skill3.on { box-shadow: 0 0 0 3px #ffe9a8, 0 0 14px #ffe9a8; }
+/* 48단계: 네 번째 스킬 (숨은 화가 명화 낙하) — 무지개 테두리 · 자리 고르는 중이면 반짝 */
+#btn-skill4 { border-color: #ffb3e0 !important; }
+#btn-skill4 .cd-text { font-size: 14px; }
+#btn-skill4.on { box-shadow: 0 0 0 3px #ffe066, 0 0 0 6px #9fd8ff, 0 0 16px #ffb3e0; }
 
 
 #btn-skill {
@@ -6103,6 +6111,8 @@ body.touch #controls #btn-interact { right: calc(98px * var(--tap-k)); bottom: c
 body.touch #controls #btn-skill2 { right: calc(68px * var(--tap-k)); bottom: calc(152px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
 /* 43-2단계: 세 번째 스킬은 스킬1 바로 위 (바깥 줄 맨 위 · 스킬2 와 안 겹침) */
 body.touch #controls #btn-skill3 { right: calc(4px * var(--tap-k)); bottom: calc(162px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
+/* 48단계: 네 번째 스킬(숨은 화가)은 바깥 줄 가운데 (스킬2 와 건설 사이 · 대시 바깥) */
+body.touch #controls #btn-skill4 { right: calc(130px * var(--tap-k)); bottom: calc(130px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
 body.touch #controls #btn-build { right: calc(152px * var(--tap-k)); bottom: calc(68px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
 body.touch #controls #btn-interact small { bottom: -13px; max-width: calc(80px * var(--tap-k)); font-size: calc(10px * var(--tap-k)); }
 body.touch #controls #btn-build small { bottom: -12px; font-size: calc(10px * var(--tap-k)); }
@@ -6140,7 +6150,8 @@ body.touch #build-bar { bottom: calc(226px * var(--tap-k)); }
   body.touch #build-bar { bottom: calc(160px * var(--tap-k)); }
   body.touch.build-open #controls #btn-skill,
   body.touch.build-open #controls #btn-skill2,
-  body.touch.build-open #controls #btn-skill3 { display: none; }
+  body.touch.build-open #controls #btn-skill3,
+  body.touch.build-open #controls #btn-skill4 { display: none; }
 }
 @media (max-height: 500px) {
   body.touch #build-bar { bottom: calc(6px * var(--tap-k)); }
@@ -7110,3 +7121,34 @@ body.touch #duel-ui.is-fox .duel-cheer { top: 86px; }
 body.duel-on #pause-overlay, body.duel-on #settings-modal, body.duel-on #overlay { z-index: 60; }
 body.duel-on #toast { z-index: 61; }
 body.duel-on #emote-picker { z-index: 55; }
+
+/* 48단계: 숨은 화가 명화 낙하 — 자리 고르기 막대 · 컷인 (눈 부분만 보이는 가로 띠, 0.8초 휘릭) */
+#md-aim-bar {
+  position: fixed; left: 0; right: 0; margin: 0 auto; width: fit-content; top: 70px; z-index: 60;
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px;
+  background: rgba(43, 29, 60, 0.9); color: #fff6e0; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); max-width: 94vw;
+  border: 2px solid #ffb3e0;
+}
+#md-aim-bar button { min-height: 38px; padding: 4px 14px; border-radius: 10px; border: 0; font-size: 15px; font-weight: bold; cursor: pointer; background: #f0d8b8; color: #2b1d12; }
+#md-aim-bar kbd { font-size: 11px; opacity: 0.6; font-family: inherit; }
+body.touch #md-aim-bar kbd { display: none; }
+body.touch #md-aim-bar { top: 48px; font-size: 13px; }
+.md-cutin {
+  position: fixed; left: 0; top: 34%; width: 100vw; height: 120px; z-index: 950; pointer-events: none;
+  animation: md-slide var(--md-ms, 800ms) cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+  background: linear-gradient(180deg, #ffa23a 0 6px, #ffe066 6px 12px, #8fe07a 12px 18px, rgba(30, 20, 50, 0.92) 18px calc(100% - 18px), #7fd8ff calc(100% - 18px) calc(100% - 12px), #7f9cff calc(100% - 12px) calc(100% - 6px), #c79bff calc(100% - 6px));
+}
+.md-cutin .md-eyes {
+  position: absolute; left: 50%; top: 18px; bottom: 18px; width: min(560px, 80vw); transform: translateX(-50%);
+  background: url("/assets/hidden/painter_reveal.png") no-repeat; background-size: 1012px auto; background-position: calc(50% + 74px) calc(50% + 100px);
+  image-rendering: auto; box-shadow: 0 0 0 3px #fff6e0;
+}
+.md-cutin .md-name {
+  position: absolute; right: 6vw; bottom: 22px; color: #fff6c8; font: bold 20px sans-serif; text-shadow: 0 2px 0 #4a2a6a, 0 0 8px #4a2a6a;
+}
+@keyframes md-slide {
+  0% { transform: translateX(-100%) skewX(-12deg); opacity: 0.9; }
+  25% { transform: translateX(0) skewX(-4deg); opacity: 1; }
+  75% { transform: translateX(0) skewX(0); opacity: 1; }
+  100% { transform: translateX(100%) skewX(10deg); opacity: 0; }
+}

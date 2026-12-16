@@ -3,7 +3,7 @@
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
 export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter" | "gentfox";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time" | "masterpiece_drop";
 
 export interface SkillDef {
   id: SkillId;
@@ -100,6 +100,8 @@ export interface ClassDef {
   skill2?: SkillDef;
   /** 43-2단계: 세 번째 스킬 (C 키 / 폰 버튼) — 숨은 친구들만 */
   skill3?: SkillDef;
+  /** 48단계: 네 번째 스킬 (F 키 / 폰 버튼) — 숨은 화가 "명화 낙하" (땅을 찍어서 씀) */
+  skill4?: SkillDef;
 }
 
 /** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
@@ -232,6 +234,12 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       id: "inspire", name: "오늘의 영감", icon: "💡",
       description: "랜덤으로 하나! 좋은 것 50% · 나쁜 것 15% · 이상한 것 35% (무지개 비 · 별사탕 비 · 고무 오리 …)",
       cooldownMs: 20000,
+    },
+    // 48단계: 명화 낙하 (값은 data/painter.ts MASTER_DROP)
+    skill4: {
+      id: "masterpiece_drop", name: "명화 낙하", icon: "🖼️",
+      description: "땅을 찍으면 10초 뒤 하늘에서 거대한 물감 통이 펑! 넓은 범위 몬스터에게 아주 큰 피해 (보스 30% · 끝판왕 15%) + 10초 물감 바닥 (몬스터 느려짐) · 재료: 광석 종류마다 1000개 · 한 판 5번",
+      cooldownMs: 180000, radius: 350, delayMs: 10000, castRange: 900,
     },
   },
   // 43단계 히든: 여우신사 — 사용자가 직접 그린 안내 마스코트. 지휘하는 신사 (유니콘 능력 없음)

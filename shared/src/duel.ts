@@ -1,8 +1,8 @@
 // 45단계: 신사의 결투 — 옆에서 보는 1대1 격투 계산 (서버가 돌림 · 테스트도 바로 씀)
 //   숫자는 모두 data/duel.ts. 좌표: x = 무대 왼쪽에서 (0 ~ stageW), y = 땅에서 위로 (0 = 땅).
 import {
-  BOSS_DUEL, BOSS_SUPER_COST, DUEL, FOX_COMMANDS, FOX_DUEL,
-  type DuelBossKind, type DuelButton, type DuelMoveDef, type DuelProjDef, type FoxTech,
+  BOSS_DUEL, BOSS_SUPER_COST, DUEL, DUEL_STAGE, FOX_COMMANDS, FOX_DUEL, STAGE_HAZARDS,
+  type DuelBossKind, type DuelButton, type DuelMoveDef, type DuelProjDef, type FoxTech, type StageDropKind, type StageHazardDef,
 } from "./data/duel";
 
 /** 누르고 있는 방향 (비트) */
@@ -83,7 +83,24 @@ export interface Fighter {
   /** 장풍 · 기술 쿨타임 (보스) */
   projAt: number;
   skillAt: number;
+  /** 48단계 얼음 비: 미끄러지는 중 (ms) */
+  slip: number;
 }
+
+/** 48단계 무대 기술: 위에서 떨어지는 것 (t = 예고 시작부터 흐른 시간, warnMs 에 땅에 닿음) */
+export interface DuelDrop {
+  id: number;
+  kind: StageDropKind;
+  x: number;
+  w: number;
+  damage: number;
+  /** 시작 전 기다림 (차례로 떨어지게) */
+  delay: number;
+  t: number;
+  hit: boolean;
+}
+/** 48단계 독 웅덩이 */
+export interface DuelPuddle { x: number; w: number; left: number; tick: number }
 
 export interface DuelProj {
   id: number;
@@ -117,6 +134,10 @@ export type DuelFx =
   | { e: "throw"; x: number; y: number }
   | { e: "jump"; who: DuelSide }
   | { e: "roar" }
+  | { e: "hazard"; kind: string; n: number }
+  | { e: "land"; kind: string; x: number }
+  | { e: "slip" }
+  | { e: "dark"; ms: number }
   | { e: "ko"; win: boolean }
   | { e: "time"; win: boolean };
 
@@ -129,7 +150,7 @@ const FREE: FighterAct[] = ["idle", "walk", "crouch", "jump"];
 function fighter(who: DuelSide, x: number, face: number, hp: number, w: number, h: number): Fighter {
   return {
     who, x, y: 0, vx: 0, vy: 0, face, hp, maxHp: hp, w, h, act: "idle", move: "", mt: 0, hitDone: false, castDone: false,
-    stun: 0, inv: 0, gauge: 0, held: 0, presses: [], hist: [], ribbonN: 0, ribbonUntil: 0, contact: false, combo: 0, dashMs: 0, dashDir: 0, projAt: 0, skillAt: 0,
+    stun: 0, inv: 0, gauge: 0, held: 0, presses: [], hist: [], ribbonN: 0, ribbonUntil: 0, contact: false, combo: 0, dashMs: 0, dashDir: 0, projAt: 0, skillAt: 0, slip: 0,
   };
 }
 
@@ -154,9 +175,25 @@ export class DuelSim {
   /** 필살기 난무 중 (화면 멈춤) */
   lock: { n: number; next: number; finishAt: number; done: boolean } | null = null;
   readonly def;
+  /** 48단계: 무대 기술 · 방 난이도 */
+  readonly hz: StageHazardDef;
+  readonly diff: (typeof DUEL_STAGE.diff)[string];
+  readonly diffId: string;
+  drops: DuelDrop[] = [];
+  puddles: DuelPuddle[] = [];
+  /** 다음 무대 기술 (fight 시간 기준 ms) · 지금까지 몇 번 */
+  hazardAt: number = DUEL_STAGE.firstMs;
+  hazardCount = 0;
+  /** 싸움이 시작되고 흐른 시간 (ms) */
+  fightT = 0;
+  /** 테스트: 무대 기술 끄기 */
+  hazardsOn = true;
 
-  constructor(readonly bossKind: DuelBossKind, private rng: () => number = Math.random) {
+  constructor(readonly bossKind: DuelBossKind, private rng: () => number = Math.random, opts: { diff?: string } = {}) {
     this.def = BOSS_DUEL[bossKind];
+    this.hz = STAGE_HAZARDS[bossKind];
+    this.diffId = opts.diff && DUEL_STAGE.diff[opts.diff] ? opts.diff : "normal";
+    this.diff = DUEL_STAGE.diff[this.diffId];
     this.fox = fighter("fox", DUEL.startFox, 1, FOX_DUEL.hp, FOX_DUEL.w, FOX_DUEL.h);
     this.boss = fighter("boss", DUEL.startBoss, -1, this.def.hp, this.def.w, this.def.h);
   }
@@ -221,10 +258,12 @@ export class DuelSim {
     // 필살 난무 중엔 화면이 멈춤 (시계도)
     if (this.lock) return this.stepLock();
     this.timeLeft -= dt;
+    this.fightT += dt;
     this.roarLeft = Math.max(0, this.roarLeft - dt);
     this.think();
     for (const f of [this.fox, this.boss]) this.stepFighter(f, dt);
     this.stepProjs(dt);
+    this.stepHazards(dt);
     this.separate();
     this.checkEnd();
   }
@@ -280,9 +319,11 @@ export class DuelSim {
 
   private stepFighter(f: Fighter, dt: number) {
     f.inv = Math.max(0, f.inv - dt);
+    f.slip = Math.max(0, f.slip - dt);
     if (f.act === "hit" || f.act === "down" || f.act === "block") {
       f.stun -= dt;
-      f.vx *= Math.pow(0.02, dt / 1000);
+      // 48단계 얼음: 미끄러지는 동안은 잘 안 멈춤
+      f.vx *= Math.pow(f.slip > 0 ? 0.5 : 0.02, dt / 1000);
       if (f.stun <= 0 && this.grounded(f)) {
         if (f.act === "down") f.inv = DUEL.wakeInvulnMs;
         f.act = "idle";
@@ -512,7 +553,7 @@ export class DuelSim {
 
   private applyHit(att: Fighter, o: Fighter, damage: number, stun: number, push: number, down: number | undefined, move: string, x: number, y: number, unblockable = false) {
     const blocked = !unblockable && this.canBlock(o, att.x);
-    const mul = att.who === "fox" && this.roarLeft > 0 ? DUEL.roarAtkMul : 1;
+    const mul = att.who === "fox" ? (this.roarLeft > 0 ? DUEL.roarAtkMul : 1) : this.diff.dmg;
     const dmg = Math.max(1, Math.round(damage * mul * (blocked ? DUEL.chipMul : 1)));
     o.hp = Math.max(0, o.hp - dmg);
     const dir = o.x >= att.x ? 1 : -1;
@@ -662,6 +703,138 @@ export class DuelSim {
     this.projs = this.projs.filter((p) => p.life > 0 && p.x > -60 && p.x < DUEL.stageW + 60);
   }
 
+  // ───────────────────────── 48단계: 무대 기술 ─────────────────────────
+
+  /** 달님 단계 (체력 3등분: 1 · 2 · 3) */
+  stageLevel() {
+    const fr = this.boss.hp / this.boss.maxHp;
+    return fr > 2 / 3 ? 1 : fr > 1 / 3 ? 2 : 3;
+  }
+
+  /** 다음 무대 기술까지 (체력이 줄수록 짧게 · 난이도 배율) */
+  hazardGap() {
+    const fr = Math.max(0, Math.min(1, this.boss.hp / this.boss.maxHp));
+    return (this.hz.everyLow + (this.hz.everyFull - this.hz.everyLow) * fr) * this.diff.every;
+  }
+
+  /** 한 번에 떨어지는 수 (난이도 · 달님 단계) */
+  dropCount() {
+    let n = this.hz.drop.count;
+    if (this.hz.stage) n += (this.stageLevel() - 1) * this.hz.stage.perStage;
+    return Math.max(1, Math.round(n * this.diff.count));
+  }
+
+  bladeCount() {
+    const b = this.hz.blades;
+    if (!b) return 0;
+    let n = b.count;
+    if (this.hz.stage) n += (this.stageLevel() - 1) * this.hz.stage.bladePerStage;
+    return Math.max(1, Math.round(n * Math.min(1, this.diff.count + 0.25)));
+  }
+
+  /** 무대 기술 한 번 (테스트에서 바로 부를 수 있음) */
+  castHazard() {
+    const H = this.hz;
+    const S = DUEL_STAGE;
+    const n = this.dropCount();
+    const lo = DUEL.wall + H.drop.w;
+    const hi = DUEL.stageW - DUEL.wall - H.drop.w;
+    // 첫 개는 여우신사 자리 (가만히 있으면 맞음), 나머지는 서로 minGap 떨어진 아무 자리
+    const xs: number[] = [Math.max(lo, Math.min(hi, this.fox.x))];
+    for (let tries = 0; xs.length < n && tries < 200; tries++) {
+      const x = lo + this.rng() * (hi - lo);
+      if (xs.every((o) => Math.abs(o - x) >= S.minGap)) xs.push(x);
+    }
+    xs.forEach((x, i) => this.drops.push({ id: this.projId++, kind: H.drop.kind, x: Math.round(x), w: H.drop.w, damage: H.drop.damage, delay: i * S.staggerMs, t: 0, hit: false }));
+    // 달님: 옆에서 초승달 칼날 (낮게 / 높게 번갈아 · 양쪽에서)
+    const nb = this.bladeCount();
+    if (H.blades) {
+      const speed = H.blades.speed + (H.stage ? (this.stageLevel() - 1) * H.stage.bladeSpeedPerStage : 0);
+      for (let i = 0; i < nb; i++) {
+        const fromLeft = this.rng() < 0.5;
+        const high = (this.hazardCount + i) % 2 === 1;
+        const def: DuelProjDef = { kind: "blade", color: 0xcfe4ff, damage: H.blades.damage, speed, w: H.blades.w, h: H.blades.h, y: high ? 66 : 0, life: 4000, stun: 420, push: 260, low: !high };
+        this.projs.push({
+          id: this.projId++, owner: "boss", kind: "blade", color: def.color, x: fromLeft ? DUEL.wall - 20 : DUEL.stageW - DUEL.wall + 20, y: def.y,
+          vx: (fromLeft ? 1 : -1) * speed, vy: 0, w: def.w, h: def.h, def, wait: S.bladeWarnMs + i * 600, life: def.life,
+        });
+      }
+    }
+    if (H.darkMs) this.fx.push({ e: "dark", ms: H.darkMs });
+    this.fx.push({ e: "hazard", kind: H.drop.kind, n: xs.length + nb });
+    this.hazardCount++;
+  }
+
+  private stepHazards(dt: number) {
+    if (this.hazardsOn && this.fightT >= this.hazardAt) {
+      this.castHazard();
+      this.hazardAt = this.fightT + this.hazardGap();
+    }
+    const S = DUEL_STAGE;
+    const f = this.fox;
+    const hu = this.hurtbox(f);
+    for (const d of this.drops) {
+      if (d.delay > 0) {
+        d.delay -= dt;
+        continue;
+      }
+      d.t += dt;
+      const y = this.dropY(d);
+      // 떨어지는 동안 여우신사 몸에 닿으면 (막기 불가 · 무적이면 지나감)
+      if (!d.hit && d.t > S.warnMs - S.fallMs && y <= hu.y1 && d.x + d.w >= hu.x0 && d.x - d.w <= hu.x1 && f.inv <= 0 && f.act !== "ko") {
+        d.hit = true;
+        this.hazardHit(d);
+      }
+      if (d.t >= S.warnMs) {
+        this.fx.push({ e: "land", kind: d.kind, x: d.x });
+        const P = this.hz.puddle;
+        if (P) this.puddles.push({ x: d.x, w: P.w, left: P.ms, tick: 0 });
+      }
+    }
+    this.drops = this.drops.filter((d) => d.t < S.warnMs);
+    // 독 웅덩이: 땅에 서 있으면 tickMs 마다 조금씩 (막기 불가)
+    const P = this.hz.puddle;
+    for (const p of this.puddles) {
+      p.left -= dt;
+      p.tick -= dt;
+      if (!P || p.tick > 0) continue;
+      if (this.grounded(f) && Math.abs(f.x - p.x) < p.w + f.w * 0.6 && f.act !== "ko" && f.inv <= 0) {
+        p.tick = P.tickMs;
+        f.hp = Math.max(0, f.hp - P.damage);
+        this.fx.push({ e: "hit", by: "boss", x: Math.round(f.x), y: 10, dmg: P.damage, blocked: false, combo: 0, move: "poison" });
+      }
+    }
+    this.puddles = this.puddles.filter((p) => p.left > 0);
+  }
+
+  /** 떨어지는 높이 (예고 중에는 하늘 위) */
+  dropY(d: DuelDrop) {
+    const S = DUEL_STAGE;
+    const left = S.warnMs - d.t;
+    if (left >= S.fallMs) return S.fallFrom + 200;
+    return Math.max(0, (left / S.fallMs) * S.fallFrom);
+  }
+
+  private hazardHit(d: DuelDrop) {
+    const f = this.fox;
+    const H = this.hz;
+    const dir = f.x >= d.x ? 1 : -1;
+    if (H.slip) {
+      // 얼음: 1초 미끄러짐 (조작 안 됨)
+      f.hp = Math.max(0, f.hp - d.damage);
+      f.act = "hit";
+      f.move = "";
+      f.stun = H.slip.ms;
+      f.slip = H.slip.ms;
+      f.vx = dir * H.slip.speed;
+      this.fx.push({ e: "slip" });
+      this.fx.push({ e: "hit", by: "boss", x: Math.round(d.x), y: Math.round(f.y + 80), dmg: d.damage, blocked: false, combo: 0, move: d.kind });
+      this.boss.combo = 0;
+      return;
+    }
+    this.applyHit(this.boss, f, d.damage, 380, 120, undefined, d.kind, d.x, f.y + 80, true);
+  }
+
   // ───────────────────────── 보스 AI ─────────────────────────
 
   private think() {
@@ -681,8 +854,12 @@ export class DuelSim {
       return;
     }
     if (this.t < this.aiThinkAt) return;
-    const A = this.def.ai;
-    this.aiThinkAt = this.t + A.thinkMs * (0.7 + this.rng() * 0.6);
+    const A0 = this.def.ai;
+    // 48단계: 방 난이도에 따라 생각이 빠르고 공격적 (확률은 0.95 까지)
+    const g = this.diff.aggr;
+    const cap = (v: number) => Math.min(0.95, v * g);
+    const A = { ...A0, block: cap(A0.block), shoot: cap(A0.shoot), skill: cap(A0.skill), attack: cap(A0.attack), projCd: A0.projCd / g, skillCd: A0.skillCd / g };
+    this.aiThinkAt = this.t + A0.thinkMs * this.diff.think * (0.7 + this.rng() * 0.6);
     if (this.t < this.aiHoldUntil && b.held === away && this.rng() < 0.6) return;
     if (!free) return;
     const r = this.rng;
@@ -760,12 +937,16 @@ export class DuelSim {
       ch: Math.round(this.cheer),
       ro: Math.ceil(this.roarLeft / 100),
       lk: this.lock ? 1 : 0,
+      // 48단계: 떨어지는 것 [id, 종류, x, y, 그림자 0~1 (1 = 곧 닿음), 반쪽 너비] · 독 웅덩이 [x, 반쪽 너비, 남은 0.1초]
+      hd: this.drops.filter((d) => d.delay <= 0).map((d) => [d.id, d.kind, d.x, Math.round(this.dropY(d)), Math.round((d.t / DUEL_STAGE.warnMs) * 100) / 100, d.w]),
+      pd: this.puddles.map((p) => [Math.round(p.x), p.w, Math.ceil(p.left / 100)]),
     };
   }
 
   /** 테스트 · 디버그 */
   info() {
     const f = (x: Fighter) => ({ x: Math.round(x.x), y: Math.round(x.y), hp: x.hp, max: x.maxHp, act: x.act, move: x.move, gauge: x.gauge, face: x.face, combo: x.combo, ribbonN: x.ribbonN });
-    return { phase: this.phase, t: this.t, timeLeft: this.timeLeft, fox: f(this.fox), boss: f(this.boss), projs: this.projs.map((p) => ({ owner: p.owner, kind: p.kind, x: Math.round(p.x) })), cheer: this.cheer, roarLeft: this.roarLeft, ai: this.ai, result: this.result, lock: !!this.lock };
+    return { phase: this.phase, t: this.t, timeLeft: this.timeLeft, fox: f(this.fox), boss: f(this.boss), projs: this.projs.map((p) => ({ owner: p.owner, kind: p.kind, x: Math.round(p.x) })), cheer: this.cheer, roarLeft: this.roarLeft, ai: this.ai, result: this.result, lock: !!this.lock,
+      drops: this.drops.map((d) => ({ kind: d.kind, x: d.x, t: d.t, delay: d.delay })), puddles: this.puddles.map((p) => ({ x: p.x, left: p.left })), hazardCount: this.hazardCount, hazardAt: this.hazardAt, fightT: this.fightT, stage: this.stageLevel(), diff: this.diffId, slip: this.fox.slip };
   }
 }
