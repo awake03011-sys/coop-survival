@@ -211,6 +211,7 @@ import { type SkillDef, CLASSES, DARKNESS, UNICORN_LIGHT, hasUnicornPowers, HIDD
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
+import { DuelSystem } from "../game/DuelSystem";
 import { BotSystem, parseBlueprintAt, type BlueprintAt, type BotSave, type CareInfo } from "../game/BotSystem";
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
@@ -479,6 +480,19 @@ export class GameRoom extends Room<GameState> {
     aiHitNode: (id, by) => this.aiHitNode(id, by),
   });
 
+  /** 45단계: 여우신사 신사의 결투 (결투 중엔 바깥 세상이 멈춤) */
+  private duels: DuelSystem = new DuelSystem({
+    state: this.state,
+    now: () => this.gameTime,
+    broadcast: (type, msg) => this.broadcast(type, msg),
+    monsters: this.monsters,
+    moonUse: () => this.moon?.duel,
+    onEnd: () => {
+      // 결투 동안 쌓인 이동 입력은 버림 (돌아오자마자 휙 움직이지 않게)
+      this.runtime.forEach((rt) => (rt.queue.length = 0));
+    },
+  });
+
   /** 15단계: 펫 */
   private pets: PetSystem = new PetSystem({
     state: this.state,
@@ -702,7 +716,7 @@ export class GameRoom extends Room<GameState> {
 
     // 일시정지 동안에는 게임 행동을 받지 않음 (설정·환생·능력 선택 등은 됨)
     const act = (fn: (client: Client, msg: unknown) => void) => (client: Client, msg: unknown) => {
-      if (!this.state.paused) fn(client, msg);
+      if (!this.state.paused && !this.duels.active && !this.duels.isDazed(client.sessionId)) fn(client, msg);
     };
     this.onMessage("input", (client, msg: unknown) => this.handleInput(client, msg));
     this.onMessage("attack", act((client, msg) => this.handleAttack(client, msg)));
@@ -730,6 +744,16 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
     this.onMessage("skill3", act((client, msg) => this.handleSkill3(client, msg)));
+    // 45단계: 신사의 결투 — 신청 · 결투 입력 · 폰 기술 버튼 · 관중 응원
+    this.onMessage("duelStart", (client, msg: unknown) => {
+      const id = (msg as { id?: unknown } | null)?.id;
+      if (typeof id !== "string") return;
+      const err = this.duels.start(client.sessionId, id);
+      if (err) client.send("buildError", { reason: err });
+    });
+    this.onMessage("duelInput", (client, msg: unknown) => this.duels.input(client.sessionId, msg));
+    this.onMessage("duelTech", (client, msg: unknown) => this.duels.tech(client.sessionId, msg));
+    this.onMessage("duelCheer", (client) => this.duels.cheer(client.sessionId));
     // 44단계: 내 펫 숨기기 / 보이기 (모두의 화면에서 · 능력은 그대로)
     this.onMessage("petHide", (client, msg: { on?: unknown }) => {
       if (!this.state.players.has(client.sessionId)) return;
@@ -904,6 +928,8 @@ export class GameRoom extends Room<GameState> {
     if (back) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("resumed", { day: this.state.day }), 1000);
     this.monsters.markDirty();
     this.monsters.rescaleBosses();
+    // 45단계: 결투 중에 들어오면 관중석으로 (화면 준비 뒤)
+    if (this.duels.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.duels.sendSnapshot(client), 1000);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
@@ -945,8 +971,11 @@ export class GameRoom extends Room<GameState> {
   private update() {
     // 0) 일시정지: 아무것도 움직이지 않음 (13-A: 시간 제한 없이 누가 풀 때까지 계속 멈춤)
     if (this.state.paused) return;
+    // 45단계: 결투 중엔 바깥 세상(몬스터 · 시간 · 밤 진행)이 멈추고 결투만 돌아감
+    if (this.duels.active) return this.duels.tick(TICK_MS);
     this.gameTime += TICK_MS;
     const now = this.gameTime;
+    this.duels.syncGloves();
     this.updateSafe();
     this.updateDark(now);
 
@@ -954,6 +983,13 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((player, sessionId) => {
       const rt = this.runtime.get(sessionId);
       if (!rt) return;
+      // 45단계: 결투에 져서 어질어질 — 움직이지 못함 (입력은 받은 걸로 처리해 화면이 기다리지 않게)
+      if (player.dazed && this.duels.isDazed(sessionId)) {
+        const last = rt.queue[rt.queue.length - 1];
+        if (last) player.lastSeq = last.seq;
+        rt.queue.length = 0;
+        return;
+      }
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
         const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
@@ -3767,6 +3803,11 @@ export class GameRoom extends Room<GameState> {
     }
     if (action === "botInfo") {
       client.send("botInfo", this.bots.debugInfo());
+      return;
+    }
+    if (action === "duel") {
+      // { action: "duel", op: "info" | "cool" | "ai" (mode) | "set" (foxHp · bossHp · gauge · time · foxX · bossX · skipIntro) } — 45단계 테스트
+      client.send("duelInfo", this.duels.debug(msg as Record<string, unknown>));
       return;
     }
     if (action === "hiddenOpen") {

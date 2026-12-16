@@ -127,6 +127,8 @@ export class MoonBoss {
   /** 디버그: 탄 · 피해 기록 (테스트) · 저절로 기술 쓰기 멈춤 (테스트에서 한 기술만 볼 때) */
   casts: Record<string, number> = {};
   hold = false;
+  /** 45단계 신사의 결투: 한 판(이 모험 세계)에 결투한 수 · 이긴 수 (저장) */
+  duel = { used: 0, wins: 0, lastEnd: -Infinity };
 
   constructor(private ctx: MoonContext, private geo: AdvGeometry) {
     const l = lairSpot(geo);
@@ -149,6 +151,7 @@ export class MoonBoss {
       day: this.downDay || undefined,
       team: this.team.size ? [...this.team].slice(0, 32) : undefined,
       paid: this.paidPct || undefined,
+      duel: this.duel.used ? [this.duel.used, this.duel.wins] : undefined,
     };
   }
 
@@ -160,6 +163,7 @@ export class MoonBoss {
     this.downDay = Number(s.day) || 0;
     this.team = new Set((Array.isArray(s.team) ? s.team : []).filter((n): n is string => typeof n === "string").map((n) => n.slice(0, 24)));
     this.paidPct = Math.max(0, Math.min(100, Number(s.paid) || 0));
+    if (Array.isArray(s.duel)) this.duel = { used: Math.max(0, Math.min(2, Number(s.duel[0]) || 0)), wins: Math.max(0, Math.min(2, Number(s.duel[1]) || 0)), lastEnd: -Infinity };
     const hp = Number(s.hp);
     this.hp = this.down ? 0 : Math.max(1, Math.min(MOON.hp, Number.isFinite(hp) ? hp : MOON.hp));
     // 꺼 둔 동안 아주 천천히 회복
@@ -687,6 +691,7 @@ export class MoonBoss {
 
   /** 디버그: 다시 살리기 (엔딩 다시 보기 테스트) */
   reset() {
+    this.duel = { used: 0, wins: 0, lastEnd: -Infinity };
     if (this.body) this.ctx.monsters.removeOne(this.body);
     this.body = undefined;
     this.down = false;

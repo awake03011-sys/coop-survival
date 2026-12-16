@@ -164,7 +164,7 @@ export interface SavedAdventure {
   bags?: [string, number, number, number][];
   /** 25단계: 최종 보스 남은 체력 비율 · 처치함 · 처치한 날 · 함께한 팀원 */
   /** 25단계: 최종 보스 달님 (체력은 계속 저장 · at: 저장한 실제 시각 → 꺼 둔 동안 아주 천천히 회복) */
-  moon?: { hp: number; at?: number; down?: boolean; firstAt?: number; downAt?: number; day?: number; team?: string[]; paid?: number };
+  moon?: { hp: number; at?: number; down?: boolean; firstAt?: number; downAt?: number; day?: number; team?: string[]; paid?: number; duel?: [number, number] };
 }
 
 /** 22단계: AI 마을 하나의 숫자 상태 */

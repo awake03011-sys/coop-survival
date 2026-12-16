@@ -188,6 +188,9 @@ import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
 import { Effects, ELEMENT_COLORS } from "./Effects";
 import { DamageNumbers } from "./DamageNumbers";
 import { setupChat } from "../ui/chat";
+import { DuelController } from "../duel/DuelController";
+import { duelStore } from "../duel/store";
+import { DUEL } from "../../../shared/src/data/duel";
 import { MonsterView } from "./MonsterView";
 import { Light, NightOverlay, NightSky } from "./NightOverlay";
 import { PlayerView } from "./PlayerView";
@@ -367,7 +370,72 @@ export class GameScene extends Phaser.Scene {
 
   /** 내가 지금 행동(공격/건설)할 수 있는가 */
   private get canAct() {
-    return !!this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver;
+    return !!this.localPlayer && !this.localPlayer.dead && !this.room.state.gameOver && !duelStore.active && !this.localPlayer.dazed;
+  }
+
+  // ───────────────────────── 45단계: 신사의 결투 ─────────────────────────
+  private duel?: DuelController;
+  private duelMarksAt = 0;
+  private duelBtnKey = "";
+
+  /** 결투를 걸 수 있는 가장 가까운 보스 (내가 여우신사일 때) */
+  private duelTarget(): { id: string; m: any; d: number } | undefined {
+    const me = this.localPlayer;
+    if (!me || me.cls !== "gentfox" || me.dead || !this.prediction || duelStore.active) return;
+    const pos = this.prediction.position;
+    let best: { id: string; m: any; d: number } | undefined;
+    this.room.state.monsters.forEach((m: any, id: string) => {
+      if ((m.gloves ?? -1) < 0 || m.hp <= 0) return;
+      const d = Math.hypot(m.x - pos.x, m.y - pos.y);
+      if (d <= DUEL.range && (!best || d < best.d)) best = { id, m, d };
+    });
+    return best;
+  }
+
+  private tryDuel() {
+    const t = this.duelTarget();
+    if (!t || !this.canAct) return showToast("🧤 결투는 여우신사가 끝판왕 · 모서리 수호자 가까이에서만 신청할 수 있어요");
+    if (t.m.gloves <= 0) return showToast("🧤 이 보스와는 결투를 다 했어요 (보스마다 2번)");
+    if (t.m.gloveWait > 0) return showToast(`🧤 다음 결투까지 ${t.m.gloveWait}초`);
+    sfx.click();
+    this.room.send("duelStart", { id: t.id });
+  }
+
+  /** 보스 머리 위 🧤×N · 기절한 사람 💫 · 결투 버튼 (0.3초마다) */
+  private updateDuelMarks(time: number) {
+    if (time < this.duelMarksAt) return;
+    this.duelMarksAt = time + 300;
+    const s = this.room.state;
+    let fox = false;
+    s.players.forEach((p: any) => (fox ||= p.cls === "gentfox"));
+    s.monsters.forEach((m: any, id: string) => {
+      if ((m.gloves ?? -1) < 0) return;
+      this.monsters.get(id)?.setGloveTag(fox ? `🧤×${m.gloves}${m.gloves > 0 && m.gloveWait > 0 ? ` ${m.gloveWait}초` : ""}` : "");
+    });
+    s.players.forEach((p: any, id: string) => this.players.get(id)?.setDazed(!!p.dazed));
+    // PC: 화면 아래 "🧤 결투 (J)" 버튼
+    const btn = document.getElementById("btn-duel") as HTMLButtonElement | null;
+    if (!btn) return;
+    const t = this.duelTarget();
+    const key = !t ? "" : t.m.gloves <= 0 ? "done" : t.m.gloveWait > 0 ? `w${t.m.gloveWait}` : "ok";
+    if (key === this.duelBtnKey) return;
+    this.duelBtnKey = key;
+    btn.hidden = !t;
+    if (!t) return;
+    btn.disabled = key !== "ok";
+    btn.innerHTML = key === "ok" ? `🧤 결투 <small class="dk">${keyLabel("duelChallenge")}</small>` : key === "done" ? "🧤 결투 끝" : `🧤 ${t.m.gloveWait}초 뒤`;
+  }
+
+  private onDuelStart() {
+    this.input.enabled = false;
+    this.cameras.main.setVisible(false);
+    this.lastInput = { x: 0, y: 0 };
+  }
+
+  private onDuelEnd() {
+    this.input.enabled = true;
+    this.cameras.main.setVisible(true);
+    this.updateMusic();
   }
 
   preload() {
@@ -621,6 +689,7 @@ export class GameScene extends Phaser.Scene {
     this.updateNestWarning();
     this.updateUpgradePanel();
     this.updateInteract(time);
+    this.updateDuelMarks(time);
     updateQuickbar();
     updateMainMenu();
     updatePartyList();
@@ -747,6 +816,9 @@ export class GameScene extends Phaser.Scene {
         if (b.kind === "shop" && b.complete && Math.hypot(b.cx - me.x, b.cy - me.y) < 260) add("shop", "🏪", "상점 열기", b.cx, b.cy, () => this.tryOpenShop());
       });
     }
+    // 45단계: 🧤 결투 (여우신사 · 끝판왕/모서리 수호자 가까이)
+    const dt = this.duelTarget();
+    if (dt && dt.m.gloves > 0) add("duel", "🧤", dt.m.gloveWait > 0 ? `결투 (${dt.m.gloveWait}초 뒤)` : "결투", dt.m.x, dt.m.y, () => this.tryDuel(), -400);
     // 순간이동 돌 (모험) · 제단 (생존)
     const ws = this.warpStone();
     if (ws) add("warp", "⭐", "순간이동", ws.x, ws.y, () => this.openWarp());
@@ -1119,6 +1191,9 @@ export class GameScene extends Phaser.Scene {
   private setupInput() {
     const K = Phaser.Input.Keyboard.KeyCodes;
     // 39단계: 키 설정 — 모든 동작 키를 keymap 에서 (Phaser 고정 키 대신 한 곳에서 받음)
+    // 45단계: 결투 키를 가장 먼저 받음 (결투 중엔 바깥 세상 키를 막음)
+    this.duel = new DuelController(this.room, () => this.game, { onStart: () => this.onDuelStart(), onEnd: () => this.onDuelEnd() });
+    document.getElementById("btn-duel")?.addEventListener("click", () => this.tryDuel());
     window.addEventListener("keydown", (e) => this.onCommandKey(e), { capture: true });
     window.addEventListener("keydown", (e) => this.onActionKey(e));
     // 건물 창 버튼의 노란 단축키 글자도 지금 키로
@@ -1389,6 +1464,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private readMoveInput(): Vec2 {
+    if (duelStore.active || this.localPlayer?.dazed) return { x: 0, y: 0 };
     if (this.joystick.active) {
       return { x: round2(this.joystick.vector.x), y: round2(this.joystick.vector.y) };
     }
@@ -1921,6 +1997,7 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("emote", (e: EmoteEvent) => {
       if (!isEmoteId(e.emote)) return;
       this.players.get(e.id)?.showEmote(e.emote);
+      this.duel?.emote(e.id, e.emote);
     });
 
     this.room.onMessage("swing", (e: SwingEvent) => {
@@ -3441,6 +3518,7 @@ export class GameScene extends Phaser.Scene {
       case "skill2": return this.trySkill2();
       case "skill3": return this.trySkill3();
       case "interact": return this.doInteract();
+      case "duelChallenge": return this.tryDuel();
       case "bots":
         if (isBlueprintsOpen()) {
           if (isMenuOpen()) closeMenu();
@@ -4796,7 +4874,9 @@ export class GameScene extends Phaser.Scene {
     const boss = !(document.getElementById("boss-bar")?.hidden ?? true);
     const mood: Mood = s.paused
       ? "off"
-      : s.gameOver || !me || me.picking
+      : duelStore.active
+        ? "boss"
+        : s.gameOver || !me || me.picking
         ? "title"
         : boss
           ? "boss"
@@ -4885,7 +4965,7 @@ const PIN_KEEP_DIST = TILE_SIZE * 6;
 /** 39단계: 키 설정 동작 묶음 */
 const MOVE_ACTIONS = ["up", "down", "left", "right"];
 const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
-const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "skill3", "interact", "bots", "menu", ...QUICK_ACTIONS,
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "skill3", "interact", "duelChallenge", "bots", "menu", ...QUICK_ACTIONS,
   "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
 const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "skill3"]);
 

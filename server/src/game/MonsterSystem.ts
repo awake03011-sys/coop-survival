@@ -2126,6 +2126,20 @@ export class MonsterSystem {
     return m?.zone ? { ...m.zone, fightAt: m.zoneFightAt ?? 0, botOk: this.botMayAttack(id) } : null;
   }
 
+  /** 45단계 결투 결과: 보스 구역 · 페이즈 무적과 상관없이 피해 */
+  forceDamage(id: string, amount: number, by: string): { dealt: number; killed: boolean } {
+    const m = this.monsters.get(id);
+    if (!m) return { dealt: 0, killed: false };
+    const zb = this.zoneBypass;
+    const inv = m.invulnUntil;
+    this.zoneBypass = true;
+    m.invulnUntil = 0;
+    const r = this.damage(id, amount, by, 0, 0);
+    this.zoneBypass = zb;
+    if (!r.killed) m.invulnUntil = inv;
+    return r;
+  }
+
   /** 몬스터에게 피해. 실제로 깎인 체력과 사망 여부 */
   damage(id: string, amount: number, by: string, knockX: number, knockY: number, crit = false): { dealt: number; killed: boolean } {
     // 25단계: 숨은 매복 몬스터를 때리면 무리가 튀어나옴

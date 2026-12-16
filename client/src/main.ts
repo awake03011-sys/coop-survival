@@ -3,6 +3,7 @@ import { setupViewportFix } from "./ui/viewportFix";
 import { Client, Room } from "colyseus.js";
 import { getServerUrl } from "./config";
 import { GameScene } from "./scenes/GameScene";
+import { DuelScene } from "./scenes/DuelScene";
 import { LocalStorageProgressStore } from "./progress/ProgressStore";
 import { Progression } from "./progress/Progression";
 import { audio } from "./audio/engine";
@@ -190,7 +191,7 @@ async function start() {
     // 36단계: 폰도 여러 그림을 한 번에 묶어 그리는 방식으로 (폰 기본값인 "한 번에 그림 1장" 방식은
     //         몬스터 종류가 섞이면 몬스터마다 그리기 호출이 생겨 악몽 밤에 한 프레임 200번이 넘었음)
     render: { autoMobilePipeline: false },
-    scene: [new GameScene(room)],
+    scene: [new GameScene(room), new DuelScene(room)],
   });
   registerGame(game);
   // 40-2단계: 화면을 돌리거나 주소창이 숨거나 나와도 캔버스 · 카메라가 화면을 꽉 채우게

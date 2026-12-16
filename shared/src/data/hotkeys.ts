@@ -82,7 +82,7 @@ export function hotkeyKind(menu: BuildMenuId, key: string): BuildingKind | null 
 
 export type CommandContext = "self" | "building" | "bot";
 
-export type KeyGroup = "move" | "basic" | "build" | "camera" | "screen" | "building" | "bot" | "adv";
+export type KeyGroup = "move" | "basic" | "build" | "camera" | "screen" | "building" | "bot" | "adv" | "duel";
 
 export interface KeyAction {
   id: string;
@@ -109,6 +109,7 @@ export const KEY_GROUP_NAMES: Record<KeyGroup, string> = {
   building: "건물을 골랐을 때 (명령 버튼판)",
   bot: "봇을 골랐을 때 (명령 버튼판)",
   adv: "고급 단축키 (설정에서 켜면)",
+  duel: "결투 (신사의 결투 화면에서만)",
 };
 
 export const KEY_ACTIONS: KeyAction[] = [
@@ -123,6 +124,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   // 43-2단계: 숨은 친구의 세 번째 스킬 (Q · X 다음 C) — 고급 단축키 "요리"는 L 로 옮김
   { id: "skill3", name: "세 번째 스킬 (숨은 친구)", group: "basic", code: "KeyC" },
   { id: "interact", name: "상호작용", group: "basic", code: "KeyE" },
+  // 45단계: 여우신사 — 보스 근처에서 결투 신청 (비어 있던 J)
+  { id: "duelChallenge", name: "🧤 결투 신청 (여우신사)", group: "basic", code: "KeyJ" },
   { id: "bots", name: "배치도·봇 창", group: "basic", code: "KeyK" },
   { id: "menu", name: "메뉴", group: "basic", code: "Tab" },
   { id: "chat", name: "채팅", group: "basic", code: "Enter", alt: ["NumpadEnter"] },
@@ -159,6 +162,16 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "advPotion", name: "물약", group: "adv", code: "KeyZ", adv: true },
   { id: "advPet", name: "펫", group: "adv", code: "KeyP", adv: true },
   { id: "advUpgrade", name: "업그레이드", group: "adv", code: "KeyU", adv: true },
+  // 45단계: 결투 화면에서만 쓰는 키 (평소 키와 따로 — 결투 키끼리만 겹치면 안 됨)
+  { id: "duelUp", name: "점프 (↑)", group: "duel", code: "KeyW", alt: ["ArrowUp"] },
+  { id: "duelLeft", name: "왼쪽 (←)", group: "duel", code: "KeyA", alt: ["ArrowLeft"] },
+  { id: "duelDown", name: "앉기 · 막기 (↓)", group: "duel", code: "KeyS", alt: ["ArrowDown"] },
+  { id: "duelRight", name: "오른쪽 (→)", group: "duel", code: "KeyD", alt: ["ArrowRight"] },
+  { id: "duelLight", name: "약공격 찌르기", group: "duel", code: "KeyJ" },
+  { id: "duelHeavy", name: "강공격 반짝 손등치기", group: "duel", code: "KeyK" },
+  { id: "duelDash", name: "대시", group: "duel", code: "KeyU" },
+  { id: "duelSuper", name: "필살기", group: "duel", code: "KeyI" },
+  { id: "duelCheer", name: "📣 응원 (관중)", group: "duel", code: "Space" },
 ];
 
 export const KEY_ACTION_BY_ID: Record<string, KeyAction> = Object.fromEntries(KEY_ACTIONS.map((a) => [a.id, a]));
@@ -180,6 +193,8 @@ export function codesOf(binds: KeyBinds, id: string): string[] {
 /** 두 동작이 같은 키를 쓰면 안 되는지 (같이 켜져 있을 수 있는 동작끼리만 겹침) */
 export function canClash(a: KeyAction, b: KeyAction): boolean {
   if (a.id === b.id) return false;
+  // 45단계: 결투 키는 결투 화면에서만 → 결투 키끼리만 겹침
+  if (a.group === "duel" || b.group === "duel") return a.group === b.group;
   if (a.ctx || b.ctx) {
     if (a.ctx && b.ctx) return a.ctx === b.ctx;
     const g = a.ctx ? b : a;

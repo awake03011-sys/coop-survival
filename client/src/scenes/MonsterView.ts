@@ -225,6 +225,23 @@ export class MonsterView {
   // ───────────────────────── 25단계: 매복 (풀숲) · 사냥꾼 ─────────────────────────
   private bush?: Phaser.GameObjects.Image;
   private hunterTag?: Phaser.GameObjects.GameObject[];
+  /** 45단계: 신사의 결투 남은 횟수 (🧤×2 · 🧤×1 · 기다리는 초) — 보스 머리 위 */
+  private gloveTag?: Phaser.GameObjects.Text;
+  setGloveTag(text: string) {
+    if (!text) {
+      this.gloveTag?.setVisible(false);
+      return;
+    }
+    if (!this.gloveTag) {
+      this.gloveTag = this.scene.add
+        .text(0, this.topY - 30, "", { fontSize: "15px", fontStyle: "bold", color: "#fff3c4", stroke: "#4a2f6a", strokeThickness: 4 })
+        .setOrigin(0.5, 1);
+      this.container.add(this.gloveTag);
+    }
+    if (this.gloveTag.text !== text) this.gloveTag.setText(text);
+    this.gloveTag.setVisible(true);
+  }
+
   /** 26단계: 정예 특성 이름표 · 보호막 */
   private affixTag?: Phaser.GameObjects.Text;
   private shieldFx?: Phaser.GameObjects.Arc;

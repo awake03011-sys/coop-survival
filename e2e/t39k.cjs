@@ -56,12 +56,12 @@ const dbg = (p, m) => send(p, 'debug', m);
     await A.screenshot({ path: OUT + 'key_settings.png' });
     const keyText = (id) => A.evaluate((id) => document.querySelector(`#key-settings .ks-row[data-action="${id}"] .ks-key`)?.textContent.trim(), id);
     check('스킬 = Q 로 보임', (await keyText('skill')) === 'Q', await keyText('skill'));
-    // 스킬 → J
+    // 스킬 → [ (45단계: J 는 🧤 결투 신청 키라 빈 키 [ 로)
     await A.click('#key-settings .ks-row[data-action="skill"] .ks-key'); await sleep(150);
     const wait = await A.evaluate(() => document.querySelector('#key-settings .ks-row[data-action="skill"] .ks-key').classList.contains('waiting'));
     check('항목을 누르면 키 기다림', wait);
-    await A.keyboard.press('j'); await sleep(200);
-    check('J 를 누르면 스킬 = J', (await keyText('skill')) === 'J', await keyText('skill'));
+    await A.keyboard.press('['); await sleep(200);
+    check('[ 를 누르면 스킬 = [', (await keyText('skill')) === '[', await keyText('skill'));
     // 이미 쓰는 키: 스킬 → E (상호작용)
     await A.click('#key-settings .ks-row[data-action="skill"] .ks-key'); await sleep(150);
     await A.keyboard.press('e'); await sleep(200);
@@ -69,7 +69,7 @@ const dbg = (p, m) => send(p, 'debug', m);
     check('이미 쓰는 키면 "이미 ○○에 쓰고 있어요, 서로 바꿀까요?"', /이미 "상호작용"에 쓰고 있어요, 서로 바꿀까요\?/.test(ask), ask.slice(0, 80));
     await A.screenshot({ path: OUT + 'key_swap_ask.png' });
     await A.click('#key-settings .ks-swap'); await sleep(200);
-    check('서로 바꾸기: 스킬 = E · 상호작용 = J', (await keyText('skill')) === 'E' && (await keyText('interact')) === 'J', `${await keyText('skill')} / ${await keyText('interact')}`);
+    check('서로 바꾸기: 스킬 = E · 상호작용 = [', (await keyText('skill')) === 'E' && (await keyText('interact')) === '[', `${await keyText('skill')} / ${await keyText('interact')}`);
     // 대시 → G: 건물을 골랐을 때 G(합치기)와 겹침 → 물어봄 → 그만두기 → 대시 → ; (43-2단계: L 은 고급 단축키 요리)
     await A.click('#key-settings .ks-row[data-action="dash"] .ks-key'); await sleep(150);
     await A.keyboard.press('g'); await sleep(200);
@@ -81,7 +81,7 @@ const dbg = (p, m) => send(p, 'debug', m);
     await A.keyboard.press(';'); await sleep(200);
     check('대시 = ;', (await keyText('dash')) === ';', await keyText('dash'));
     const saved = await A.evaluate(() => localStorage.getItem('coop-survival.keys.v1'));
-    check('브라우저에 저장', /"skill":"KeyE"/.test(saved) && /"interact":"KeyJ"/.test(saved) && /"dash":"Semicolon"/.test(saved), saved);
+    check('브라우저에 저장', /"skill":"KeyE"/.test(saved) && /"interact":"BracketLeft"/.test(saved) && /"dash":"Semicolon"/.test(saved), saved);
     await A.click('#key-settings .ks-close'); await sleep(150);
     await A.evaluate(() => { document.getElementById('settings-modal').hidden = true; });
     await A.click('canvas', { position: { x: 640, y: 300 } }).catch(() => {}); await sleep(200);
@@ -89,12 +89,12 @@ const dbg = (p, m) => send(p, 'debug', m);
     // ── ④ 바꾼 키가 화면·동작에 반영 ──
     const card = await A.evaluate(() => Object.fromEntries([...document.querySelectorAll('#cmd-card .cmd-btn')].map(b => [b.dataset.id || b.title, b.dataset.key])));
     const cardTxt = await A.evaluate(() => [...document.querySelectorAll('#cmd-card .cmd-btn')].map(b => b.dataset.key).join(' '));
-    check('명령 버튼판 글자가 바꾼 키를 따라감 (E 스킬 · J 상호작용 · ; 대시)', ['E', 'J', ';'].every(k => cardTxt.split(' ').includes(k)) && !cardTxt.split(' ').includes('Q'), cardTxt);
+    check('명령 버튼판 글자가 바꾼 키를 따라감 (E 스킬 · [ 상호작용 · ; 대시)', ['E', '[', ';'].every(k => cardTxt.split(' ').includes(k)) && !cardTxt.split(' ').includes('Q'), cardTxt);
     void card;
     const help = await A.evaluate(() => document.getElementById('help')?.textContent || '');
-    check('도움말 줄도 바꾼 키', /E 스킬/.test(help) && /J 상호작용/.test(help), help.slice(0, 140));
+    check('도움말 줄도 바꾼 키', /E 스킬/.test(help) && /\[ 상호작용/.test(help), help.slice(0, 140));
     const table = await A.evaluate(() => { const g = document.getElementById('controls-guide'); return g.querySelector('.guide-keys')?.innerText || ''; });
-    check('도움말 단축키 표도 바꾼 키', /;/.test(table) && /\bJ\b/.test(table), table.slice(0, 160).replace(/\n/g, ' '));
+    check('도움말 단축키 표도 바꾼 키', /;/.test(table) && /\[/.test(table), table.slice(0, 160).replace(/\n/g, ' '));
     await sent();
     await A.keyboard.press('e'); await sleep(300);
     let s = await sent();
