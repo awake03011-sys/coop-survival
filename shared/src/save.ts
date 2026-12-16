@@ -21,6 +21,8 @@ export interface SaveMeta {
   players: string[];
   /** 모은 수호자의 핵 */
   cores: number;
+  /** 53단계: 무한 생존 n일째 (없으면 무한 모드 아님) */
+  endless?: number;
 }
 
 export interface SavedResource {
@@ -134,6 +136,8 @@ export interface SaveData {
   /** 29단계: 생존 모드 별사탕 코인 (모험은 adventure.coins) · 도우미 봇 · 배치도 대기열 */
   coins?: number;
   bots?: unknown;
+  /** 53단계: 무한 생존 — 최종 보스를 이긴 날 · 그때 받은 환생 점수 (플레이어 id → 점수) */
+  endless?: { from: number; pts?: Record<string, number> };
 }
 
 /**

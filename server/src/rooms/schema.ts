@@ -30,6 +30,8 @@ export class Player extends Schema {
   @type("uint8") paint = 0;
   /** 게임 오버 화면에서 "바로 시작" 을 눌렀는지 */
   @type("boolean") ready = false;
+  /** 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" 를 고르는 사람 (방장 · 고르는 동안만 true) */
+  @type("boolean") endlessPick = false;
   /** 직업 (shared/src/data/classes.ts) */
   @type("string") cls = "warrior";
   /** 접속 직후 아직 직업을 고르는 중 (이때는 직업을 바꿀 수 있음) */
@@ -391,7 +393,6 @@ export class GameState extends Schema {
   /** 9단계: 일시정지 (누가, 자동 재개까지 남은 ms. 0 = 제한 없음) */
   @type("boolean") paused = false;
   @type("string") pausedBy = "";
-  @type("uint32") pauseLeft = 0;
 
   /** 전멸 */
   @type("boolean") gameOver = false;
@@ -399,6 +400,8 @@ export class GameState extends Schema {
   @type("boolean") victory = false;
   @type("uint16") survivedDays = 0;
   @type("uint8") restartIn = 0; // s
+  /** 53단계: 무한 생존 — 최종 보스를 이긴 날 (0 = 무한 모드 아님). 무한 n일째 = day - endlessFrom */
+  @type("uint16") endlessFrom = 0;
 
   @type({ map: Player }) players = new MapSchema<Player>();
   @type({ map: ResourceNode }) resources = new MapSchema<ResourceNode>();

@@ -4,6 +4,8 @@ import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, isGameDifficulty, difficultyOf,
 import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf, HUNGER } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
+import { endlessBossMul, endlessDay, endlessScale } from "../../../shared/src/data/endless";
+import { recordEndless } from "../progress/endlessBest";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -88,8 +90,17 @@ export function setupHud(room: Room) {
         // 날짜별 몹 조합: 오늘 밤 많이 나오는 몹
         const featured = String(state.featured ?? "").split(",").filter((k) => k in MONSTERS);
         const names = featured.map((k) => MONSTERS[k as MonsterKind].name).join(" · ");
+        // 53단계: 무한 생존 — 오늘 밤 몬스터 세기
+        const en = endlessDay(state.day, state.endlessFrom);
+        if (en > 0) {
+          const sc = endlessScale(en);
+          const boss = endlessBossMul(en) > 0 ? " · 예전 보스가 다시 와요!" : "";
+          announce(`🌙 무한 ${en}일째 밤`, `몬스터 체력·공격 +${Math.round((sc.hp - 1) * 100)}%${boss}`);
+          return;
+        }
         announce(`🌙 ${state.day}일차 밤`, names ? `오늘 밤엔 ${names} 무리가 많아요!` : "몬스터가 몰려옵니다! 모닥불 근처로 모이세요");
       }
+      else if (state.endlessFrom > 0) announce(`☀️ 무한 ${endlessDay(state.day, state.endlessFrom)}일째 아침`, "살아남았어요! 오늘 밤은 조금 더 세져요");
       else announce(`☀️ ${state.day}일차 아침`, "살아남았어요! 몬스터가 사라졌어요");
     }, 0);
   });
@@ -152,9 +163,22 @@ export function setupHud(room: Room) {
 
   // ── 14단계: 끝판왕까지 N일 (15일차 밤에 저절로) ──
   const finalEl = $id("final-days");
+  let lastEndlessDay = 0;
   const updateFinal = () => {
     const left = daysUntilFinal(state.day);
     finalEl.hidden = state.gameOver || state.victory;
+    // 53단계: 무한 생존 — "무한 n일째" (보라 · 깜빡이지 않음)
+    finalEl.classList.toggle("endless", state.endlessFrom > 0);
+    if (state.endlessFrom > 0) {
+      const n = endlessDay(state.day, state.endlessFrom);
+      finalEl.classList.remove("today");
+      finalEl.textContent = n > 0 ? `♾️ 무한 ${n}일째` : "♾️ 무한 생존 시작";
+      finalEl.title = "최종 보스를 이긴 뒤 계속 살아남는 중 · 하루마다 몬스터가 조금씩 세져요";
+      // 최고 기록: 판 도중 날이 넘어갈 때도 저장 (중간에 나가도 남게) — 들어온 순간에는 하지 않음 (사람 수가 아직 덜 모였을 수 있음)
+      if (n > 0 && !state.gameOver && lastEndlessDay > 0 && state.day === lastEndlessDay + 1) recordEndless(n, state.players.size);
+      lastEndlessDay = state.day;
+      return;
+    }
     finalEl.classList.toggle("today", left === 0 || state.finalState > 0);
     if (state.finalState > 0) finalEl.textContent = "👑 끝판왕 등장!";
     else if (left === 0) finalEl.textContent = state.phase === "night" ? "👑 끝판왕 등장!" : "👑 오늘 밤 끝판왕!";
@@ -165,6 +189,7 @@ export function setupHud(room: Room) {
   $(state).listen("finalState", updateFinal);
   $(state).listen("gameOver", updateFinal);
   $(state).listen("victory", updateFinal);
+  $(state).listen("endlessFrom", updateFinal);
 
   // ── 23단계: 생존 악몽 — 본부가 부서진 동안 AI 팀 부활까지 N일 (24단계: AI 플레이어 팀) ──
   const reviveEl = $id("rival-revive");
@@ -293,20 +318,44 @@ export function setupHud(room: Room) {
     $id("ghost-banner").hidden = true;
     $id("announce").hidden = true;
     const win = !!state.victory;
+    // 53단계: 무한 생존이 끝남 → "무한 n일 버팀"
+    const endlessOver = !win && state.endlessFrom > 0;
+    const n = endlessDay(state.day, state.endlessFrom);
     $id("gameover").classList.toggle("victory", win);
-    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : "전멸했어요";
-    $id("gameover-day").textContent = win ? "천둥 먹구름 왕을 쓰러뜨렸어요!" : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
-    $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : "생존한 날 ";
-    $id("gameover-survived").textContent = String(state.survivedDays);
+    $id("gameover").classList.toggle("endless-over", endlessOver);
+    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : endlessOver ? `♾️ 무한 ${n}일 버팀` : "전멸했어요";
+    $id("gameover-day").textContent = win
+      ? "천둥 먹구름 왕을 쓰러뜨렸어요!"
+      : endlessOver
+        ? `최종 보스를 이긴 뒤 무한 ${n}일째 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요 (${state.day}일차)`
+        : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+    $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : endlessOver ? "버틴 무한 날 " : "생존한 날 ";
+    $id("gameover-survived").textContent = String(endlessOver ? n : state.survivedDays);
     if (!win) $id("clear-stats").hidden = true;
-    $id("gameover-restart").textContent = `${state.restartIn}초 뒤 새 판이 시작돼요`;
+    // 53단계: "계속 살아남아 볼까요?" — 방장만 버튼, 다른 사람은 "방장이 고르는 중"
+    let picking = false;
+    state.players.forEach((p: { endlessPick?: boolean }) => (picking ||= !!p.endlessPick));
+    const ask = win && picking;
+    const host = !!state.players.get(room.sessionId)?.endlessPick;
+    $id("endless-ask").hidden = !ask;
+    $id("endless-wait").hidden = !ask || host;
+    ($id("endless-ask").querySelector(".endless-btns") as HTMLElement).hidden = !ask || !host;
+    $id("btn-ready").hidden = ask;
+    $id("gameover-restart").textContent = ask ? `${state.restartIn}초 안에 고르지 않으면 마을로 돌아가요 (새 판)` : `${state.restartIn}초 뒤 새 판이 시작돼요`;
   };
+  $id("btn-endless-go").addEventListener("click", () => room.send("endlessChoice", { go: true }));
+  $id("btn-endless-home").addEventListener("click", () => room.send("endlessChoice", { go: false }));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  $(state).players.onAdd((p: any) => $(p).listen("endlessPick", updateGameOver));
+  $(state).players.onRemove(updateGameOver);
   $(state).listen("gameOver", (over: boolean, prev: boolean | undefined) => {
     updateGameOver();
     renderNextDiff();
     if (!over && prev) {
       restartedAt = performance.now();
-      announce("새 판 시작!", `${state.day}일차 낮`);
+      // 53단계: 최종 보스 뒤 "계속하기" 는 새 판이 아님
+      if (state.endlessFrom > 0) announce("♾️ 무한 생존 시작!", "날짜가 이어져요 · 하루마다 몬스터가 조금씩 세져요");
+      else announce("새 판 시작!", `${state.day}일차 낮`);
     }
   });
   $(state).listen("restartIn", updateGameOver);
@@ -346,7 +395,6 @@ export function setupHud(room: Room) {
   };
   $(state).listen("paused", updatePause);
   $(state).listen("pausedBy", updatePause);
-  $(state).listen("pauseLeft", updatePause);
   $(state).players.onAdd(updatePause);
   $(state).players.onRemove(updatePause);
   $id("pause-rebirth").addEventListener("click", () => ($id("btn-rebirth") as HTMLButtonElement).click());

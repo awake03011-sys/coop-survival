@@ -1,4 +1,5 @@
 import { NAME_MAX_LENGTH, sanitizeName } from "../../../shared/src/names";
+import { endlessBestText } from "../progress/endlessBest";
 import { ADV, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, GAME_MODES, GameDifficulty, GameMode, isGameDifficulty, isGameMode, sanitizeVillageName } from "../../../shared/src/constants";
 import { audio } from "../audio/engine";
 import { music } from "../audio/music";
@@ -163,6 +164,10 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
       diffNote.textContent = GAME_DIFFICULTIES[diff].description;
     };
     renderDiff();
+    // 53단계: 무한 생존 최고 기록 (혼자 / 함께)
+    const bestEl = $id("title-endless-best");
+    bestEl.textContent = endlessBestText();
+    bestEl.hidden = !bestEl.textContent;
     // 이어하기 목록 (브라우저가 기억하는 방 중 서버에 저장이 남아 있는 것) — 16단계: 고른 모드의 것만
     const savesBox = $id("title-saves");
     const list = $id("title-save-list");
@@ -182,7 +187,9 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
         head.className = "save-head";
         const dm = m.difficulty && isGameDifficulty(m.difficulty) && m.difficulty !== "normal" ? ` · ${GAME_DIFFICULTIES[m.difficulty].icon}${GAME_DIFFICULTIES[m.difficulty].name}` : "";
         const nr = m.noRebirth ? " · 환생 끔" : "";
-        head.textContent = adv ? `${m.villageName || ADV.defaultVillageName} · ${m.day}일째 · ${m.code}${dm}${nr}` : `${m.code} · ${m.day}일차${m.cores ? ` · 💠${m.cores}` : ""}${dm}${nr}`;
+        // 53단계: 무한 생존 중인 판은 "♾️ 무한 n일째"
+        const en = m.endless !== undefined ? ` · ♾️ 무한 ${m.endless}일째` : "";
+        head.textContent = adv ? `${m.villageName || ADV.defaultVillageName} · ${m.day}일째 · ${m.code}${dm}${nr}` : `${m.code} · ${m.day}일차${en || (m.cores ? ` · 💠${m.cores}` : "")}${dm}${nr}`;
         const sub = document.createElement("small");
         sub.textContent = `${savedAgo(m.savedAt)} 저장 · ${m.players.join(", ")}`;
         btn.append(head, sub);

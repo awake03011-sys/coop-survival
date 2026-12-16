@@ -201,6 +201,8 @@ export interface TeleportEvent {
 export interface BossSpawnEvent {
   id: string;
   kind: string;
+  /** 53단계: 무한 생존에서 다시 나온 예전 보스 (조금 더 셈) */
+  endless?: boolean;
 }
 /** 대규모 습격: warning (inMs 뒤 dir 방향에서 몰려옴) → start (한꺼번에 나타남) */
 export interface RaidEvent {

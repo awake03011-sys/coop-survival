@@ -2161,7 +2161,9 @@ export class GameScene extends Phaser.Scene {
       const soft = isSoftScreen();
       sfx.bossRoar(soft ? 0.55 : 1);
       if (!soft) this.shake(700, 0.008);
-      showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "노랑·보라 예고 표시를 피하세요! 처치하면 큰 보상");
+      // 53단계: 무한 생존에서 다시 온 예전 보스
+      if (e.endless) showWarnAnnounce(`👑 예전 보스가 돌아왔어요: ${def?.name ?? "보스"}`, "조금 더 세졌어요 · 바닥의 예고 표시를 피하세요");
+      else showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "노랑·보라 예고 표시를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
     this.room.onMessage("blast", (e: BlastEvent) => {

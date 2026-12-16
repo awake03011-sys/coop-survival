@@ -225,6 +225,8 @@ import { whisper, whisper2, whisper3, whisper4 } from "../../../shared/src/data/
 import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_POO, FOX_TEA, FOX_WAVE, foxPrice } from "../../../shared/src/data/gentfox";
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
+import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
+import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -380,6 +382,18 @@ export class GameRoom extends Room<GameState> {
   private restartTimer = 0;
   /** 판 번호 (환생 보상 중복 방지용 id) */
   private gameNumber = 0;
+  /** 53단계: 최종 보스를 이겼을 때 받은 환생 점수 (플레이어 id → 점수) — 무한 생존 결과 화면에 함께 보여 줌 */
+  private clearPts = new Map<string, number>();
+  /** 53단계: "계속 살아남아 볼까요?" 묻는 중 · 고르는 사람(방장) — 화면에는 Player.endlessPick 으로 */
+  private endlessAsk = false;
+  private endlessHostSid = "";
+  private get endlessHost(): string {
+    return this.endlessHostSid;
+  }
+  private set endlessHost(sid: string) {
+    this.endlessHostSid = sid;
+    this.state.players.forEach((p, id) => (p.endlessPick = this.endlessAsk && id === sid));
+  }
   /** 틱 처리 시간 기록 (디버그 perf 명령용) */
   private tickTimes: number[] = [];
   /** 게임 시각 (ms). 일시정지 동안 멈춤 → 보스 패턴·쿨타임이 멈춘 동안 흘러가지 않음 */
@@ -760,6 +774,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
+    // 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" — 방장만
+    this.onMessage("endlessChoice", (client, msg: unknown) => this.handleEndlessChoice(client, msg));
     this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
@@ -976,6 +992,8 @@ export class GameRoom extends Room<GameState> {
     this.closePortal(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
+    // 53단계: 고르던 방장이 나가면 다음 사람이 방장
+    if (this.endlessAsk && this.endlessHost === client.sessionId) this.endlessHost = this.hostSid();
     this.monsters.markDirty();
     this.monsters.rescaleBosses();
     if (this.state.players.size === 0) this.state.paused = false;
@@ -1195,7 +1213,7 @@ export class GameRoom extends Room<GameState> {
       if (rt && !p.dead) p.shield = rt.levels.night_shield * SPECIAL.nightShieldPerLv;
     });
     // 14단계 15일 엔딩: 15일차 밤이면 끝판왕이 저절로 (아직 안 불렀을 때만, 피해량 3배)
-    if (this.state.day >= FINAL.autoDay && this.state.finalState === 0) {
+    if (this.state.day >= FINAL.autoDay && this.state.finalState === 0 && !this.state.endlessFrom) {
       this.state.finalState = 1;
       this.monsters.summonFinal(FINAL.autoDamageMul, true);
       const e: FinalSummonEvent = { by: "", inMs: FINAL.summonDelayMs, auto: true };
@@ -1289,6 +1307,11 @@ export class GameRoom extends Room<GameState> {
     this.state.finalState = 0;
     this.state.victory = false;
     this.state.paused = false;
+    // 53단계: 무한 생존 끝
+    this.state.endlessFrom = 0;
+    this.endlessAsk = false;
+    this.endlessHost = "";
+    this.clearPts.clear();
     // 시작 자원은 기본 자원(목재·돌·철광석·철·식량)만
     for (const id of RESOURCE_TYPE_IDS) this.state[id] = id === "meal" || RESOURCE_TYPES[id].hideWhenZero ? 0 : config.startResources;
     this.state.players.forEach((p, id) => {
@@ -1545,7 +1568,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 끝판왕 처치 = 게임 클리어 (클리어 화면 + 큰 환생 포인트) */
   private onFinalKilled(x: number, y: number) {
-    if (this.state.gameOver) return;
+    if (this.state.gameOver || this.state.endlessFrom > 0) return;
     this.floatAt(x, y - 60, "🏆 천둥 먹구름 왕 처치!", "#ffd84a");
     this.state.victory = true;
     this.state.gameOver = true;
@@ -1560,6 +1583,53 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("gameClear", e);
     console.log(`[room ${this.roomId}] GAME CLEAR on day ${this.state.day}`);
     this.sendRewards(FINAL.clearBonus);
+    // 53단계: 축하 화면 뒤 "계속 살아남아 볼까요?" (생존 모드 · 방장이 고름 · 안 고르면 그대로 새 판)
+    if (!this.adv) {
+      this.endlessAsk = true;
+      this.endlessHost = this.hostSid();
+    }
+  }
+
+  /** 53단계: 방장 = 지금 방에 있는 사람 중 가장 먼저 들어온 사람 */
+  private hostSid(): string {
+    for (const id of this.state.players.keys()) return id;
+    return "";
+  }
+
+  /** 53단계: 방장이 "계속하기" / "마을로 돌아가기" */
+  private handleEndlessChoice(client: Client, msg: unknown) {
+    if (!this.endlessAsk || !this.state.gameOver || this.adv) return;
+    if (client.sessionId !== this.endlessHost) return;
+    const go = (msg as { go?: unknown } | null)?.go === true;
+    this.endlessAsk = false;
+    this.endlessHost = "";
+    if (!go) {
+      // 마을로 돌아가기: 예전처럼 클리어 화면 → 새 판 (바로 시작 버튼 · 남은 시간)
+      this.broadcast("endlessChosen", { go: false });
+      return;
+    }
+    // 계속하기: 날짜가 이어지고 (무한 1일째부터), 쓰러진 사람은 일어남
+    this.state.endlessFrom = this.state.day;
+    this.state.gameOver = false;
+    this.state.victory = false;
+    this.state.restartIn = 0;
+    this.restartTimer = 0;
+    this.state.players.forEach((p, id) => {
+      p.ready = false;
+      if (!p.dead) return;
+      p.dead = false;
+      p.hp = p.maxHp;
+      this.grantSafe(id);
+      const bed = this.structures.spawnPointFor(id, p);
+      if (bed) {
+        p.x = bed.x;
+        p.y = bed.y;
+      }
+      this.unstick(p);
+    });
+    this.broadcast("endlessChosen", { go: true, from: this.state.endlessFrom });
+    console.log(`[room ${this.roomId}] endless survival from day ${this.state.endlessFrom}`);
+    void this.saveGame("endless").catch(() => undefined);
   }
 
   /** 엘리트 처치: 팀 창고에 자원 (보관 한도 안에서) + 잡은 사람 처치 수 보너스 */
@@ -1601,8 +1671,37 @@ export class GameRoom extends Room<GameState> {
     this.state.survivedDays = this.state.day - 1;
     this.restartTimer = RESTART_DELAY_MS;
     this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
-    console.log(`[room ${this.roomId}] game over on day ${this.state.day}`);
-    this.sendRewards();
+    console.log(`[room ${this.roomId}] game over on day ${this.state.day}${this.state.endlessFrom ? ` (endless ${endlessDay(this.state.day, this.state.endlessFrom)})` : ""}`);
+    if (this.state.endlessFrom > 0) this.sendEndlessRewards();
+    else this.sendRewards();
+  }
+
+  /**
+   * 53단계: 무한 생존이 끝남 — 최종 보스 점수(클리어 때 이미 받음)에 무한 하루마다 추가 점수.
+   * 하루 점수는 1인당이라 혼자·함께 같음 (기존 규칙: 날짜 점수는 인원 보정 없음) · 난이도 배율 · 숨은 친구 +20%
+   */
+  private sendEndlessRewards() {
+    this.saving = this.saving.then(() => saves.remove(this.roomId)).catch((err) => console.error(`[room ${this.roomId}] save remove failed`, err));
+    const days = endlessDay(this.state.day, this.state.endlessFrom);
+    const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
+    const humans = Math.max(1, this.state.players.size);
+    for (const client of this.clients) {
+      const p = this.state.players.get(client.sessionId);
+      const rt = this.runtime.get(client.sessionId);
+      if (!p || !rt) continue;
+      const bonus = endlessPoints(days, diffMul);
+      const reward: RebirthReward = {
+        rewardId: `${this.roomId}-${this.gameNumber}-endless-${client.sessionId}`,
+        survivedDays: this.state.survivedDays, kills: rt.directKills ?? 0, base: bonus, catchUp: 0, total: bonus,
+        myLevel: p.level, teamAverage: p.level,
+        endless: { days, bonus, clearPoints: this.clearPts.get(rt.pid) ?? 0, from: this.state.endlessFrom, humans, diffMul },
+      };
+      if (classOf(p.cls).hidden) {
+        reward.hiddenBonus = hiddenBonusOf(reward.total);
+        reward.total += reward.hiddenBonus;
+      }
+      client.send("rebirthReward", reward);
+    }
   }
 
   /** 36단계: 환생 점수 — 포탑·봇·함정·펫이 잡은 수 · 잡은 보스 수 (판마다 0 부터) */
@@ -1641,6 +1740,9 @@ export class GameRoom extends Room<GameState> {
         reward.hiddenBonus = hiddenBonusOf(reward.total);
         reward.total += reward.hiddenBonus;
       }
+      // 53단계: 최종 보스 점수 기억 (무한 생존 결과 화면)
+      const rtp = this.runtime.get(client.sessionId);
+      if (clearBonus > 0 && rtp) this.clearPts.set(rtp.pid, reward.total);
       client.send("rebirthReward", reward);
     }
   }
@@ -4401,6 +4503,13 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "hurtBuildings") {
       // 모든 건물 체력 절반 (수리 테스트)
       this.state.buildings.forEach((b) => (b.hp = Math.max(1, Math.floor(b.hp / 2))));
+    } else if (action === "clearGame") {
+      // { action: "clearGame" } — 53단계: 최종 보스를 이긴 것처럼 (무한 생존 테스트)
+      this.onFinalKilled(ALTAR.x, ALTAR.y);
+    } else if (action === "endlessDay") {
+      // { action: "endlessDay", n: 10 } — 53단계: 무한 생존 n일째로 (다음 밤이 그날 밤)
+      const n = Number((msg as { n?: unknown }).n);
+      if (this.state.endlessFrom > 0 && Number.isInteger(n) && n >= 0 && n < 900) this.state.day = this.state.endlessFrom + n;
     } else if (action === "setDay") {
       // { action: "setDay", day: 5 } — 보스 테스트 (다음 밤이 그날 밤)
       const day = Number((msg as { day?: unknown }).day);
@@ -4594,7 +4703,7 @@ export class GameRoom extends Room<GameState> {
   /** 게임 오버 화면 "바로 시작": 모두 누르면 기다리지 않고 새 판 */
   private handleReady(client: Client) {
     const player = this.state.players.get(client.sessionId);
-    if (!player || !this.state.gameOver) return;
+    if (!player || !this.state.gameOver || this.endlessAsk) return;
     player.ready = true;
     let all = true;
     this.state.players.forEach((p) => {
@@ -4889,7 +4998,6 @@ export class GameRoom extends Room<GameState> {
   private setPaused(on: boolean, by: string, auto = false) {
     this.state.paused = on;
     this.state.pausedBy = on ? by : "";
-    this.state.pauseLeft = 0;
     this.broadcast("pause", { on, by, auto });
     console.log(`[room ${this.roomId}] ${on ? "paused" : "resumed"} by ${auto ? "timer" : by}`);
   }
@@ -5116,6 +5224,7 @@ export class GameRoom extends Room<GameState> {
   private handleSummonFinal(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (!p || p.dead || this.state.gameOver || this.adv) return;
+    if (this.state.endlessFrom > 0) return client.send("buildError", { reason: "무한 생존 중에는 끝판왕을 다시 부를 수 없어요" });
     if (this.state.finalState !== 0) return client.send("buildError", { reason: "끝판왕이 이미 소환됐어요" });
     if (Math.hypot(p.x - ALTAR.x, p.y - ALTAR.y) > ALTAR.useRange) return client.send("buildError", { reason: "제단 가까이에서 소환할 수 있어요" });
     if (this.state.cores < FINAL.coresNeeded) {
@@ -6397,6 +6506,8 @@ export class GameRoom extends Room<GameState> {
       mapTiles: this.adv ? undefined : MAP_TILES,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
+      // 53단계: 무한 생존 상태
+      endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts) } : undefined,
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
       score: { helper: this.scoreHelper, bosses: this.scoreBosses },
@@ -6426,13 +6537,14 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 저장 (차례대로). 게임 오버면 하지 않음 */
-  private saveGame(reason: "dawn" | "exit" | "leave" | "auto"): Promise<SaveData | null> {
+  private saveGame(reason: "dawn" | "exit" | "leave" | "auto" | "endless"): Promise<SaveData | null> {
     if (this.state.gameOver) return Promise.resolve(null);
     const tb = performance.now();
     const data = this.buildSave();
     prof.once("save.build", performance.now() - tb);
     if (data.players.length === 0) return Promise.resolve(null);
     const meta: SaveMeta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty, noRebirth: data.noRebirth };
+    if (data.endless) meta.endless = endlessDay(data.day, data.endless.from); // 53단계: 이어하기 목록에 "무한 n일째"
     if (this.adv) {
       meta.mode = "adventure";
       meta.villageName = this.state.villageName;
@@ -6571,6 +6683,15 @@ export class GameRoom extends Room<GameState> {
     this.state.gameOver = false;
     this.state.paused = false;
     this.state.restartIn = 0;
+    // 53단계: 무한 생존 이어하기 (모험 모드 저장에는 없음)
+    const ef = Math.floor(Number(data.endless?.from) || 0);
+    this.state.endlessFrom = !this.adv && ef > 0 && ef <= data.day ? ef : 0;
+    this.endlessAsk = false;
+    this.endlessHost = "";
+    this.clearPts.clear();
+    if (this.state.endlessFrom > 0 && data.endless?.pts && typeof data.endless.pts === "object") {
+      for (const [pid, v] of Object.entries(data.endless.pts)) if (isPlayerId(pid) && Number.isFinite(v)) this.clearPts.set(pid, Math.max(0, Math.floor(v)));
+    }
     this.updateStorageCap();
     this.startDay(Math.max(1, data.day | 0));
     if (!this.adv) this.setupSurvivalRival(data.survivalRival);
