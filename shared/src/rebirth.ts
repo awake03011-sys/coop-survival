@@ -328,6 +328,8 @@ export interface RebirthReward {
   bonus?: string;
   /** 36단계: 점수 내역 (게임 오버 창) */
   detail?: RebirthDetail;
+  /** 43-2단계: 숨은 친구 보너스 (+20%, total 에 이미 더함) */
+  hiddenBonus?: number;
 }
 
 /** 36단계: 게임 오버 점수 내역 */

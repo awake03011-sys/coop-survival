@@ -7,9 +7,10 @@ export const FOX_POINT = {
   range: 290,
   damage: 6,
   markMs: 5000,
-  markMul: 1.25,
-  /** 여우신사 한 명이 동시에 표시해 둘 수 있는 적 수 (넘으면 가장 오래된 표시가 사라짐) */
-  maxMarks: 3,
+  /** 43-2단계: 1.25 → 1.4 */
+  markMul: 1.4,
+  /** 여우신사 한 명이 동시에 표시해 둘 수 있는 적 수 (넘으면 가장 오래된 표시가 사라짐) · 43-2단계: 3 → 5 */
+  maxMarks: 5,
 } as const;
 
 /** 스킬1 "신사의 품격": 공격 속도 +aspd (봇은 공격 간격이 그만큼 짧아짐) · 받는 피해는 classes.ts takenMul */
@@ -20,6 +21,43 @@ export const FOX_GRACE = {
 /** 스킬2 "반짝 인사": 끝판왕은 멈추지 않고 대사만 한 번 */
 export const FOX_WAVE = {
   finalLine: "…흠?",
+} as const;
+
+/** 43-2단계 반짝 인사 "팬": 멈춘 몬스터 중 1마리(보스 제외)가 lifeMs 동안 우리 편으로 싸움 (끝나면 하트 · 경험치는 줌) */
+export const FOX_FAN = {
+  lifeMs: 10000,
+  /** 원래 몬스터 대비 강함 (체력 · 피해) */
+  power: 1,
+  label: "🎩 팬",
+  heart: "💕",
+} as const;
+
+/** 43-2단계 스킬3 "티타임": 차를 따르는 연출(pourMs) 뒤 반경 안 아군 · 봇 invulnMs 무적 + 최대 체력의 healPct 회복 */
+export const FOX_TEA = {
+  radius: 240,
+  pourMs: 900,
+  invulnMs: 3000,
+  healPct: 0.5,
+} as const;
+
+/** 43-2단계 "🤵 집사 봇": 봇을 사지 않았어도 여우신사를 따라다니는 호위봇 1개 (방 전체 봇 상한에 포함) */
+export const FOX_BUTLER = {
+  count: 1,
+  name: "🤵 집사 봇",
+  role: "guard",
+} as const;
+
+/** 43-2단계 "지휘": 여우신사 반경 안의 아군 봇 공격력 · 체력 배율 */
+export const FOX_COMMAND = {
+  radius: 260,
+  dmgMul: 1.5,
+  hpMul: 1.5,
+} as const;
+
+/** 43-2단계 "신사의 안목": 상점 할인 · 그림 복권 좋은 상품 확률 +goodBonus (0.1 = 10%p) */
+export const FOX_EYE = {
+  shopDiscount: 0.2,
+  goodBonus: 0.1,
 } as const;
 
 /** 맞으면 가끔 "푸~" 말풍선 */
@@ -66,4 +104,9 @@ export function foxTip(prev = -1): { i: number; text: string } {
   let i = Math.floor(Math.random() * FOX_TIPS.length);
   if (i === prev) i = (i + 1) % FOX_TIPS.length;
   return { i, text: FOX_TIPS[i] };
+}
+
+/** 43-2단계 "신사의 안목": 여우신사가 사면 상점 값 할인 (예쁨 할인 뒤에 한 번 더 · 최소 1) */
+export function foxPrice(price: number, cls: string | undefined): number {
+  return cls === "gentfox" ? Math.max(1, Math.round(price * (1 - FOX_EYE.shopDiscount))) : price;
 }

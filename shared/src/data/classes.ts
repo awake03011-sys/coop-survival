@@ -3,7 +3,7 @@
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
 export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter" | "gentfox";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time";
 
 export interface SkillDef {
   id: SkillId;
@@ -36,6 +36,8 @@ export interface SkillDef {
   castRange?: number;
   delayMs?: number;
   bossStunMs?: number;
+  /** 43-2단계: 밤마다 1번 (밤에는 그 밤에 안 썼으면 쿨타임과 상관없이 · 낮에는 cooldownMs) */
+  nightOnce?: boolean;
 }
 
 export interface ClassDef {
@@ -96,6 +98,8 @@ export interface ClassDef {
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
+  /** 43-2단계: 세 번째 스킬 (C 키 / 폰 버튼) — 숨은 친구들만 */
+  skill3?: SkillDef;
 }
 
 /** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
@@ -165,19 +169,25 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     tteok: { range: 260, damage: 9, slowMul: 0.5, slowMs: 2000, allyHeal: 4 },
     hidden: true,
     secret: "moon",
-    short: "유니콘 능력 + 떡 던지기 · 보름달 점프",
+    short: "유니콘 능력 + 떡 던지기 · 보름달 점프 · 떡방아 잔치",
     skill: {
       id: "moon_jump", name: "보름달 점프", icon: "🌕", description: "짧게 순간이동 · 내려앉은 자리 주변 몬스터를 3초 재움 (보스 1초, 끝판왕 제외)",
       cooldownMs: 12000, jump: 150, radius: 120, sleepMs: 3000, bossSleepMs: 1000,
     },
     // 유니콘 스킬(별똥별 비)은 두 번째 스킬 키
     skill2: UNICORN.skill,
+    // 43-2단계: 떡방아 잔치 (값은 data/hiddenPlus.ts TTEOK_PARTY)
+    skill3: {
+      id: "tteok_party", name: "떡방아 잔치", icon: "🍡",
+      description: "하늘에서 떡이 우수수! 주변 아군(봇 포함) 배고픔 가득 · 체력 40% 회복 · 10초 동안 이동 속도 +15% (밤마다 1번 · 낮에는 쿨타임 90초)",
+      cooldownMs: 90000, nightOnce: true,
+    },
   },
   // 41단계 히든: 상자 고양이 — 2D 세상에 잘못 들어온 3D 친구. 유니콘 능력은 없고 자기 능력만 (근접 · 전사 무기)
   boxcat: {
     name: "상자 고양이", icon: "📦",
-    description: "2D 세상에 잘못 들어온 3D 친구 · 3D 냥냥펀치(20% 확률로 적이 1초 멍해짐) · 처음 다가온 적은 \"이게 뭐지?\" 하고 1초 멍해짐 · 체력 +30",
-    short: "3D 냥냥펀치 · 차원 발 내려찍기 · 시점 비틀기",
+    description: "2D 세상에 잘못 들어온 3D 친구 · 3D 냥냥펀치(20% 확률로 적이 1초 멍해짐) · 처음 다가온 적은 \"이게 뭐지?\" 하고 1초 멍해짐 · 3D라서 몬스터 투사체가 30% 확률로 비껴 지나감 · 체력 +30",
+    short: "3D 냥냥펀치 · 차원 발 내려찍기 · 시점 비틀기 · 깜짝 상자",
     hpBonus: 30, meleeMul: 1.35, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     punch: { dazeChance: 0.2, dazeMs: 1000 },
     puzzle: { radius: 90, dazeMs: 1000 },
@@ -194,6 +204,12 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "3초 동안 세상이 3D로 기울어짐 — 주변 적은 종이처럼 납작하게 넘어져 못 움직이고 받는 피해 +30%",
       cooldownMs: 25000, radius: 240, durationMs: 3000, takenMul: 1.3, bossMs: 1000,
     },
+    // 43-2단계: 깜짝 상자 (값은 data/hiddenPlus.ts SURPRISE_BOX)
+    skill3: {
+      id: "surprise_box", name: "깜짝 상자", icon: "🎁",
+      description: "상자 속에 쏙! 4초 동안 몬스터가 나를 못 노려요 (움직일 수 있음 · 무적은 아님). 끝나거나 다시 누르면 \"짠!\" 튀어나와 주변 몬스터를 크게 밀쳐 내요",
+      cooldownMs: 20000,
+    },
   },
   // 42단계 히든: 숨은 화가 (숨은 관리자) — 공격은 못 하고, 그림으로 싸움. 유니콘 능력 없음
   painter: {
@@ -209,20 +225,20 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     secret: "admin",
     skill: {
       id: "paint_summon", name: "그림 소환", icon: "🖌️",
-      description: "붓으로 쓱쓱 — 랜덤 일반 보스가 \"그림\"으로 나와 30초 동안 우리 편으로 싸워요 (원래 보스의 50% · 한 번에 1마리)",
-      cooldownMs: 40000, durationMs: 30000,
+      description: "붓으로 쓱쓱 — 랜덤 보스가 \"그림\"으로 나와 45초 동안 우리 편으로 싸워요 (일반 보스는 원래의 70% · 모서리 수호자는 50% · 동시에 2마리까지)",
+      cooldownMs: 30000, durationMs: 45000,
     },
     skill2: {
       id: "inspire", name: "오늘의 영감", icon: "💡",
-      description: "랜덤으로 하나! 좋은 것 40% · 나쁜 것 25% · 이상한 것 35% (무지개 비 · 별사탕 비 · 고무 오리 …)",
+      description: "랜덤으로 하나! 좋은 것 50% · 나쁜 것 15% · 이상한 것 35% (무지개 비 · 별사탕 비 · 고무 오리 …)",
       cooldownMs: 20000,
     },
   },
   // 43단계 히든: 여우신사 — 사용자가 직접 그린 안내 마스코트. 지휘하는 신사 (유니콘 능력 없음)
   gentfox: {
     name: "여우신사", icon: "🎩",
-    description: "지목(원거리 약한 공격) — 맞은 적에 👉 5초, 그동안 모두가 주는 피해 +25% (한 번에 3마리) · 신사의 품격으로 아군 버프 · 반짝 인사로 몬스터 멈춤 · 체력 +10",
-    short: "지목 👉 · 신사의 품격 · 반짝 인사",
+    description: "지목(원거리 약한 공격) — 맞은 적에 👉 5초, 그동안 모두가 주는 피해 +40% (한 번에 5마리) · 신사의 품격으로 아군 버프 · 반짝 인사로 몬스터 멈춤 + 팬 한 마리 · 🤵 집사 봇 · 가까운 봇 지휘 · 상점 할인 · 체력 +10",
+    short: "지목 👉 · 신사의 품격 · 반짝 인사 · 티타임",
     hpBonus: 10, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     speedMul: 1.05,
     foxPoint: true,
@@ -236,8 +252,14 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
     skill2: {
       id: "sparkle_wave", name: "반짝 인사", icon: "👋",
-      description: "반짝 손 흔들기 — 주변 몬스터가 3초 동안 같이 손을 흔들며 멈춰요 (보스 1초, 끝판왕은 안 멈춤)",
+      description: "반짝 손 흔들기 — 주변 몬스터가 3초 동안 같이 손을 흔들며 멈춰요 (보스 1초, 끝판왕은 안 멈춤). 멈춘 몬스터 중 1마리는 \"팬\"이 되어 10초 동안 우리 편으로 싸워요",
       cooldownMs: 22000, radius: 200, durationMs: 3000, bossMs: 1000,
+    },
+    // 43-2단계: 티타임 (값은 data/gentfox.ts FOX_TEA)
+    skill3: {
+      id: "tea_time", name: "티타임", icon: "☕",
+      description: "차를 따르고 — 주변 아군과 봇이 3초 동안 무적 + 최대 체력의 50% 회복 (밤마다 1번 · 낮에는 쿨타임 60초)",
+      cooldownMs: 60000, nightOnce: true,
     },
   },
 };

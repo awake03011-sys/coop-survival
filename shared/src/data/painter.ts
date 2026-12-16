@@ -4,11 +4,13 @@
 
 import type { BossKind } from "./difficulty";
 import type { Stock } from "./resources";
+import { TTEOK_PARTY } from "./hiddenPlus";
 
 /** 패시브 "액자 테두리": 몸 주변 네모(한 변 = half × 2) 안의 적은 물감 범벅 → tickMs 마다 피해 (초당 dps) */
 export const PAINT_FRAME = {
   half: 72,
-  dps: 8,
+  /** 43-2단계: 8 → 12 (+50%) */
+  dps: 12,
   tickMs: 500,
   /** 보스는 이 배율 (아주 단단해서 거의 안 닳아 보이는 걸 막으려 최대 체력 비율도 같이) */
   bossMul: 1,
@@ -19,14 +21,16 @@ export const PAINT_SUMMON = {
   /** 나올 수 있는 일반 보스 (끝판왕 · 달님은 빼고) — 원래 강함의 power */
   pool: ["golem", "lich"] as BossKind[],
   /** 원래 보스 대비 강함 (체력 · 피해) */
-  power: 0.5,
+  power: 0.7,
   /**
    * 43단계(42단계 보완): 모서리 수호자도 나옴 — 원래 강함의 guardianPower.
    * 그림에는 모서리 구역 규칙(구역 밖 공격 막기)이 없음 (그림이 때리는 적에게도 구역 규칙 안 씀)
    */
   guardians: ["fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian"] as BossKind[],
-  guardianPower: 0.35,
-  lifeMs: 30000,
+  guardianPower: 0.5,
+  /** 43-2단계: 30초 → 45초 · 동시에 max 마리까지 (넘으면 가장 오래된 그림이 녹음) */
+  lifeMs: 45000,
+  max: 2,
   /** 화가 앞 이만큼에 그려짐 */
   ahead: 70,
   /** 적을 찾는 거리 · 적이 없으면 화가를 따라다니는 거리 */
@@ -65,7 +69,7 @@ export interface InspireDef {
   knock?: number;
 }
 
-export const INSPIRE_GROUP_CHANCE: Record<InspireGroup, number> = { good: 0.4, bad: 0.25, odd: 0.35 };
+export const INSPIRE_GROUP_CHANCE: Record<InspireGroup, number> = { good: 0.5, bad: 0.15, odd: 0.35 };
 
 // prettier-ignore
 export const INSPIRES: InspireDef[] = [
@@ -107,7 +111,8 @@ export function rollInspire(rnd: () => number = Math.random): InspireDef {
 }
 
 /** 플레이어 상태 비트 (schema Player.paint) — 서버 · 클라이언트 예측이 같은 값으로 이동 속도를 계산 */
-export const PAINT_BIT = { happy: 1, tiny: 2, slippery: 4, nap: 8 } as const;
+/** 43-2단계: tteok 떡방아 잔치 빨라짐 · box 깜짝 상자 속 · tea 티타임 무적 (화면 표시용) */
+export const PAINT_BIT = { happy: 1, tiny: 2, slippery: 4, nap: 8, tteok: 16, box: 32, tea: 64 } as const;
 
 /** 상태 비트에 따른 이동 속도 배율 (낮잠이면 0 = 못 움직임) */
 export function paintSpeedMul(bits: number | undefined): number {
@@ -116,6 +121,7 @@ export function paintSpeedMul(bits: number | undefined): number {
   let m = 1;
   if (b & PAINT_BIT.happy) m *= INSPIRE_BY_ID.happy_feet.speedMul ?? 1;
   if (b & PAINT_BIT.tiny) m *= INSPIRE_BY_ID.tiny.speedMul ?? 1;
+  if (b & PAINT_BIT.tteok) m *= TTEOK_PARTY.speedMul;
   return m;
 }
 
@@ -154,12 +160,21 @@ export const LOTTERY_PRIZES: LotteryPrize[] = [
   { id: "none",  name: "다음 기회에! 🍀", icon: "🍀", weight: 25 },
 ];
 
-export function rollLottery(rnd: () => number = Math.random): LotteryPrize {
+/** 43-2단계 "신사의 안목": 좋은 상품(좋은 장비) 확률을 goodBonus 만큼 올리고 그만큼 꽝을 줄임 */
+export function lotteryPrizes(goodBonus = 0): LotteryPrize[] {
+  if (!goodBonus) return LOTTERY_PRIZES;
   const total = LOTTERY_PRIZES.reduce((a, p) => a + p.weight, 0);
+  const add = total * goodBonus;
+  return LOTTERY_PRIZES.map((p) => (p.id === "gear" ? { ...p, weight: p.weight + add } : p.id === "none" ? { ...p, weight: Math.max(0, p.weight - add) } : p));
+}
+
+export function rollLottery(rnd: () => number = Math.random, goodBonus = 0): LotteryPrize {
+  const list = lotteryPrizes(goodBonus);
+  const total = list.reduce((a, p) => a + p.weight, 0);
   let t = rnd() * total;
-  for (const p of LOTTERY_PRIZES) {
+  for (const p of list) {
     if (t < p.weight) return p;
     t -= p.weight;
   }
-  return LOTTERY_PRIZES[LOTTERY_PRIZES.length - 1];
+  return list[list.length - 1];
 }

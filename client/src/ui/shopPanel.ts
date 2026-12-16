@@ -16,6 +16,7 @@ import {
 } from "../../../shared/src/constants";
 import type { ShopDoneEvent } from "../../../shared/src/messages";
 import { sfx } from "../audio/sfx";
+import { FOX_EYE, foxPrice } from "../../../shared/src/data/gentfox";
 import { resIcon } from "./resIcons";
 import { renderBlueprintCards } from "./blueprintPanel";
 
@@ -153,10 +154,11 @@ function render() {
     const tier = beautyTier(s.beauty ?? 0);
     sub.textContent =
       `✨ 오늘의 특가 ${deals.length}개는 ${Math.round((1 - SHOP.dealMul) * 100)}% 할인! (하루마다 바뀌어요) · 산 물건은 내 가방으로` +
-      (tier.shopDiscount > 0 ? ` · 🌸 ${tier.name}: 모두 ${Math.round(tier.shopDiscount * 100)}% 더 할인` : "");
+      (tier.shopDiscount > 0 ? ` · 🌸 ${tier.name}: 모두 ${Math.round(tier.shopDiscount * 100)}% 더 할인` : "") +
+      (me?.cls === "gentfox" ? ` · 🎩 신사의 안목: ${Math.round(FOX_EYE.shopDiscount * 100)}% 더 할인` : "");
     // 회복식 (팀 창고로 바로)
     {
-      const price = beautyPrice(SHOP_MEAL.price, s.beauty ?? 0);
+      const price = foxPrice(beautyPrice(SHOP_MEAL.price, s.beauty ?? 0), me?.cls);
       const row = document.createElement("div");
       row.className = "shop-row";
       row.dataset.item = "meal";
@@ -193,7 +195,7 @@ function render() {
     for (const id of order) {
       const def = ITEMS[id];
       // 19단계: 마을 예쁨 점수 할인
-      const price = beautyPrice(itemPrice(id, deals), s.beauty ?? 0);
+      const price = foxPrice(beautyPrice(itemPrice(id, deals), s.beauty ?? 0), me?.cls);
       const deal = deals.includes(id) || price < def.price;
       const row = document.createElement("div");
       row.className = "shop-row" + (deal ? " deal" : "");

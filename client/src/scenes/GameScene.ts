@@ -145,7 +145,8 @@ import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
 import { INSPIRE_BY_ID, PAINT_BIT, SLIPPERY_FOLLOW, paintSpeedMul } from "../../../shared/src/data/painter";
-import { FOX_GRACE, FOX_POINT } from "../../../shared/src/data/gentfox";
+import { FOX_BUTLER, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_TEA } from "../../../shared/src/data/gentfox";
+import { SURPRISE_BOX, TTEOK_PARTY, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import { PainterFx, PASTEL } from "./PainterFx";
 import { openScratch } from "../ui/scratchCard";
 import { LOTTERY } from "../../../shared/src/data/painter";
@@ -302,6 +303,11 @@ export class GameScene extends Phaser.Scene {
   /** 36단계: 두 번째 스킬 (전사 가시 함성) 쿨타임 · 사람마다 도발 끝나는 시각 */
   private skill2ReadyAt = 0;
   private skill2TotalMs = 0;
+  /** 43-2단계: 세 번째 스킬 (숨은 친구) · 밤에 쓴 날 (밤마다 1번) · 깜짝 상자 속인 끝 시각 */
+  private skill3ReadyAt = 0;
+  private skill3TotalMs = 0;
+  private skill3NightDay = -1;
+  private boxUntilLocal = 0;
   private roarUntil = new Map<string, number>();
   private skillTotalMs = 0;
   /** 이번 낮에 "곧 밤" 경고를 했는지 */
@@ -641,6 +647,15 @@ export class GameScene extends Phaser.Scene {
     });
     this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
     this.controls.setSkill2(cls.skill2 ? cls.skill2.icon : null, cls.skill2?.name ?? "", this.skill2ReadyAt - performance.now(), this.skill2TotalMs || cls.skill2?.cooldownMs || 1);
+    {
+      // 43-2단계: 세 번째 스킬 — 밤마다 1번 스킬은 밤에는 그 밤에 썼는지만 봄
+      const s3 = cls.skill3;
+      const night = this.room.state.phase === "night";
+      const usedTonight = !!s3?.nightOnce && night && this.skill3NightDay === this.room.state.day;
+      const left = s3?.nightOnce && night ? (usedTonight ? 1 : 0) : this.skill3ReadyAt - performance.now();
+      const boxOn = performance.now() < this.boxUntilLocal;
+      this.controls.setSkill3(s3 ? s3.icon : null, s3?.name ?? "", boxOn ? 0 : left, this.skill3TotalMs || s3?.cooldownMs || 1, usedTonight ? "🌙" : undefined, boxOn);
+    }
     this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
@@ -1168,6 +1183,7 @@ export class GameScene extends Phaser.Scene {
       },
       onSkill: () => this.trySkill(),
       onSkill2: () => this.trySkill2(),
+      onSkill3: () => this.trySkill3(),
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
       onGive: () => this.tryGiveMeal(),
@@ -1569,7 +1585,11 @@ export class GameScene extends Phaser.Scene {
       const bubble = () => view.setBubble(bot.dead ? "" : bot.say || bot.task || "");
       $(bot).listen("say", bubble);
       $(bot).listen("task", bubble);
-      $(bot).listen("name", (name: string) => view.setName(name));
+      $(bot).listen("name", (name: string) => {
+        view.setName(name);
+        // 43-2단계: 🤵 집사 봇은 나비넥타이
+        view.setBowtie(name === FOX_BUTLER.name);
+      });
       $(bot).listen("act", (_a: number, prev: number | undefined) => {
         if (prev === undefined) return;
         const f = bot.face ?? 0;
@@ -1708,7 +1728,11 @@ export class GameScene extends Phaser.Scene {
       $(m).listen("burrowed", (burrowed: boolean) => view.setBurrowed(burrowed));
       // 42단계: 숨은 화가의 그림 (우리 편 보스)
       $(m).listen("ally", (on: boolean) => {
-        if (on) view.setAlly();
+        if (on) (m.fan ? view.setFan() : view.setAlly());
+      });
+      // 43-2단계: 여우신사의 팬 (잠깐 우리 편)
+      $(m).listen("fan", (f: number) => {
+        if (f) view.setFan();
       });
       if (m.kind === "shield") $(m).listen("face", (face: number) => view.setFace(face));
       if (MONSTERS[m.kind as MonsterKind]?.boss) {
@@ -2040,6 +2064,8 @@ export class GameScene extends Phaser.Scene {
 
     this.room.onMessage("skill", (e: SkillEvent) => {
       const mine = e.id === this.room.sessionId;
+      // 43-2단계: 세 번째 스킬 (숨은 친구)
+      if (e.slot === 3) return this.onSkill3(e, mine);
       // 36단계: 두 번째 스킬 (전사 가시 함성)
       if (e.slot === 2) {
         const sk2 = classOf(this.room.state.players.get(e.id)?.cls).skill2;
@@ -2050,7 +2076,15 @@ export class GameScene extends Phaser.Scene {
         }
         if (e.skill === "thorn_roar") this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
         if (e.skill === "paper_tilt") this.paperTilt(e, mine);
-        if (e.skill === "sparkle_wave") this.sparkleWave(e);
+        if (e.skill === "sparkle_wave") {
+          this.sparkleWave(e);
+          // 43-2단계: 팬이 된 몬스터 하나
+          if (e.fan) {
+            const fv = this.monsters.get(e.fan);
+            if (fv) this.floatText(fv.x, fv.y - 50, `${FOX_FAN.heart} 팬이 됐어요!`, mine, "#ffd6f0");
+            sfx.foxFan(this.hearVolume(e.x, e.y));
+          }
+        }
         this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
         sfx.skill(this.hearVolume(e.x, e.y));
         const pv = this.players.get(e.id);
@@ -2124,6 +2158,40 @@ export class GameScene extends Phaser.Scene {
         const m = this.monsters.get(id);
         if (m) this.painterFx.splash(m.x, m.y);
       }
+    });
+    // ── 43-2단계: 숨은 친구 강화 ──
+    this.room.onMessage("boxPop", (e: { id: string; x: number; y: number; r: number; hit: string[] }) => {
+      if (e.id === this.room.sessionId) this.boxUntilLocal = 0;
+      this.floatText(e.x, e.y - 50, `📦 ${SURPRISE_BOX.text}`, e.id === this.room.sessionId, "#ffe9a8");
+      const ring = this.add.circle(e.x, e.y, 16).setStrokeStyle(5, 0xe8c89a, 0.95).setFillStyle(0xfff4dc, 0.15).setDepth(5);
+      this.tweens.add({ targets: ring, radius: e.r, alpha: 0, duration: 420, ease: "Back.Out", onComplete: () => ring.destroy() });
+      this.effects.burst(e.x, e.y - 10, { texture: "spark", tint: [0xe8c89a, 0xffffff, 0xc9b4ff], count: 18, speed: [80, 220], lifespan: 520, scale: [1.2, 0] });
+      sfx.boxPop(this.hearVolume(e.x, e.y));
+    });
+    this.room.onMessage("boxDodge", (e: { id: string }) => {
+      const v = this.players.get(e.id);
+      if (v) sfx.boxDodge(this.hearVolume(v.container.x, v.container.y));
+    });
+    this.room.onMessage("teaTime", (e: { id: string; x: number; y: number; r: number; ids: string[]; dur: number }) => {
+      const ring = this.add.circle(e.x, e.y, 20).setStrokeStyle(4, 0xffe08a, 0.9).setFillStyle(0xfff6dc, 0.14).setDepth(5);
+      this.tweens.add({ targets: ring, radius: e.r, alpha: 0, duration: 800, ease: "Quad.Out", onComplete: () => ring.destroy() });
+      sfx.teaSip(this.hearVolume(e.x, e.y));
+      for (const id of e.ids) {
+        const bv = this.botViews.get(id);
+        if (bv) {
+          bv.setTea(true);
+          this.time.delayedCall(e.dur, () => bv.setTea(false));
+        }
+        const v = this.players.get(id) ?? bv;
+        if (v) this.floatText(v.container.x, v.container.y - 46, "☕ 무적!", id === this.room.sessionId, "#ffe08a");
+      }
+    });
+    this.room.onMessage("fanBye", (e: { id: string; x: number; y: number }) => {
+      for (let i = 0; i < 6; i++) {
+        const h = this.add.text(e.x + (Math.random() - 0.5) * 30, e.y - 20, FOX_FAN.heart, { fontSize: "16px", fontFamily: "sans-serif" }).setOrigin(0.5).setDepth(950);
+        this.tweens.add({ targets: h, y: e.y - 90 - Math.random() * 40, x: h.x + (Math.random() - 0.5) * 50, alpha: 0, duration: 1100, delay: i * 70, onComplete: () => h.destroy() });
+      }
+      sfx.fanBye(this.hearVolume(e.x, e.y));
     });
     this.room.onMessage("paintMelt", (e: { id: string; x: number; y: number; why?: string }) => {
       this.painterFx.melt(e.x, e.y);
@@ -2554,6 +2622,7 @@ export class GameScene extends Phaser.Scene {
         if (e.ids?.includes(this.room.sessionId)) {
           this.skillReadyAt = 0;
           this.skill2ReadyAt = 0;
+          this.skill3ReadyAt = 0;
           this.dashSpent = 0;
           const me = this.localView?.container;
           if (me) this.floatText(me.x, me.y - 44, "⏰ 쿨타임 싹!", true, "#c8f0ff");
@@ -2809,6 +2878,93 @@ export class GameScene extends Phaser.Scene {
       gravityY: 380,
       angle: [200, 340],
     });
+  }
+
+  /** 43-2단계: 세 번째 스킬 (C / 폰 버튼) — 숨은 친구만. 밤마다 1번 스킬은 밤에는 그 밤에 안 썼으면 바로 */
+  private trySkill3() {
+    if (!this.canAct || !this.localView) return;
+    const s3 = classOf(this.localPlayer?.cls).skill3;
+    if (!s3) return;
+    const now = performance.now();
+    // 깜짝 상자 속이면 다시 눌러서 "짠!"
+    if (s3.id === "surprise_box" && now < this.boxUntilLocal) return void this.room.send("skill3", {});
+    const night = this.room.state.phase === "night";
+    const ok = s3.nightOnce
+      ? nightOnceReady({ night, day: this.room.state.day, usedNightDay: this.skill3NightDay, readyAt: this.skill3ReadyAt, now })
+      : now >= this.skill3ReadyAt;
+    if (!ok) {
+      showToast(s3.nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((this.skill3ReadyAt - now) / 1000)}초 뒤에 쓸 수 있어요`);
+      return;
+    }
+    this.room.send("skill3", {});
+  }
+
+  /** 43-2단계: 세 번째 스킬 결과 (모두의 화면) */
+  private onSkill3(e: SkillEvent, mine: boolean) {
+    const s3 = classOf(this.room.state.players.get(e.id)?.cls).skill3;
+    if (mine) {
+      this.skill3ReadyAt = performance.now() + e.cooldownMs;
+      this.skill3TotalMs = e.cooldownMs;
+      if (e.night !== undefined) this.skill3NightDay = e.night;
+      gameEvents.emit("skill", { skill: e.skill });
+    }
+    const pv = this.players.get(e.id);
+    if (pv && s3) this.floatText(pv.container.x, pv.container.y - 40, `${s3.icon} ${s3.name}!`, mine, "#ffe9a8");
+    const vol = this.hearVolume(e.x, e.y);
+    if (e.skill === "tteok_party") {
+      this.tteokRain(e.x, e.y, e.r ?? TTEOK_PARTY.radius);
+      sfx.tteokParty(vol);
+      for (const id of e.ids ?? []) {
+        const v = this.players.get(id) ?? this.botViews.get(id);
+        if (v) this.effects.burst(v.container.x, v.container.y - 10, { texture: "spark", tint: [0xfff0f6, 0xd8f5c8, 0xffe6a0], count: 8, speed: [30, 90], lifespan: 700, scale: [1, 0] });
+      }
+    } else if (e.skill === "surprise_box") {
+      if (mine) this.boxUntilLocal = performance.now() + (e.dur ?? SURPRISE_BOX.hideMs);
+      sfx.boxHide(vol);
+      if (pv) this.effects.burst(pv.container.x, pv.container.y - 6, { texture: "spark", tint: [0xe8c89a, 0xffffff], count: 10, speed: [40, 110], lifespan: 450, scale: [0.9, 0] });
+    } else if (e.skill === "tea_time") {
+      this.teaPour(e.x, e.y, e.dur ?? FOX_TEA.pourMs);
+      sfx.teaPour(vol);
+    }
+  }
+
+  /** 43-2단계 떡방아 잔치: 하늘에서 떡이 우수수 (알록달록 경단 · 무섭지 않게) */
+  private tteokRain(x: number, y: number, r: number) {
+    const cols = [0xfff4f8, 0xffd6e6, 0xd8f5c8, 0xfff0b0];
+    const n = TTEOK_PARTY.pieces;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * r * 0.85;
+      const tx = x + Math.cos(a) * d;
+      const ty = y + Math.sin(a) * d;
+      const delay = Math.random() * TTEOK_PARTY.fallMs * 0.6;
+      const g = this.add.graphics().setDepth(900);
+      const c = cols[i % cols.length];
+      g.fillStyle(c, 1).fillEllipse(0, 0, 16, 11);
+      g.lineStyle(1.5, 0xc9a27a, 0.9).strokeEllipse(0, 0, 16, 11);
+      g.fillStyle(0xffffff, 0.8).fillEllipse(-3, -2, 5, 3);
+      g.setPosition(tx, ty - 260).setAlpha(0).setAngle(Math.random() * 40 - 20);
+      this.tweens.add({
+        targets: g, y: ty, alpha: 1, delay, duration: 520, ease: "Quad.In",
+        onComplete: () => {
+          this.effects.burst(tx, ty, { texture: "spark", tint: [c, 0xffffff], count: 4, speed: [20, 60], lifespan: 380, scale: [0.7, 0] });
+          this.tweens.add({ targets: g, alpha: 0, scaleX: 1.3, scaleY: 0.6, duration: 360, delay: 120, onComplete: () => g.destroy() });
+        },
+      });
+    }
+    // 떡메(절구) 한 번 쿵 — 둥근 물결
+    const ring = this.add.circle(x, y, 20).setStrokeStyle(4, 0xffe6a0, 0.9).setFillStyle(0xfff4dc, 0.12).setDepth(5);
+    this.tweens.add({ targets: ring, radius: r, alpha: 0, duration: 900, ease: "Quad.Out", onComplete: () => ring.destroy() });
+  }
+
+  /** 43-2단계 티타임: 찻주전자가 기울어 김이 모락모락 + 잔이 반짝 */
+  private teaPour(x: number, y: number, ms: number) {
+    const pot = this.add.text(x + 18, y - 70, "☕", { fontSize: "30px", fontFamily: "sans-serif" }).setOrigin(0.5).setDepth(950).setAlpha(0);
+    this.tweens.add({ targets: pot, alpha: 1, angle: -25, duration: ms * 0.5, yoyo: true, hold: ms * 0.2, onComplete: () => pot.destroy() });
+    for (let i = 0; i < 6; i++) {
+      const st = this.add.text(x + 8 + Math.random() * 18, y - 80, "~", { fontSize: "18px", fontFamily: "sans-serif", color: "#fff6e0" }).setOrigin(0.5).setDepth(951).setAlpha(0);
+      this.tweens.add({ targets: st, y: y - 120 - Math.random() * 20, alpha: { from: 0.9, to: 0 }, delay: i * (ms / 8), duration: 700, onComplete: () => st.destroy() });
+    }
   }
 
   /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
@@ -3271,6 +3427,7 @@ export class GameScene extends Phaser.Scene {
         return toggleMenu();
       case "skill": return this.trySkill();
       case "skill2": return this.trySkill2();
+      case "skill3": return this.trySkill3();
       case "interact": return this.doInteract();
       case "bots":
         if (isBlueprintsOpen()) {
@@ -4380,6 +4537,7 @@ export class GameScene extends Phaser.Scene {
       const me = this.room.state.players.get(this.room.sessionId);
       title = me?.name ?? "";
       if (!classOf(me?.cls).skill2) off.push("skill2");
+      if (!classOf(me?.cls).skill3) off.push("skill3");
     }
     const me = this.room.state.players.get(this.room.sessionId);
     this.cmdCard?.set(ctx, title, off, (!this.canAct && ctx === "self" && !this.localPlayer) || !!me?.picking || this.room.state.gameOver || menuScreenOpen());
@@ -4390,6 +4548,7 @@ export class GameScene extends Phaser.Scene {
     switch (id) {
       case "skill": return this.trySkill();
       case "skill2": return this.trySkill2();
+      case "skill3": return this.trySkill3();
       case "interact": return this.doInteract();
       case "dash": return this.tryDash();
       case "bots": return isBlueprintsOpen() ? closeBlueprints() : openMenu("bp");
@@ -4686,9 +4845,9 @@ const PIN_KEEP_DIST = TILE_SIZE * 6;
 /** 39단계: 키 설정 동작 묶음 */
 const MOVE_ACTIONS = ["up", "down", "left", "right"];
 const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
-const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "interact", "bots", "menu", ...QUICK_ACTIONS,
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "skill3", "interact", "bots", "menu", ...QUICK_ACTIONS,
   "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
-const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2"]);
+const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "skill3"]);
 
 function round2(v: number) {
   return Math.round(v * 100) / 100;

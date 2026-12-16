@@ -239,6 +239,8 @@ export class Monster extends Schema {
   @type("boolean") shield = false;
   /** 42단계: 숨은 화가의 "그림" — 우리 편 보스 (무지개 테두리) */
   @type("boolean") ally = false;
+  /** 43-2단계 여우신사 반짝 인사 "팬" (1: 잠깐 우리 편 — 💕 · 이름표 "🎩 팬 …") */
+  @type("uint8") fan = 0;
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */

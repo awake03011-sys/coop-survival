@@ -120,6 +120,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "dash2", name: "대시 (두 번째 키)", group: "basic", code: "ShiftLeft", alt: ["ShiftRight"] },
   { id: "skill", name: "스킬", group: "basic", code: "KeyQ" },
   { id: "skill2", name: "두 번째 스킬", group: "basic", code: "KeyX" },
+  // 43-2단계: 숨은 친구의 세 번째 스킬 (Q · X 다음 C) — 고급 단축키 "요리"는 L 로 옮김
+  { id: "skill3", name: "세 번째 스킬 (숨은 친구)", group: "basic", code: "KeyC" },
   { id: "interact", name: "상호작용", group: "basic", code: "KeyE" },
   { id: "bots", name: "배치도·봇 창", group: "basic", code: "KeyK" },
   { id: "menu", name: "메뉴", group: "basic", code: "Tab" },
@@ -145,7 +147,7 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "rotate", name: "돌리기", group: "building", code: "KeyT", ctx: "building" },
   { id: "nextSame", name: "같은 건물 다음", group: "building", code: "Tab", ctx: "building" },
   { id: "camBot", name: "봇 보기", group: "bot", code: "KeyC", ctx: "bot" },
-  { id: "advCook", name: "요리", group: "adv", code: "KeyC", adv: true },
+  { id: "advCook", name: "요리", group: "adv", code: "KeyL", adv: true },
   { id: "advReady", name: "밤 준비", group: "adv", code: "KeyR", adv: true },
   { id: "advForge", name: "강화", group: "adv", code: "KeyF", adv: true },
   { id: "advWarp", name: "순간이동", group: "adv", code: "KeyG", adv: true },
@@ -162,7 +164,7 @@ export const KEY_ACTIONS: KeyAction[] = [
 export const KEY_ACTION_BY_ID: Record<string, KeyAction> = Object.fromEntries(KEY_ACTIONS.map((a) => [a.id, a]));
 
 /** 골랐을 때(건물·봇) 버튼판 키가 가려도 되는 늘 켜진 동작 (스타크래프트처럼 고른 것의 명령이 먼저) */
-export const SHADOWABLE = new Set(["skill2", "menu", "bots"]);
+export const SHADOWABLE = new Set(["skill2", "skill3", "menu", "bots"]);
 /** 설정에서 고를 수 없는 키 */
 export const RESERVED_CODES = new Set(["Escape", "MetaLeft", "MetaRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "ContextMenu", "CapsLock", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"]);
 
@@ -233,6 +235,7 @@ export const COMMAND_CARD: Record<CommandContext, (CommandDef | null)[]> = {
   self: [
     { id: "skill", icon: "✨", name: "스킬" },
     { id: "skill2", icon: "💢", name: "두 번째 스킬" },
+    { id: "skill3", icon: "🌟", name: "세 번째 스킬" },
     { id: "interact", icon: "🤝", name: "상호작용" },
     { id: "dash", icon: "💨", name: "대시" },
     { id: "bots", icon: "🤖", name: "배치도·봇" },
@@ -243,7 +246,6 @@ export const COMMAND_CARD: Record<CommandContext, (CommandDef | null)[]> = {
     { id: "chat", icon: "💬", name: "채팅" },
     { id: "camSelf", icon: "🎯", name: "내 위치" },
     { id: "screenshot", icon: "🖼️", name: "사진 저장" },
-    { id: "perf", icon: "📊", name: "성능 표시" },
     { id: "photo", icon: "📷", name: "UI 숨기기" },
     { id: "gameMenu", icon: "⏸️", name: "게임 메뉴" },
   ],

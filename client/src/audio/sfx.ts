@@ -471,6 +471,63 @@ export const sfx = {
   foxPoo(vol = 1) {
     play("foxPoo", 600, vol, (v) => noise({ dur: 0.28, filter: "lowpass", freq: 900, to: 400, vol: 0.12, attack: 0.03 }, v));
   },
+  // ── 43-2단계: 숨은 친구 강화 (새로 만든 소리 · 부드럽고 귀엽게) ──
+  /** 떡방아 잔치: 절구 "쿵 · 쿵" + 떡이 통통 떨어지는 소리 */
+  tteokParty(vol = 1) {
+    play("tteokParty", 600, vol, (v) => {
+      [0, 0.22].forEach((d) => {
+        tone({ type: "sine", freq: 150, to: 90, dur: 0.18, vol: 0.2, delay: d }, v);
+        noise({ dur: 0.06, filter: "lowpass", freq: 700, vol: 0.08, delay: d }, v);
+      });
+      [784, 659, 880, 698, 988, 784, 1047].forEach((f, i) => tone({ type: "triangle", freq: f, to: f * 0.8, dur: 0.07, vol: 0.06, delay: 0.5 + i * 0.09 }, v));
+    });
+  },
+  /** 깜짝 상자: 상자 속으로 쏙 (종이 바스락 + 내려가는 뿅) */
+  boxHide(vol = 1) {
+    play("boxHide", 300, vol, (v) => {
+      noise({ dur: 0.12, filter: "bandpass", freq: 2400, vol: 0.06 }, v);
+      tone({ type: "sine", freq: 900, to: 300, dur: 0.18, vol: 0.1, delay: 0.05 }, v);
+    });
+  },
+  /** 깜짝 상자 "짠!": 올라가는 뿅 + 반짝 화음 */
+  boxPop(vol = 1) {
+    play("boxPop", 200, vol, (v) => {
+      tone({ type: "square", freq: 300, to: 1100, dur: 0.14, vol: 0.06 }, v);
+      [1047, 1319, 1568].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.22, vol: 0.07, delay: 0.12 + i * 0.04 }, v));
+    });
+  },
+  /** 3D라서: 투사체가 옆으로 "슉~" */
+  boxDodge(vol = 1) {
+    play("boxDodge", 250, vol, (v) => noise({ dur: 0.22, filter: "bandpass", freq: 1800, to: 600, vol: 0.09, attack: 0.02 }, v));
+  },
+  /** 반짝 인사로 팬이 생김: 두근두근 */
+  foxFan(vol = 1) {
+    play("foxFan", 400, vol, (v) => {
+      [0, 0.2].forEach((d) => {
+        tone({ type: "sine", freq: 220, dur: 0.08, vol: 0.12, delay: d }, v);
+        tone({ type: "sine", freq: 196, dur: 0.1, vol: 0.1, delay: d + 0.09 }, v);
+      });
+      tone({ type: "triangle", freq: 1319, dur: 0.25, vol: 0.05, delay: 0.42 }, v);
+    });
+  },
+  /** 팬이 하트를 날리며 사라짐: 작은 하프 내림 */
+  fanBye(vol = 1) {
+    play("fanBye", 300, vol, (v) => [1568, 1319, 1047, 784].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.16, vol: 0.06, delay: i * 0.07 }, v)));
+  },
+  /** 티타임: 차 따르는 쪼르르 */
+  teaPour(vol = 1) {
+    play("teaPour", 500, vol, (v) => {
+      noise({ dur: 0.7, filter: "bandpass", freq: 1200, to: 2200, vol: 0.05, attack: 0.08 }, v);
+      [660, 740, 830].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.06, vol: 0.04, delay: 0.15 + i * 0.18 }, v));
+    });
+  },
+  /** 티타임 효과: 찻잔 "땡~" + 포근한 화음 */
+  teaSip(vol = 1) {
+    play("teaSip", 400, vol, (v) => {
+      tone({ type: "sine", freq: 2093, dur: 0.35, vol: 0.06 }, v);
+      [523, 659, 784].forEach((f) => tone({ type: "triangle", freq: f, dur: 0.6, vol: 0.05, delay: 0.05 }, v));
+    });
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

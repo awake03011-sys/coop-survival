@@ -44,34 +44,34 @@ const cls = async (p, c) => { await send(p, 'chooseClass', { cls: c }); await sl
   await dbg(A, { action: 'give', res: { meal: -999 } });
   await dbg(A, { action: 'give', res: { food: 20, wood: 200, stone: 200 } }); await sleep(300);
 
-  // ── 유니콘도 요리 (C키 · 버튼) ──
+  // ── 유니콘도 요리 (L키 — 43-2단계에 C 는 세 번째 스킬 · 버튼) ──
   await A.keyboard.press('Tab'); await sleep(200); await A.click('#menu-tabs button[data-tab="cook"]'); await sleep(300);
   check(`메뉴 요리 탭 보임 (${CLS})`, await vis(A, '#cook-panel'));
   let m0 = await meal(A);
-  await A.keyboard.press('c'); await sleep(400);
+  await A.keyboard.press('l'); await sleep(400);
   let m1 = await meal(A);
-  check(`${CLS} C키: 식량 ${FOOD} → 회복식 ${Y}`, m1.meal === m0.meal + Y && m1.food === m0.food - FOOD, JSON.stringify(m1));
+  check(`${CLS} L키: 식량 ${FOOD} → 회복식 ${Y}`, m1.meal === m0.meal + Y && m1.food === m0.food - FOOD, JSON.stringify(m1));
   await A.click('#cook-panel [data-cook="food"]'); await sleep(400);
   await A.keyboard.press('Escape'); await sleep(200);
   let m2 = await meal(A);
   check('요리 탭 버튼도 됨', m2.meal === m1.meal + Y && m2.food === m1.food - FOOD, JSON.stringify(m2));
 
-  // ── 농작물 2개 (식량이 있어도, Shift+C) ──
+  // ── 농작물 2개 (식량이 있어도, Shift+L) ──
   await dbg(A, { action: 'give', res: { carrot: 2, berry: 2, sunflower: 2 } }); await sleep(300);
   m0 = await meal(A);
-  await A.keyboard.down('Shift'); await A.keyboard.press('c'); await A.keyboard.up('Shift'); await sleep(400);
+  await A.keyboard.down('Shift'); await A.keyboard.press('l'); await A.keyboard.up('Shift'); await sleep(400);
   m1 = await meal(A);
-  check(`Shift+C: 식량이 있어도 농작물 ${CROPN}개(당근)로 회복식 ${Y}`, m1.meal === m0.meal + Y && m1.carrot === m0.carrot - CROPN && m1.food === m0.food, JSON.stringify([m0, m1]));
+  check(`Shift+L: 식량이 있어도 농작물 ${CROPN}개(당근)로 회복식 ${Y}`, m1.meal === m0.meal + Y && m1.carrot === m0.carrot - CROPN && m1.food === m0.food, JSON.stringify([m0, m1]));
   // 식량이 모자라면 자동으로 농작물
   await dbg(A, { action: 'give', res: { food: -999 } }); await dbg(A, { action: 'give', res: { food: 2 } }); await sleep(300);
   m0 = await meal(A);
-  await A.keyboard.press('c'); await sleep(400);
+  await A.keyboard.press('l'); await sleep(400);
   m1 = await meal(A);
-  check('식량 모자라면 C키가 농작물로', m1.meal === m0.meal + Y && m1.carrot + m1.berry + m1.sunflower === m0.carrot + m0.berry + m0.sunflower - CROPN && m1.food === 2, JSON.stringify([m0, m1]));
+  check('식량 모자라면 L키가 농작물로', m1.meal === m0.meal + Y && m1.carrot + m1.berry + m1.sunflower === m0.carrot + m0.berry + m0.sunflower - CROPN && m1.food === 2, JSON.stringify([m0, m1]));
   await dbg(A, { action: 'give', res: { food: -999, carrot: -99, berry: -99, sunflower: -99 } }); await sleep(300);
   const mz = await meal(A);
   await clearEv(A, 'buildError');
-  await A.keyboard.press('c'); await sleep(400);
+  await A.keyboard.press('l'); await sleep(400);
   check('재료가 없으면 안내', (await ev(A, 'buildError')).some(e => /부족/.test(e.reason)) && (await meal(A)).meal === mz.meal);
 
   // ── 상점: 회복식 ──

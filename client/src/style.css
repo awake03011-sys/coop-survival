@@ -338,6 +338,39 @@ body {
   z-index: 1;
 }
 
+/* 43-2단계: 세 번째 스킬 (숨은 친구) — 두 번째 스킬과 같은 모양, 연보라 테두리 · 켜져 있으면(상자 속) 반짝 */
+#btn-skill3 {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+  overflow: hidden;
+  border-color: #c9b4ff !important;
+}
+#btn-skill3[hidden] { display: none !important; }
+#btn-skill3::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--cd, 0) * 100%);
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+#btn-skill3 .cd-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px #000;
+  z-index: 1;
+}
+#btn-skill3.on { box-shadow: 0 0 0 3px #ffe9a8, 0 0 14px #ffe9a8; }
+
+
 #btn-skill {
   width: 64px;
   height: 64px;
@@ -4006,6 +4039,14 @@ body.touch #btn-skill2 {
   height: 46px;
   font-size: 20px;
 }
+body.touch #btn-skill3 {
+  position: absolute;
+  right: 8px;
+  bottom: 152px;
+  width: 46px;
+  height: 46px;
+  font-size: 20px;
+}
 body.touch #btn-interact {
   right: 80px;
   bottom: 18px;
@@ -6055,6 +6096,8 @@ body.touch #controls #btn-skill { right: calc(8px * var(--tap-k)); bottom: calc(
 body.touch #controls #btn-dash { right: calc(72px * var(--tap-k)); bottom: calc(72px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(22px * var(--tap-k)); }
 body.touch #controls #btn-interact { right: calc(98px * var(--tap-k)); bottom: calc(8px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(24px * var(--tap-k)); }
 body.touch #controls #btn-skill2 { right: calc(68px * var(--tap-k)); bottom: calc(152px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
+/* 43-2단계: 세 번째 스킬은 스킬1 바로 위 (바깥 줄 맨 위 · 스킬2 와 안 겹침) */
+body.touch #controls #btn-skill3 { right: calc(4px * var(--tap-k)); bottom: calc(162px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
 body.touch #controls #btn-build { right: calc(152px * var(--tap-k)); bottom: calc(68px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
 body.touch #controls #btn-interact small { bottom: -13px; max-width: calc(80px * var(--tap-k)); font-size: calc(10px * var(--tap-k)); }
 body.touch #controls #btn-build small { bottom: -12px; font-size: calc(10px * var(--tap-k)); }
@@ -6091,7 +6134,8 @@ body.touch #build-bar { bottom: calc(226px * var(--tap-k)); }
 @media (max-height: 760px) and (orientation: portrait) {
   body.touch #build-bar { bottom: calc(160px * var(--tap-k)); }
   body.touch.build-open #controls #btn-skill,
-  body.touch.build-open #controls #btn-skill2 { display: none; }
+  body.touch.build-open #controls #btn-skill2,
+  body.touch.build-open #controls #btn-skill3 { display: none; }
 }
 @media (max-height: 500px) {
   body.touch #build-bar { bottom: calc(6px * var(--tap-k)); }
@@ -6856,8 +6900,9 @@ body.soft-screen #class-fox .cf-art { animation: none; }
 }
 body.soft-screen #tutorial.pop .tut-bubble,
 body.soft-screen #tutorial.pop .tut-fox { animation: none; }
-body.touch #tutorial { width: min(340px, calc(100vw - 100px)); }
-body.touch #tutorial .tut-fox { width: 62px; height: 62px; }
+/* 43-2단계: 폰 튜토리얼 말풍선 조금 넓게 (미니맵과는 안 겹치게 · 여우는 살짝 작게 → 글 칸이 넓어짐) */
+body.touch #tutorial { width: min(340px, calc((100vw - 10px - (min(22vw, 150px) + 6px) * var(--hud-k, 1) - 10px) / var(--ui-scale, 1))); }
+body.touch #tutorial .tut-fox { width: 64px; height: 64px; }
 
 /* 43단계: 🎩 여우신사의 한마디 (로딩 화면 · 도움말) */
 .fox-tip {
