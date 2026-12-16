@@ -9,10 +9,11 @@ os.makedirs(OUT, exist_ok=True)
 
 SKIN = (255, 224, 196, 255)
 HAIR = (110, 72, 50, 255)
-BERET = (60, 64, 120, 255)
-BERET2 = (84, 90, 156, 255)
-SMOCK = (250, 246, 236, 255)
-STRIPE = (90, 130, 200, 255)
+BERET = (214, 84, 126, 255)
+BERET2 = (240, 120, 156, 255)
+SMOCK = (255, 214, 96, 255)
+STRIPE = (255, 250, 240, 255)
+SHIRT = (170, 214, 160, 255)
 WOOD = (196, 146, 92, 255)
 WOOD2 = (150, 104, 62, 255)
 PAINT = [(255, 120, 140, 255), (255, 196, 70, 255), (110, 200, 120, 255), (90, 160, 255, 255), (186, 130, 240, 255)]
@@ -23,8 +24,11 @@ def painter(d, im, st):
     # legs/shoes
     feet(d, (18, 30), 45, (70, 60, 70, 255), st, w=7, h=5)
     # smock body (striped shirt peeking at neck, paint splats)
-    d.polygon([(13, 26), (35, 26), (38, 44), (10, 44)], fill=SMOCK)
-    d.line([(13, 26), (35, 26)], fill=STRIPE, width=2)
+    d.polygon([(13, 26), (35, 26), (37, 36), (11, 36)], fill=SHIRT)
+    d.polygon([(14, 33), (34, 33), (38, 44), (10, 44)], fill=SMOCK)
+    d.rectangle((17, 30, 31, 35), fill=SMOCK)
+    d.line([(17, 30), (15, 26)], fill=SMOCK, width=2); d.line([(31, 30), (33, 26)], fill=SMOCK, width=2)
+    d.point((18, 32), fill=(160, 110, 40, 255)); d.point((30, 32), fill=(160, 110, 40, 255))
     for (x, y), c in zip(((16, 34), (30, 38), (24, 41), (33, 31)), PAINT):
         d.ellipse((x - 2, y - 2, x + 1, y + 1), fill=c)
     # back arm holding palette
@@ -36,7 +40,8 @@ def painter(d, im, st):
     d.ellipse((10, 6, 36, 30), fill=SKIN)
     # hair tufts at the back/side
     d.pieslice((22, 6, 38, 26), 270, 90, fill=HAIR)
-    d.ellipse((30, 14, 37, 22), fill=HAIR)
+    for cx, cy in ((33, 12), (36, 17), (34, 23), (10, 12), (8, 17)):
+        d.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=HAIR)
     # beret (tilted, with the little stem)
     d.ellipse((8, 1, 36, 13), fill=BERET)
     d.ellipse((11, 2, 30, 9), fill=BERET2)
