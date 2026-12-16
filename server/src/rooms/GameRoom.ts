@@ -4019,10 +4019,11 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "moonCast" && this.moon) {
       // { action: "moonCast", skill } — 이 기술을 바로
       const sk = String((msg as { skill?: unknown }).skill) as MoonSkill;
-      if (sk in MOON && ["star", "zzz", "pillow", "crescent", "meteor", "beam", "summon"].includes(sk)) this.moon.forceCast(sk);
+      if (sk in MOON && ["star", "zzz", "pillow", "crescent", "meteor", "beam", "summon", "lullaby", "spiral"].includes(sk)) this.moon.forceCast(sk);
     } else if (action === "moonHold" && this.moon) {
-      // { action: "moonHold", on } — 저절로 기술 쓰기 멈춤 (테스트)
+      // { action: "moonHold", on, storm? } — 저절로 기술 쓰기 멈춤 (테스트). storm: true 면 3페이즈 별비만 계속 (피할 길 확인)
       this.moon.hold = (msg as { on?: unknown }).on !== false;
+      this.moon.stormOnly = (msg as { storm?: unknown }).storm === true;
     } else if (action === "moonReset" && this.moon) {
       this.moon.reset();
     } else if (action === "thrillNow" && this.adv) {

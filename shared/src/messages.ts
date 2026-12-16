@@ -326,6 +326,9 @@ export interface BossPhaseEvent {
   name: string;
   x: number;
   y: number;
+  /** 45-2단계: 모서리 수호자 화남 (💢) */
+  rage?: boolean;
+  invulnMs?: number;
 }
 /** 제단에서 끝판왕 소환 시작 (inMs 뒤 등장) */
 export interface FinalSummonEvent {

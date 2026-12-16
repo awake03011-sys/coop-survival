@@ -13,6 +13,7 @@ import {
   BossPattern,
   ALTAR,
   BOSSES,
+  BOSS_WARN,
   BossPhase,
   blocksMover,
   buildingTiles,
@@ -163,6 +164,9 @@ interface BossRuntime {
   speedMul: number;
   /** 끝판왕: 지금 페이즈 (0 = 1페이즈) */
   phase: number;
+  /** 45-2단계 수호자 화남: 패턴을 섞어 쓸 확률 · 같이 쓰는 두 번째 패턴 */
+  mix: number;
+  side?: BossAction;
 }
 
 /** 둥지 몬스터: 둥지 가운데와 범위 (멀리 따라오지 않음) */
@@ -1550,7 +1554,7 @@ export class MonsterSystem {
       const g = m.ally ? "ally" : m.rival ? `rival_${m.rival.role}` : m.home ? (m.home.nest >= 0 ? "nest" : "home") : m.tag ? `tag_${m.tag}` : m.wild ? "wild" : m.def.structure ? "structure" : "hostile";
       by[g] = (by[g] ?? 0) + 1;
     });
-    return { total, queue: this.spawnQueue.length, by, hostiles: this.ctx.state.hostiles, cap: DIFFICULTY.maxAlive, wave: this.wave?.count ?? 0 };
+    return { total, queue: this.spawnQueue.length, by, hostiles: this.ctx.state.hostiles, cap: DIFFICULTY.maxAlive, wave: this.wave?.count ?? 0, mix: this.mixCount };
   }
 
   /** 밤이 정리됐는지: 남은 스폰·습격·보스 없음 + 둥지 밖 몬스터 0 */
@@ -1755,9 +1759,12 @@ export class MonsterSystem {
     boss.everyMul = ph.everyMul;
     boss.speedMul = ph.speedMul;
     m.def = { ...m.def, speed: MONSTERS[m.kind].speed * ph.speedMul };
+    boss.mix = ph.mix ?? 0;
     boss.action = undefined;
-    boss.nextPatternAt = now + FINAL.phaseInvulnMs + 600;
-    m.invulnUntil = now + FINAL.phaseInvulnMs;
+    boss.side = undefined;
+    const inv = ph.invulnMs ?? FINAL.phaseInvulnMs;
+    boss.nextPatternAt = now + inv + 600;
+    m.invulnUntil = now + inv;
     m.schema.invuln = true;
     m.schema.phase = boss.phase;
     if (ph.summon) {
@@ -1768,7 +1775,7 @@ export class MonsterSystem {
         this.spawn({ kind, hp: this.scaledHp(kind, true) * 2, elite: true }, { x: m.x + Math.cos(a) * d, y: m.y + Math.sin(a) * d });
       }
     }
-    this.ctx.broadcast("bossPhase", { id: m.id, phase: boss.phase, name: ph.name, x: Math.round(m.x), y: Math.round(m.y) });
+    this.ctx.broadcast("bossPhase", { id: m.id, phase: boss.phase, name: ph.name, x: Math.round(m.x), y: Math.round(m.y), rage: ph.rage || undefined, invulnMs: inv });
   }
 
   // ───────────────────────── 42단계: 숨은 화가 "그림" (우리 편 보스) ─────────────────────────
@@ -2675,7 +2682,7 @@ export class MonsterSystem {
 
   /** 36단계: 도발 대상 (반경 안 · 대상 목록에 있는 것만). 끝판왕(페이즈 보스·달님)은 제외, 보스는 확률·짧게 */
   private tauntTarget(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
-    if (m.external || m.boss?.def.phases || m.rival || m.ai || m.def.structure) return null;
+    if (m.external || (m.boss?.def.phases && !m.home) || m.rival || m.ai || m.def.structure) return null;
     const now = this.ctx.now();
     let best: { id: string; p: Player } | null = null;
     let bd = Infinity;
@@ -2977,6 +2984,14 @@ export class MonsterSystem {
     const boss = m.boss!;
     const { target, dist } = this.nearestTarget(m, targets);
 
+    // 45-2단계: 화남 — 같이 쓰는 두 번째 패턴 (제자리 패턴만)
+    if (boss.side) {
+      const main = boss.action;
+      boss.action = boss.side;
+      this.runBossAction(m, boss, targets, dt, now);
+      boss.side = boss.action;
+      boss.action = main;
+    }
     if (boss.action) {
       this.runBossAction(m, boss, targets, dt, now);
       return;
@@ -2991,12 +3006,39 @@ export class MonsterSystem {
 
   private startPattern(m: MonsterRuntime, boss: BossRuntime, target: { id: string; p: Player }, targets: { id: string; p: Player }[], now: number) {
     // 같은 패턴이 연달아 나오지 않게
-    const choices = boss.patterns.filter((p) => p.name !== boss.lastPattern);
+    // 45-2단계: 둥지에 졸개가 이미 기본 수만큼 있으면 부르기 대신 다른 기술 (간격이 짧아져 졸개만 쌓이지 않게)
+    let crowd = false;
+    if (m.home) {
+      let n = 0;
+      this.monsters.forEach((o) => o.home?.nest === m.home!.nest && !o.boss && n++);
+      crowd = n >= NEST.minionCount;
+    }
+    const choices = boss.patterns.filter((p) => p.name !== boss.lastPattern && !(crowd && p.id === "summon"));
     const p = choices[Math.floor(Math.random() * choices.length)] ?? boss.patterns[0];
     boss.lastPattern = p.name;
     const lo = boss.def.patternEveryMs[0] * boss.everyMul;
     const hi = boss.def.patternEveryMs[1] * boss.everyMul;
     boss.nextPatternAt = now + lo + Math.random() * (hi - lo);
+    this.castPattern(m, boss, p, target, targets, now, lo);
+    // 45-2단계 화남: 다른 제자리 패턴 하나를 같이 (돌진·순간이동·소환은 빼고)
+    if (boss.mix > 0 && !boss.side && Math.random() < boss.mix) {
+      const others = boss.patterns.filter((q) => q.name !== p.name && q.id !== "charge" && q.id !== "blink" && q.id !== "summon");
+      const q = others[Math.floor(Math.random() * others.length)];
+      if (q) {
+        const main = boss.action;
+        boss.action = undefined;
+        this.castPattern(m, boss, q, target, targets, now, lo);
+        boss.side = boss.action;
+        boss.action = main;
+        this.mixCount++;
+      }
+    }
+  }
+
+  /** 45-2단계: 화남으로 섞어 쓴 횟수 (테스트) */
+  mixCount = 0;
+
+  private castPattern(m: MonsterRuntime, boss: BossRuntime, p: Pattern, target: { id: string; p: Player }, targets: { id: string; p: Player }[], now: number, lo: number) {
     const cast: BossCastEvent = { id: m.id, pattern: p.id, name: p.name, x: Math.round(m.x), y: Math.round(m.y), fx: p.fx };
 
     switch (p.id) {
@@ -3033,8 +3075,8 @@ export class MonsterSystem {
         break;
       }
       case "barrage":
-        boss.action = { type: "barrage", p, nextAt: now + 500, wavesLeft: p.waves };
-        Object.assign(cast, { delayMs: 500 });
+        boss.action = { type: "barrage", p, nextAt: now + BOSS_WARN.barrageMs, wavesLeft: p.waves };
+        Object.assign(cast, { delayMs: BOSS_WARN.barrageMs });
         break;
       case "summon": {
         // 둥지 수호자가 부른 졸개는 둥지를 지킴 (너무 많아지지 않게 둥지당 최대 수까지)
@@ -3080,8 +3122,8 @@ export class MonsterSystem {
         break;
       }
       case "spiral":
-        boss.action = { type: "spiral", p, nextAt: now + 500, wavesLeft: p.waves, angle: Math.random() * Math.PI * 2 };
-        Object.assign(cast, { delayMs: 500 });
+        boss.action = { type: "spiral", p, nextAt: now + BOSS_WARN.barrageMs, wavesLeft: p.waves, angle: Math.random() * Math.PI * 2 };
+        Object.assign(cast, { delayMs: BOSS_WARN.barrageMs });
         break;
       case "nova": {
         boss.action = { type: "nova", p, x: m.x, y: m.y, at: now + p.delayMs, ring: 0 };
@@ -3403,7 +3445,7 @@ export class MonsterSystem {
       const dmul = difficultyOf(this.difficulty).damageMul;
       const def = dmul === 1 ? BOSSES[boss] : scaleBossDamage(BOSSES[boss], dmul);
       if (dmul !== 1) m.def = { ...m.def, damage: Math.round(m.def.damage * dmul), buildingDamage: Math.round(m.def.buildingDamage * dmul) };
-      m.boss = { kind: boss, def, nextPatternAt: now + 2500, patterns: def.patterns, everyMul: 1, speedMul: 1, phase: 0 };
+      m.boss = { kind: boss, def, nextPatternAt: now + 2500, patterns: def.patterns, everyMul: 1, speedMul: 1, phase: 0, mix: 0 };
     }
     if (def.burrow) {
       m.burrow = { x: p.x, y: p.y, until: now + BURROW_MAX_MS, retargetAt: 0 };

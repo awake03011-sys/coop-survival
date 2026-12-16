@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { Room } from "colyseus.js";
-import { HATS, isHatId, MOON } from "../../../shared/src/constants";
+import { BOSS_WARN, HATS, isHatId, MOON } from "../../../shared/src/constants";
 import { showToast, showWarnAnnounce } from "../ui/hud";
 import { isSoftScreen } from "../settings";
 import { sfx } from "../audio/sfx";
@@ -95,7 +95,7 @@ export class MoonView {
     room.onMessage("moonWake", () => {
       const soft = isSoftScreen();
       sfx.bossRoar(soft ? 0.55 : 1);
-      showWarnAnnounce("🌙 잠꾸러기 달님이 깨어났다!", soft ? "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 바닥의 예고 표시를 보고 피하세요 (근접은 위험!)" : "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 빨간 예고를 보고 피하세요 (근접은 위험!)");
+      showWarnAnnounce("🌙 잠꾸러기 달님이 깨어났다!", soft ? "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 바닥의 예고 표시를 보고 피하세요 (근접은 위험!)" : "체력은 저장돼요 — 몇 주에 걸쳐 조금씩 깎아도 돼요. 노랑·보라 예고를 보고 피하세요 (근접은 위험!)");
     });
     room.onMessage("moonSleep", () => {
       this.clearAll();
@@ -105,10 +105,10 @@ export class MoonView {
       const soft = isSoftScreen();
       sfx.bossRoar(soft ? 0.6 : 1.2);
       if (!soft) this.shake(600, 0.01);
-      const pc = e.phase >= 2 && !soft ? 0xff5040 : e.phase >= 2 ? 0xffb050 : 0xffd070;
+      const pc = e.phase >= 2 ? BOSS_WARN.volley : 0xffd070;
       this.effects.ring(e.x, e.y, 220, pc, 6);
       this.effects.ring(e.x, e.y, 340, pc, 3, 150);
-      const sub = e.phase >= 2 ? "회전하는 달빛 광선 · 몬스터 소환 · 모든 기술이 더 빨라져요!" : "초승달 칼날 부메랑 · 별똥별 비가 더해져요!";
+      const sub = e.phase >= 2 ? "쉬지 않는 별비 (밝은 틈으로 피하세요) · 회전 광선 · 몬스터 소환 · 더 빨라져요!" : "초승달 부메랑 · 별똥별 비 · 별빛 소용돌이가 더해져요!";
       showWarnAnnounce(`🌙 ${e.name}`, sub);
     });
     room.onMessage("moonEnding", (e: MoonEnding) => this.showEnding(e));
@@ -125,10 +125,10 @@ export class MoonView {
     const ms = e.warnMs;
     switch (e.skill) {
       case "star": {
-        // 달 둘레 빨간 고리 + 별이 나갈 방향 가시
-        this.effects.warnRing(e.x, e.y, 70, 120, ms, 0xffb020);
+        // 달 둘레 보라 고리 + 별이 나갈 방향 노란 가시 (45-2단계: 빨간색 안 씀)
+        this.effects.warnRing(e.x, e.y, 70, 120, ms, BOSS_WARN.volley);
         const g = this.scene.add.graphics().setDepth(954);
-        g.lineStyle(3, 0xff3b30, 0.75);
+        g.lineStyle(3, BOSS_WARN.ground, 0.75);
         const n = e.count ?? 16;
         for (let i = 0; i < n; i++) {
           const a = (e.a0 ?? 0) + (i / n) * Math.PI * 2;
@@ -165,7 +165,54 @@ export class MoonView {
         this.beamWarn(e);
         break;
       case "summon": {
-        for (const [x, y] of e.spots ?? []) this.effects.warnCircle(x, y, e.radius ?? 34, ms, 0xb050ff);
+        for (const [x, y] of e.spots ?? []) this.effects.warnCircle(x, y, e.radius ?? 34, ms, BOSS_WARN.volley);
+        break;
+      }
+      case "lullaby": {
+        // 45-2단계 자장가 음표: 날아갈 부채꼴 노란 선 (여러 번 같은 방향으로 → 옆으로 비키기)
+        for (const a of e.dirs ?? []) this.effects.warnLine(e.x, e.y, Math.cos(a), Math.sin(a), e.length ?? 500, 22, ms + 240 * ((e.volleys ?? 1) - 1));
+        sfx.enemyShoot(0.5);
+        break;
+      }
+      case "spiral": {
+        // 45-2단계 별빛 소용돌이: 보라 고리 + 첫 갈래 방향 + 도는 쪽 화살표
+        this.effects.warnRing(e.x, e.y, 70, 120, ms, BOSS_WARN.volley);
+        const g = this.scene.add.graphics().setDepth(954);
+        const arms = e.arms ?? 4;
+        const dir = Math.sign(e.turn ?? 1);
+        for (let k = 0; k < arms; k++) {
+          const a = (e.a0 ?? 0) + (k / arms) * Math.PI * 2;
+          g.lineStyle(3, BOSS_WARN.volley, 0.8);
+          g.lineBetween(e.x + Math.cos(a) * 90, e.y + Math.sin(a) * 90, e.x + Math.cos(a) * 260, e.y + Math.sin(a) * 260);
+          const ax = e.x + Math.cos(a) * 230;
+          const ay = e.y + Math.sin(a) * 230;
+          const px = -Math.sin(a) * dir;
+          const py = Math.cos(a) * dir;
+          g.fillStyle(BOSS_WARN.ground, 0.85);
+          g.fillTriangle(ax + px * 34, ay + py * 34, ax + px * 10 + Math.cos(a) * 14, ay + py * 10 + Math.sin(a) * 14, ax + px * 10 - Math.cos(a) * 14, ay + py * 10 - Math.sin(a) * 14);
+        }
+        this.scene.tweens.add({ targets: g, alpha: { from: 0.35, to: 1 }, duration: 120, yoyo: true, repeat: Math.floor(ms / 240) });
+        this.scene.time.delayedCall(ms + 200, () => g.destroy());
+        sfx.zap(0.35);
+        break;
+      }
+      case "storm": {
+        // 45-2단계 쉬지 않는 별비: 보라 고리 (곧 쏨) + 피할 길은 밝은 부채꼴로
+        const g = this.scene.add.graphics().setDepth(953);
+        const half = e.half ?? 0.6;
+        const a0 = e.a0 ?? 0;
+        const len = Math.min(420, e.length ?? 420);
+        g.lineStyle(4, BOSS_WARN.volley, 0.55);
+        g.beginPath();
+        g.arc(e.x, e.y, 96, a0 + half, a0 - half + Math.PI * 2, false);
+        g.strokePath();
+        g.fillStyle(0xf4fff0, 0.16);
+        g.slice(e.x, e.y, len, a0 - half, a0 + half, false);
+        g.fillPath();
+        g.lineStyle(2, 0xf4fff0, 0.6);
+        g.lineBetween(e.x + Math.cos(a0 - half) * 96, e.y + Math.sin(a0 - half) * 96, e.x + Math.cos(a0 - half) * len, e.y + Math.sin(a0 - half) * len);
+        g.lineBetween(e.x + Math.cos(a0 + half) * 96, e.y + Math.sin(a0 + half) * 96, e.x + Math.cos(a0 + half) * len, e.y + Math.sin(a0 + half) * len);
+        this.scene.tweens.add({ targets: g, alpha: { from: 1, to: 0.25 }, duration: ms + 260, onComplete: () => g.destroy() });
         break;
       }
     }
@@ -192,7 +239,7 @@ export class MoonView {
     const g = this.scene.add.graphics().setDepth(954);
     for (let k = 0; k < arms; k++) {
       const a = (e.a0 ?? 0) + (k / arms) * Math.PI * 2;
-      g.lineStyle(3, 0xff3b30, 0.85);
+      g.lineStyle(3, BOSS_WARN.ground, 0.85);
       g.lineBetween(e.x, e.y, e.x + Math.cos(a) * len, e.y + Math.sin(a) * len);
       // 도는 쪽을 가리키는 화살표 (끝부분)
       const dir = Math.sign(e.turn ?? 1);
@@ -200,7 +247,7 @@ export class MoonView {
       const ay = e.y + Math.sin(a) * len * 0.8;
       const px = -Math.sin(a) * dir;
       const py = Math.cos(a) * dir;
-      g.fillStyle(0xff3b30, 0.8);
+      g.fillStyle(BOSS_WARN.ground, 0.8);
       g.fillTriangle(ax + px * 46, ay + py * 46, ax + px * 14 + Math.cos(a) * 18, ay + py * 14 + Math.sin(a) * 18, ax + px * 14 - Math.cos(a) * 18, ay + py * 14 - Math.sin(a) * 18);
     }
     this.scene.tweens.add({ targets: g, alpha: { from: 0.3, to: 1 }, duration: 110, yoyo: true, repeat: Math.floor(e.warnMs / 220) });
@@ -356,4 +403,7 @@ interface CastEvent {
   arms?: number;
   width?: number;
   durationMs?: number;
+  /** 45-2단계: 자장가 음표 횟수 · 별비 피할 길 반 너비 (라디안) */
+  volleys?: number;
+  half?: number;
 }

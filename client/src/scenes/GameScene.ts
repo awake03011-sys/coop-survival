@@ -5,6 +5,7 @@ import { drawBossZone } from "./bossZone";
 import {
   ALTAR,
   BOSS_ZONE,
+  BOSS_WARN,
   canUpgrade,
   buildingArmor,
   CHILL_MUL,
@@ -1112,7 +1113,9 @@ export class GameScene extends Phaser.Scene {
     const vol = this.hearVolume(e.x, e.y);
     if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ff6a50");
     sfx.warning(vol);
-    const fxc = this.fxColor(e.fx);
+    // 45-2단계: 예고는 노랑(땅) · 보라(탄막·소환) — 빨간색 안 씀. 속성 색은 터질 때 효과에만
+    const fxc = BOSS_WARN.ground;
+    const vol2 = BOSS_WARN.volley;
     switch (e.pattern) {
       case "slam":
         this.effects.warnCircle(e.x, e.y, e.radius ?? 100, e.delayMs ?? 1000, fxc);
@@ -1133,10 +1136,12 @@ export class GameScene extends Phaser.Scene {
       case "barrage":
       case "spiral":
         view?.windup(e.delayMs ?? 500);
-        if (e.fx) this.effects.ring(e.x, e.y, 70, fxc, 3);
+        // 탄막 예고: 보스 둘레 보라 고리 (쏘기 전까지)
+        this.effects.warnRing(e.x, e.y, 40, 110, e.delayMs ?? 500, vol2);
         break;
       case "puddles":
         view?.windup(400);
+        for (const sp of e.spots ?? []) this.effects.warnCircle(sp.x, sp.y, e.radius ?? 60, e.delayMs ?? 800, fxc);
         break;
       case "nova": {
         // 안쪽부터 차례로 퍼지는 고리: 고리마다 그 순간까지 경고
@@ -1149,7 +1154,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case "summon":
-        this.effects.ring(e.x, e.y, 90, e.fx ? fxc : 0xc070ff, 3);
+        this.effects.ring(e.x, e.y, 90, vol2, 3);
         sfx.bossRoar(vol * 0.6);
         break;
       case "blink": {
@@ -2108,7 +2113,7 @@ export class GameScene extends Phaser.Scene {
       const soft = isSoftScreen();
       sfx.bossRoar(soft ? 0.55 : 1);
       if (!soft) this.shake(700, 0.008);
-      showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "패턴의 빨간 경고를 피하세요! 처치하면 큰 보상");
+      showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "노랑·보라 예고 표시를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
     this.room.onMessage("blast", (e: BlastEvent) => {
@@ -2507,6 +2512,16 @@ export class GameScene extends Phaser.Scene {
     });
     this.room.onMessage("bossPhase", (e: BossPhaseEvent) => {
       const soft = isSoftScreen();
+      if (e.rage) {
+        // 45-2단계: 모서리 수호자 화남 — 더 빨라지고 기술을 섞어 씀
+        sfx.bossRoar(this.hearVolume(e.x, e.y) * (soft ? 0.5 : 0.9));
+        this.effects.ring(e.x, e.y, 150, BOSS_WARN.volley, 5);
+        this.effects.ring(e.x, e.y, 100, BOSS_WARN.ground, 4, 120);
+        const v = this.monsters.get(e.id);
+        if (v) this.floatText(v.x, v.y - 70, "💢 화남!", true, "#ffd84a");
+        if (this.hearVolume(e.x, e.y) > 0.2) showToast(`💢 ${e.name} 더 빨라지고 기술을 섞어 써요 — 노랑·보라 예고를 잘 보세요`, 3500);
+        return;
+      }
       sfx.bossRoar(soft ? 0.55 : 1);
       if (!soft) this.shake(900, 0.012);
       this.effects.ring(e.x, e.y, 260, soft ? 0xffc8f0 : 0xff2fd0, 6);
@@ -2535,7 +2550,7 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(Math.max(0, e.inMs - 600), () => sfx.bossRoar());
       if (e.auto) showAnnounce("⛈️ 15일째 밤: 천둥 먹구름 왕이 와요!", `${Math.ceil(e.inMs / 1000)}초 뒤 제단에 등장 · 피해량 3배! 잡으면 클리어`);
       else showAnnounce("💠 제단이 깨어납니다!", `${who} 님이 끝판왕을 소환했어요 · ${Math.ceil(e.inMs / 1000)}초 뒤 등장!`);
-      this.effects.warnCircle(ALTAR.x, ALTAR.y + 40, 140, e.inMs, 0xff2fd0);
+      this.effects.warnCircle(ALTAR.x, ALTAR.y + 40, 140, e.inMs, BOSS_WARN.volley);
       for (let i = 0; i < 5; i++) {
         this.time.delayedCall(i * (e.inMs / 5), () => {
           this.effects.ring(ALTAR.x, ALTAR.y, 160 - i * 20, 0xff2fd0, 4);
@@ -4417,10 +4432,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 수호자/끝판왕 원소 색 (경고 표시용) */
-  private fxColor(fx?: string) {
-    return fx && ELEMENT_COLORS[fx] ? ELEMENT_COLORS[fx][0] : 0xff3b30;
-  }
-
   // ───────────────────────── 기타 ─────────────────────────
 
   private worldToTile(x: number, y: number): Tile {
