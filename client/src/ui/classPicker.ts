@@ -10,6 +10,7 @@ import {
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
+import { isKey } from "../keymap";
 import { WHISPER_SWIPE_PX, whisper, type WhisperStep } from "../../../shared/src/data/whisper";
 
 const KEY = "coop-survival.class";
@@ -44,7 +45,28 @@ function remember(cls: ClassId) {
 }
 
 /** 숨은 친구 둘째 단계: 방향키 → 방향 (규칙은 whisper.ts) */
-const KEY_STEP: Record<string, WhisperStep> = { ArrowUp: "u", ArrowDown: "d", ArrowLeft: "l", ArrowRight: "r" };
+// 40-2단계: 방향키 + WASD (늘) + 키 설정에서 바꾼 이동키 — 섞어 눌러도 같은 방향
+const KEY_STEP: Record<string, WhisperStep> = {
+  ArrowUp: "u",
+  ArrowDown: "d",
+  ArrowLeft: "l",
+  ArrowRight: "r",
+  KeyW: "u",
+  KeyS: "d",
+  KeyA: "l",
+  KeyD: "r",
+};
+const MOVE_STEP: [string, WhisperStep][] = [
+  ["up", "u"],
+  ["down", "d"],
+  ["left", "l"],
+  ["right", "r"],
+];
+function keyStep(e: KeyboardEvent): WhisperStep | undefined {
+  if (e.ctrlKey || e.altKey || e.metaKey) return undefined;
+  for (const [id, d] of MOVE_STEP) if (isKey(e, id)) return d;
+  return KEY_STEP[e.code];
+}
 
 /**
  * 직업 선택.
@@ -232,7 +254,7 @@ export function setupClassPicker(room: Room) {
   secretCleanup?.();
   const onKey = (e: KeyboardEvent) => {
     if (modal.hidden || !e.isTrusted || e.repeat) return;
-    const d = KEY_STEP[e.code];
+    const d = keyStep(e);
     if (d) step(d);
     else if (armed()) seq = [];
   };

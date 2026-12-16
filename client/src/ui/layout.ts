@@ -6,6 +6,8 @@
  * 화면 크기·HUD 높이가 바뀔 수 있어서 자주(0.3초) 다시 잰다. 바뀐 게 없으면 DOM 을 건드리지 않음.
  */
 
+import { hudScale } from "./uiScale";
+
 const $ = (id: string) => document.getElementById(id);
 
 function shown(el: HTMLElement | null): el is HTMLElement {
@@ -37,6 +39,7 @@ export function startLayout() {
   started = true;
   const run = () => layout();
   window.addEventListener("resize", run);
+  window.addEventListener("hud-scale", run);
   window.setInterval(run, 300);
   run();
 }
@@ -133,7 +136,100 @@ export function layout() {
  *   왼쪽 💬·😊 줄까지 내려오면 그 칸은 접어 둠
  * - 빠른 칸 · 💬 · 😊 · 버튼 묶음은 CSS 자리 그대로 (예전 단계에서 넣은 인라인 위치는 지움)
  */
+/**
+ * 40-2단계: 폰 화면 배치 배율 (--hud-k) — 설정의 UI 크기를 따라가되,
+ * 크게 했을 때 화면에 다 들어가지 않으면(서로 겹치거나 화면 밖) 들어갈 때까지 조금씩 줄임 (기본 크기 1 아래로는 안 줄임)
+ */
+let fitKey = "";
+let hudK = 1;
+/** 누르는 버튼(부채꼴 · 💬😊 · 빠른 칸 · 조이스틱)은 이보다 작아지지 않음 → 44px 칸이 36px 아래로 안 내려감 */
+const TAP_MIN_K = 36 / 44;
+const tapK = (k: number) => Math.max(k, TAP_MIN_K);
+/** 지금 누르는 버튼 배율 (조이스틱이 씀) */
+export function currentTapK() {
+  return tapK(hudK);
+}
+function setHudK(k: number) {
+  const v = String(Math.round(k * 1000) / 1000);
+  if (cssVars.get("--hud-k") === v) return;
+  setVar("--hud-k", v);
+  setVar("--tap-k", String(Math.round(tapK(k) * 1000) / 1000));
+  window.dispatchEvent(new Event("hud-k"));
+}
+function hudCrowded(k: number) {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const rects: DOMRect[] = [];
+  for (const id of ["hud-mini", "hp", "corner-icons", "minimap", "quickbar", "btn-chat", "btn-emote", "btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-build"]) {
+    const el = $(id);
+    if (!shown(el) || (id === "minimap" && el.classList.contains("big"))) continue;
+    const r = el.getBoundingClientRect();
+    // 미니맵은 자리가 모자라면 작아지기만 하니, 너무 작아져도 "안 들어감"
+    if (id === "minimap" && r.width < 80) return true;
+    if (r.width < 1 || r.height < 1) continue;
+    if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) return true;
+    rects.push(r);
+  }
+  // 조이스틱 자리 (VirtualJoystick: 가장자리 22 + 반지름 50, 누르는 버튼 배율)
+  const t = tapK(k);
+  const R = 50 * t;
+  const c = { x: 22 * t + R, y: H - 22 * t - R };
+  rects.push(new DOMRect(c.x - R, c.y - R, 2 * R, 2 * R));
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (overlaps(rects[i], rects[j], 0)) return true;
+  return false;
+}
+const FAN_IDS = ["btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-build"];
+/** 빠른 칸이 오른쪽 아래 부채꼴 버튼에 닿으면 (UI 를 크게 했을 때) 부채꼴 위로 올림 */
+function placeQuickbar() {
+  const quick = $("quickbar");
+  if (!quick) return;
+  setPx(quick, "left", null);
+  setPx(quick, "bottom", null);
+  if (quick.style.transform) quick.style.transform = "";
+  if (!shown(quick)) return;
+  const q = quick.getBoundingClientRect();
+  let fanTop = Infinity;
+  let hit = false;
+  for (const id of FAN_IDS) {
+    const el = $(id);
+    if (!shown(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1) continue;
+    fanTop = Math.min(fanTop, r.top);
+    if (overlaps(q, r, 2)) hit = true;
+  }
+  if (hit && fanTop < Infinity) setPx(quick, "bottom", window.innerHeight - fanTop + 6);
+}
+function fitHudScale() {
+  const want = hudScale();
+  const key = `${want}|${window.innerWidth}x${window.innerHeight}`;
+  if (key !== fitKey) {
+    fitKey = key;
+    hudK = want;
+    setHudK(hudK);
+  }
+  placeQuickbar();
+  const floor = Math.min(want, 1);
+  if (hudK <= floor + 0.001 || !hudCrowded(hudK)) return;
+  // 들어가는 가장 큰 배율을 반으로 나눠 찾기 (floor 는 늘 들어간다고 봄)
+  const tryK = (k: number) => {
+    setHudK(k);
+    placeQuickbar();
+    return !hudCrowded(k);
+  };
+  let lo = floor;
+  let hi = hudK;
+  for (let i = 0; i < 9; i++) {
+    const mid = (lo + hi) / 2;
+    if (tryK(mid)) lo = mid;
+    else hi = mid;
+  }
+  hudK = Math.floor(lo * 100) / 100;
+  tryK(hudK);
+}
+
 function phoneLayout() {
+  fitHudScale();
   const hp = $("hp");
   const mini = $("hud-mini");
   const corner = $("corner-icons");
@@ -150,13 +246,13 @@ function phoneLayout() {
   const chat = $("chat");
   const emote = $("btn-emote");
   const chatBtn = $("btn-chat");
-  for (const el of [quick, emote, chatBtn]) {
+  for (const el of [emote, chatBtn]) {
     if (!el) continue;
     setPx(el, "left", null);
     setPx(el, "bottom", null);
     el.classList.remove("layout-hidden");
   }
-  if (quick && quick.style.transform) quick.style.transform = "";
+  quick?.classList.remove("layout-hidden");
   if (chat && !chat.classList.contains("typing")) {
     setPx(chat, "left", null);
     setPx(chat, "bottom", null);

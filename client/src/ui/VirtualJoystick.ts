@@ -1,13 +1,17 @@
 import Phaser from "phaser";
 import { getSettings } from "../settings";
+import { currentTapK } from "./layout";
 
-// 40단계: 조금 작게 (예전 60 · 28 · 40)
-const RADIUS = 50;
-const THUMB_RADIUS = 23;
-const MARGIN = 22;
+// 40단계: 조금 작게 (예전 60 · 28 · 40) · 40-2단계: UI 크기(화면 배치 배율)를 따라 커지고 작아짐
+const BASE_RADIUS = 50;
+const BASE_THUMB = 23;
+const BASE_MARGIN = 22;
 const DEAD_ZONE = 0.15;
-/** 40단계: 고정 조이스틱 — 가운데에서 이 거리 안을 누르면 조이스틱 */
-const FIXED_GRAB = RADIUS + 46;
+const hudK = () => (document.body.classList.contains("touch") ? currentTapK() : 1);
+const radius = () => BASE_RADIUS * hudK();
+const margin = () => BASE_MARGIN * hudK();
+/** 40단계: 고정 조이스틱 — 가운데에서 이 거리 안을 누르면 조이스틱 (손가락 판정은 너무 작아지지 않게) */
+const fixedGrab = () => radius() + 46 * hudK();
 /** 40단계: 떠다니는 조이스틱 — 이보다 짧고 덜 움직인 터치는 탭 (자원 고르기 · 펫 · 밥그릇) */
 const TAP_MS = 260;
 const TAP_PX = 14;
@@ -34,12 +38,12 @@ export class VirtualJoystick {
     this.showWhenIdle = window.matchMedia("(pointer: coarse)").matches;
 
     this.base = scene.add
-      .circle(0, 0, RADIUS, 0xffffff, 0.15)
+      .circle(0, 0, BASE_RADIUS, 0xffffff, 0.15)
       .setStrokeStyle(3, 0xffffff, 0.5)
       .setScrollFactor(0)
       .setDepth(1000);
     this.thumb = scene.add
-      .circle(0, 0, THUMB_RADIUS, 0xffffff, 0.45)
+      .circle(0, 0, BASE_THUMB, 0xffffff, 0.45)
       .setScrollFactor(0)
       .setDepth(1001);
 
@@ -50,6 +54,12 @@ export class VirtualJoystick {
     scene.input.on("pointerup", this.onUp, this);
     scene.input.on("pointerupoutside", this.onUp, this);
     scene.scale.on("resize", this.onResize, this);
+    // 40-2단계: UI 크기가 바뀌면 조이스틱 크기 · 자리도
+    const onHudK = () => {
+      if (this.pointerId === null) this.resetToIdle();
+    };
+    window.addEventListener("hud-k", onHudK);
+    this.cleanups.push(() => window.removeEventListener("hud-k", onHudK));
 
     // ── 멈춤 방지 ──
     // 브라우저가 터치를 취소(touchcancel: 알림·제스처·앱 전환 등)하면 Phaser 는 pointerup 을 알려 주지 않아서
@@ -117,7 +127,7 @@ export class VirtualJoystick {
     if (this.buildMode) return x <= Math.min(w * 0.45, 260) && y >= h - 250;
     if (this.floating()) return true;
     const c = this.idlePosition();
-    return Math.hypot(x - c.x, y - c.y) <= FIXED_GRAB;
+    return Math.hypot(x - c.x, y - c.y) <= fixedGrab();
   }
 
   get active() {
@@ -125,11 +135,13 @@ export class VirtualJoystick {
   }
 
   private idlePosition() {
-    return { x: MARGIN + RADIUS, y: this.scene.scale.height - MARGIN - RADIUS };
+    return { x: margin() + radius(), y: this.scene.scale.height - margin() - radius() };
   }
 
   private resetToIdle() {
     const { x, y } = this.idlePosition();
+    this.base.setRadius(radius());
+    this.thumb.setRadius(BASE_THUMB * hudK());
     this.base.setPosition(x, y);
     this.thumb.setPosition(x, y);
     this.base.setVisible(this.showWhenIdle);
@@ -187,7 +199,8 @@ export class VirtualJoystick {
     const dx = pointer.x - this.origin.x;
     const dy = pointer.y - this.origin.y;
     const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(dist, RADIUS);
+    const R = radius();
+    const clamped = Math.min(dist, R);
     const angle = Math.atan2(dy, dx);
 
     this.thumb.setPosition(
@@ -195,7 +208,7 @@ export class VirtualJoystick {
       this.origin.y + Math.sin(angle) * clamped,
     );
 
-    const strength = clamped / RADIUS;
+    const strength = clamped / R;
     if (strength < DEAD_ZONE) {
       this.vector.set(0, 0);
     } else {
