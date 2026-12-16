@@ -1,0 +1,11 @@
+{
+ "gentfox": {
+  "group": "players",
+  "name": "나비넥타이 여우",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ }
+}
