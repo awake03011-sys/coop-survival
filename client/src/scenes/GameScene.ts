@@ -168,6 +168,7 @@ import { closeFurnace, openFurnace, openFurnaceId } from "../ui/furnacePanel";
 import { closeMenu, isMenuOpen, openMenu, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
 import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
 import { startLayout } from "../ui/layout";
+import { setupPhoneHud } from "../ui/phoneHud";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls } from "../ui/controls";
@@ -1112,6 +1113,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.joystick = new VirtualJoystick(this);
+    this.joystick.onTap = (p) => this.touchWorldTap(p);
     // ── 15단계: 이모티콘 (T / 😊) · 모자 · 업적 알림 ──
     setupEmotePicker((emote) => {
       this.room.send("emote", { emote });
@@ -1176,6 +1178,8 @@ export class GameScene extends Phaser.Scene {
     });
     setupQuickbar(this.room, !!this.adv);
     startLayout();
+    // 40단계: 폰 · 아이패드 화면 정리 (한 줄 정보 · 오른쪽 위 아이콘 · 방 코드는 대기 화면·메뉴 안)
+    setupPhoneHud(this.room);
     if (this.adv) this.controls.setAdventure(true);
     document.getElementById("btn-ready-night")?.addEventListener("click", () => this.toggleNightReady());
 
@@ -1211,26 +1215,16 @@ export class GameScene extends Phaser.Scene {
         this.mouseActive = false;
         // 20단계: 두 손가락(줌) 중이면 짓지 않음 · 건설 모드에서는 왼쪽 아래 조이스틱 자리만 빼고 어디든 지을 수 있음
         if (this.touchesDown().length >= 2) return;
-        // 29-2단계: 건물을 길게 누르면 봇이 건드리지 않기
-        if (!this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.startLockPress(p);
-        if (this.buildMode && !this.joystick.inStickZone(p.x, p.y)) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
-        else if (!this.buildMode && p.x > this.scale.width / 2 && this.myPetAt(p.worldX, p.worldY)) this.togglePetPanel();
-        else if (!this.buildMode && this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) {
-          // 19단계: 밥그릇
-        } else if (!this.buildMode && !this.joystick.inStickZone(p.x, p.y)) {
-          // 37단계: 자원을 탭하면 (그림보다 넉넉히) 그 자원을 고름 → 닿으면 바로 한 번 캐고, 3초 동안 행동 버튼도 그 자원부터
-          const id = this.resourceAtPoint(p.worldX, p.worldY, 22);
-          if (id) {
-            this.tapResource = { id, until: performance.now() + 3000 };
-            const picked = this.pickedResource();
-            if (picked && this.localView) {
-              const me = this.localView.container;
-              const q = picked.hitPoint(me.x, me.y);
-              const d = Math.hypot(q.x - me.x, q.y - me.y) || 1;
-              this.tryAttack({ x: (q.x - me.x) / d, y: (q.y - me.y) / d });
-            }
-          }
+        const stick = this.joystick.inStickZone(p.x, p.y);
+        if (this.buildMode) {
+          if (!stick) this.onBuildTap(this.worldToTile(p.worldX, p.worldY));
+          return;
         }
+        // 40단계: 조이스틱 자리면 조이스틱 (떠다니는 조이스틱은 화면 전체 → 짧게 톡 누르면 joystick.onTap 으로 아래 탭)
+        if (stick) return;
+        // 29-2단계: 건물을 길게 누르면 봇이 건드리지 않기
+        this.startLockPress(p);
+        this.touchWorldTap(p);
         return;
       }
       this.mouseActive = true;
@@ -3314,10 +3308,29 @@ export class GameScene extends Phaser.Scene {
     bar.hidden = false;
     // 폰: 위쪽 정보 창 바로 아래 (조이스틱·버튼과 겹치지 않게)
     if (document.body.classList.contains("touch")) {
-      const hud = document.getElementById("hud");
-      const r = hud && !hud.hidden ? hud.getBoundingClientRect() : undefined;
-      bar.style.top = `${Math.round((r?.bottom ?? 120) + 8)}px`;
+      // 40단계: 접힌 정보 줄 · 상태 줄 아래 (--hud-bottom 은 layout.ts 가 갱신)
+      const hb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hud-bottom")) || 120;
+      bar.style.top = `${Math.round(hb + 8)}px`;
     } else bar.style.top = "";
+  }
+
+  /** 손가락 탭 (건설 모드 아님): 내 펫 · 밥그릇 · 자원 고르기. 40단계: 떠다니는 조이스틱의 짧은 탭도 여기로 */
+  private touchWorldTap(p: Phaser.Input.Pointer) {
+    if (this.buildMode) return;
+    if (this.myPetAt(p.worldX, p.worldY)) return this.togglePetPanel();
+    // 19단계: 밥그릇
+    if (this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) return;
+    // 37단계: 자원을 탭하면 (그림보다 넉넉히) 그 자원을 고름 → 닿으면 바로 한 번 캐고, 3초 동안 행동 버튼도 그 자원부터
+    const id = this.resourceAtPoint(p.worldX, p.worldY, 22);
+    if (!id) return;
+    this.tapResource = { id, until: performance.now() + 3000 };
+    const picked = this.pickedResource();
+    if (picked && this.localView) {
+      const me = this.localView.container;
+      const q = picked.hitPoint(me.x, me.y);
+      const d = Math.hypot(q.x - me.x, q.y - me.y) || 1;
+      this.tryAttack({ x: (q.x - me.x) / d, y: (q.y - me.y) / d });
+    }
   }
 
   /** 매 프레임: 따라다니는 유령 건물 (칸이나 돌림이 바뀔 때만 다시 그림) */

@@ -174,6 +174,8 @@ export class Controls {
 
   setBuildMode(on: boolean, selected: BuildingKind) {
     this.bar.hidden = !on;
+    // 40단계: 낮은 폰 화면에서 건설 바 자리를 만들 때 씀 (style.css)
+    document.body.classList.toggle("build-open", on);
     if (!on) this.closeHotkeyMenu();
     if (!on) this.hideTip();
     this.buildBtn.classList.toggle("active", on);

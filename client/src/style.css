@@ -5889,3 +5889,223 @@ body.hr-shake-soft #class-modal .modal-card {
   cursor: pointer;
 }
 #class-keep[hidden] { display: none; }
+
+/* ═════════ 40단계: 폰 · 아이패드 화면 정리 (body.touch 만 · PC 는 그대로) ═════════
+ * 위:   [한 줄 정보 #hud-mini]
+ *       [상태 줄 #hp]                    [☰ ⏸️ 👒 ⚙️ #corner-icons]
+ *       [물약·어둠·능력 작은 줄]          [미니맵 22%]
+ * 왼쪽: 💬 · 😊 세로 · 빠른 칸 · 조이스틱      오른쪽 아래: ⚔️ 기준 부채꼴 버튼
+ */
+body.touch #hud-mini {
+  position: fixed;
+  top: max(4px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100vw - 12px);
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+body:not(.touch) #hud-mini,
+body.at-title #hud-mini,
+body.touch:has(#hud[hidden]) #hud-mini { display: none; }
+#hud-mini .hm-final { color: #ffd86b; }
+#hud-mini .hm-res { display: inline-flex; align-items: center; gap: 1px; }
+#hud-mini .hm-res .ri, #hud-mini .hm-res img, #hud-mini .hm-res i { transform: scale(0.8); }
+#hud-mini .hm-more { opacity: 0.6; font-size: 10px; }
+body.touch.hud-open #hud-mini .hm-more { transform: rotate(180deg); }
+/* 전체 정보: 접혀 있다가 누르면 한 줄 아래로 펼쳐짐 */
+body.touch #hud { display: none; }
+body.touch.hud-open #hud:not([hidden]) {
+  display: flex;
+  top: calc(max(4px, env(safe-area-inset-top)) + 28px);
+  z-index: 30;
+  cursor: pointer;
+}
+/* 방 코드 · 초대 링크 · 준비 버튼은 대기 화면 · 메뉴 안에서만 (#room-strip) */
+body.touch #hud .hud-row:first-child > span:first-child,
+body.touch #copy-link,
+body.touch #btn-ready-night { display: none !important; }
+#room-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  margin: 0 0 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+  font-size: 13px;
+  width: 100%;
+  box-sizing: border-box;
+}
+#room-strip .rs-code b { letter-spacing: 2px; font-size: 15px; }
+#room-strip .rs-code small { opacity: 0.75; margin-left: 4px; }
+#room-strip button { min-height: 36px; padding: 4px 12px; border: 0; border-radius: 9px; font: inherit; font-weight: bold; cursor: pointer; }
+#room-strip .rs-copy { background: #4caf6a; color: #fff; }
+#room-strip .rs-ready { background: #3a3560; color: #fff; }
+#room-strip .rs-ready.on { background: #2e7d4f; }
+#room-strip button[hidden] { display: none; }
+#menu-tabs #room-strip { flex-basis: 100%; order: -1; }
+
+/* 상태 줄: 레벨 · 체력 · 배고픔 · 경험치를 얇은 한 묶음으로 */
+body.touch #hp {
+  top: calc(max(4px, env(safe-area-inset-top)) + 28px);
+  left: 6px;
+  padding: 3px 7px;
+  gap: 5px;
+  border-radius: 9px;
+}
+body.touch #lv-badge { font-size: 11px; padding: 0 5px; }
+body.touch #hp .bars { gap: 2px; }
+body.touch .hp-bar { width: 84px; height: 7px; }
+body.touch .xp-bar { width: 84px; height: 3px; }
+body.touch .hunger-row { width: 84px; height: 5px; }
+body.touch .hunger-ico { display: none; }
+body.touch .hunger-bar { height: 4px; }
+body.touch #hp-text { font-size: 11px; min-width: 22px; }
+body.touch #hunger-icon { font-size: 11px; }
+/* 환생은 일시정지 창의 "환생" 으로 (폰 위쪽 줄을 짧게) */
+body.touch #btn-rebirth { display: none; }
+
+/* 오른쪽 위 아이콘 묶음 (☰ 메뉴 · ⏸️ · 👒 · ⚙️) — 손가락 판정 44px */
+#corner-icons { display: none; }
+body.touch #corner-icons {
+  position: fixed;
+  top: calc(max(4px, env(safe-area-inset-top)) + 28px);
+  right: 6px;
+  z-index: 12;
+  display: flex;
+  gap: 4px;
+}
+body.at-title #corner-icons,
+body.touch:has(#hp[hidden]) #corner-icons { display: none; }
+body.touch #corner-icons button,
+body.touch #corner-icons #btn-menu {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 17px;
+  line-height: 34px;
+  box-shadow: none;
+}
+body.touch #corner-icons button::after {
+  content: "";
+  position: absolute;
+  inset: -5px -2px;
+}
+body.touch #corner-icons .key,
+body.touch #corner-icons small { display: none; }
+
+/* 미니맵: 화면 너비의 22%, 누르면 크게 */
+body.touch #minimap {
+  top: calc(max(4px, env(safe-area-inset-top)) + 68px);
+  right: 6px;
+  width: min(22vw, 150px);
+}
+body.touch #minimap.big,
+body.adventure.touch #minimap.big {
+  width: min(86vw, 420px);
+}
+/* 배치도 버튼 · 파티 목록은 메뉴 안 (📐 배치도 탭 · K 키 그대로) */
+body.touch #party-list { display: none; }
+
+/* 상태 줄 아래 작은 줄 (layout.ts 가 위치를 정함) */
+body.touch #potion-row,
+body.touch #dark-row {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 8px;
+}
+body.touch #perk-row { gap: 2px; }
+body.touch #perk-row > * { transform: scale(0.85); transform-origin: left center; }
+
+/* 오른쪽 아래: ⚔️ 공격을 기준으로 부채꼴 (안쪽 반지름 90 · 바깥 152) — 서로 겹치지 않음 · 모두 44px 이상 */
+body.touch #controls {
+  right: max(6px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: 204px;
+  height: 204px;
+}
+body.touch #controls #btn-action { right: 0; bottom: 0; width: 72px; height: 72px; font-size: 30px; }
+body.touch #controls #btn-skill { right: 8px; bottom: 98px; width: 56px; height: 56px; font-size: 24px; }
+body.touch #controls #btn-dash { right: 72px; bottom: 72px; width: 56px; height: 56px; font-size: 22px; }
+body.touch #controls #btn-interact { right: 98px; bottom: 8px; width: 56px; height: 56px; font-size: 24px; }
+body.touch #controls #btn-skill2 { right: 68px; bottom: 152px; width: 50px; height: 50px; font-size: 20px; }
+body.touch #controls #btn-build { right: 152px; bottom: 68px; width: 50px; height: 50px; font-size: 20px; }
+body.touch #controls #btn-interact small { bottom: -13px; max-width: 80px; font-size: 10px; }
+body.touch #controls #btn-build small { bottom: -12px; font-size: 10px; }
+
+/* 왼쪽: 💬 · 😊 는 작게 왼쪽 가장자리에 세로로 · 빠른 칸은 조금 작게 (조이스틱 위 · 모두 44px) */
+body.touch #btn-chat,
+body.touch #btn-emote {
+  left: max(6px, env(safe-area-inset-left));
+  right: auto;
+  width: 44px;
+  height: 44px;
+  font-size: 19px;
+}
+body.touch #btn-emote { bottom: 146px; }
+body.touch #btn-chat { bottom: 196px; }
+body.touch #btn-chat.layout-hidden,
+body.touch #btn-emote.layout-hidden { display: none; }
+body.touch #chat:not(.typing) {
+  left: 56px;
+  bottom: 196px;
+  width: min(250px, calc(100vw - 280px));
+}
+body.touch #quickbar {
+  left: 56px;
+  bottom: 146px;
+  transform: none;
+  gap: 4px;
+}
+body.touch .quick-slot { width: 44px; height: 44px; }
+body.touch .quick-slot .quick-emoji { font-size: 18px; }
+/* 건설 바: 세로 화면에서는 부채꼴 버튼 묶음 바로 위 (가로 화면은 예전처럼 맨 아래 조이스틱과 버튼 사이) */
+body.touch #build-bar { bottom: 226px; }
+/* 낮은 세로 화면(≤760px): 바가 화면 가운데(내 캐릭터)를 가리지 않게 낮추고, 그 자리의 스킬1 · 스킬2 는 건설하는 동안만 숨김 */
+@media (max-height: 760px) and (orientation: portrait) {
+  body.touch #build-bar { bottom: 160px; }
+  body.touch.build-open #controls #btn-skill,
+  body.touch.build-open #controls #btn-skill2 { display: none; }
+}
+@media (max-height: 500px) {
+  body.touch #build-bar { bottom: 6px; }
+}
+/* 작은 폰(≤374px): 빠른 칸 4개가 부채꼴 버튼(스킬2)에 닿지 않게 간격만 좁힘 (칸은 44px 그대로) */
+@media (max-width: 374px) {
+  body.touch #quickbar { left: 52px; gap: 2px; }
+}
+/* 가로 화면: 위쪽을 한 줄로 (정보 줄 가운데 · 상태 줄 왼쪽 · 아이콘 오른쪽) */
+@media (orientation: landscape) {
+  body.touch #hp,
+  body.touch #corner-icons { top: max(4px, env(safe-area-inset-top)); }
+  body.touch #hud-mini { top: max(9px, env(safe-area-inset-top)); max-width: calc(100vw - 420px); }
+  body.touch.hud-open #hud:not([hidden]) { top: 40px; }
+  body.touch #minimap { top: 44px; width: min(16vw, 140px, calc(100vh - 272px)); }
+  body.touch #chat:not(.typing) { width: min(260px, calc(100vw - 480px)); }
+}
