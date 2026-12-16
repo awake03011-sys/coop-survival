@@ -34,6 +34,8 @@ export class Player extends Schema {
   @type("string") cls = "warrior";
   /** 접속 직후 아직 직업을 고르는 중 (이때는 직업을 바꿀 수 있음) */
   @type("boolean") picking = true;
+  /** 45단계: 결투에 져서 어질어질 (5초 기절, 💫) */
+  @type("boolean") dazed = false;
   /** 낮에 "준비 완료" (전원이 누르면 바로 밤) */
   @type("boolean") nightReady = false;
   /** 능력(레벨업 보상): 고른 횟수 (shared/src/data/perks.ts 의 PERK_IDS 순서). 이번 판 한정 */
@@ -241,6 +243,9 @@ export class Monster extends Schema {
   @type("boolean") ally = false;
   /** 43-2단계 여우신사 반짝 인사 "팬" (1: 잠깐 우리 편 — 💕 · 이름표 "🎩 팬 …") */
   @type("uint8") fan = 0;
+  /** 45단계 신사의 결투: 남은 결투 횟수 (-1 = 결투 보스 아님) · 다음 결투까지 기다리는 초 */
+  @type("int8") gloves = -1;
+  @type("uint8") gloveWait = 0;
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */

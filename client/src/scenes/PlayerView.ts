@@ -171,6 +171,23 @@ export class PlayerView {
     this.hat.setPosition(o.x, o.y).setOrigin(0.5, o.originY).setFlipX(this.facingRight);
   }
 
+  /** 45단계: 결투에 져서 어질어질 (💫 빙글빙글) */
+  private dazeFx?: Phaser.GameObjects.Text;
+  setDazed(on: boolean) {
+    if (!on) {
+      if (this.dazeFx) {
+        this.scene.tweens.killTweensOf(this.dazeFx);
+        this.dazeFx.destroy();
+        this.dazeFx = undefined;
+      }
+      return;
+    }
+    if (this.dazeFx) return;
+    this.dazeFx = this.scene.add.text(0, -58, "💫", { fontSize: "22px" }).setOrigin(0.5);
+    this.container.add(this.dazeFx);
+    this.scene.tweens.add({ targets: this.dazeFx, angle: 360, duration: 900, repeat: -1 });
+  }
+
   /** 머리 위에 이모티콘 2초 */
   showEmote(key: string, ms = 2000) {
     if (!this.scene.textures.exists(key)) return;

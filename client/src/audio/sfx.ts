@@ -528,6 +528,87 @@ export const sfx = {
       [523, 659, 784].forEach((f) => tone({ type: "triangle", freq: f, dur: 0.6, vol: 0.05, delay: 0.05 }, v));
     });
   },
+  // ── 45단계: 신사의 결투 (모두 새로 합성) ──
+  /** 장갑 던지기: 휙~ */
+  duelGlove(vol = 1) {
+    play("duelGlove", 200, vol, (v) => {
+      noise({ dur: 0.35, vol: 0.18, filter: "bandpass", freq: 600, to: 2400, q: 2 }, v);
+      tone({ type: "triangle", freq: 440, to: 880, dur: 0.3, vol: 0.06 }, v);
+    });
+  },
+  /** "FIGHT!": 반짝 올라가는 세 음 + 북 */
+  duelFight(vol = 1) {
+    play("duelFight", 400, vol, (v) => {
+      [523.25, 783.99, 1046.5].forEach((f, i) => tone({ type: "square", freq: f, dur: 0.22, vol: 0.07, delay: i * 0.09, lowpass: 3200 }, v));
+      tone({ type: "sine", freq: 140, to: 70, dur: 0.35, vol: 0.3, delay: 0.27 }, v);
+      noise({ dur: 0.2, vol: 0.12, filter: "lowpass", freq: 900, delay: 0.27 }, v);
+    });
+  },
+  /** "K.O.!": 내려가는 반짝임 + 통통한 종 */
+  duelKO(vol = 1) {
+    play("duelKO", 400, vol, (v) => {
+      [1318.5, 1046.5, 783.99, 523.25].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.25, vol: 0.08, delay: i * 0.08 }, v));
+      tone({ type: "sine", freq: 392, dur: 1.1, vol: 0.14, delay: 0.34 }, v);
+      tone({ type: "sine", freq: 588, dur: 0.9, vol: 0.06, delay: 0.34 }, v);
+    });
+  },
+  /** 타격음 (센 기술은 big) */
+  duelHit(big = false, vol = 1) {
+    play(big ? "duelHitBig" : "duelHit", 40, vol, (v) => {
+      noise({ dur: big ? 0.16 : 0.08, vol: big ? 0.3 : 0.2, filter: "bandpass", freq: big ? 900 : 1600, q: 1.2 }, v);
+      tone({ type: "sine", freq: big ? 220 : 330, to: big ? 90 : 160, dur: big ? 0.18 : 0.1, vol: big ? 0.3 : 0.2 }, v);
+    });
+  },
+  /** 막기: 통 튕기는 소리 */
+  duelBlock(vol = 1) {
+    play("duelBlock", 50, vol, (v) => {
+      tone({ type: "triangle", freq: 1200, to: 900, dur: 0.12, vol: 0.12 }, v);
+      noise({ dur: 0.05, vol: 0.08, filter: "highpass", freq: 3000 }, v);
+    });
+  },
+  /** 장풍 쏘기: 슈욱 */
+  duelProj(vol = 1) {
+    play("duelProj", 80, vol, (v) => {
+      noise({ dur: 0.28, vol: 0.14, filter: "bandpass", freq: 1800, to: 500, q: 3 }, v);
+      tone({ type: "sine", freq: 700, to: 1400, dur: 0.2, vol: 0.06 }, v);
+    });
+  },
+  /** 장풍끼리 부딪힘: 퐁! */
+  duelClash(vol = 1) {
+    play("duelClash", 80, vol, (v) => {
+      tone({ type: "sine", freq: 880, to: 1760, dur: 0.14, vol: 0.14 }, v);
+      noise({ dur: 0.18, vol: 0.12, filter: "bandpass", freq: 2500, q: 1 }, v);
+    });
+  },
+  /** 필살기 컷인: 반짝 휘이잉 + 화음 */
+  duelCutin(vol = 1) {
+    play("duelCutin", 500, vol, (v) => {
+      noise({ dur: 0.5, vol: 0.12, filter: "bandpass", freq: 400, to: 4000, q: 2 }, v);
+      [659.25, 830.61, 987.77, 1318.5].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.6, vol: 0.06, delay: 0.12 + i * 0.05 }, v));
+    });
+  },
+  /** 넥타이 고치며 "흠~" 펑! */
+  duelFinish(vol = 1) {
+    play("duelFinish", 300, vol, (v) => {
+      tone({ type: "sine", freq: 300, to: 260, dur: 0.35, vol: 0.08 }, v);
+      tone({ type: "sine", freq: 160, to: 50, dur: 0.45, vol: 0.35, delay: 0.32 }, v);
+      noise({ dur: 0.4, vol: 0.2, filter: "lowpass", freq: 1400, delay: 0.32 }, v);
+    });
+  },
+  /** 응원 함성: 와~ (여러 목소리처럼 흔들리는 소리) */
+  duelCheer(vol = 1) {
+    play("duelCheer", 120, vol, (v) => {
+      noise({ dur: 0.45, vol: 0.1, filter: "bandpass", freq: 900, to: 1300, q: 0.8 }, v);
+      [330, 392, 494].forEach((f, i) => tone({ type: "sawtooth", freq: f, to: f * 1.12, dur: 0.35, vol: 0.02, delay: i * 0.03, lowpass: 1500 }, v));
+    });
+  },
+  /** 관중의 함성! (응원 게이지 가득) */
+  duelRoar(vol = 1) {
+    play("duelRoar", 500, vol, (v) => {
+      noise({ dur: 1.1, vol: 0.16, filter: "bandpass", freq: 700, to: 1600, q: 0.7 }, v);
+      [392, 523.25, 659.25, 783.99].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.5, vol: 0.06, delay: 0.1 + i * 0.08 }, v));
+    });
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

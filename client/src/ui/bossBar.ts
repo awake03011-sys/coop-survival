@@ -44,6 +44,13 @@ export function setupBossBar(room: Room) {
   };
 
   let shown: any = null;
+  // 45단계 신사의 결투: 여우신사가 있는 방이면 보스 이름 옆에 남은 결투 횟수 🧤×2 · 🧤×1
+  const gloves = (boss: any) => {
+    if (!boss || (boss.gloves ?? -1) < 0) return "";
+    let fox = false;
+    state.players.forEach((p: any) => (fox ||= p.cls === "gentfox"));
+    return fox ? ` 🧤×${boss.gloves}${boss.gloveWait > 0 ? ` (${boss.gloveWait}초)` : ""}` : "";
+  };
   const update = () => {
     const boss = pick();
     shown = boss;
@@ -55,7 +62,7 @@ export function setupBossBar(room: Room) {
       // 25단계 최종 보스: 진짜 체력(1억)은 state.moon — 남은 % (소수 넷째 자리) · 페이즈 이름 · 66%/33% 눈금
       const mo = state.moon;
       const ph = MOON.phases[Math.min(MOON.phases.length - 1, mo?.phase ?? 0)];
-      name.textContent = `🌙 ${MOON.name} · ${ph.name}${boss.invuln ? " (무적)" : ""}`;
+      name.textContent = `🌙 ${MOON.name} · ${ph.name}${boss.invuln ? " (무적)" : ""}${gloves(boss)}`;
       const ratio = Math.max(0, Math.min(1, (mo?.hp ?? 0) / Math.max(1, mo?.max ?? 1)));
       fill.style.width = `${ratio * 100}%`;
       hpText.textContent = `${moonPercent(mo?.hp ?? 0)} 남음`;
@@ -63,7 +70,7 @@ export function setupBossBar(room: Room) {
     } else if (boss) {
       const def = MONSTERS[boss.kind as MonsterKind];
       const phase = boss.kind === "overlord" ? ` · ${(boss.phase ?? 0) + 1}페이즈` : "";
-      name.textContent = `👑 ${def?.name ?? "보스"}${phase}${boss.invuln ? " (무적)" : ""}`;
+      name.textContent = `👑 ${def?.name ?? "보스"}${phase}${boss.invuln ? " (무적)" : ""}${gloves(boss)}`;
       const ratio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
       fill.style.width = `${ratio * 100}%`;
       hpText.textContent = `${boss.hp} / ${boss.maxHp}`;
@@ -83,6 +90,8 @@ export function setupBossBar(room: Room) {
     });
     $(m).listen("phase", update);
     $(m).listen("invuln", update);
+    $(m).listen("gloves", () => m === shown && update());
+    $(m).listen("gloveWait", () => m === shown && update());
     update();
   });
   $(state).monsters.onRemove((_m: any, id: string) => {
