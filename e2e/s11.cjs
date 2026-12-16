@@ -51,15 +51,15 @@ const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1
     }
     out.grassW = g.textures.get('grass').source[0].width;
     out.anims = ['warrior_walk', 'warrior_attack', 'slime_walk', 'golem_walk', 'golem_hit', 'venom_guardian_attack', 'overlord_hit'].filter((k) => !g.anims.exists(k));
-    out.nearest = g.textures.get('tree').source[0].scaleMode === 1 && g.textures.get('grass').source[0].scaleMode === 1; // 13-B 캐릭터는 줄여 그리는 오리지널 그림이라 부드럽게 (타일만 최근접)
+    out.nearest = g.textures.get('tree').source[0].scaleMode === 0 && g.textures.get('zombie_walk').source[0].scaleMode === 0 && g.textures.get('workbench').source[0].scaleMode === 1; // 49단계: 나무·몬스터는 부드러운 그림, 건물은 아직 픽셀 // // 13-B 캐릭터는 줄여 그리는 오리지널 그림이라 부드럽게 (타일만 최근접)
     return out;
   });
   check('팩 그림 텍스처 모두 파일에서 불러옴', tex.missing.length === 0 && tex.canvas.every(k => ['ore_vein', 'copper_vein', 'gold_vein', 'crystal_node'].includes(k)), JSON.stringify({ missing: tex.missing, canvas: tex.canvas }));
   check('캐릭터·몬스터 시트: 걷기 4칸 · 공격 3칸 · 피격 2칸', tex.frames.warrior_walk === 4 && tex.frames.warrior_attack === 3 && tex.frames.warrior_hit === 2 && tex.frames.wolf_walk === 4 && tex.frames.slime_hit === 2, `${tex.frames.warrior_walk}/${tex.frames.warrior_attack}/${tex.frames.warrior_hit}`);
   check('보스 시트도 같은 칸 수 (112px)', tex.frames.golem_walk === 4 && tex.frames.golem_hit === 2 && tex.frames.shadow_guardian_walk === 4, JSON.stringify({ g: tex.frames.golem_walk, gh: tex.frames.golem_hit, s: tex.frames.shadow_guardian_walk }));
   check('애니메이션 등록', tex.anims.length === 0, tex.anims.join(','));
-  check('바닥 풀 타일 4종 (128px)', tex.grassW === 128);
-  check('타일 픽셀 그림은 최근접 필터 (안 번짐)', tex.nearest);
+  check('바닥 풀 타일 8종 (64px 칸 · 512px)', tex.grassW === 512);
+  check('나무·몬스터 새 그림은 부드럽게, 건물 픽셀 그림은 최근접 필터', tex.nearest);
 
   // ───────── 3. 플레이어: 직업별 그림 + 걷기/공격 ─────────
   const viewOf = (p, id) => p.evaluate((id) => { const sc = window.__game.game.scene.getScene('game'); const r = window.__game.room; const v = sc.playerViews?.get(id ?? r.sessionId) ?? [...(sc.players?.values?.() ?? [])].find(() => false); return v ? { key: v.spriteKey, anim: v.body.anims.currentAnim?.key ?? '', playing: v.body.anims.isPlaying, frame: v.body.frame.name, tex: v.body.texture.key } : null; }, id);

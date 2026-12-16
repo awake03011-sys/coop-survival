@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { ASSET_FILES, ORE_NODES } from "../assets";
+import { ASSET_FILES, fieldScale, ORE_NODES } from "../assets";
 import { ORE_COLORS, RESOURCE_TYPES, resourceHitPoint } from "../../../shared/src/constants";
 
 /** 자원 종류별 텍스처 (살아있을 때 / 캐낸 뒤) */
@@ -51,9 +51,10 @@ export class ResourceView {
       ? scene.add.image(x, y + 8, skin).setOrigin(0.5, 0.97).setScale(1.5)
       : scene.add
           .image(x, y + (isTree ? 6 : 10), main)
-          .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40);
+          .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40)
+          .setScale(fieldScale(main));
     this.baseScale = this.main.scaleX;
-    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] || kind in ORE_NODES ? 0.9 : 20 / 24);
+    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] || kind in ORE_NODES ? 0.9 : 20 / 24).setScale(fieldScale(look.remains));
 
     const depth = 10 + y / 10000;
     this.main.setDepth(depth);

@@ -10,7 +10,7 @@ import { PLAYER_RADIUS, TILE_SIZE } from "../../../shared/src/constants";
  * - 텍스처 크기와 원점(밑동 위치)은 아래 width/height 를 기준으로 맞춰져 있으니 그림도 같은 크기로.
  */
 
-export const GRASS_VARIANTS = 4;
+export const GRASS_VARIANTS = 8;
 /** 플레이어 몸통 지름 (+ 테두리 여유) */
 const PLAYER_TEX = PLAYER_RADIUS * 2 + 6;
 

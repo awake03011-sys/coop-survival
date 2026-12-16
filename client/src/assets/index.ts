@@ -1,6 +1,6 @@
 import Phaser from "phaser";
 import { CANVAS_TEXTURES, SHAPE_TEXTURES } from "./textures";
-import { createAnimations, HIDDEN_ART, preloadSprites, SMOOTH_ART, SMOOTH_PLAYERS } from "./sprites";
+import { createAnimations, HIDDEN_ART, preloadSprites, SMOOTH_ART, SMOOTH_MONSTER_KEYS, SMOOTH_PLAYERS } from "./sprites";
 import { ORE_COLORS, ORE_ROCK, REGIONS, type OreType } from "../../../shared/src/constants";
 
 export { GRASS_VARIANTS } from "./textures";
@@ -23,6 +23,11 @@ const PACK_TILES = [
 ];
 
 export const ASSET_FILES: Record<string, string> = Object.fromEntries(PACK_TILES.map((k) => [k, `assets/tiles/${k}.png`]));
+
+/** 49단계: 2배로 크게 그린 필드 그림 (부드러운 그림, 화면에는 0.5배로). 광석 바위 4종도 ore_vein 에서 만들어 같은 크기 */
+export const HD_FIELD_SCALE = 0.5;
+const HD_FIELD = new Set(["tree", "tree_2", "tree_3", "stump", "rock", "rubble", ...["ore_vein", "copper_vein", "gold_vein", "crystal_node"].flatMap((k) => [k, `${k}_remains`])]);
+export const fieldScale = (key: string) => (HD_FIELD.has(key) ? HD_FIELD_SCALE : 1);
 
 /** 모든 텍스처 키 (코드로 그리는 것 + 파일) */
 export const TEXTURE_KEYS = [...new Set([...Object.keys(SHAPE_TEXTURES), ...Object.keys(CANVAS_TEXTURES), ...Object.keys(ASSET_FILES)])];
@@ -75,7 +80,7 @@ export function createTextures(scene: Phaser.Scene) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   // 41단계: 3D 렌더 그림(상자 고양이)은 부드럽게
-  for (const key of [...SMOOTH_ART, ...Object.keys(SMOOTH_PLAYERS).flatMap((b) => [`${b}_walk`, `${b}_attack`, `${b}_hit`])]) {
+  for (const key of [...SMOOTH_ART, ...SMOOTH_MONSTER_KEYS, ...HD_FIELD, ...Object.keys(SMOOTH_PLAYERS).flatMap((b) => [`${b}_walk`, `${b}_attack`, `${b}_hit`])]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
   createAnimations(scene);
@@ -164,7 +169,7 @@ function recolorOres(scene: Phaser.Scene) {
     }
     ctx.putImageData(data, 0, 0);
     tex.refresh();
-    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
   };
   for (const [node, type] of Object.entries(ORE_NODES)) {
     const k = ORE_COLORS[type];

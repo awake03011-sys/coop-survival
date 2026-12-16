@@ -10,7 +10,7 @@ export const EXTRUDE_MARGIN = 1;
 export const EXTRUDE_SPACING = 2;
 
 /** key 텍스처(가로·세로로 tw×th 타일이 붙어 있음)를 늘린 텍스처 `${key}__ex` 로. 이미 있으면 그대로 */
-export function extrudedTileset(scene: Phaser.Scene, key: string, tw: number, th: number): string {
+export function extrudedTileset(scene: Phaser.Scene, key: string, tw: number, th: number, smooth = false): string {
   const out = `${key}__ex`;
   if (scene.textures.exists(out)) return out;
   const src = scene.textures.get(key).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
@@ -42,6 +42,6 @@ export function extrudedTileset(scene: Phaser.Scene, key: string, tw: number, th
     }
   }
   canvas.refresh();
-  canvas.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  canvas.setFilter(smooth ? Phaser.Textures.FilterMode.LINEAR : Phaser.Textures.FilterMode.NEAREST);
   return out;
 }

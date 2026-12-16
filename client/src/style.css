@@ -2436,10 +2436,10 @@ body.touch .xp-bar {
 .dex-thumb {
   width: 56px;
   height: 56px;
-  background-size: 400% 100%;
-  background-position: 0 0;
+  /* 49단계: 새 그림은 칸에 여백이 있어 (80 중 가운데 56 만큼만) 잘라서 보여 줌 */
+  background-size: 320px 80px;
+  background-position: -12px -19px;
   background-repeat: no-repeat;
-  image-rendering: pixelated;
 }
 
 .dex-thumb.small {
