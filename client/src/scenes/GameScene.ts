@@ -145,6 +145,7 @@ import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
 import { GearDropView } from "./GearDropView";
 import { INSPIRE_BY_ID, PAINT_BIT, SLIPPERY_FOLLOW, paintSpeedMul } from "../../../shared/src/data/painter";
+import { FOX_GRACE, FOX_POINT } from "../../../shared/src/data/gentfox";
 import { PainterFx, PASTEL } from "./PainterFx";
 import { openScratch } from "../ui/scratchCard";
 import { LOTTERY } from "../../../shared/src/data/painter";
@@ -1954,6 +1955,9 @@ export class GameScene extends Phaser.Scene {
       if (e.kind === "tteok") {
         this.effects.tteok(e.x1, e.y1, e.x2, e.y2);
         sfx.shoot(vol * 0.5);
+      } else if (e.kind === "point") {
+        this.effects.point(e.x1, e.y1, e.x2, e.y2);
+        sfx.foxPoint(vol * 0.8);
       } else if (e.kind === "rainbow") {
         this.effects.rainbow(e.x1, e.y1, e.x2, e.y2);
         sfx.zap(vol * 0.7);
@@ -2046,6 +2050,7 @@ export class GameScene extends Phaser.Scene {
         }
         if (e.skill === "thorn_roar") this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
         if (e.skill === "paper_tilt") this.paperTilt(e, mine);
+        if (e.skill === "sparkle_wave") this.sparkleWave(e);
         this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
         sfx.skill(this.hearVolume(e.x, e.y));
         const pv = this.players.get(e.id);
@@ -2069,6 +2074,8 @@ export class GameScene extends Phaser.Scene {
         if (v && me && Math.hypot(me.x - e.tx!, me.y - e.ty!) < 420) this.shake(isSoftScreen() ? 120 : 260, isSoftScreen() ? 0.003 : 0.009);
       });
       if (e.skill === "paw_stomp") sfx.pawFall(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y) * 0.8);
+      // 43단계 신사의 품격: 나비넥타이를 고치며 반짝 → 주변 아군(봇 포함) 반짝
+      if (e.skill === "gent_grace") this.gentGrace(e);
       // 42단계 그림 소환: 무지개 붓 자국 → 그림 보스
       if (e.skill === "paint_summon") {
         this.painterFx.brush(e.tx ?? e.x, e.ty ?? e.y);
@@ -2089,6 +2096,17 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("skillError", (e: BuildErrorEvent) => showToast(e.reason));
+    // 43단계 여우신사: 지목 👉 · 맞으면 가끔 "푸~"
+    this.room.onMessage("foxMark", (e: { by: string; id: string; ms: number; drop?: string[] }) => {
+      for (const d of e.drop ?? []) this.monsters.get(d)?.unmark();
+      this.monsters.get(e.id)?.mark(e.ms);
+    });
+    this.room.onMessage("foxPoo", (e: { id: string; text: string }) => {
+      const v = this.players.get(e.id);
+      if (!v) return;
+      v.say(e.text);
+      sfx.foxPoo(this.hearVolume(v.container.x, v.container.y) * 0.8);
+    });
     // 41단계 상자 고양이: 멍해진 적 머리 위에 "?"
     this.room.onMessage("huh", (e: HuhEvent) => {
       let near = false;
@@ -2113,9 +2131,12 @@ export class GameScene extends Phaser.Scene {
     });
     this.room.onMessage("inspire", (e: InspireEvent) => this.onInspire(e));
     // 41단계: 끝판왕 달님이 상자 고양이를 처음 보고 놀람 (한 번)
-    this.room.onMessage("moonSay", (e: { x: number; y: number; text: string }) => {
-      this.floatText(e.x, e.y - 120, `🌙 ${e.text}`, true, "#fff2b0");
-      showToast(`🌙 잠꾸러기 달님: "${e.text}"`, 4200);
+    // 43단계: 여우신사 반짝 인사에는 끝판왕(달님 · 천둥 먹구름 왕)이 대사만 한 번
+    this.room.onMessage("moonSay", (e: { x: number; y: number; text: string; who?: string }) => {
+      const icon = e.who === "overlord" ? "⛈️" : "🌙";
+      const name = e.who === "overlord" ? MONSTERS.overlord.name : "잠꾸러기 달님";
+      this.floatText(e.x, e.y - 120, `${icon} ${e.text}`, true, "#fff2b0");
+      showToast(`${icon} ${name}: "${e.text}"`, 4200);
     });
 
     this.room.onMessage("float", (e: FloatEvent) => this.floatText(e.x, e.y, e.text, e.by === this.room.sessionId, e.color));
@@ -2566,6 +2587,33 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 43단계 신사의 품격: 받은 아군(동료 · 봇) 몸에 반짝 + 🎀 · 내가 받으면 공격이 빨라짐 */
+  private graceUntil = 0;
+  private gentGrace(e: SkillEvent) {
+    const dur = e.dur ?? 8000;
+    sfx.tieSparkle(this.hearVolume(e.x, e.y));
+    for (const id of e.ids ?? []) {
+      const v = this.players.get(id) ?? this.botViews.get(id);
+      if (!v) continue;
+      const c = v.container;
+      this.effects.burst(c.x, c.y - 20, { texture: "spark", tint: [0xffe7a8, 0xffffff, 0xffd6f0], count: 8, speed: [30, 90], lifespan: 520, scale: [1.1, 0] });
+      this.floatText(c.x, c.y - 56, "🎀", id === this.room.sessionId, "#ffe7a8");
+      if (id === this.room.sessionId) this.graceUntil = performance.now() + dur;
+    }
+  }
+
+  /** 43단계 반짝 인사: 주변 몬스터가 같이 손을 흔들며 멈춤 (👋) */
+  private sparkleWave(e: SkillEvent) {
+    const dur = e.dur ?? 3000;
+    for (const id of e.waved ?? []) {
+      const m = this.monsters.get(id);
+      if (!m) continue;
+      // 보스는 짧게 (서버와 같은 값)
+      m.waveHello(m.boss ? Math.min(dur, classOf("gentfox").skill2?.bossMs ?? 1000) : dur);
+    }
+    sfx.foxWave(this.hearVolume(e.x, e.y));
+  }
+
   private paperTilt(e: SkillEvent, mine: boolean) {
     const dur = e.dur ?? 3000;
     for (const id of e.flat ?? []) this.monsters.get(id)?.flatten(dur);
@@ -2623,7 +2671,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.canAct || !this.localView) return;
     const now = performance.now();
     // 능력 "빠른 손놀림" 만큼 빨리
-    if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS / (1 + this.myPerks().attackSpeed)) return;
+    // 43단계: 신사의 품격을 받는 동안 공격 속도 +
+    const grace = performance.now() < this.graceUntil ? FOX_GRACE.aspd : 0;
+    if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS / (1 + this.myPerks().attackSpeed + grace)) return;
     this.lastAttackAt = now;
 
     const me = this.localView.container;
@@ -2827,7 +2877,7 @@ export class GameScene extends Phaser.Scene {
       if (m.isAlly) return; // 우리 편 그림
       const d = Math.hypot(m.x - me.x, m.y - me.y);
       const lc = classOf(this.localPlayer?.cls);
-      const far = lc.bow?.range ?? lc.tteok?.range; // 39단계: 떡 던지기도 원거리
+      const far = lc.bow?.range ?? lc.tteok?.range ?? (lc.foxPoint ? FOX_POINT.range : undefined); // 39단계: 떡 던지기도 원거리 · 43단계 지목
       const range = maxRange ?? (far ? far : PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH);
       if (d <= range && d < bestDist) {
         bestDist = d;

@@ -214,6 +214,8 @@ interface MonsterRuntime {
   puzzled?: boolean;
   paperUntil?: number;
   paperMul?: number;
+  /** 43단계 여우신사 "지목": 이 시각까지 👉 — 받는 피해 ×mul (표시한 여우신사 by) */
+  mark?: { by: string; until: number; mul: number };
   /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
   fleeing?: boolean;
   boss?: BossRuntime;
@@ -256,7 +258,7 @@ interface MonsterRuntime {
   /** 36단계: 보스가 도발에 걸렸는지 (도발 id · 다시 정하는 시각 · 걸림) */
   tauntRoll?: { key: string; until: number; ok: boolean };
   /** 42단계: 숨은 화가의 "그림" — 우리 편 (주인 · 사라지는 시각 · 맞받아치기 시각) */
-  ally?: { owner: string; until: number; hurtAt: number };
+  ally?: { owner: string; until: number; hurtAt: number; base?: number; power?: number };
 }
 
 /** 36단계: AI 근접 직업(전사 등)이 일하다가 알아채는 거리 (사냥꾼은 활 사거리) */
@@ -1765,12 +1767,14 @@ export class MonsterSystem {
 
   /** 그림 소환: 보스를 power 배 세기로, 우리 편으로. 그림 id */
   spawnAlly(kind: BossKind, x: number, y: number, owner: string, power: number, lifeMs: number): string {
-    const hp = Math.max(1, Math.round(this.bossHp(kind) * power));
+    // 43단계: 모서리 수호자는 수호자 체력 기준 (구역 규칙 zone 은 붙이지 않음)
+    const base = PAINT_SUMMON.guardians.includes(kind) ? this.guardianHp(kind) : this.bossHp(kind);
+    const hp = Math.max(1, Math.round(base * power));
     const id = this.spawn({ kind, hp }, { x, y });
     const m = this.monsters.get(id)!;
     m.boss = undefined; // 보스 기술(패턴)은 쓰지 않고 몸으로만 싸움
     m.def = { ...m.def, damage: Math.max(1, Math.round(m.def.damage * power)) };
-    m.ally = { owner, until: this.ctx.now() + lifeMs, hurtAt: 0 };
+    m.ally = { owner, until: this.ctx.now() + lifeMs, hurtAt: 0, base, power };
     m.persistent = true; // 아침이 와도 남음 (30초 뒤 저절로 녹음)
     m.schema.ally = true;
     this.updateHostiles();
@@ -1794,9 +1798,9 @@ export class MonsterSystem {
   /** 테스트용: 그림 정보 */
   allyInfo() {
     const now = this.ctx.now();
-    const out: { id: string; kind: string; owner: string; hp: number; maxHp: number; damage: number; left: number; x: number; y: number }[] = [];
+    const out: { id: string; kind: string; owner: string; hp: number; maxHp: number; damage: number; left: number; x: number; y: number; base: number; power: number; zone: boolean }[] = [];
     for (const m of this.monsters.values()) {
-      if (m.ally) out.push({ id: m.id, kind: m.kind, owner: m.ally.owner, hp: m.schema.hp, maxHp: m.schema.maxHp, damage: m.def.damage, left: Math.max(0, Math.round(m.ally.until - now)), x: Math.round(m.x), y: Math.round(m.y) });
+      if (m.ally) out.push({ id: m.id, kind: m.kind, owner: m.ally.owner, hp: m.schema.hp, maxHp: m.schema.maxHp, damage: m.def.damage, left: Math.max(0, Math.round(m.ally.until - now)), x: Math.round(m.x), y: Math.round(m.y), base: m.ally.base ?? 0, power: m.ally.power ?? 0, zone: !!m.zone });
     }
     return out;
   }
@@ -1846,7 +1850,10 @@ export class MonsterSystem {
         if (now - m.lastAttackAt >= m.def.attackCooldownMs) {
           m.lastAttackAt = now;
           this.emitAttack(m, t.x, t.y);
+          // 43단계: 그림이 때릴 때는 모서리 구역 규칙(구역 밖 공격 막기)을 쓰지 않음
+          this.zoneBypass = true;
           this.damage(t.id, m.def.damage, a.owner, dx / d, dy / d);
+          this.zoneBypass = false;
         }
         return;
       }
@@ -1917,6 +1924,49 @@ export class MonsterSystem {
     if (!m || m.external || m.kind === "overlord") return false;
     m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? ms * 0.3 : ms));
     return true;
+  }
+
+  /** 43단계 여우신사 "지목": 👉 표시 (새로 표시하면 그 여우신사의 것이 됨). 붙었으면 true */
+  mark(id: string, by: string, ms: number, mul: number, now: number): boolean {
+    const m = this.monsters.get(id);
+    if (!m || m.ally || m.burrow) return false;
+    m.mark = { by, until: now + ms, mul };
+    return true;
+  }
+
+  /** 43단계: 그 여우신사가 붙인 표시만 떼기 (다른 여우신사가 다시 붙였으면 그대로) */
+  unmark(id: string, by: string) {
+    const m = this.monsters.get(id);
+    if (m?.mark?.by === by) m.mark = undefined;
+  }
+
+  /** 43단계: 지금 👉 가 붙어 있나 (붙인 사람) */
+  markOf(id: string): string | undefined {
+    const m = this.monsters.get(id);
+    return m?.mark && this.ctx.now() < m.mark.until ? m.mark.by : undefined;
+  }
+
+  /**
+   * 43단계 여우신사 "반짝 인사": 같이 손을 흔들며 멈춤 (보스는 bossMs). 끝판왕(밤의 군주 · 달님)은 멈추지 않음 → "final"
+   */
+  waveHello(id: string, ms: number, bossMs: number, now: number): "stop" | "final" | false {
+    const m = this.monsters.get(id);
+    if (!m || m.ally || m.burrow || m.schema.burrowed || m.def.structure) return false;
+    if (m.external || m.kind === "overlord") return "final";
+    m.stunUntil = Math.max(m.stunUntil, now + (m.def.boss ? bossMs : ms));
+    return "stop";
+  }
+
+  /** 43단계 테스트: 👉 · 멈춤 남은 시간 */
+  foxInfo() {
+    const now = this.ctx.now();
+    const out: { id: string; kind: string; hp: number; maxHp: number; stun: number; mark: number; by: string }[] = [];
+    for (const m of this.monsters.values()) out.push({
+      id: m.id, kind: m.kind, hp: m.schema.hp, maxHp: m.schema.maxHp,
+      stun: Math.max(0, Math.round(m.stunUntil - now)),
+      mark: m.mark ? Math.max(0, Math.round(m.mark.until - now)) : 0, by: m.mark?.by ?? "",
+    });
+    return out;
   }
 
   /** 41단계 테스트: 몬스터별 기절·종이 남은 시간 */
@@ -2024,6 +2074,12 @@ export class MonsterSystem {
     return inside;
   }
 
+  /** 43단계 디버그: 그 자리에 보스 구역 붙이기 (모서리 수호자처럼) */
+  debugZone(id: string, r: number) {
+    const m = this.monsters.get(id);
+    if (m && !m.ally) m.zone = { x: m.x, y: m.y, r };
+  }
+
   /** 39-3단계 디버그: 보스 구역 정보 */
   zoneInfo(id: string) {
     const m = this.monsters.get(id);
@@ -2042,6 +2098,8 @@ export class MonsterSystem {
     if (m.taming) return { dealt: 0, killed: false };
     // 41단계 시점 비틀기: 납작해진 동안 받는 피해 증가
     if (m.paperUntil && this.ctx.now() < m.paperUntil) amount *= m.paperMul ?? 1;
+    // 43단계 여우신사 "지목": 👉 붙은 동안 모두가 주는 피해 증가
+    if (m.mark && this.ctx.now() < m.mark.until) amount *= m.mark.mul;
     // 39-3단계: 보스 구역 — 구역 밖 공격자는 피해 0 (💫 방어막). 사람이 구역 안에서 때리면 "싸우는 중"
     if (m.zone && !this.zoneBypass) {
       const a = this.ctx.attackerPos?.(by);

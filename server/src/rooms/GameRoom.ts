@@ -219,7 +219,9 @@ import { packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SavedRival, SaveMeta } from "../../../shared/src/save";
 import type { StatId } from "../../../shared/src/rebirth";
-import { whisper, whisper2, whisper3 } from "../../../shared/src/data/whisper";
+import { whisper, whisper2, whisper3, whisper4 } from "../../../shared/src/data/whisper";
+import { FOX_GRACE, FOX_POINT, FOX_POO, FOX_WAVE } from "../../../shared/src/data/gentfox";
+import type { BossKind } from "../../../shared/src/data/difficulty";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -300,6 +302,11 @@ type PlayerRuntime = {
   /** 42단계 오늘의 영감: 상태 비트가 끝나는 게임 시각 (PAINT_BIT 이름별) · 모자 파티 전 모자 */
   paintUntil?: Partial<Record<keyof typeof PAINT_BIT, number>>;
   hatBack?: { hat: string; party: string; until: number };
+  /** 43단계 여우신사: 신사의 품격 끝 · 그 효과의 받는 피해 배율 · "푸~" 쿨 · 내가 붙인 👉 (오래된 순) */
+  graceUntil?: number;
+  graceTaken?: number;
+  pooAt?: number;
+  marks?: string[];
 };
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
@@ -1736,6 +1743,8 @@ export class GameRoom extends Room<GameState> {
     if (!plain && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
     // 36단계: 전사 "가시 함성" 동안 받는 피해 -50%
     if (!plain && rt?.roarUntil && this.gameTime < rt.roarUntil) amount = Math.max(1, Math.round(amount * (classOf(p.cls).skill2?.takenMul ?? 1)));
+    // 43단계: 여우신사 "신사의 품격" 동안 받는 피해 감소
+    if (!plain && rt?.graceUntil && this.gameTime < rt.graceUntil) amount = Math.max(1, Math.round(amount * (rt.graceTaken ?? 1)));
     // 14단계: 능력 "살랑 피하기" (통째로 피함) / 전사 레벨업 보너스 "방어력" (고정값, 최소 1)
     if (!plain && rt && rt.perk.dodge > 0 && Math.random() < rt.perk.dodge) {
       this.floatAt(p.x, p.y - 30, "🍃 피함!", "#b8ffb0", sessionId);
@@ -1750,6 +1759,11 @@ export class GameRoom extends Room<GameState> {
       if (amount <= 0) return;
     }
     p.hp = Math.max(0, p.hp - amount);
+    // 43단계 여우신사: 맞으면 가끔 "푸~"
+    if (rt && p.hp > 0 && p.cls === "gentfox" && !dbgKill && this.gameTime >= (rt.pooAt ?? 0) && (this.pooAlways || Math.random() < FOX_POO.chance)) {
+      rt.pooAt = this.gameTime + FOX_POO.cooldownMs;
+      this.broadcast("foxPoo", { id: sessionId, text: FOX_POO.text });
+    }
     // 환생 "불굴": 쓰러질 피해를 받으면 한 판에 한 번 체력 50% 로 즉시 부활 (디버그 자살은 제외)
     if (p.hp === 0 && p.secondLife && !dbgKill) {
       p.secondLife = false;
@@ -1915,7 +1929,8 @@ export class GameRoom extends Room<GameState> {
 
     const now = this.gameTime;
     // 능력 "빠른 손놀림": 공격 속도 (0.8: 네트워크 지터 감안)
-    if (now - rt.lastAttackAt < (ATTACK_COOLDOWN_MS * 0.8) / (1 + rt.perk.attackSpeed + rt.gear.aspd / 100)) return;
+    const graceAspd = rt.graceUntil && now < rt.graceUntil ? FOX_GRACE.aspd : 0; // 43단계 신사의 품격
+    if (now - rt.lastAttackAt < (ATTACK_COOLDOWN_MS * 0.8) / (1 + rt.perk.attackSpeed + rt.gear.aspd / 100 + graceAspd)) return;
     rt.lastAttackAt = now;
 
     const aim = this.readAim(msg);
@@ -1958,6 +1973,9 @@ export class GameRoom extends Room<GameState> {
 
     // 0-b) 39단계 떡 던지기 (아기 달토끼): 몬스터는 피해 + 느려짐, 날아가는 길의 아군은 체력 조금
     if (cls.tteok && this.throwTteok(client.sessionId, rt, player, cls.tteok, hasAim ? aim : null)) return;
+
+    // 0-c) 43단계 여우신사 "지목": 원거리 약한 피해 + 👉 (맞힐 적이 없으면 채집으로)
+    if (cls.foxPoint && this.foxPoint(client.sessionId, rt, player, hasAim ? aim : null)) return;
 
     // 1) 활 (능력 "관통 화살": 일직선 위 몬스터 여러 마리)
     if (cls.bow) {
@@ -2014,6 +2032,47 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     if (resource) this.harvest(client.sessionId, rt, resource.entry, cls, now);
+  }
+
+  /**
+   * 43단계 여우신사 "지목": 조준 방향(없으면 가까운 적)의 첫 적에게 약한 피해 + 👉 markMs 동안.
+   * 그동안 모두가 그 적에게 주는 피해 ×markMul. 한 사람이 붙일 수 있는 👉 는 maxMarks 개 (넘으면 가장 오래된 것이 떨어짐)
+   */
+  private foxPoint(by: string, rt: PlayerRuntime, player: Player, aim: { x: number; y: number } | null): boolean {
+    const F = FOX_POINT;
+    let dir = aim;
+    if (!dir) {
+      const near = this.nearestMonster(player.x, player.y, F.range);
+      if (near) {
+        const d = near.dist || 1;
+        dir = { x: (near.x - player.x) / d, y: (near.y - player.y) / d };
+      }
+    }
+    if (!dir) return false;
+    const hit = this.rayHit(player.x, player.y, dir.x, dir.y, F.range, 12);
+    if (!hit) return false;
+    const shot: ShotEvent = {
+      x1: Math.round(player.x), y1: Math.round(player.y),
+      x2: Math.round(player.x + dir.x * hit.dist), y2: Math.round(player.y + dir.y * hit.dist),
+      by, kind: "point",
+    };
+    this.broadcast("shot", shot);
+    const now = this.gameTime;
+    // 표시 먼저 (이번 한 방도 +25%)
+    const marks = (rt.marks ??= []).filter((id) => this.monsters.markOf(id) === by && id !== hit.id);
+    const drop: string[] = [];
+    if (this.monsters.mark(hit.id, by, F.markMs, F.markMul, now)) {
+      marks.push(hit.id);
+      while (marks.length > F.maxMarks) {
+        const old = marks.shift()!;
+        this.monsters.unmark(old, by);
+        drop.push(old);
+      }
+      this.broadcast("foxMark", { by, id: hit.id, ms: F.markMs, drop });
+    }
+    rt.marks = marks;
+    this.hitMonster(by, rt, hit.id, F.damage + rt.levels.damage + this.bonusDamage(rt), dir.x, dir.y);
+    return true;
   }
 
   /** 39단계: 떡 던지기. 맞힐 몬스터나 아군이 있어서 던졌으면 true (없으면 근접·채집으로 넘어감) */
@@ -2492,19 +2551,20 @@ export class GameRoom extends Room<GameState> {
   private handleSecret(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     const m = (typeof msg === "object" && msg !== null ? msg : {}) as { s?: unknown; k?: unknown };
-    const key: HiddenKey = m.k === "box" ? "box" : m.k === "admin" ? "admin" : "moon";
+    const key: HiddenKey = m.k === "box" ? "box" : m.k === "admin" ? "admin" : m.k === "fox" ? "fox" : "moon";
     if (!p || !p.picking || this.hiddenOpen(key)) return;
     const now = Date.now();
     const slot = `${client.sessionId}:${key}`;
     // 42단계: 둘째 단계가 없는 비밀은 첫 단계로 바로 열림
     if (m.s === 1 && key === "admin" && whisper3().steps.length === 0) return this.openHidden(key, client.sessionId);
+    if (m.s === 1 && key === "fox" && whisper4().steps.length === 0) return this.openHidden(key, client.sessionId);
     if (m.s === 1) {
       this.whisperAt.set(slot, now);
       return;
     }
     if (m.s !== 2) return;
     const at = this.whisperAt.get(slot);
-    const rule = key === "box" ? whisper2() : key === "admin" ? whisper3() : whisper();
+    const rule = key === "box" ? whisper2() : key === "admin" ? whisper3() : key === "fox" ? whisper4() : whisper();
     if (at === undefined || now - at > rule.nextMs + 1000) return; // 1초는 네트워크 여유
     this.whisperAt.delete(slot);
     this.openHidden(key, client.sessionId);
@@ -2768,6 +2828,12 @@ export class GameRoom extends Room<GameState> {
 
   /** 그림 복권 긁기: 사람(pid)마다 하루 3장 — { 날, 긁은 수 } */
   private lottery = new Map<string, { day: number; n: number }>();
+  /** 43단계 테스트: 다음 그림 소환 종류 고정 (debug paintKind) */
+  private paintForce?: BossKind;
+  /** 43단계: 반짝 인사에 "…흠?" 한 끝판왕 (한 번만) */
+  private foxSaid = new Set<string>();
+  /** 43단계 테스트: "푸~" 확률 무시 (쿨타임은 그대로) */
+  private pooAlways = false;
   private handleScratch(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     const rt = this.runtime.get(client.sessionId);
@@ -2835,11 +2901,14 @@ export class GameRoom extends Room<GameState> {
         // 42단계 숨은 화가 "그림 소환": 랜덤 일반 보스가 그림으로 (원래의 50%) — 한 사람에 한 마리 (전 그림은 녹음)
         const old = this.monsters.allyOf(client.sessionId);
         if (old) this.monsters.meltAlly(old, "replace");
-        const pool = PAINT_SUMMON.pool;
-        const kind = pool[Math.floor(Math.random() * pool.length)];
+        // 43단계: 일반 보스(power) + 모서리 수호자(guardianPower) 중 하나
+        const pool = [...PAINT_SUMMON.pool, ...PAINT_SUMMON.guardians];
+        const kind = this.paintForce ?? pool[Math.floor(Math.random() * pool.length)];
+        this.paintForce = undefined;
+        const power = PAINT_SUMMON.guardians.includes(kind) ? PAINT_SUMMON.guardianPower : PAINT_SUMMON.power;
         const tx = Math.round(player.x + aim.x * PAINT_SUMMON.ahead);
         const ty = Math.round(player.y + aim.y * PAINT_SUMMON.ahead);
-        const ally = this.monsters.spawnAlly(kind, tx, ty, client.sessionId, PAINT_SUMMON.power, skill.durationMs ?? PAINT_SUMMON.lifeMs);
+        const ally = this.monsters.spawnAlly(kind, tx, ty, client.sessionId, power, skill.durationMs ?? PAINT_SUMMON.lifeMs);
         return { ally, kind, tx, ty, dur: skill.durationMs ?? PAINT_SUMMON.lifeMs };
       }
       case "paw_stomp": {
@@ -2865,6 +2934,42 @@ export class GameRoom extends Room<GameState> {
           });
         }, skill.delayMs ?? 800);
         return { tx, ty };
+      }
+      case "gent_grace": {
+        // 43단계 여우신사 "신사의 품격": 주변 아군(나 · 동료 · 봇) 공격 속도 + · 받는 피해 -
+        const radius = skill.radius ?? 220;
+        const dur = skill.durationMs ?? 8000;
+        const taken = skill.takenMul ?? 0.8;
+        const ids: string[] = [];
+        this.state.players.forEach((p, id) => {
+          const prt = this.runtime.get(id);
+          if (!prt || p.dead || p.picking || Math.hypot(p.x - player.x, p.y - player.y) > radius) return;
+          prt.graceUntil = now + dur;
+          prt.graceTaken = taken;
+          ids.push(id);
+        });
+        this.bots.list.forEach((b, id) => {
+          if (b.dead || Math.hypot(b.x - player.x, b.y - player.y) > radius) return;
+          this.bots.grace(id, now + dur, taken, FOX_GRACE.aspd);
+          ids.push(id);
+        });
+        return { ids, dur };
+      }
+      case "sparkle_wave": {
+        // 43단계 여우신사 "반짝 인사": 주변 몬스터가 같이 손을 흔들며 멈춤 (보스 짧게) · 끝판왕은 대사만 한 번
+        const radius = skill.radius ?? 200;
+        const dur = skill.durationMs ?? 3000;
+        const waved: string[] = [];
+        this.monsters.forEachNear(player.x, player.y, radius + 60, (id, m) => {
+          if (Math.hypot(m.x - player.x, m.y - player.y) > radius + m.radius) return;
+          const r = this.monsters.waveHello(id, dur, skill.bossMs ?? 1000, now);
+          if (r === "stop" && waved.length < 80) waved.push(id);
+          if (r === "final" && !this.foxSaid.has(id)) {
+            this.foxSaid.add(id);
+            this.broadcast("moonSay", { x: Math.round(m.x), y: Math.round(m.y), text: FOX_WAVE.finalLine, who: this.state.monsters.get(id)?.kind === "overlord" ? "overlord" : "moon" });
+          }
+        });
+        return { waved, dur };
       }
       case "paper_tilt": {
         // 41단계 상자 고양이: 주변 적이 종이처럼 납작 → 못 움직이고 받는 피해 증가
@@ -3499,7 +3604,7 @@ export class GameRoom extends Room<GameState> {
     if (action === "hiddenOpen") {
       // { action: "hiddenOpen", k? } — 39-4단계 테스트: 이 방(판)에서 숨은 친구 해금 (연출 없이) · 41단계 k: "box" = 상자 고양이
       const hk = (msg as { k?: unknown }).k;
-      this.state.hidden |= HIDDEN_BIT[hk === "box" ? "box" : hk === "admin" ? "admin" : "moon"];
+      this.state.hidden |= HIDDEN_BIT[hk === "box" ? "box" : hk === "admin" ? "admin" : hk === "fox" ? "fox" : "moon"];
       return;
     }
     if (action === "allyInfo") {
@@ -3513,6 +3618,39 @@ export class GameRoom extends Room<GameState> {
         skill: Math.max(0, Math.round((drt?.skillReadyAt ?? 0) - this.gameTime)),
         skill2: Math.max(0, Math.round((drt?.skill2ReadyAt ?? 0) - this.gameTime)),
         stats: this.monsters.stats(),
+      });
+      return;
+    }
+    if (action === "paintKind") {
+      // { action: "paintKind", kind } — 43단계 테스트: 다음 그림 소환 종류 고정 (일반 보스 · 모서리 수호자만)
+      const k = String((msg as { kind?: unknown }).kind) as BossKind;
+      this.paintForce = PAINT_SUMMON.pool.includes(k) || PAINT_SUMMON.guardians.includes(k) ? k : undefined;
+      return;
+    }
+    if (action === "pooAlways") {
+      this.pooAlways = (msg as { on?: unknown }).on !== false;
+      return;
+    }
+    if (action === "skillReset") {
+      // { action: "skillReset" } — 43단계 테스트: 내 두 스킬 쿨타임 0
+      const srt = this.runtime.get(client.sessionId);
+      if (srt) {
+        srt.skillReadyAt = 0;
+        srt.skill2ReadyAt = 0;
+      }
+      return;
+    }
+    if (action === "foxInfo") {
+      // { action: "foxInfo" } — 43단계 테스트: 몬스터 👉 · 멈춤 · 내 신사의 품격 · 봇 품격 · 쿨타임
+      const frt = this.runtime.get(client.sessionId);
+      const bots: { id: string; grace: number }[] = [];
+      this.bots.list.forEach((_b, id) => bots.push({ id, grace: Math.max(0, Math.round((this.bots.graceNow(id)?.until ?? 0) - this.gameTime)) }));
+      const graceOf: Record<string, number> = {};
+      this.runtime.forEach((r, id) => (graceOf[id] = Math.max(0, Math.round((r.graceUntil ?? 0) - this.gameTime))));
+      client.send("foxInfo", {
+        mons: this.monsters.foxInfo(), marks: frt?.marks ?? [], grace: graceOf, bots,
+        skill: Math.max(0, Math.round((frt?.skillReadyAt ?? 0) - this.gameTime)),
+        skill2: Math.max(0, Math.round((frt?.skill2ReadyAt ?? 0) - this.gameTime)),
       });
       return;
     }
@@ -3789,7 +3927,12 @@ export class GameRoom extends Room<GameState> {
       const n = Math.min(300, Math.max(1, Number((msg as { n?: unknown }).n) || 1));
       if (n > 1) for (let i = 0; i < n; i++) this.monsters.spawnRandom(kind, elite);
       else if (p && (m as { wild?: unknown }).wild === true) this.monsters.spawnWild(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), { hp: 1, dmg: 1 }, elite);
-      else if (p) this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), elite);
+      else if (p) {
+        const id = this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), elite);
+        // 43단계 테스트: { zone: 반지름 } — 보스 구역(구역 밖 공격 막기)을 붙여서
+        const zr = Number((msg as { zone?: unknown }).zone);
+        if (id && zr > 0) this.monsters.debugZone(id, zr);
+      }
     } else if (action === "raid") {
       // 대규모 습격을 지금 경고 → 몇 초 뒤 습격 (밤에만)
       if (this.state.phase === "night") this.monsters.raidNow();
@@ -5694,6 +5837,7 @@ export class GameRoom extends Room<GameState> {
       hidden: (this.state.hidden & HIDDEN_BIT.moon) !== 0 || undefined,
       hidden2: (this.state.hidden & HIDDEN_BIT.box) !== 0 || undefined,
       hidden3: (this.state.hidden & HIDDEN_BIT.admin) !== 0 || undefined,
+      hidden4: (this.state.hidden & HIDDEN_BIT.fox) !== 0 || undefined,
       mapTiles: this.adv ? undefined : MAP_TILES,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
@@ -5858,7 +6002,7 @@ export class GameRoom extends Room<GameState> {
     this.state.difficulty = isGameDifficulty(data.difficulty) ? data.difficulty : "normal";
     this.state.noRebirth = data.noRebirth === true;
     // 39-4단계: 숨은 친구는 판마다 — 같은 판을 이어 하면 그대로 (옛 플레이어별 해금 기록은 쓰지 않음)
-    this.state.hidden = (data.hidden === true ? HIDDEN_BIT.moon : 0) | (data.hidden2 === true ? HIDDEN_BIT.box : 0) | (data.hidden3 === true ? HIDDEN_BIT.admin : 0);
+    this.state.hidden = (data.hidden === true ? HIDDEN_BIT.moon : 0) | (data.hidden2 === true ? HIDDEN_BIT.box : 0) | (data.hidden3 === true ? HIDDEN_BIT.admin : 0) | (data.hidden4 === true ? HIDDEN_BIT.fox : 0);
     this.state.guardiansDown = data.guardiansDown & 0x0f;
     this.scoreHelper = Math.max(0, Number(data.score?.helper) || 0);
     this.scoreBosses = Math.max(0, Number(data.score?.bosses) || 0);

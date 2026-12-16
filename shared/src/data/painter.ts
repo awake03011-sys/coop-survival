@@ -16,10 +16,16 @@ export const PAINT_FRAME = {
 
 /** 스킬1 "그림 소환": 랜덤 일반 보스가 그림으로 나와 우리 편으로 싸움 */
 export const PAINT_SUMMON = {
-  /** 나올 수 있는 보스 (끝판왕 · 모서리 수호자 · 달님은 빼고) */
+  /** 나올 수 있는 일반 보스 (끝판왕 · 달님은 빼고) — 원래 강함의 power */
   pool: ["golem", "lich"] as BossKind[],
   /** 원래 보스 대비 강함 (체력 · 피해) */
   power: 0.5,
+  /**
+   * 43단계(42단계 보완): 모서리 수호자도 나옴 — 원래 강함의 guardianPower.
+   * 그림에는 모서리 구역 규칙(구역 밖 공격 막기)이 없음 (그림이 때리는 적에게도 구역 규칙 안 씀)
+   */
+  guardians: ["fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian"] as BossKind[],
+  guardianPower: 0.35,
   lifeMs: 30000,
   /** 화가 앞 이만큼에 그려짐 */
   ahead: 70,

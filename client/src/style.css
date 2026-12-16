@@ -6636,3 +6636,270 @@ body.sketch-world::after {
   from { transform: rotate(-4deg); }
   to { transform: rotate(4deg) translateY(-6px); }
 }
+
+/* ═════════ 43단계: 여우신사 ═════════ */
+/* 직업 칸 그림 (걷기 첫 칸 · LINEAR) */
+.class-card[data-cls="gentfox"] .c-art {
+  width: 34px;
+  height: 34px;
+  margin: -2px 0 -2px;
+  background: url("/assets/sprites/players/gentfox_walk.png") 0 0 / 136px 34px no-repeat;
+  image-rendering: auto;
+}
+/* 숨은 친구 칸 — 밤하늘 남색 + 금빛 테두리 (빨강 없음) */
+.class-card[data-cls="gentfox"].hidden-friend {
+  border-color: #ffe7a8;
+  background: linear-gradient(160deg, rgba(36, 44, 92, 0.85), rgba(70, 92, 120, 0.75));
+  box-shadow: 0 0 12px rgba(255, 231, 168, 0.55), 0 0 4px rgba(200, 230, 255, 0.6);
+}
+
+/* 9칸: PC 5칸 × 2줄 · 폰 세로 3칸 × 3줄 · 낮은 가로 화면 한 줄 */
+@media (max-width: 520px) {
+  .class-cards[data-n="9"],
+  body.touch .class-cards[data-n="9"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .class-cards[data-n="9"] .class-card { min-height: 76px; padding: 4px 4px 5px; }
+  .class-cards[data-n="9"] .class-card .c-short { -webkit-line-clamp: 1; }
+}
+@media (max-height: 500px) {
+  .class-cards[data-n="9"],
+  body.touch .class-cards[data-n="9"] { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+  .class-cards[data-n="9"] .class-card { min-height: 74px; padding: 4px 2px 5px; }
+  .class-cards[data-n="9"] .class-card .c-name { font-size: 12px; }
+  .class-cards[data-n="9"] .class-card .c-short { font-size: 9.5px; }
+}
+
+/* 구석에서 빼꼼 보는 여우신사 — 창(.modal-card) 뒤, 카드를 가리지 않음 */
+#class-modal .modal-card { z-index: 1; }
+#class-fox {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 64px;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 300ms;
+}
+#class-fox.front { z-index: 2; }
+#class-fox.away { opacity: 0; }
+#class-modal[hidden] #class-fox { display: none; }
+#class-fox .cf-art {
+  position: absolute;
+  inset: 0;
+  background: url("/assets/sprites/players/gentfox_walk.png") 0 0 / 256px 64px no-repeat;
+  image-rendering: auto;
+  transform-origin: 50% 100%;
+  animation: cf-peek 3.2s ease-in-out infinite;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+}
+#class-fox .cf-art.tie { background-position: -64px 0; }
+body.soft-screen #class-fox .cf-art { animation: none; }
+@keyframes cf-peek {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-2px) rotate(-2deg); }
+}
+/* 나비넥타이 자리 (보이지 않음) */
+#fox-tie {
+  position: absolute;
+  left: 21px;
+  top: 35px;
+  width: 22px;
+  height: 18px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  cursor: default;
+}
+
+/* 해금 연출: 걸어 나오는 여우신사 (빨강 없음) */
+#hidden-reveal.fox-reveal { background: rgba(20, 26, 58, 0.55); }
+#hidden-reveal .fx-walker {
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  transition: left 1600ms linear, top 1600ms linear, opacity 400ms;
+}
+#hidden-reveal .fx-body {
+  position: absolute;
+  inset: 0;
+  background: url("/assets/sprites/players/gentfox_walk.png") 0 0 / 256px 64px no-repeat;
+  image-rendering: auto;
+  transform-origin: 50% 100%;
+  transition: transform 420ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+#hidden-reveal .fx-walker.walk .fx-body { animation: fx-walk 270ms steps(1) infinite, fx-bob 270ms ease-in-out infinite alternate; }
+#hidden-reveal.soft .fx-walker.walk .fx-body { animation: fx-walk 270ms steps(1) infinite; }
+@keyframes fx-walk {
+  0% { background-position: 0 0; }
+  50% { background-position: -192px 0; }
+}
+@keyframes fx-bob {
+  from { margin-top: 0; }
+  to { margin-top: -3px; }
+}
+#hidden-reveal .fx-walker.big .fx-body { transform: scale(3); }
+#hidden-reveal .fx-body.tie { background-position: -64px 0; }
+#hidden-reveal .fx-walker.shine::after {
+  content: "✨";
+  position: absolute;
+  left: 50%;
+  top: -40px;
+  font-size: 34px;
+  transform: translateX(-50%);
+  animation: fx-shine 700ms ease-out both;
+}
+@keyframes fx-shine {
+  from { opacity: 0; transform: translateX(-50%) scale(0.4); }
+  50% { opacity: 1; }
+  to { opacity: 0.85; transform: translateX(-50%) scale(1.2); }
+}
+#hidden-reveal .fx-walker.gone { opacity: 0; }
+#hidden-reveal .fx-bubble {
+  position: absolute;
+  right: 40px;
+  bottom: 58px;
+  width: max-content;
+  max-width: min(70vw, 240px);
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #fffaf0;
+  color: #2a2040;
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.3;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(6px) scale(0.9);
+  transition: opacity 260ms, transform 260ms;
+}
+#hidden-reveal .fx-bubble::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: -8px;
+  border: 8px solid transparent;
+  border-top-color: #fffaf0;
+  border-bottom: 0;
+}
+#hidden-reveal .fx-bubble.show { opacity: 1; transform: none; }
+#hidden-reveal .fx-stage {
+  position: relative;
+  opacity: 0;
+  transform: scale(0.3);
+}
+#hidden-reveal .fx-stage.in {
+  transition: transform 520ms cubic-bezier(0.2, 1.5, 0.4, 1), opacity 260ms;
+  opacity: 1;
+  transform: scale(1);
+}
+#hidden-reveal .fx-art {
+  width: min(46vw, 256px);
+  height: auto;
+  image-rendering: auto;
+  filter: drop-shadow(0 0 16px rgba(255, 240, 200, 0.7));
+  transform-origin: 50% 85%;
+}
+#hidden-reveal .fx-stage.in .fx-art { animation: pr-wave 900ms ease-in-out 520ms 2 alternate; }
+#hidden-reveal.soft .fx-stage.in .fx-art { animation: none; }
+#hidden-reveal .fx-thanks { color: #ffe7a8; font-weight: 800; }
+
+/* 43단계: 튜토리얼은 여우신사가 말풍선으로 (큰 그림 + 말풍선) */
+#tutorial {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#tutorial[hidden] { display: none; }
+#tutorial .tut-fox {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  margin-bottom: -4px;
+  image-rendering: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#tutorial .tut-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 11px 9px;
+  border-radius: 14px;
+  border: 2px solid #ffe7a8;
+  background: rgba(28, 30, 60, 0.9);
+  box-sizing: border-box;
+}
+#tutorial .tut-bubble::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  bottom: 14px;
+  border: 7px solid transparent;
+  border-right: 9px solid #ffe7a8;
+  border-left: 0;
+}
+#tutorial .tut-head { color: #ffe7a8; }
+#tutorial.pop { animation: none; }
+#tutorial.pop .tut-bubble { animation: tut-bubble-pop 0.35s ease-out; }
+#tutorial.pop .tut-fox { animation: tut-fox-hop 0.35s ease-out; }
+@keyframes tut-bubble-pop {
+  40% { transform: scale(1.05); border-color: #b8ffc4; }
+}
+@keyframes tut-fox-hop {
+  40% { transform: translateY(-5px); }
+}
+body.soft-screen #tutorial.pop .tut-bubble,
+body.soft-screen #tutorial.pop .tut-fox { animation: none; }
+body.touch #tutorial { width: min(310px, calc(100vw - 130px)); }
+body.touch #tutorial .tut-fox { width: 54px; height: 54px; }
+
+/* 43단계: 🎩 여우신사의 한마디 (로딩 화면 · 도움말) */
+.fox-tip {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: min(440px, calc(100vw - 32px));
+  margin: 6px auto 0;
+  text-align: left;
+}
+.fox-tip[hidden] { display: none; }
+.fox-tip .ft-fox {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  image-rendering: auto;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+.fox-tip .ft-bubble {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 11px 8px;
+  border-radius: 14px;
+  border: 2px solid #ffe7a8;
+  background: rgba(28, 30, 60, 0.9);
+  color: #f4f0ff;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.fox-tip .ft-bubble::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  bottom: 14px;
+  border: 7px solid transparent;
+  border-right: 9px solid #ffe7a8;
+  border-left: 0;
+}
+.fox-tip .ft-head { color: #ffe7a8; font-size: 12px; }
+#guide-tip { margin: 10px auto 8px; }

@@ -2,8 +2,8 @@
 // 직업은 판마다 고를 수 있고, 같은 직업을 여러 명이 골라도 된다.
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
-export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire";
+export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter" | "gentfox";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave";
 
 export interface SkillDef {
   id: SkillId;
@@ -91,6 +91,8 @@ export interface ClassDef {
   noAttack?: boolean;
   /** 42단계 "액자 테두리": 몸 주변 네모 안의 적에게 초당 피해 (값은 data/painter.ts PAINT_FRAME) */
   paintFrame?: boolean;
+  /** 43단계 여우신사 "지목": 원거리 약한 피해 + 👉 표시 (값은 data/gentfox.ts FOX_POINT) */
+  foxPoint?: boolean;
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
@@ -216,17 +218,39 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       cooldownMs: 20000,
     },
   },
+  // 43단계 히든: 여우신사 — 사용자가 직접 그린 안내 마스코트. 지휘하는 신사 (유니콘 능력 없음)
+  gentfox: {
+    name: "여우신사", icon: "🎩",
+    description: "지목(원거리 약한 공격) — 맞은 적에 👉 5초, 그동안 모두가 주는 피해 +25% (한 번에 3마리) · 신사의 품격으로 아군 버프 · 반짝 인사로 몬스터 멈춤 · 체력 +10",
+    short: "지목 👉 · 신사의 품격 · 반짝 인사",
+    hpBonus: 10, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    speedMul: 1.05,
+    foxPoint: true,
+    gearLike: "hunter",
+    hidden: true,
+    secret: "fox",
+    skill: {
+      id: "gent_grace", name: "신사의 품격", icon: "🎀",
+      description: "나비넥타이를 고치면 — 주변 아군(봇 포함) 8초 동안 공격 속도 +20% · 받는 피해 -20%",
+      cooldownMs: 18000, radius: 220, durationMs: 8000, takenMul: 0.8,
+    },
+    skill2: {
+      id: "sparkle_wave", name: "반짝 인사", icon: "👋",
+      description: "반짝 손 흔들기 — 주변 몬스터가 3초 동안 같이 손을 흔들며 멈춰요 (보스 1초, 끝판왕은 안 멈춤)",
+      cooldownMs: 22000, radius: 200, durationMs: 3000, bossMs: 1000,
+    },
+  },
 };
 
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
 /** 39단계: 히든 직업 (아기 달토끼) */
 export const HIDDEN_CLASS: ClassId = "moonbunny";
 /** 41단계: 히든 직업은 둘 — 비밀마다 하나 */
-export type HiddenKey = "moon" | "box" | "admin";
-export const HIDDEN_KEYS: HiddenKey[] = ["moon", "box", "admin"];
-export const HIDDEN_OF: Record<HiddenKey, ClassId> = { moon: "moonbunny", box: "boxcat", admin: "painter" };
-/** 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이 · 4: 숨은 화가) */
-export const HIDDEN_BIT: Record<HiddenKey, number> = { moon: 1, box: 2, admin: 4 };
+export type HiddenKey = "moon" | "box" | "admin" | "fox";
+export const HIDDEN_KEYS: HiddenKey[] = ["moon", "box", "admin", "fox"];
+export const HIDDEN_OF: Record<HiddenKey, ClassId> = { moon: "moonbunny", box: "boxcat", admin: "painter", fox: "gentfox" };
+/** 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이 · 4: 숨은 화가 · 8: 여우신사) */
+export const HIDDEN_BIT: Record<HiddenKey, number> = { moon: 1, box: 2, admin: 4, fox: 8 };
 /** 히든 직업이면 그 비밀 (아니면 undefined) */
 export function hiddenKeyOf(id: string | undefined): HiddenKey | undefined {
   return isClassId(id) && CLASSES[id].hidden ? (CLASSES[id].secret ?? "moon") : undefined;

@@ -1,5 +1,6 @@
 import { sfx } from "../audio/sfx";
 import { isSoftScreen } from "../settings";
+import { FOX_LINES } from "../../../shared/src/data/gentfox";
 
 /**
  * 39단계: 히든 캐릭터 해금 연출 (오래된 격투 게임의 숨은 캐릭터 등장 느낌)
@@ -20,6 +21,7 @@ export function playHiddenReveal(opts: { cls?: string; names?: string[]; onSlot?
   if (playing) return;
   if (opts.cls === "boxcat") return playBoxReveal(opts);
   if (opts.cls === "painter") return playPainterReveal(opts);
+  if (opts.cls === "gentfox") return playFoxReveal(opts);
   playing = true;
   const soft = isSoftScreen();
   const root = document.createElement("div");
@@ -305,6 +307,115 @@ function playPainterReveal(opts: { names?: string[]; onSlot?: () => void }) {
   at(5800, () => (root.style.opacity = "0"));
   at(6350, () => {
     root.remove();
+    playing = false;
+  });
+}
+
+/**
+ * 43단계: 여우신사 해금 연출
+ * 직업 선택 창 구석의 여우신사가 "흠~ 자네, 나와 함께 가겠나?" → 또각또각 걸어 나와 화면 가운데로
+ * → 나비넥타이를 고치며 반짝 → 큰 그림 + "✨ 히든 캐릭터 해금! 여우신사 ✨" · "흠~ 잘 부탁하네" → 선택 화면에 칸 (onSlot)
+ *
+ * - 빨간색 없음 (금색 · 하늘 · 하얀색). 번쩍임은 나비넥타이 반짝 한 번뿐 (1초에 2번 이하)
+ * - 부드러운 화면이면 번쩍임 · 통통 걸음을 약하게. 효과음은 새로 합성 (sfx.foxHum · foxStep · tieSparkle · twinkle)
+ */
+function playFoxReveal(opts: { names?: string[]; onSlot?: () => void }) {
+  playing = true;
+  const soft = isSoftScreen();
+  const settings = document.getElementById("settings-modal");
+  if (settings) settings.hidden = true;
+  const corner = document.getElementById("class-fox");
+  const from = corner && !corner.hidden && corner.getBoundingClientRect().width > 0 ? corner.querySelector(".cf-art")!.getBoundingClientRect() : null;
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const size = 64;
+  const x0 = from ? from.left : W - size - 12;
+  const y0 = from ? from.top : H - size - 12;
+  corner?.classList.add("away");
+
+  const root = document.createElement("div");
+  root.id = "hidden-reveal";
+  root.className = "fox-reveal";
+  if (soft) root.classList.add("soft");
+  const flash = document.createElement("div");
+  flash.className = "hr-flash";
+  const walker = document.createElement("div");
+  walker.className = "fx-walker";
+  walker.style.left = `${x0}px`;
+  walker.style.top = `${y0}px`;
+  const body = document.createElement("div");
+  body.className = "fx-body";
+  walker.append(body);
+  const bubble = document.createElement("div");
+  bubble.className = "fx-bubble";
+  bubble.textContent = FOX_LINES.invite;
+  walker.append(bubble);
+  const stage = document.createElement("div");
+  stage.className = "fx-stage";
+  const art = document.createElement("img");
+  art.className = "fx-art";
+  art.src = "assets/hidden/gentfox_reveal_x2.png";
+  art.alt = "여우신사";
+  art.draggable = false;
+  stage.append(art);
+  const title = document.createElement("div");
+  title.className = "hr-title";
+  title.textContent = "✨ 히든 캐릭터 해금! 여우신사 ✨";
+  const sub = document.createElement("div");
+  sub.className = "hr-sub fx-thanks";
+  sub.textContent = FOX_LINES.thanks;
+  const by = document.createElement("div");
+  by.className = "hr-sub";
+  by.textContent = finderLine(opts.names);
+  root.append(flash, walker, stage, title, sub, by);
+  document.body.append(root);
+
+  const at = (ms: number, fn: () => void) => window.setTimeout(fn, ms);
+  // 1) 구석에서 "흠~ 자네, 나와 함께 가겠나?"
+  at(60, () => {
+    bubble.classList.add("show");
+    sfx.foxHum(0.9);
+  });
+  // 2) 또각또각 걸어 나와 화면 가운데로
+  const cx = W / 2 - size / 2;
+  const cy = H * 0.42 - size / 2;
+  at(1500, () => {
+    bubble.classList.remove("show");
+    walker.classList.add("walk");
+    walker.style.left = `${cx}px`;
+    walker.style.top = `${cy}px`;
+  });
+  for (let i = 0; i < 6; i++) at(1560 + i * 270, () => sfx.foxStep(0.8));
+  // 3) 가운데에서 크게 → 나비넥타이를 고치며 반짝 (번쩍임 한 번)
+  at(3200, () => {
+    walker.classList.remove("walk");
+    walker.classList.add("big");
+  });
+  at(3650, () => {
+    body.classList.add("tie");
+    walker.classList.add("shine");
+    sfx.tieSparkle();
+    flash.style.background = "#fff8dc";
+    flash.style.opacity = String(soft ? 0.18 : 0.5);
+    void flash.offsetWidth;
+    flash.style.transition = "opacity 520ms ease-out";
+    flash.style.opacity = "0";
+  });
+  // 4) 큰 그림 + 큰 글씨 · "흠~ 잘 부탁하네"
+  at(4400, () => {
+    walker.classList.add("gone");
+    stage.classList.add("in");
+    title.classList.add("show");
+    sub.classList.add("show");
+    by.classList.add("show");
+    sfx.twinkle(0.7);
+    sparkles(root, 20);
+  });
+  at(4800, () => opts.onSlot?.());
+  at(7300, () => (root.style.opacity = "0"));
+  at(7850, () => {
+    root.remove();
+    corner?.classList.remove("away");
     playing = false;
   });
 }

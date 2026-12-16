@@ -4,6 +4,7 @@ import { closeKeySettings, isKeySettingsOpen, openKeySettings } from "./keySetti
 import { onSettingsChange, setTutorialDone, updateSettings } from "../settings";
 import { effectiveUiScale } from "./uiScale";
 import { BUILD_HOTKEYS, BUILD_MENUS, BUILDINGS, keyListFor } from "../../../shared/src/constants";
+import { showFoxTip } from "./foxTips";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -72,6 +73,7 @@ export function setupSettingsPanel() {
   // 20단계: 조작법 그림
   $id("set-guide").addEventListener("click", () => {
     sfx.click();
+    showFoxTip(document.getElementById("guide-tip"));
     guide.hidden = false;
   });
   guide.querySelector(".guide-close")!.addEventListener("click", () => (guide.hidden = true));

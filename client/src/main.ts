@@ -31,6 +31,7 @@ import { setOwnedBots } from "./ui/blueprintPanel";
 import { startUiScale } from "./ui/uiScale";
 import { resIconUrl } from "./ui/resIcons";
 import { setPhotoMode, setupPhotoMode } from "./ui/photoMode";
+import { showFoxTip } from "./ui/foxTips";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -39,11 +40,15 @@ document.body.classList.toggle("touch", isTouchDevice);
 const overlay = document.getElementById("overlay")!;
 const overlayText = document.getElementById("overlay-text")!;
 const overlayAction = document.getElementById("overlay-action") as HTMLAnchorElement;
+// 43단계: 로딩 화면에 여우신사의 한마디
+const overlayTip = document.getElementById("overlay-tip");
+showFoxTip(overlayTip);
 
 /** 게임 중 연결이 끊겼을 때 (타이틀로 돌아가는 링크) */
 function showError(message: string) {
   overlay.hidden = false;
   overlayText.textContent = message;
+  if (overlayTip) overlayTip.hidden = true;
   overlayAction.href = window.location.pathname;
   overlayAction.textContent = "타이틀로";
   overlayAction.hidden = false;
@@ -132,6 +137,7 @@ async function start() {
     overlay.hidden = false;
     overlayText.textContent = "서버에 접속 중…";
     overlayAction.hidden = true;
+    showFoxTip(overlayTip);
     try {
       room = await connect(progression, choice);
       // 16단계 모험 모드: 접속하자마자 오는 탐험 안개를 놓치지 않게 바로 받을 준비
