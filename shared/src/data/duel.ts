@@ -325,3 +325,93 @@ export const BOSS_SUPER_COST = 100;
 
 /** 결투 결과 피해 비율 (승리 한 번) */
 export const duelWinFrac = (kind: string) => (DUEL_FINAL.has(kind) ? DUEL.winFinal : DUEL.winGuardian);
+
+// ───────────────────────── 48단계: 무대 기술 (위에서 떨어지는 것) ─────────────────────────
+//   떨어지기 warnMs 전에 바닥에 그림자 → 피할 수 있음. 막기로는 못 막음 (초승달 칼날만 막기 가능).
+//   보스 체력이 줄수록 더 자주 (everyFull → everyLow), 방 난이도에 따라 양 · 간격이 다름.
+//   색: 빨간색 없음 (주황 · 노랑 · 하늘 · 초록 · 보라).
+
+export type StageDropKind = "flame" | "ice" | "spore" | "feather" | "star" | "bolt";
+
+export interface StageHazardDef {
+  name: string;
+  icon: string;
+  /** 떨어지는 것: 종류 · 색 · 피해 · 반쪽 너비 · 한 번에 몇 개 */
+  drop: { kind: StageDropKind; color: number; damage: number; w: number; count: number };
+  /** 체력 가득일 때 · 거의 없을 때 다음 무대 기술까지 (ms) */
+  everyFull: number;
+  everyLow: number;
+  /** 얼음: 맞으면 이 ms 동안 미끄러짐 (조작 안 됨 · 미끄러지는 속도) */
+  slip?: { ms: number; speed: number };
+  /** 포자: 떨어진 자리에 독 웅덩이 (ms · 반쪽 너비 · tickMs 마다 피해) */
+  puddle?: { ms: number; w: number; damage: number; tickMs: number; colors: [number, number] };
+  /** 부엉이: 화면 가장자리가 어두워지는 시간 (ms) */
+  darkMs?: number;
+  /** 달님: 옆에서 날아오는 초승달 칼날 (낮게 = 점프로 · 높게 = 앉아서 피함, 막기 가능) */
+  blades?: { count: number; speed: number; damage: number; w: number; h: number };
+  /** 달님: 단계(체력 3등분)마다 별 +perStage 개 · 칼날 +bladePerStage 개 · 칼날 속도 +bladeSpeedPerStage */
+  stage?: { perStage: number; bladePerStage: number; bladeSpeedPerStage: number };
+}
+
+export const DUEL_STAGE = {
+  /** 그림자 예고 (ms) — 이 시간 뒤 땅에 닿음 */
+  warnMs: 1000,
+  /** 떨어지기 시작하는 높이 (px) · 보이며 떨어지는 시간 (ms, 예고 마지막 부분) */
+  fallFrom: 520,
+  fallMs: 420,
+  /** 한 번에 여러 개면 이 간격으로 차례로 (ms) · 서로 떨어진 거리 최소 (px) */
+  staggerMs: 200,
+  minGap: 110,
+  /** FIGHT! 뒤 첫 무대 기술까지 (ms) */
+  firstMs: 3500,
+  /** 초승달 칼날 예고 (무대 끝에서 반짝, ms) */
+  bladeWarnMs: 1000,
+  /**
+   * 방 난이도별: 개수 배율 · 간격 배율 · 보스 AI 생각 간격 배율 · 공격적 (확률 배율) · 보스 피해 배율
+   * 쉬움은 적게 · 느리게, 어려움 · 악몽은 많이 · 자주
+   */
+  diff: {
+    easy: { count: 0.5, every: 1.5, think: 1.3, aggr: 0.8, dmg: 0.75 },
+    normal: { count: 1, every: 1, think: 0.85, aggr: 1.2, dmg: 1.1 },
+    hard: { count: 1.35, every: 0.8, think: 0.75, aggr: 1.35, dmg: 1.25 },
+    nightmare: { count: 1.6, every: 0.7, think: 0.65, aggr: 1.5, dmg: 1.4 },
+  } as Record<string, { count: number; every: number; think: number; aggr: number; dmg: number }>,
+};
+
+export const STAGE_HAZARDS: Record<DuelBossKind, StageHazardDef> = {
+  fire_guardian: {
+    name: "불꽃 비", icon: "🔥",
+    drop: { kind: "flame", color: 0xffa23a, damage: 66, w: 26, count: 5 },
+    everyFull: 5500, everyLow: 2600,
+  },
+  frost_guardian: {
+    name: "얼음 비", icon: "❄️",
+    drop: { kind: "ice", color: 0xbfe8ff, damage: 52, w: 24, count: 5 },
+    everyFull: 5600, everyLow: 2700,
+    slip: { ms: 1000, speed: 300 },
+  },
+  venom_guardian: {
+    name: "포자 비", icon: "🍄",
+    drop: { kind: "spore", color: 0x9be36a, damage: 36, w: 24, count: 3 },
+    everyFull: 7000, everyLow: 3600,
+    puddle: { ms: 5000, w: 40, damage: 5, tickMs: 400, colors: [0x7fd65a, 0xb07cff] },
+  },
+  shadow_guardian: {
+    name: "깃털 소나기", icon: "🦉",
+    drop: { kind: "feather", color: 0xb9a3ff, damage: 40, w: 18, count: 7 },
+    everyFull: 5500, everyLow: 2600,
+    darkMs: 2000,
+  },
+  overlord: {
+    name: "번개 비", icon: "⚡",
+    drop: { kind: "bolt", color: 0xffe066, damage: 62, w: 24, count: 4 },
+    everyFull: 6000, everyLow: 3000,
+  },
+  moon: {
+    name: "별똥별 비 · 초승달 칼날", icon: "🌠",
+    drop: { kind: "star", color: 0xffe066, damage: 44, w: 22, count: 2 },
+    everyFull: 6500, everyLow: 3600,
+    blades: { count: 1, speed: 380, damage: 44, w: 30, h: 30 },
+    stage: { perStage: 1, bladePerStage: 0.5, bladeSpeedPerStage: 80 },
+  },
+};
