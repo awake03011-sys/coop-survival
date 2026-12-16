@@ -3,7 +3,7 @@ import type { Room } from "colyseus.js";
 import { BOSS_DUEL, DUEL, DUEL_STAGE, FOX_DUEL, STAGE_HAZARDS, isDuelBoss, type DuelBossDef } from "../../../shared/src/data/duel";
 import type { DuelFx } from "../../../shared/src/duel";
 import { duelStore, type DuelSnap } from "../duel/store";
-import { playerSprite } from "../assets/sprites";
+import { fitSmooth, playerSprite } from "../assets/sprites";
 
 /**
  * 45단계: 신사의 결투 무대 — 옆에서 본 달밤 들판.
@@ -173,7 +173,9 @@ export class DuelScene extends Phaser.Scene {
     const glow = this.add.ellipse(x, GROUND - 50, 130, 150, 0xffe066, 0).setDepth(9);
     const shadow = this.add.ellipse(x, GROUND + 4, 90, 16, 0x0b2a22, 0.4).setDepth(9);
     const key = `${base}_walk`;
-    const sprite = this.add.sprite(x, GROUND, this.textures.exists(key) ? key : "warrior_walk", 0).setOrigin(0.5, 0.88).setScale(scale).setDepth(20);
+    const fit = fitSmooth(base, scale, 0.88);
+    scale = fit.scale;
+    const sprite = this.add.sprite(x, GROUND, this.textures.exists(key) ? key : "warrior_walk", 0).setOrigin(0.5, fit.originY).setScale(scale).setDepth(20);
     if (base === "gentfox" || base.startsWith("moon")) sprite.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
     return { base, sprite, shadow, glow, x, y: 0, scale, hitFlash: 0 };
   }

@@ -66,6 +66,17 @@ const make = (base: string, frame: number, scale: number): SpriteSpec => ({
   top: -(frame * ORIGIN_Y - frame * 0.07) * scale,
 });
 
+/**
+ * 49단계: 몬스터·보스·달님 새 그림 — 부드러운 그림(LINEAR), 공격 효과가 잘리지 않게 칸이 예전보다 넓음.
+ * old = 예전 픽셀 그림 칸, span = 새 칸이 차지하는 크기 (예전 그림 픽셀), frame = 실제 파일 칸.
+ * 발밑 자리(원점)·화면 크기·머리 높이(top)는 예전 그림과 똑같이 맞춤
+ */
+export const SMOOTH_MONSTER = { monster: { old: 56, span: 80, frame: 144 }, boss: { old: 112, span: 160, frame: 256 }, moon: { old: 224, span: 320, frame: 384 } } as const;
+const makeSmooth = (base: string, kind: keyof typeof SMOOTH_MONSTER, scale: number): SpriteSpec => {
+  const s = SMOOTH_MONSTER[kind];
+  return { ...make(base, s.old, scale), frame: s.frame, scale: (scale * s.span) / s.frame };
+};
+
 /** 플레이어 그림 (32px 정도 크기로) */
 export const PLAYER_SCALE = 0.62;
 export const playerSprite = (cls: string | undefined): SpriteSpec => {
@@ -82,10 +93,10 @@ for (const kind of Object.keys(MONSTERS)) {
   const boss = (BOSS_ART as readonly string[]).includes(kind);
   const base = kind === "slime_small" ? "slime" : kind;
   if (!boss && !(MONSTER_ART as readonly string[]).includes(base)) continue;
-  MONSTER_SPRITES[kind] = boss ? make(base, 112, (r * 2.9) / 95) : make(base, 56, (r * 2.6) / 45);
+  MONSTER_SPRITES[kind] = boss ? makeSmooth(base, "boss", (r * 2.9) / 95) : makeSmooth(base, "monster", (r * 2.6) / 45);
 }
 // 25단계: 최종 보스 잠꾸러기 달님 (224x224 칸, 페이즈마다 moon_p1~p3)
-MONSTER_SPRITES.moon = make("moon_p1", 224, 0.95);
+MONSTER_SPRITES.moon = makeSmooth("moon_p1", "moon", 0.95);
 /** 달님 기술 그림 (24x24, 광선은 32x16 조각) */
 export const MOON_PROJ = ["proj_star", "proj_zzz", "proj_crescent", "proj_pillow", "proj_meteor", "proj_moonbeam"] as const;
 // 24단계: AI 마을 주민 그림은 없어지고, AI 플레이어는 직업 그림 (playerSprite) 을 씀
@@ -149,10 +160,21 @@ const ART: { base: string; dir: string; frame: number; file?: string }[] = [
   ...PET_ART.map((b) => ({ base: b, dir: "pets", frame: 56 })),
   ...PET_ART.flatMap((b) => PET_GROWN_STAGES.map((st) => ({ base: `${b}_${st}`, dir: "pets", frame: 56 }))),
   ...PLAYER_CLASSES.map((b) => ({ base: b, dir: "players", frame: SMOOTH_PLAYERS[b]?.frame ?? 56 })),
-  ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: 56 })),
-  ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: 112 })),
-  ...[1, 2, 3].map((n) => ({ base: `moon_p${n}`, dir: "moon", frame: 224, file: `assets/moon/moon_p${n}` })),
+  ...MONSTER_ART.map((b) => ({ base: b, dir: "monsters", frame: SMOOTH_MONSTER.monster.frame })),
+  ...BOSS_ART.map((b) => ({ base: b, dir: "bosses", frame: SMOOTH_MONSTER.boss.frame })),
+  ...[1, 2, 3].map((n) => ({ base: `moon_p${n}`, dir: "moon", frame: SMOOTH_MONSTER.moon.frame, file: `assets/moon/moon_p${n}` })),
 ];
+
+/** 49단계: 예전 칸 기준 배율·원점을 쓰는 곳(결투 무대)용 — 새 그림이면 같은 크기·같은 발 위치가 되게 바꿔 줌 */
+export function fitSmooth(base: string, scale: number, originY: number) {
+  const kind = base.startsWith("moon_p") ? "moon" : (BOSS_ART as readonly string[]).includes(base) ? "boss" : (MONSTER_ART as readonly string[]).includes(base) ? "monster" : null;
+  if (!kind) return { scale, originY };
+  const s = SMOOTH_MONSTER[kind];
+  return { scale: (scale * s.span) / s.frame, originY: ORIGIN_Y + ((originY - ORIGIN_Y) * s.old) / s.span };
+}
+
+/** 49단계: 부드럽게(LINEAR) 그릴 몬스터 시트 키 */
+export const SMOOTH_MONSTER_KEYS = [...MONSTER_ART, ...BOSS_ART, "moon_p1", "moon_p2", "moon_p3"].flatMap((b) => STATES.map((s) => `${b}_${s.state}`));
 
 /** 22단계: AI 마을 촌장 집(64x64) · 무너진 촌장 집 · 영역 깃발(24x32) 텍스처 키 */
 export const rivalHallKey = (key: string, ruined = false) => `rv_${key}_${ruined ? "ruined" : "hall"}`;

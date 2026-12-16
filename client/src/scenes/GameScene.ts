@@ -167,7 +167,7 @@ import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { getSettings, isSoftScreen, onSettingsChange, spaceIsAttack, updateSettings } from "../settings";
 import { sendSavedPetHidden } from "../petHide";
-import { createTextures, GRASS_VARIANTS, preloadAssets } from "../assets";
+import { createTextures, GRASS_VARIANTS, HD_FIELD_SCALE, preloadAssets } from "../assets";
 import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
 import { ShopView } from "../adventure/ShopView";
@@ -5173,17 +5173,21 @@ export class GameScene extends Phaser.Scene {
       const row: number[] = [];
       for (let c = 0; c < cols; c++) {
         const roll = rnd.frac();
-        row.push(roll < 0.6 ? 0 : roll < 0.8 ? 1 : roll < 0.95 ? 2 : Math.min(3, GRASS_VARIANTS - 1));
+        // 49단계: 풀 8종 (0·4·5 수수한 풀 · 1·6 풀포기 · 2·7 꽃 · 3 토끼풀)
+        const alt = Math.floor(roll * 1000) % 3;
+        row.push(Math.min(GRASS_VARIANTS - 1, roll < 0.7 ? [0, 4, 5][alt] : roll < 0.88 ? [1, 6, 1][alt] : roll < 0.97 ? [2, 7, 2][alt] : 3));
       }
       data.push(row);
     }
 
-    const map = this.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-    const tileset = map.addTilesetImage("grass", extrudedTileset(this, "grass", TILE_SIZE, TILE_SIZE), TILE_SIZE, TILE_SIZE, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
-    map.createLayer(0, tileset, 0, 0)!.setDepth(0);
+    // 49단계: 풀 그림은 2배(64px)로 그려 0.5배로 깖
+    const hd = TILE_SIZE / HD_FIELD_SCALE;
+    const map = this.make.tilemap({ data, tileWidth: hd, tileHeight: hd });
+    const tileset = map.addTilesetImage("grass", extrudedTileset(this, "grass", hd, hd, true), hd, hd, EXTRUDE_MARGIN, EXTRUDE_SPACING)!;
+    map.createLayer(0, tileset, 0, 0)!.setScale(HD_FIELD_SCALE).setDepth(0);
     // 28단계: 확대·축소나 카메라 소수점 위치에서 타일 사이가 벌어져도 어두운 배경(검은 선) 대신 풀색이 보이게
     // (맵 크기 사각형 밑판은 그리기가 무거워서, 카메라 바탕색으로 — 거의 공짜)
-    this.cameras.main.setBackgroundColor(0xacba39);
+    this.cameras.main.setBackgroundColor(0xa5d977);
 
     this.add.rectangle(0, 0, mapWidth, mapHeight).setOrigin(0).setStrokeStyle(4, 0x2d5a27).setDepth(1);
   }
