@@ -476,6 +476,7 @@ export class GameScene extends Phaser.Scene {
     // 42단계: 숨은 화가 효과 (액자 테두리 · 물감 · 붓 자국 · 오늘의 영감)
     this.painterFx = new PainterFx(this, this.effects);
     this.events.once("shutdown", () => this.painterFx.destroy());
+    this.events.once("shutdown", () => (this.floatPool.length = 0)); // 51단계: 돌려 쓰는 글자 (장면이 끝나면 함께 지워짐)
     if (this.adv) this.thrill = new ThrillView(this, this.room, this.adv.geo, this.effects);
     // 26단계: 더 몰아치게 (몰이 · 필드 이벤트 · 콤보 · 정예 특성) — 모험·생존 모두
     this.frenzy = new FrenzyView(this, this.room, this.effects);
@@ -3020,6 +3021,7 @@ export class GameScene extends Phaser.Scene {
       const amt = e ? e.amount : (this.lastHarvestAmt.get(view.kind) ?? Math.max(1, Math.floor(def.perHit)));
       const text = e?.full ? `창고 가득! (${label})` : `${e?.cleared ? "⛏️ " : ""}+${amt} ${label}`;
       if (!e || e.amount > 0 || e.full) pred.text = this.floatText(view.x, view.y - 30, text, true, e?.full ? "#ffb347" : undefined);
+      const predTextName = pred.text?.name; // 51단계: 글자는 돌려 쓰므로 그사이 다른 글자가 됐는지 이름(번호)으로 확인
       if (e) this.harvestPreds.splice(this.harvestPreds.indexOf(pred), 1);
       else
         // 서버가 끝내 확인하지 않으면 (사거리 밖 · 이미 캔 자원 등) +숫자를 조용히 지움
@@ -3028,9 +3030,10 @@ export class GameScene extends Phaser.Scene {
           if (i < 0) return;
           this.harvestPreds.splice(i, 1);
           log.undone = true;
-          if (pred.text?.active) {
-            this.tweens.killTweensOf(pred.text);
-            this.tweens.add({ targets: pred.text, alpha: 0, duration: 120, onComplete: () => { this.floatCount--; pred.text?.destroy(); } });
+          const t = pred.text;
+          if (t?.active && t.name === predTextName) {
+            this.tweens.killTweensOf(t);
+            this.tweens.add({ targets: t, alpha: 0, duration: 120, onComplete: () => this.releaseFloat(t) });
           }
         });
     });
@@ -5338,28 +5341,33 @@ export class GameScene extends Phaser.Scene {
     if (!mine && this.floatCount >= 12) return;
     if (this.floatCount >= 30) return;
     this.floatCount++;
-    const t = this.add
-      .text(x, y, text, {
-        fontSize: mine ? "15px" : "12px",
-        fontStyle: "bold",
-        color: color ?? (mine ? "#ffe066" : "#ffffff"),
-        stroke: "#000000",
-        strokeThickness: 3,
-      })
-      .setOrigin(0.5)
-      .setDepth(960); // 밤에도 보이게 어둠 위
+    // 51단계: 글자 오브젝트는 돌려 씀 (만들고 지울 때마다 캔버스·GPU 그림을 새로 만들던 것 줄이기)
+    const t =
+      this.floatPool.pop()?.setActive(true).setVisible(true).setAlpha(1).setPosition(x, y) ??
+      this.add.text(x, y, "", { fontStyle: "bold", stroke: "#000000", strokeThickness: 3 }).setOrigin(0.5).setDepth(960); // 밤에도 보이게 어둠 위
+    t.name = String(++this.floatGen);
+    t.setFontSize(mine ? 15 : 12).setColor(color ?? (mine ? "#ffe066" : "#ffffff")).setText(text);
     this.tweens.add({
       targets: t,
       y: y - 28,
       alpha: 0,
       duration: 800,
       ease: "Cubic.Out",
-      onComplete: () => {
-        this.floatCount--;
-        t.destroy();
-      },
+      onComplete: () => this.releaseFloat(t),
     });
     return t;
+  }
+
+  /** 51단계: 떠오르는 글자 돌려놓기 (풀이 차면 지움) */
+  private floatPool: Phaser.GameObjects.Text[] = [];
+  private floatGen = 0;
+  private releaseFloat(t: Phaser.GameObjects.Text) {
+    if (!t.active) return;
+    this.floatCount--;
+    this.tweens.killTweensOf(t);
+    t.setActive(false).setVisible(false);
+    if (this.floatPool.length < 30) this.floatPool.push(t);
+    else t.destroy();
   }
 
   private createMap(mapWidth: number, mapHeight: number) {
