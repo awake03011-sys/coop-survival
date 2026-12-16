@@ -4,7 +4,7 @@
 //   ③ 해금: 혼자 · 직업 선택 중에만 · 틀리면 안 열림 · 걸어 나오는 연출 (빨강 없음 · 번쩍임 적음 · 부드러운 화면 약하게)
 //   ④ 방마다: 새 방은 다시 숨김 · 이어하기에서 유지 · 방 안 모두 고를 수 있음
 //   ⑤ 안내 마스코트: 튜토리얼 말풍선 · 로딩 화면 · 도움말 "🎩 여우신사의 한마디"
-//   ⑥ 능력: 128 LINEAR 그림 · 지목 👉 (+25% · 3마리) · 신사의 품격 (봇 포함) · 반짝 인사 (보스 짧게 · 끝판왕 대사만) · "푸~"
+//   ⑥ 능력: 128 LINEAR 그림 · 지목 👉 (+40% · 5마리, 43-2단계) · 신사의 품격 (봇 포함) · 반짝 인사 (보스 짧게 · 끝판왕 대사만) · "푸~"
 const E2E = require('./lib.cjs');
 const fs = require('fs');
 const path = require('path');
@@ -47,7 +47,7 @@ function watchReveal() {
   const sec43 = readme.split('## 43단계')[1]?.split('\n## ')[0] ?? '';
   check('README 43단계에 해금 방법이 안 보임', sec43.length > 0 && !/넥타이|7\s*번|일곱|3\s*초 안|구석[^\n]{0,20}누르/.test(sec43) && !/taps:\s*7/.test(src));
   check('여우신사 데이터: 숨은 친구 · 지목 · 체력 +10 · 유니콘 능력 없음', F && F.hidden && F.secret === 'fox' && F.foxPoint && F.hpBonus === 10 && !F.aura && !F.tteok);
-  check('지목: 원거리 약한 피해 · 👉 5초 · +25% · 3마리', GF.FOX_POINT.markMs === 5000 && GF.FOX_POINT.markMul === 1.25 && GF.FOX_POINT.maxMarks === 3 && GF.FOX_POINT.damage < 10 && GF.FOX_POINT.range >= 250);
+  check('지목: 원거리 약한 피해 · 👉 5초 · +40% · 5마리 (43-2단계)', GF.FOX_POINT.markMs === 5000 && GF.FOX_POINT.markMul === 1.4 && GF.FOX_POINT.maxMarks === 5 && GF.FOX_POINT.damage < 10 && GF.FOX_POINT.range >= 250);
   check('신사의 품격: 쿨 18초 · 8초 · 공속 +20% · 받는 피해 -20%', F.skill.id === 'gent_grace' && F.skill.cooldownMs === 18000 && F.skill.durationMs === 8000 && GF.FOX_GRACE.aspd === 0.2 && F.skill.takenMul === 0.8);
   check('반짝 인사: 쿨 22초 · 3초 · 보스 1초 · 끝판왕 "…흠?"', F.skill2.id === 'sparkle_wave' && F.skill2.cooldownMs === 22000 && F.skill2.durationMs === 3000 && F.skill2.bossMs === 1000 && GF.FOX_WAVE.finalLine === '…흠?');
   check('대사: 초대 · 인사', GF.FOX_LINES.invite === '흠~ 자네, 나와 함께 가겠나?' && GF.FOX_LINES.thanks === '흠~ 잘 부탁하네');
@@ -302,50 +302,59 @@ function watchReveal() {
     const Q = await open({}, room);
     await Q.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
     const qid = await Q.evaluate(() => window.__game.room.sessionId);
+    // 43-2단계: 트롤 6마리가 동료를 쓰러뜨리지 않게 지목 확인 동안은 멀리 (품격 확인 전에 다시 옆으로)
+    { const qp = await me(Q); await dbg(Q, { action: 'tp', x: qp.x + 1800, y: qp.y }); }
 
-    // 지목: 4방향 트롤 4마리 → 한 번에 3마리까지 👉
-    const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    for (const [dx, dy] of dirs) await dbg(P, { action: 'spawn', kind: 'troll', dx: dx * 150, dy: dy * 150 });
+    // 43-2단계: 집사 봇이 트롤과 싸우면 피해 계산이 흐트러지니 봇은 잠깐 끔 (품격 확인 전에 다시 켬)
+    await dbg(P, { action: 'bots', on: false }); await sleep(300);
+    // 지목: 6방향 트롤 6마리 → 한 번에 5마리까지 👉 (43-2단계)
+    const dirs = [0, 1, 2, 3, 4, 5].map(i => [Math.cos(i * Math.PI / 3), Math.sin(i * Math.PI / 3)]);
+    for (const [dx, dy] of dirs) await dbg(P, { action: 'spawn', kind: 'troll', dx: dx * 230, dy: dy * 230 });
     await sleep(300);
+    // 트롤이 다가와 겹치면 다른 트롤이 화살을 대신 맞으니 잠깐 멈춰 둠
+    await dbg(P, { action: 'stunAll', ms: 12000 }); await sleep(150);
     const trolls = (await monIds(P)).filter(m => m.kind === 'troll');
     const order = dirs.map(([dx, dy]) => trolls.reduce((b, t) => (t.x - m0.x) * dx + (t.y - m0.y) * dy > (b ? (b.x - m0.x) * dx + (b.y - m0.y) * dy : -1e9) ? t : b, null));
     const hp0 = order.map(t => t.hp);
-    // 트롤이 다가오므로 지금 자리를 겨눔 (빗나가면 다시)
-    for (const t of order) {
-      for (let k = 0; k < 3; k++) {
-        const aim = await P.evaluate((id) => { const r = window.__game.room; const m = r.state.monsters.get(id); const me = r.state.players.get(r.sessionId); const dx = m.x - me.x, dy = m.y - me.y, d = Math.hypot(dx, dy) || 1; return { ax: dx / d, ay: dy / d }; }, t.id);
-        await send(P, 'attack', aim); await sleep(500);
-        if (await P.evaluate((id) => window.__ev.mark.some(e => e.id === id), t.id)) break;
+    // 트롤이 다가오므로 지금 자리를 겨눔 · 표시가 5초라 빠르게 한 바퀴 (빗나간 것만 다시)
+    const aimAt = (id) => P.evaluate((id) => { const r = window.__game.room; const m = r.state.monsters.get(id); const me = r.state.players.get(r.sessionId); const dx = m.x - me.x, dy = m.y - me.y, d = Math.hypot(dx, dy) || 1; return { ax: dx / d, ay: dy / d }; }, id);
+    for (let k = 0; k < 3; k++) {
+      for (const t of order) {
+        if (await P.evaluate((id) => window.__ev.mark.some(e => e.id === id), t.id)) continue;
+        await send(P, 'attack', await aimAt(t.id)); await sleep(380);
       }
+      if (await P.evaluate((ids) => ids.every(id => window.__ev.mark.some(e => e.id === id)), order.map(t => t.id))) break;
+      await sleep(200);
     }
     let fi = await fox(P);
     const marked = fi.mons.filter(m => m.mark > 0 && m.by === m0.id).map(m => m.id);
     const shotOk = await P.evaluate(() => window.__ev.shot.filter(s => s.kind === 'point').length);
-    check('지목: 원거리 (150px) · 점선 효과 (shot "point")', shotOk >= 4, String(shotOk));
-    check('지목: 한 번에 3마리까지 (가장 오래된 표시는 사라짐)', marked.length === 3 && !marked.includes(order[0].id) && fi.marks.length === 3, JSON.stringify({ marked, first: order[0].id, marks: fi.marks }));
+    check('지목: 원거리 (150px) · 점선 효과 (shot "point")', shotOk >= 6, String(shotOk));
+    check('지목: 한 번에 5마리까지 (가장 오래된 표시는 사라짐)', marked.length === 5 && !marked.includes(order[0].id) && fi.marks.length === 5, JSON.stringify({ marked, first: order[0].id, marks: fi.marks }));
     const hp1 = await P.evaluate((ids) => ids.map(id => window.__game.room.state.monsters.get(id)?.hp), order.map(t => t.id));
     const dmg = hp0.map((h, i) => h - hp1[i]);
-    check('지목: 약한 피해 (표시 붙은 상태로 ×1.25)', dmg.every(d => Math.abs(d - Math.round(GF.FOX_POINT.damage * 1.25)) <= 1.01 || Math.abs(d - GF.FOX_POINT.damage * 1.25) < 0.6), JSON.stringify(dmg));
+    check('지목: 약한 피해 (표시 붙은 상태로 ×1.4)', dmg.every(d => Math.abs(d - Math.round(GF.FOX_POINT.damage * 1.4)) <= 1.01 || Math.abs(d - GF.FOX_POINT.damage * 1.4) < 0.6), JSON.stringify(dmg));
     const mv = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.map(id => g.monsters.get(id)?.marked); }, order.map(t => t.id));
     check('화면: 표시된 적 머리 위 👉 (사라진 표시는 지워짐)', mv[0] === false && mv.slice(1).every(Boolean), JSON.stringify(mv));
     await P.screenshot({ path: `${OUT}t43_point.png` });
-    // 같은 피해가 표시 붙은 적에게 ×1.25 (아군 누구든)
+    // 같은 피해가 표시 붙은 적에게 ×1.4 (아군 누구든)
     const a0 = await P.evaluate((ids) => ids.map(id => window.__game.room.state.monsters.get(id)?.hp), [order[0].id, order[1].id]);
     await dbg(P, { action: 'nuke', id: order[0].id, amount: 40, by: qid });
     await dbg(P, { action: 'nuke', id: order[1].id, amount: 40, by: qid });
     await sleep(400);
     const a1 = await P.evaluate((ids) => ids.map(id => window.__game.room.state.monsters.get(id)?.hp), [order[0].id, order[1].id]);
     const plain = a0[0] - a1[0], boosted = a0[1] - a1[1];
-    check('표시된 적: 동료가 주는 피해도 +25%', Math.abs(boosted / plain - 1.25) < 0.02, `표시 없음 ${plain} · 표시 ${boosted}`);
+    check('표시된 적: 동료가 주는 피해도 +40%', Math.abs(boosted / plain - 1.4) < 0.02, `표시 없음 ${plain} · 표시 ${boosted}`);
     await sleep(GF.FOX_POINT.markMs - 1500);
     fi = await fox(P);
     check('👉 표시는 5초 뒤 사라짐', fi.mons.filter(m => m.mark > 0).length === 0, JSON.stringify(fi.mons.map(m => m.mark)));
     await dbg(P, { action: 'nuke' }); await sleep(400);
 
     // 신사의 품격: 주변 아군 (동료 · 봇) 8초 · 받는 피해 -20% · 공격 속도 +20%
+    await dbg(P, { action: 'bots', on: true });
     await dbg(P, { action: 'botsOwned', n: 4 }); await dbg(P, { action: 'botUnlock' }); await sleep(1200);
     const pp = await me(P);
-    await dbg(Q, { action: 'tp', x: pp.x + 60, y: pp.y }); await sleep(300);
+    await dbg(Q, { action: 'tp', x: pp.x + 60, y: pp.y }); await dbg(Q, { action: 'safeOff' }); await sleep(300);
     for (const role of ['guard', 'archer', 'gatherer', 'builder']) await dbg(P, { action: 'botGoto', role, x: pp.x - 70, y: pp.y + 30, holdMs: 20000, tp: true });
     await sleep(700);
     const qh0 = (await me(Q)).hp;
@@ -372,15 +381,19 @@ function watchReveal() {
     await sleep(300);
     await send(P, 'skill2', { ax: 1, ay: 0 }); await sleep(250);
     fi = await fox(P);
-    const zs = fi.mons.filter(m => m.kind === 'zombie'), gm = fi.mons.find(m => m.kind === 'golem');
-    check('반짝 인사: 몬스터 3초 멈춤 · 보스는 1초', zs.length === 3 && zs.every(z => z.stun > 2400 && z.stun <= 3000) && gm && gm.stun > 400 && gm.stun <= 1000, JSON.stringify({ z: zs.map(z => z.stun), g: gm?.stun }));
+    // 43-2단계: 멈춘 몬스터 중 1마리는 "팬"이 됨 (멈추지 않고 우리 편) — 나머지만 멈춤 확인
+    const fanId = await P.evaluate(() => window.__ev.skill.find(e => e.skill === 'sparkle_wave')?.fan);
+    // 팬은 멈춘 좀비를 때려 밀어내니 바로 치움 (팬 자체는 t43b 가 확인)
+    if (fanId) await dbg(P, { action: 'allyMelt', id: fanId });
+    const zs = fi.mons.filter(m => m.kind === 'zombie' && m.id !== fanId), gm = fi.mons.find(m => m.kind === 'golem');
+    check('반짝 인사: 몬스터 3초 멈춤 · 보스는 1초 (1마리는 팬)', !!fanId && zs.length === 2 && zs.every(z => z.stun > 2400 && z.stun <= 3000) && gm && gm.stun > 400 && gm.stun <= 1000, JSON.stringify({ z: zs.map(z => z.stun), g: gm?.stun }));
     check('반짝 인사: 쿨타임 22초', fi.skill2 > 20500 && fi.skill2 <= 22000, String(fi.skill2));
-    const z0 = (await monIds(P)).filter(m => m.kind === 'zombie');
+    const z0 = (await monIds(P)).filter(m => m.kind === 'zombie' && m.id !== fanId);
     const wv = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.map(id => g.monsters.get(id)?.waving); }, z0.map(z => z.id));
     await P.evaluate(() => { const m = document.getElementById('perk-modal'); if (m) m.hidden = true; });
     await P.screenshot({ path: `${OUT}t43_wave.png` });
     await sleep(1500);
-    const z1 = (await monIds(P)).filter(m => m.kind === 'zombie');
+    const z1 = (await monIds(P)).filter(m => m.kind === 'zombie' && m.id !== fanId);
     const moved = z0.map(m => { const n = z1.find(k => k.id === m.id); return n ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
     check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && moved.every(d => d < 4), `👋 ${wv} · 이동 ${moved.map(d => d.toFixed(1))}`);
     await dbg(P, { action: 'nuke' }); await sleep(500);

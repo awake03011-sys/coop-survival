@@ -246,15 +246,18 @@ export function teamBotCount(ownedSum: number, humans: number): number {
  *   unicornOwned = 유니콘마다 산 봇 수 → 그 유니콘의 개인 봇 (각자 최대 3)
  *   전체는 BOTS.roomMax 까지: 개인 봇을 먼저 채우고 남는 만큼 팀 봇
  */
-export function botPlan(ownedSum: number, humans: number, unicornOwned: readonly number[] = []): { team: number; personal: number[]; total: number } {
+export function botPlan(ownedSum: number, humans: number, unicornOwned: readonly number[] = [], butlers = 0): { team: number; personal: number[]; total: number; butlers: number } {
   let left = BOTS.roomMax;
+  // 43-2단계: 여우신사 집사 봇이 가장 먼저 (방 전체 상한에 포함)
+  const bt = Math.min(left, Math.max(0, Math.floor(butlers) || 0));
+  left -= bt;
   const personal = unicornOwned.map((n) => {
     const k = Math.min(left, Math.max(0, Math.min(Math.floor(n) || 0, BOT_SHOP_MAX)));
     left -= k;
     return k;
   });
   const team = Math.min(left, teamBotCount(ownedSum, humans));
-  return { team, personal, total: team + personal.reduce((s, k) => s + k, 0) };
+  return { team, personal, total: bt + team + personal.reduce((s, k) => s + k, 0), butlers: bt };
 }
 
 /** 38단계: 개인 봇 이름표 */

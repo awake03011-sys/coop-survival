@@ -4,6 +4,7 @@ import { AFFIXES, aiName, ELITE, parseAffixes, MONSTERS, MonsterKind, parseFortL
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
 import { animKey, fortTexture, MONSTER_SPRITES, playerSprite, rivalHallKey, SpriteSpec } from "../assets/sprites";
+import { FOX_FAN } from "../../../shared/src/data/gentfox";
 
 /** 22단계: AI 마을 정보 (schema team 1~6 · 건물 그림 · 업그레이드 단계) */
 export interface RivalLook {
@@ -711,6 +712,23 @@ export class MonsterView {
   }
   get isAlly() {
     return !!this.allyName;
+  }
+
+  /** 43-2단계 여우신사 반짝 인사 "팬": 머리 위 💕 + 이름표 "🎩 팬 ○○○" */
+  private fanHeart?: Phaser.GameObjects.Text;
+  setFan() {
+    if (this.fanHeart) return;
+    this.setAlly();
+    this.allyLabel?.setText(`${FOX_FAN.label} ${this.allyName}`).setStroke("#7a3a6a", 4);
+    this.fanHeart = this.scene.add.text(0, this.topY - 26, FOX_FAN.heart, { fontSize: "16px", fontFamily: "sans-serif" }).setOrigin(0.5, 1);
+    this.container.add(this.fanHeart);
+    this.scene.tweens.add({ targets: this.fanHeart, y: this.topY - 32, duration: 500, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+  }
+  get isFan() {
+    return !!this.fanHeart;
+  }
+  get allyLabelText() {
+    return this.allyLabel?.text ?? "";
   }
 
   /** 오늘의 영감 "몬스터 댄스 타임": ms 동안 좌우로 흔들흔들 + 음표 */

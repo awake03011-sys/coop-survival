@@ -91,6 +91,8 @@ export interface MonsterContext {
   now(): number;
   /** 39-3단계: 공격자(플레이어 · 봇 · 건물) 자리. human: 사람 플레이어. 모르면 null (구역 검사 안 함) */
   attackerPos?(by: string): { x: number; y: number; human: boolean } | null;
+  /** 43-2단계: 팬이 사라짐 → 경험치 (owner 는 여우신사) */
+  onFanBye?(kind: MonsterKind, owner: string, x: number, y: number, elite: boolean): void;
   /** 39-3단계: 보스 구역 밖에서 때려서 막힘 (알림) */
   onZoneBlocked?(by: string, monsterId: string): void;
   /** 서리: 플레이어를 ms 동안 느리게 */
@@ -99,6 +101,10 @@ export interface MonsterContext {
   aiFindNode?(x: number, y: number, cx: number, cy: number, range: number, skip?: string): { id: string; x: number; y: number; r: number } | null;
   /** AI 채집가가 자원을 한 번 캠 (우리 창고에는 안 들어감). false: 이미 없어짐 */
   aiHitNode?(id: string, by: string): boolean;
+  /** 43-2단계 깜짝 상자: 상자 속에 숨은 플레이어는 몬스터가 대상으로 삼지 않음 (무적은 아님) */
+  untargetable?(sessionId: string): boolean;
+  /** 43-2단계 "3D라서": 투사체가 이 플레이어를 옆으로 비껴 지나감 (true 면 맞지 않음, 표시는 쪽에서) */
+  deflectShot?(sessionId: string): boolean;
 }
 
 /** 24단계: AI 플레이어 (RivalSystem 이 정한 직업·능력치) */
@@ -258,7 +264,7 @@ interface MonsterRuntime {
   /** 36단계: 보스가 도발에 걸렸는지 (도발 id · 다시 정하는 시각 · 걸림) */
   tauntRoll?: { key: string; until: number; ok: boolean };
   /** 42단계: 숨은 화가의 "그림" — 우리 편 (주인 · 사라지는 시각 · 맞받아치기 시각) */
-  ally?: { owner: string; until: number; hurtAt: number; base?: number; power?: number };
+  ally?: { owner: string; until: number; hurtAt: number; base?: number; power?: number; fan?: boolean };
 }
 
 /** 36단계: AI 근접 직업(전사 등)이 일하다가 알아채는 거리 (사냥꾼은 활 사거리) */
@@ -352,6 +358,8 @@ interface Projectile {
   chillMs?: number;
   /** 22단계: AI 마을 포탑 화살 (자기 마을 벽을 지나감) */
   pass?: boolean;
+  /** 43-2단계 "3D라서": 이미 비껴 지나간 플레이어 (다시 맞지 않음) */
+  missed?: string;
 }
 
 const FLOW_INTERVAL_MS = 400;
@@ -1783,24 +1791,51 @@ export class MonsterSystem {
 
   /** 그 사람의 그림 (없으면 undefined) */
   allyOf(owner: string): string | undefined {
-    for (const m of this.monsters.values()) if (m.ally?.owner === owner) return m.id;
+    for (const m of this.monsters.values()) if (m.ally?.owner === owner && !m.ally.fan) return m.id;
     return undefined;
   }
 
-  /** 그림이 녹아 사라짐 (melt 이벤트) */
+  /** 43-2단계: 그 사람의 그림들 (오래된 것부터 · 팬 제외) */
+  alliesOf(owner: string): string[] {
+    const out: { id: string; until: number }[] = [];
+    for (const m of this.monsters.values()) if (m.ally?.owner === owner && !m.ally.fan) out.push({ id: m.id, until: m.ally.until });
+    return out.sort((a, b) => a.until - b.until).map((a) => a.id);
+  }
+
+  /** 그림이 녹아 사라짐 (melt 이벤트) · 43-2단계: 팬은 하트를 날리며 사라짐 (경험치는 줌) */
   meltAlly(id: string, why: "time" | "hurt" | "replace" = "time") {
     const m = this.monsters.get(id);
     if (!m?.ally) return;
-    this.ctx.broadcast("paintMelt", { id, x: Math.round(m.x), y: Math.round(m.y), kind: m.kind, why });
+    if (m.ally.fan) {
+      this.ctx.broadcast("fanBye", { id, x: Math.round(m.x), y: Math.round(m.y), kind: m.kind, owner: m.ally.owner });
+      this.ctx.onFanBye?.(m.kind, m.ally.owner, m.x, m.y, !!m.elite);
+    } else this.ctx.broadcast("paintMelt", { id, x: Math.round(m.x), y: Math.round(m.y), kind: m.kind, why });
     this.remove(id);
+  }
+
+  /**
+   * 43-2단계 여우신사 반짝 인사 "팬": 보통 몬스터 하나를 lifeMs 동안 우리 편으로 (그림처럼 싸움 · 보스 · 건물형 · 진지 몹 제외).
+   * 성공하면 true
+   */
+  makeFan(id: string, owner: string, lifeMs: number): boolean {
+    const m = this.monsters.get(id);
+    if (!m || m.ally || m.def.boss || m.boss || m.def.structure || m.rival || m.ai || m.home || m.campSite || m.burrow || m.taming || m.zone) return false;
+    m.ally = { owner, until: this.ctx.now() + lifeMs, hurtAt: 0, fan: true };
+    m.persistent = true;
+    m.stunUntil = 0;
+    m.mark = undefined;
+    m.schema.fan = 1;
+    m.schema.ally = true;
+    this.updateHostiles();
+    return true;
   }
 
   /** 테스트용: 그림 정보 */
   allyInfo() {
     const now = this.ctx.now();
-    const out: { id: string; kind: string; owner: string; hp: number; maxHp: number; damage: number; left: number; x: number; y: number; base: number; power: number; zone: boolean }[] = [];
+    const out: { id: string; kind: string; owner: string; hp: number; maxHp: number; damage: number; left: number; x: number; y: number; base: number; power: number; zone: boolean; fan: boolean }[] = [];
     for (const m of this.monsters.values()) {
-      if (m.ally) out.push({ id: m.id, kind: m.kind, owner: m.ally.owner, hp: m.schema.hp, maxHp: m.schema.maxHp, damage: m.def.damage, left: Math.max(0, Math.round(m.ally.until - now)), x: Math.round(m.x), y: Math.round(m.y), base: m.ally.base ?? 0, power: m.ally.power ?? 0, zone: !!m.zone });
+      if (m.ally) out.push({ id: m.id, kind: m.kind, owner: m.ally.owner, hp: m.schema.hp, maxHp: m.schema.maxHp, damage: m.def.damage, left: Math.max(0, Math.round(m.ally.until - now)), x: Math.round(m.x), y: Math.round(m.y), base: m.ally.base ?? 0, power: m.ally.power ?? 0, zone: !!m.zone, fan: !!m.ally.fan });
     }
     return out;
   }
@@ -1866,6 +1901,11 @@ export class MonsterSystem {
       const d = Math.hypot(dx, dy);
       if (d > S.follow) this.move(m, dx / d, dy / d, dt, now, [], false);
     }
+  }
+
+  /** 43-2단계 테스트: (x,y) 에서 220 떨어진 곳에서 그쪽으로 투사체 하나 */
+  debugShot(x: number, y: number, damage: number) {
+    this.fireProjectile(x - 220, y, 1, 0, 430, 440, damage, "bone");
   }
 
   /** 테스트용: 지정 위치에 몬스터 하나 */
@@ -2294,10 +2334,15 @@ export class MonsterSystem {
 
     const targets: { id: string; p: Player }[] = [];
     state.players.forEach((p, id) => {
-      if (!p.dead) targets.push({ id, p });
+      if (!p.dead && !this.ctx.untargetable?.(id)) targets.push({ id, p });
     });
     if (this.ctx.extraTargets) for (const t of this.ctx.extraTargets()) targets.push(t as { id: string; p: Player });
-    if (targets.length === 0) return;
+    if (targets.length === 0) {
+      // 43-2단계: 모두 깜짝 상자 속이어도 근처 찾기(짠! · 스킬)는 되게 공간 분할은 갱신
+      this.grid.clear();
+      this.monsters.forEach((m) => this.grid.insert(m));
+      return;
+    }
 
     // ── 길찾기 (플로우 필드): 주기적으로 / 건물 변화 시 한 번만 계산 ──
     this.flowTimer -= dtMs;
@@ -2844,7 +2889,7 @@ export class MonsterSystem {
     const vx = (dx / d) * speed;
     const vy = (dy / d) * speed;
     const p = this.freeProjectiles.pop() ?? ({} as Projectile);
-    Object.assign(p, { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass });
+    Object.assign(p, { id: this.nextProjectileId++, x, y, vx, vy, left: range, damage, chillMs, pass, missed: undefined });
     this.projectiles.push(p);
     const e: ProjectileEvent = {
       id: p.id,
@@ -2880,6 +2925,11 @@ export class MonsterSystem {
         if (pr.x < 0 || pr.y < 0 || pr.x > this.mapPx || pr.y > this.mapPx) return false;
         for (const t of alive) {
           if (Math.hypot(t.p.x - pr.x, t.p.y - pr.y) <= PROJECTILE_HIT) {
+            if (pr.missed === t.id) continue;
+            if (this.ctx.deflectShot?.(t.id)) {
+              pr.missed = t.id;
+              continue;
+            }
             this.ctx.damagePlayer(t.id, pr.damage);
             if (pr.chillMs) this.ctx.chillPlayer(t.id, pr.chillMs);
             this.endProjectile(pr);

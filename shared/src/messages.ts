@@ -237,8 +237,11 @@ export interface SkillEvent {
   cooldownMs: number;
   /** 24단계: AI 플레이어 스킬 (id 가 몬스터 id) */
   cls?: string;
-  /** 36단계: 두 번째 스킬 (전사 가시 함성) */
-  slot?: 2;
+  /** 36단계: 두 번째 스킬 (전사 가시 함성) · 43-2단계: 세 번째 스킬 (숨은 친구) */
+  slot?: 2 | 3;
+  /** 43-2단계: 밤마다 1번 스킬을 밤에 썼으면 그 날 (클라이언트가 그 밤 동안 버튼을 막음) · 효과 반경 */
+  night?: number;
+  r?: number;
   /** 39단계 보름달 점프: 뛴 자리 (x,y 는 내려앉은 자리) · 잠든 몬스터 위치 [x,y,x,y...] */
   x0?: number;
   y0?: number;
@@ -257,6 +260,8 @@ export interface SkillEvent {
   /** 43단계 신사의 품격: 받은 아군 (사람 · 봇 id) · 반짝 인사: 멈춘 몬스터 id */
   ids?: string[];
   waved?: string[];
+  /** 43-2단계 반짝 인사: 팬이 된 몬스터 id */
+  fan?: string;
 }
 /** 42단계 숨은 화가 "오늘의 영감" 결과 (모두에게) */
 export interface InspireEvent {

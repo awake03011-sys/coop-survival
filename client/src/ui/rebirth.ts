@@ -8,6 +8,7 @@ import { showToast } from "./hud";
 import { butterflyHtml } from "./resIcons";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 import { GAME_DIFFICULTIES } from "../../../shared/src/data/difficulty";
+import { HIDDEN_BONUS } from "../../../shared/src/data/hiddenPlus";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -90,6 +91,8 @@ export function setupRebirth(room: Room, progression: Progression) {
     if (r.catchUp > 0) {
       line(`<small>🤝 따라잡기 보너스 +${r.catchUp} (내 레벨 ${r.myLevel} &lt; 팀 평균 ${r.teamAverage})</small>`);
     }
+    // 43-2단계: 숨은 친구로 플레이한 판
+    if (r.hiddenBonus) line(`<small class="hidden-bonus">${HIDDEN_BONUS.label} +${HIDDEN_BONUS.pct}% (+${r.hiddenBonus})</small>`);
   });
 
   // ── 바로 시작 ──

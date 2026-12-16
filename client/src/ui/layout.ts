@@ -160,7 +160,7 @@ function hudCrowded(k: number) {
   const W = window.innerWidth;
   const H = window.innerHeight;
   const rects: DOMRect[] = [];
-  for (const id of ["hud-mini", "hp", "corner-icons", "minimap", "quickbar", "btn-chat", "btn-emote", "btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-build"]) {
+  for (const id of ["hud-mini", "hp", "corner-icons", "minimap", "quickbar", "btn-chat", "btn-emote", "btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-skill3", "btn-build"]) {
     const el = $(id);
     if (!shown(el) || (id === "minimap" && el.classList.contains("big"))) continue;
     const r = el.getBoundingClientRect();
@@ -178,7 +178,7 @@ function hudCrowded(k: number) {
   for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (overlaps(rects[i], rects[j], 0)) return true;
   return false;
 }
-const FAN_IDS = ["btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-build"];
+const FAN_IDS = ["btn-action", "btn-skill", "btn-dash", "btn-interact", "btn-skill2", "btn-skill3", "btn-build"];
 /** 빠른 칸이 오른쪽 아래 부채꼴 버튼에 닿으면 (UI 를 크게 했을 때) 부채꼴 위로 올림 */
 function placeQuickbar() {
   const quick = $("quickbar");
@@ -283,7 +283,9 @@ function phoneLayout() {
     let right = w - 6;
     if (mmR && top < mmR.bottom + 4) right = Math.min(right, mmR.left - 8);
     if (cr && top < cr.bottom + 4) right = Math.min(right, cr.left - 8);
-    const maxW = right - 6;
+    // 43-2단계: 튜토리얼은 --ui-scale 로 줄여 그리니, 남는 자리(화면 px)를 줄이기 전 px 로 바꿔야 그만큼 넓게 씀
+    const k = id === "tutorial" ? Math.max(0.3, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1) : 1;
+    const maxW = (right - 6) / k;
     const want = `${Math.max(120, Math.round(maxW))}px`;
     if (el.style.boxSizing !== "border-box") el.style.boxSizing = "border-box";
     if (el.style.maxWidth !== want) el.style.maxWidth = want;

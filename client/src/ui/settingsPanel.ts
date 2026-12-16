@@ -96,7 +96,7 @@ export function setupSettingsPanel() {
     const h = document.getElementById("help");
     if (!h) return;
     const k = (id: string) => `<b>${keyLabel(id)}</b>`;
-    h.innerHTML = `${["up", "left", "down", "right"].map(keyLabel).join("")} 이동 · 클릭 공격·채집 (건물·봇 클릭 = 고르기) · ${k("dash")}·${k("dash2")} 대시 · ${k("camSelf")} 내 위치 · ${k("interact")} 상호작용 · ${k("menu")} 메뉴 · ${k("skill")} 스킬 · ${k("skill2")} 두 번째 스킬 · ${keyLabel("buildBasic")}·${keyLabel("buildDefense")}·${keyLabel("buildSpecial")} 건설 · 휠 확대 · ${keyLabel("chat")} 채팅 · Esc 닫기 · 설정 → 🎮 키 설정`;
+    h.innerHTML = `${["up", "left", "down", "right"].map(keyLabel).join("")} 이동 · 클릭 공격·채집 (건물·봇 클릭 = 고르기) · ${k("dash")}·${k("dash2")} 대시 · ${k("camSelf")} 내 위치 · ${k("interact")} 상호작용 · ${k("menu")} 메뉴 · ${k("skill")} 스킬 · ${k("skill2")} 두 번째 스킬 · ${k("skill3")} 세 번째 스킬(숨은 친구) · ${keyLabel("buildBasic")}·${keyLabel("buildDefense")}·${keyLabel("buildSpecial")} 건설 · 휠 확대 · ${keyLabel("chat")} 채팅 · Esc 닫기 · 설정 → 🎮 키 설정`;
   };
   helpLine();
   // 39단계: 키를 바꾸면 도움말 표 · 단축키 목록도 지금 키로

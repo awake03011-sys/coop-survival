@@ -60,6 +60,8 @@ export class Controls {
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
   /** 36단계: 두 번째 스킬 (전사 가시 함성, X) */
   private skill2Btn = $id<HTMLButtonElement>("btn-skill2");
+  /** 43-2단계: 세 번째 스킬 (숨은 친구, C) */
+  private skill3Btn = $id<HTMLButtonElement>("btn-skill3");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
   private giveBtn = $id<HTMLButtonElement>("btn-give");
@@ -95,6 +97,7 @@ export class Controls {
       onActionPress: () => void;
       onSkill: () => void;
       onSkill2: () => void;
+      onSkill3: () => void;
       onEat: () => void;
       onCook: () => void;
       onGive: () => void;
@@ -115,6 +118,7 @@ export class Controls {
     press(this.buildBtn, handlers.onToggleBuild);
     press(this.skillBtn, handlers.onSkill);
     press(this.skill2Btn, handlers.onSkill2);
+    press(this.skill3Btn, handlers.onSkill3);
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
     press(this.giveBtn, handlers.onGive);
@@ -273,6 +277,31 @@ export class Controls {
     const sec = b.querySelector(".cd-text")!;
     const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
     if (sec.textContent !== text) sec.textContent = text;
+  }
+
+  /**
+   * 43-2단계: 세 번째 스킬 버튼 (숨은 친구만 · 없으면 숨김).
+   * text 가 있으면 숫자 대신 그 글 (밤에 이미 썼으면 "🌙") · on: 지금 켜져 있음 (깜짝 상자 속)
+   */
+  setSkill3(icon: string | null, name: string, remainingMs: number, totalMs: number, text?: string, on = false) {
+    const b = this.skill3Btn;
+    if (!icon) {
+      if (!b.hidden) b.hidden = true;
+      return;
+    }
+    if (b.hidden) b.hidden = false;
+    if (b.dataset.icon !== icon) {
+      b.dataset.icon = icon;
+      b.querySelector(".icon")!.textContent = icon;
+      b.title = `${name} (C)`;
+    }
+    const ratio = text ? 1 : totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    b.style.setProperty("--cd", String(ratio));
+    b.classList.toggle("cooling", ratio > 0);
+    b.classList.toggle("on", on);
+    const sec = b.querySelector(".cd-text")!;
+    const t = text ?? (ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "");
+    if (sec.textContent !== t) sec.textContent = t;
   }
 
   /** 13-A: 가까이에 동료가 있고 회복식이 있으면 "건네주기" 버튼 */

@@ -40,6 +40,7 @@ import { CollisionWorld, findFreeSpot, isStuck, moveStep } from "../../../shared
 import { Bot, GameState } from "../rooms/schema";
 import { FlowField } from "./FlowField";
 import { encodeCustom, validateCustom, type CustomBlueprint, type CustomMode } from "../../../shared/src/data/customBlueprints";
+import { FOX_BUTLER, FOX_COMMAND } from "../../../shared/src/data/gentfox";
 
 /** 배치도 한 장 (대기열) */
 export interface BlueprintJob {
@@ -158,6 +159,8 @@ export interface BotContext {
   ownedTotal(): number;
   /** 38단계: 방에 있는 유니콘과 각자 산 봇 수 (개인 봇) */
   unicorns(): { id: string; name: string; n: number }[];
+  /** 43-2단계: 방에 있는 여우신사 (집사 봇 주인 · 지휘 반경 중심, dead 면 지휘 없음) */
+  foxes?(): { id: string; name: string; x: number; y: number; dead: boolean }[];
   /** 봇이 도착할 때가 됐나 */
   /** 생존 모드 낮: 밤까지 남은 시간 (ms), 아니면 Infinity */
   nightIn(): number;
@@ -214,6 +217,9 @@ interface Runtime {
   /** 30단계: 철거할 건물 · 철거해도 되는 시각 (말풍선을 먼저 보여 줌) */
   clearId?: string;
   clearAt?: number;
+  /** 43-2단계 떡방아 잔치: 빨라짐 끝 시각 · 배율 */
+  fastUntil?: number;
+  fastMul?: number;
 }
 
 /** 봇 길찾기: 맵 일부(창)만 계산하는 플로우 필드 (기존 FlowField 재사용) */
@@ -236,6 +242,56 @@ export class BotSystem {
   enabled = true;
   /** 43단계 여우신사 "신사의 품격": 봇마다 끝나는 시각 · 받는 피해 배율 · 공격 속도 + */
   private graceOf = new Map<string, { until: number; takenMul: number; aspd: number }>();
+  /** 43-2단계 여우신사 "지휘": 지금 지휘 반경 안에 있는 봇 */
+  private commanded = new Set<string>();
+  /** 43-2단계 티타임: 봇마다 무적 끝 시각 · 떡방아 잔치: 빨라짐 끝 시각 */
+  private teaOf = new Map<string, number>();
+
+  /** 43-2단계: 지휘받는 봇이면 공격력 배율 */
+  private cmdDmg(id: string) {
+    return this.commanded.has(id) ? FOX_COMMAND.dmgMul : 1;
+  }
+
+  /** 43-2단계: 지휘 반영한 최대 체력 */
+  private maxHpOf(id: string, lv: number, role: BotRole) {
+    const base = botMaxHp(lv, role);
+    return this.commanded.has(id) ? Math.round(base * FOX_COMMAND.hpMul) : base;
+  }
+
+  /** 43-2단계 떡방아 잔치: 반경 안 봇 체력 회복 + 잠깐 빨라짐 → 받은 봇 id */
+  healNear(x: number, y: number, r: number, pct: number, ms: number, mul: number): string[] {
+    const out: string[] = [];
+    const until = this.ctx.now() + ms;
+    this.list.forEach((b, id) => {
+      if (b.dead || Math.hypot(b.x - x, b.y - y) > r) return;
+      b.hp = Math.min(b.maxHp, b.hp + Math.round(b.maxHp * pct));
+      const r0 = this.rt.get(id);
+      if (r0) {
+        r0.fastUntil = until;
+        r0.fastMul = mul;
+      }
+      out.push(id);
+    });
+    return out;
+  }
+
+  /** 43-2단계 티타임: 반경 안 봇 무적(until 까지) + 체력 회복 → 받은 봇 id */
+  teaNear(x: number, y: number, r: number, pct: number, until: number): string[] {
+    const out: string[] = [];
+    this.list.forEach((b, id) => {
+      if (b.dead || Math.hypot(b.x - x, b.y - y) > r) return;
+      b.hp = Math.min(b.maxHp, b.hp + Math.round(b.maxHp * pct));
+      this.teaOf.set(id, until);
+      out.push(id);
+    });
+    return out;
+  }
+
+  /** 43-2단계: 지휘받는 봇 · 무적인 봇 (테스트 · 화면) */
+  commandInfo() {
+    const now = this.ctx.now();
+    return { commanded: [...this.commanded], tea: [...this.teaOf].filter(([, u]) => now < u).map(([id]) => id) };
+  }
 
   /** 43단계: 신사의 품격 (봇도 받음) */
   grace(id: string, until: number, takenMul: number, aspd: number) {
@@ -306,13 +362,19 @@ export class BotSystem {
     const on = t.unlocked && !this.ctx.state.noRebirth;
     // 38단계: 🦄 유니콘은 개인 봇(자기가 산 봇)도 받음 — 팀 봇 계산에는 유니콘이 산 봇도 셈 (방 전체 BOTS.roomMax 까지)
     const uni = on ? this.ctx.unicorns() : [];
-    const plan = botPlan(owned, humans.length, uni.map((u) => u.n));
+    // 43-2단계: 여우신사는 봇을 사지 않았어도 🤵 집사 봇 (방 전체 상한에 포함 · 가장 먼저)
+    const foxes = t.unlocked ? (this.ctx.foxes?.() ?? []) : [];
+    const plan = botPlan(owned, humans.length, uni.map((u) => u.n), foxes.length * FOX_BUTLER.count);
     const n = on ? plan.team : 0;
-    const want: { role: BotRole; owner: string; ownerName: string }[] = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n, true), n).map((role) => ({ role, owner: "", ownerName: "" }));
+    const want: { role: BotRole; owner: string; ownerName: string; butler?: boolean }[] = pickBotRoles(this.chosenRoles(), botRolesFor(humans, n, true), n).map((role) => ({ role, owner: "", ownerName: "" }));
     uni.forEach((u, i) => {
       for (let k = 0; k < plan.personal[i]; k++) want.push({ role: BOTS.personalRoles[k % BOTS.personalRoles.length], owner: u.id, ownerName: u.name });
     });
-    const key = want.map((w) => `${w.owner}:${w.ownerName}:${w.role}`).join(",");
+    let bt = plan.butlers;
+    for (const f of foxes) {
+      for (let k = 0; k < FOX_BUTLER.count && bt > 0; k++, bt--) want.push({ role: FOX_BUTLER.role as BotRole, owner: f.id, ownerName: f.name, butler: true });
+    }
+    const key = want.map((w) => `${w.owner}:${w.ownerName}:${w.role}:${w.butler ? 1 : 0}`).join(",");
     if (key === this.lastRolesKey && this.list.size === want.length) return;
     this.lastRolesKey = key;
     // 이미 있는 봇 중 (주인·역할이 같은 봇)은 그대로, 남는 봇은 주인·역할만 바꾸거나 없앰, 모자라면 새로
@@ -323,7 +385,7 @@ export class BotSystem {
       if (i >= 0) {
         const w = need.splice(i, 1)[0];
         keep.add(id);
-        this.setOwner(b, w.owner, w.ownerName);
+        this.setOwner(b, w.owner, w.ownerName, w.butler);
       }
     });
     for (const id of [...this.list.keys()]) {
@@ -332,7 +394,7 @@ export class BotSystem {
       if (w) {
         const b = this.list.get(id)!;
         if (b.role !== w.role) this.changeRole(id, w.role);
-        this.setOwner(b, w.owner, w.ownerName);
+        this.setOwner(b, w.owner, w.ownerName, w.butler);
         continue;
       }
       this.list.delete(id);
@@ -341,14 +403,14 @@ export class BotSystem {
     for (const w of need) {
       const id = this.addBot(w.role);
       const b = this.list.get(id);
-      if (b) this.setOwner(b, w.owner, w.ownerName);
+      if (b) this.setOwner(b, w.owner, w.ownerName, w.butler);
     }
   }
 
   /** 38단계: 유니콘 개인 봇 주인 (이름표 "🦄 주인의 봇") · 팀 봇은 owner "" */
-  private setOwner(b: Bot, owner: string, ownerName: string) {
+  private setOwner(b: Bot, owner: string, ownerName: string, butler = false) {
     if (b.owner !== owner) b.owner = owner;
-    const name = owner ? personalBotName(ownerName) : BOT_ROLES[b.role as BotRole].name;
+    const name = butler ? FOX_BUTLER.name : owner ? personalBotName(ownerName) : BOT_ROLES[b.role as BotRole].name;
     if (b.name !== name) b.name = name;
   }
 
@@ -477,6 +539,12 @@ export class BotSystem {
     const b = this.list.get(id);
     const r = this.rt.get(id);
     if (!b || !r || b.dead) return;
+    // 43-2단계 티타임: 잠깐 무적
+    const tea = this.teaOf.get(id);
+    if (tea !== undefined) {
+      if (this.ctx.now() < tea) return;
+      this.teaOf.delete(id);
+    }
     // 36단계: 호위봇은 방어력 + 받는 피해 40% 감소
     if (r.role === "guard") amount = guardBotDamageTaken(amount);
     const g = this.graceNow(id);
@@ -738,13 +806,22 @@ export class BotSystem {
     this.syncTeam();
     this.publishQueue();
     const lv = this.teamLevel();
-    this.list.forEach((o) => {
-      if (o.lv === lv) return;
+    // 43-2단계 여우신사 "지휘": 반경 안 봇은 공격력 · 체력 배율
+    const foxes = (this.ctx.foxes?.() ?? []).filter((f) => !f.dead);
+    this.list.forEach((o, id) => {
+      const cmd = !o.dead && foxes.some((f) => Math.hypot(f.x - o.x, f.y - o.y) <= FOX_COMMAND.radius);
+      const was = this.commanded.has(id);
+      if (cmd) this.commanded.add(id);
+      else this.commanded.delete(id);
+      if (o.lv === lv && cmd === was) return;
       const frac = o.hp / Math.max(1, o.maxHp);
       o.lv = lv;
-      o.maxHp = botMaxHp(lv, o.role as BotRole);
+      o.maxHp = this.maxHpOf(id, lv, o.role as BotRole);
       o.hp = o.dead ? 0 : Math.max(1, Math.round(o.maxHp * frac));
     });
+    const now2 = this.ctx.now();
+    for (const [id, u] of this.teaOf) if (now2 >= u || !this.list.has(id)) this.teaOf.delete(id);
+
   }
 
   /** 역할별 판단 (0.25초마다) */
@@ -1222,7 +1299,7 @@ export class BotSystem {
       const ky = (enemy.y - r.y) / (d || 1);
       this.face(b, kx, ky);
       b.act = (b.act + 1) % 256;
-      this.ctx.hitMonster(enemy.id, botDamage(b.lv, "guard"), id, kx, ky);
+      this.ctx.hitMonster(enemy.id, botDamage(b.lv, "guard") * this.cmdDmg(id), id, kx, ky);
       return;
     }
     b.task = owner ? "주인 곁을 지키는 중" : night ? "밤: 본진 지키는 중" : anchorName ? "본진 지키는 중" : "따라다니는 중";
@@ -1296,7 +1373,7 @@ export class BotSystem {
       this.face(b, kx, ky);
       b.act = (b.act + 1) % 256;
       this.ctx.broadcast("shot", { x1: Math.round(r.x), y1: Math.round(r.y), x2: Math.round(target.x), y2: Math.round(target.y), by: id });
-      this.ctx.hitMonster(target.id, botDamage(b.lv, "archer"), id, kx, ky);
+      this.ctx.hitMonster(target.id, botDamage(b.lv, "archer") * this.cmdDmg(id), id, kx, ky);
     }
     if (target || (closest && closest.dist < A.retreat + closest.r)) return;
     // 싸울 게 없으면 자리로
@@ -1375,9 +1452,10 @@ export class BotSystem {
     const l = Math.hypot(ix, iy) || 1;
     ix /= l;
     iy /= l;
-    const next = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, pass ? this.passWorld : this.ctx.world, false, BOTS.speed);
+    const spd = BOTS.speed * (r.fastUntil && now < r.fastUntil ? (r.fastMul ?? 1) : 1);
+    const next = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, pass ? this.passWorld : this.ctx.world, false, spd);
     const moved = Math.hypot(next.x - r.x, next.y - r.y);
-    r.stuckMs = moved < BOTS.speed * (dtMs / 1000) * 0.2 ? r.stuckMs + dtMs : Math.max(0, r.stuckMs - dtMs);
+    r.stuckMs = moved < spd * (dtMs / 1000) * 0.2 ? r.stuckMs + dtMs : Math.max(0, r.stuckMs - dtMs);
     // 37단계: 채집봇이 1.5초 넘게 제자리 — 건물 때문이면 건물 통과 (건축봇처럼 60% 투명), 나무·돌·맵 끝 때문이면 다른 자원으로
     if (b.role === "gatherer" && !pass && r.stuckMs > BOTS.ghostAfterMs) {
       const tryPass = moveStep(r.x, r.y, { x: ix, y: iy }, (dtMs / 1000) || TICK_DT, this.passWorld, false, BOTS.speed);

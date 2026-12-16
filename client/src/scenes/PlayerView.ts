@@ -263,7 +263,10 @@ export class PlayerView {
     const nap = (bits & 8) !== 0;
     this.scene.tweens.killTweensOf(this.body);
     this.scene.tweens.add({ targets: this.body, scale: this.spec.scale * (this.isBot ? 0.8 : 1) * (tiny ? 0.62 : 1), angle: nap ? 14 : 0, duration: 260, ease: "Back.Out" });
-    const tags = `${nap ? "💤" : ""}${bits & 1 ? "👟" : ""}${bits & 4 ? "💦" : ""}${tiny ? "🐣" : ""}`;
+    // 43-2단계: 깜짝 상자 (상자 속) · 티타임 (잠깐 무적) · 떡방아 잔치 (빨라짐)
+    this.setBoxed((bits & 32) !== 0);
+    this.setTea((bits & 64) !== 0);
+    const tags = `${nap ? "💤" : ""}${bits & 1 ? "👟" : ""}${bits & 4 ? "💦" : ""}${tiny ? "🐣" : ""}${bits & 16 ? "🍡" : ""}${bits & 64 ? "☕" : ""}`;
     if (!tags) {
       this.paintTag?.setVisible(false);
       return;
@@ -276,6 +279,73 @@ export class PlayerView {
   }
   get paintState() {
     return this.paintBits;
+  }
+
+  // ───────────────────────── 43-2단계: 숨은 친구 강화 ─────────────────────────
+
+  /** 깜짝 상자: 몸은 거의 안 보이고 종이 상자가 덮음 (눈 두 개가 빼꼼) */
+  private boxGfx?: Phaser.GameObjects.Graphics;
+  private boxTween?: Phaser.Tweens.Tween;
+  setBoxed(on: boolean) {
+    if (on === !!this.boxGfx?.visible) return;
+    if (on && !this.boxGfx) {
+      const g = this.scene.add.graphics();
+      const w = PLAYER_RADIUS * 2.3;
+      const h = PLAYER_RADIUS * 1.9;
+      const y0 = PLAYER_RADIUS - 2 - h;
+      g.fillStyle(0xc89a62, 1).fillRoundedRect(-w / 2, y0, w, h, 4);
+      g.lineStyle(2, 0x8a5f32, 1).strokeRoundedRect(-w / 2, y0, w, h, 4);
+      // 뚜껑 날개
+      g.fillStyle(0xdcb07a, 1).fillTriangle(-w / 2, y0, -w / 2 - 7, y0 - 8, 0, y0);
+      g.fillTriangle(w / 2, y0, w / 2 + 7, y0 - 8, 0, y0);
+      g.lineStyle(1.5, 0x8a5f32, 0.9).lineBetween(-w / 2, y0 + 7, w / 2, y0 + 7);
+      // 빼꼼 눈
+      g.fillStyle(0x2b2b2b, 1).fillCircle(-5, y0 + 3, 2.2).fillCircle(5, y0 + 3, 2.2);
+      g.fillStyle(0xffffff, 1).fillCircle(-4.4, y0 + 2.4, 0.8).fillCircle(5.6, y0 + 2.4, 0.8);
+      this.boxGfx = g;
+      this.container.addAt(g, this.container.getIndex(this.body) + 1);
+    }
+    if (!this.boxGfx) return;
+    this.boxGfx.setVisible(on);
+    this.boxTween?.stop();
+    this.boxGfx.setScale(1, 1);
+    if (on) this.boxTween = this.scene.tweens.add({ targets: this.boxGfx, scaleY: { from: 0.94, to: 1.03 }, duration: 420, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+    this.body.setAlpha(on ? 0.12 : this.ghost ? this.body.alpha : 1);
+  }
+  get boxed() {
+    return !!this.boxGfx?.visible;
+  }
+
+  /** 티타임: 부드러운 금빛 둥근 막 (잠깐 무적) */
+  private teaRing?: Phaser.GameObjects.Arc;
+  setTea(on: boolean) {
+    if (on && !this.teaRing) {
+      this.teaRing = this.scene.add.circle(0, -PLAYER_RADIUS * 0.4, PLAYER_RADIUS + 10).setFillStyle(0xfff0c0, 0.16).setStrokeStyle(2.5, 0xffe08a, 0.95);
+      this.container.add(this.teaRing);
+      this.scene.tweens.add({ targets: this.teaRing, alpha: { from: 0.65, to: 1 }, duration: 380, yoyo: true, repeat: -1 });
+    }
+    this.teaRing?.setVisible(on);
+  }
+  get teaOn() {
+    return !!this.teaRing?.visible;
+  }
+
+  /** 🤵 집사 봇: 목에 나비넥타이 (보라 · 빨간색은 쓰지 않음) */
+  private bowtie?: Phaser.GameObjects.Graphics;
+  setBowtie(on: boolean) {
+    if (on && !this.bowtie) {
+      const g = this.scene.add.graphics();
+      const y = this.spec.top * 0.42;
+      g.fillStyle(0x7a5cc8, 1).fillTriangle(-9, y - 5, -9, y + 5, 0, y).fillTriangle(9, y - 5, 9, y + 5, 0, y);
+      g.fillStyle(0xb9a4ff, 1).fillCircle(0, y, 2.6);
+      g.lineStyle(1, 0x3d2a73, 1).strokeTriangle(-9, y - 5, -9, y + 5, 0, y).strokeTriangle(9, y - 5, 9, y + 5, 0, y);
+      this.bowtie = g;
+      this.container.addAt(g, this.container.getIndex(this.body) + 1);
+    }
+    this.bowtie?.setVisible(on);
+  }
+  get hasBowtie() {
+    return !!this.bowtie?.visible;
   }
 
   /** 직업 아이콘 */
