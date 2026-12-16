@@ -1,0 +1,13 @@
+{
+ "boxcat": {
+  "group": "players",
+  "name": "상자 고양이",
+  "frame": 112,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left",
+  "filter": "linear",
+  "drawScale": 0.5
+ }
+}
