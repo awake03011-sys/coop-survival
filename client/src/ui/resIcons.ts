@@ -1,5 +1,4 @@
-import { drawOreShape } from "../assets/oreShapes";
-import { ORE_COLORS, ORE_ROCK, RESOURCE_TYPES, RESOURCE_TYPE_IDS, type OreType, type ResourceType, type Stock } from "../../../shared/src/constants";
+import { RESOURCE_TYPES, RESOURCE_TYPE_IDS, type ResourceType, type Stock } from "../../../shared/src/constants";
 
 /**
  * 자원 아이콘: 이모지 대신 캔버스로 직접 그린 작은 그림.
@@ -12,24 +11,6 @@ import { ORE_COLORS, ORE_ROCK, RESOURCE_TYPES, RESOURCE_TYPE_IDS, type OreType, 
 const SIZE = 64; // 그리는 크기 (화면에는 1.15em 정도로 줄여서 → 고해상도 화면에서도 선명)
 
 type Ctx = CanvasRenderingContext2D;
-
-function rockShape(c: Ctx, base: string, shade: string, light: string) {
-  c.fillStyle = shade;
-  c.beginPath();
-  c.moveTo(8, 46); c.lineTo(14, 22); c.lineTo(30, 12); c.lineTo(48, 16); c.lineTo(58, 36); c.lineTo(52, 54); c.lineTo(20, 56);
-  c.closePath();
-  c.fill();
-  c.fillStyle = base;
-  c.beginPath();
-  c.moveTo(11, 44); c.lineTo(16, 24); c.lineTo(30, 15); c.lineTo(46, 19); c.lineTo(55, 36); c.lineTo(49, 50); c.lineTo(21, 52);
-  c.closePath();
-  c.fill();
-  c.fillStyle = light;
-  c.beginPath();
-  c.moveTo(17, 26); c.lineTo(30, 17); c.lineTo(42, 20); c.lineTo(28, 30);
-  c.closePath();
-  c.fill();
-}
 
 /** 둥근 사각형 경로 (오래된 브라우저엔 ctx.roundRect 가 없음) */
 function roundRect(c: Ctx, x: number, y: number, w: number, h: number, r: number) {
@@ -51,54 +32,23 @@ function outline(c: Ctx, draw: () => void, width = 4, color = "rgba(10,14,30,0.8
   c.restore();
 }
 
-/** 33단계: 광석 아이콘 — 맵의 광석 바위와 같은 바위 · 같은 광석 색 (shared ORE_COLORS) */
-function ore(c: Ctx, type: OreType) {
-  const k = ORE_COLORS[type];
-  rockShape(c, ORE_ROCK.body, ORE_ROCK.shade, ORE_ROCK.light);
-  // 36단계: 광석마다 모양이 다름 (철 네모 · 구리 동글 · 수정 뾰족 · 금 별)
-  const spots: [number, number, number][] = [[25, 38, 9], [42, 33, 7]];
-  for (const [x, y, r] of spots) drawOreShape(c, type, x, y, r, k);
-}
+/**
+ * 50단계: 돌·광석·정제 자원은 ore-art 그림 (48px, scripts/make-ore-art.py).
+ * 정제 자원(철·구리·금·정제 수정)은 같은 그림에 작은 반짝임을 붙인 것 (_bar)
+ */
+export const ORE_ICON_FILES: Partial<Record<ResourceType, string>> = {
+  stone: "assets/ores/icon_silver.png",
+  ore: "assets/ores/icon_iron.png",
+  iron: "assets/ores/icon_iron_bar.png",
+  copper_ore: "assets/ores/icon_copper.png",
+  copper: "assets/ores/icon_copper_bar.png",
+  gold_ore: "assets/ores/icon_gold.png",
+  gold: "assets/ores/icon_gold_bar.png",
+  crystal_ore: "assets/ores/icon_crystal.png",
+  crystal: "assets/ores/icon_crystal_bar.png",
+};
 
-function ingot(c: Ctx, top: string, front: string, side: string, shine: string) {
-  // 위에서 비스듬히 본 사다리꼴 주괴
-  const body = () => {
-    c.beginPath();
-    c.moveTo(6, 46); c.lineTo(16, 24); c.lineTo(52, 24); c.lineTo(58, 46); c.closePath();
-  };
-  outline(c, body, 5);
-  c.fillStyle = front; body(); c.fill();
-  c.fillStyle = top;
-  c.beginPath(); c.moveTo(16, 24); c.lineTo(52, 24); c.lineTo(48, 32); c.lineTo(20, 32); c.closePath(); c.fill();
-  c.fillStyle = side;
-  c.beginPath(); c.moveTo(48, 32); c.lineTo(52, 24); c.lineTo(58, 46); c.lineTo(52, 46); c.closePath(); c.fill();
-  c.fillStyle = shine;
-  c.fillRect(22, 27, 16, 2.5);
-}
-
-/** 33단계: 녹인 주괴도 광석과 같은 색 */
-function oreIngot(c: Ctx, type: OreType) {
-  const k = ORE_COLORS[type];
-  ingot(c, k.light, k.mid, k.dark, k.shine);
-  // 36단계: 주괴에도 광석 모양 도장 (흑백에서도 구분)
-  drawOreShape(c, type, 33, 37, 5, k);
-}
-
-function gem(c: Ctx, x: number, y: number, s: number, base: string, light: string, dark: string) {
-  const shape = () => {
-    c.beginPath();
-    c.moveTo(x - 14 * s, y - 6 * s); c.lineTo(x - 7 * s, y - 14 * s); c.lineTo(x + 7 * s, y - 14 * s); c.lineTo(x + 14 * s, y - 6 * s); c.lineTo(x, y + 16 * s);
-    c.closePath();
-  };
-  outline(c, shape, 4);
-  c.fillStyle = base; shape(); c.fill();
-  c.fillStyle = light;
-  c.beginPath(); c.moveTo(x - 7 * s, y - 14 * s); c.lineTo(x + 7 * s, y - 14 * s); c.lineTo(x + 3 * s, y - 6 * s); c.lineTo(x - 3 * s, y - 6 * s); c.closePath(); c.fill();
-  c.fillStyle = dark;
-  c.beginPath(); c.moveTo(x + 3 * s, y - 6 * s); c.lineTo(x + 14 * s, y - 6 * s); c.lineTo(x, y + 16 * s); c.closePath(); c.fill();
-}
-
-const DRAW: Record<ResourceType, (c: Ctx) => void> = {
+const DRAW: Partial<Record<ResourceType, (c: Ctx) => void>> = {
   wood: (c) => {
     // 통나무 두 개 쌓은 모양
     for (const [y, len] of [[38, 44], [22, 38]] as const) {
@@ -112,12 +62,7 @@ const DRAW: Record<ResourceType, (c: Ctx) => void> = {
       c.beginPath(); c.ellipse(x0 + len, y, 3.5, 4.5, 0, 0, Math.PI * 2); c.stroke();
     }
   },
-  stone: (c) => {
-    outline(c, () => { c.beginPath(); c.moveTo(8, 46); c.lineTo(14, 22); c.lineTo(30, 12); c.lineTo(48, 16); c.lineTo(58, 36); c.lineTo(52, 54); c.lineTo(20, 56); c.closePath(); }, 4);
-    rockShape(c, "#9aa1ab", "#5f6670", "#c8cdd4");
-  },
-  ore: (c) => ore(c, "ore"),
-  iron: (c) => oreIngot(c, "ore"),
+
   food: (c) => {
     // 고기 (뼈 달린 다리살)
     c.save();
@@ -143,12 +88,6 @@ const DRAW: Record<ResourceType, (c: Ctx) => void> = {
     c.fillStyle = "#e0532f"; c.beginPath(); c.arc(25, 30, 3, 0, Math.PI * 2); c.arc(38, 29, 3, 0, Math.PI * 2); c.fill();
     c.fillStyle = "#4caf50"; c.beginPath(); c.arc(31, 31, 2.5, 0, Math.PI * 2); c.fill();
   },
-  copper_ore: (c) => ore(c, "copper_ore"),
-  copper: (c) => oreIngot(c, "copper_ore"),
-  gold_ore: (c) => ore(c, "gold_ore"),
-  gold: (c) => oreIngot(c, "gold_ore"),
-  crystal_ore: (c) => ore(c, "crystal_ore"),
-  crystal: (c) => gem(c, 32, 30, 1.45, ORE_COLORS.crystal_ore.mid, ORE_COLORS.crystal_ore.light, ORE_COLORS.crystal_ore.dark),
   carrot: (c) => {
     c.fillStyle = "#4caf50";
     for (const a of [-0.5, 0, 0.5]) {
@@ -187,13 +126,15 @@ const urls = new Map<ResourceType, string>();
 
 /** 자원 아이콘 그림 주소 (data: URL, 처음 쓸 때 한 번 그림) */
 export function resIconUrl(id: ResourceType): string {
+  const file = ORE_ICON_FILES[id];
+  if (file) return file;
   let url = urls.get(id);
   if (!url) {
     const canvas = document.createElement("canvas");
     canvas.width = SIZE;
     canvas.height = SIZE;
     const c = canvas.getContext("2d")!;
-    DRAW[id](c);
+    DRAW[id]?.(c);
     url = canvas.toDataURL("image/png");
     urls.set(id, url);
   }

@@ -96,6 +96,7 @@ import {
   type RivalKey,
   SPAWN_SAFE,
   DARKNESS,
+  altarFlameRadius,
   UNICORN_LIGHT,
   hasUnicornPowers,
   BUILD_MENUS,
@@ -141,6 +142,7 @@ import type {
 } from "../../../shared/src/messages";
 import { CollisionWorld, Vec2, circleIntersectsTile } from "../../../shared/src/movement";
 import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { cursorCss, cursorUrl, type CursorKind } from "../ui/gameCursor";
 import { SpatialGrid } from "../../../shared/src/spatial";
 import { levelsFromArray, speedFor } from "../../../shared/src/rebirth";
 import { myGear } from "../progress/gearStore";
@@ -620,6 +622,8 @@ export class GameScene extends Phaser.Scene {
     this.sendUsingBld(time);
     this.shop?.update(time, delta);
     this.updateSwings();
+    this.updateUpgradeHold(time);
+    this.updateCursor(time);
     // 48단계: 명화 낙하 (자리 고르기 · 표적 원 · 물감 바닥)
     this.drawMasterAim(delta);
     if (this.mdViews.size || this.mdFloors.length) this.updateMasterDrops();
@@ -1237,6 +1241,7 @@ export class GameScene extends Phaser.Scene {
     document.getElementById("pet-badge")?.addEventListener("click", () => this.togglePetPanel());
     document.getElementById("pause-resume")?.addEventListener("click", () => this.room.send("pause", { on: false }));
     document.getElementById("btn-upgrade")?.addEventListener("click", () => this.tryUpgrade());
+    document.getElementById("btn-upgrade-all")?.addEventListener("click", () => this.tryUpgradeAll());
     document.getElementById("btn-rotate")?.addEventListener("click", () => this.rotateDecor());
     document.getElementById("btn-move")?.addEventListener("click", () => this.startMove());
     document.getElementById("btn-merge")?.addEventListener("click", () => this.tryMerge());
@@ -1682,6 +1687,11 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 29단계: 도우미 봇 (직업 그림 0.8배 + ⚙️ + "봇" 이름표 + 말풍선)
+    // 50단계: 자동 합치기 (팀 설정) — ⚙️ 설정 창과 주고받기
+    $(state.bots).listen("autoMerge", (on: boolean) => window.dispatchEvent(new CustomEvent("automerge:state", { detail: on !== false })));
+    const onAutoMerge = (e: Event) => this.room.send("botSet", { autoMerge: !!(e as CustomEvent<boolean>).detail });
+    window.addEventListener("automerge:set", onAutoMerge);
+    this.events.once("shutdown", () => window.removeEventListener("automerge:set", onAutoMerge));
     $(state.bots).list.onAdd((bot: any, key: string) => {
       const view = new PlayerView(this, bot.x, bot.y, 0, bot.name, false);
       view.markBot(BOTS.scale);
@@ -1723,6 +1733,11 @@ export class GameScene extends Phaser.Scene {
       this.resourceEntries.set(id, entry);
       this.resourceGrid.insert(entry);
       this.minimap.markTerrainDirty();
+      // 50단계: 돌·광석 노드는 캐면서 조금씩 작아지고 금이 감
+      if (view.art) {
+        const maxHp = RESOURCES[node.kind as ResourceKind]?.hp ?? 1;
+        $(node).listen("hp", (hp: number) => view.setHp(hp / maxHp));
+      }
       $(node).listen("alive", (alive: boolean, prev: boolean | undefined) => {
         if (prev !== undefined) view.setAlive(alive);
         this.minimap.markTerrainDirty();
@@ -1788,7 +1803,12 @@ export class GameScene extends Phaser.Scene {
       $(b).listen("kind", remount, false);
       $(b).listen("hp", (hp: number, prev: number | undefined) => v().setHp(hp, b.maxHp || hp, prev));
       $(b).listen("link", (link: string) => v().setLinked(!!link));
-      $(b).listen("level", (level: number, prev: number | undefined) => v().setLevel(level || 1, prev !== undefined));
+      // 50단계: 먼저 보여 준 레벨과 같으면 다시 그리지 않음 (멈칫하지 않게) · 기다리는 업그레이드가 있으면 그 레벨 유지
+      $(b).listen("level", (level: number, prev: number | undefined) => {
+        const pend = this.upPending.get(id)?.level ?? 0;
+        const want = Math.max(level || 1, pend);
+        if (want !== v().level) v().setLevel(want, prev !== undefined);
+      });
       $(b).listen("progress", (progress: number, prev: number | undefined) => {
         v().setProgress(progress);
         if (prev !== undefined && prev < 100 && progress >= 100) {
@@ -2425,7 +2445,11 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    this.room.onMessage("buildError", (e: BuildErrorEvent) => showToast(e.reason));
+    this.room.onMessage("buildError", (e: BuildErrorEvent) => {
+      // 50단계: 먼저 보여 준 업그레이드가 거절되면 알림 없이 조용히 되돌림
+      if (this.upPending.size && this.time.now - this.upLastAt < 1500 && /업그레이드|레벨|재료|멀어요|다 지은/.test(e.reason)) return this.upRevert();
+      showToast(e.reason);
+    });
     // 29단계: 배치도 · 봇 · 생존 새벽 코인
     this.room.onMessage("blueprintBought", (e: { name: string; by: string }) => {
       sfx.cash();
@@ -2624,19 +2648,40 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("merged", (e: { id: string; tier: number; kind: string; by: string }) => {
       const view = this.buildings.get(e.id);
       if (view) {
+        // 50단계: 부드러운 반짝임 1번 (금빛·하늘빛·보랏빛 — 빨강 없음, 깜빡이지 않고 한 번 밝아졌다 사라짐)
         const c = MERGE.colors[Math.min(e.tier, MERGE.colors.length) - 1];
         if (e.by === this.room.sessionId || this.hearVolume(view.cx, view.cy) > 0.3) sfx.anvil();
-        this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [c, 0xffffff], count: 28, speed: [60, 200], lifespan: 800, scale: [1.5, 0] });
+        const glow = this.add.image(view.cx, view.cy, "glow").setTint(c).setDisplaySize(96, 96).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setDepth(20).setName("mergeGlow");
+        this.tweens.add({ targets: glow, alpha: isSoftScreen() ? 0.35 : 0.6, duration: 350, yoyo: true, ease: "Sine.InOut", onComplete: () => glow.destroy() });
+        this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [c, 0xffffff], count: isSoftScreen() ? 8 : 16, speed: [40, 120], lifespan: 700, scale: [1.2, 0] });
       }
       const name = BUILDINGS[e.kind as BuildingKind]?.name ?? "건물";
-      showToast(`✨ ${name} ${MERGE.count}개를 합쳤어요 → ${MERGE.names[e.tier - 1] ?? ""} ${name} (×${mergeMul(e.tier)})`, 3000);
+      // 자동 합치기가 이어져도 알림은 3초에 한 번
+      if (e.by !== "auto" || this.time.now >= this.mergeToastAt) {
+        this.mergeToastAt = this.time.now + 3000;
+        showToast(`✨ ${e.by === "auto" ? "자동 합치기: " : ""}${name} ${MERGE.count}개 → ${MERGE.names[e.tier - 1] ?? ""} ${name} (×${mergeMul(e.tier)})`, 2500);
+      }
       this.upgradeKey = "";
     });
     this.room.onMessage("upgraded", (e: { id: string; level: number; by: string }) => {
+      const mine = e.by === this.room.sessionId && this.upPending.has(e.id);
+      if (mine) this.upConfirmed(e.id, e.level);
       const view = this.buildings.get(e.id);
-      if (!view) return;
+      if (!view || mine) return; // 내 것은 이미 먼저 보여 줌
       if (e.by === this.room.sessionId || this.hearVolume(view.cx, view.cy) > 0.3) sfx.anvil();
       this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [0xffd84a, 0xffffff], count: 16, speed: [50, 150], lifespan: 600, scale: [1.2, 0] });
+      this.upgradeKey = "";
+    });
+    // 50단계: 모두 업그레이드 — 화면에 보이는 것만 작게 반짝 · 알림 한 번
+    this.room.onMessage("upgradedAll", (e: { kind: string; ids: string[]; by: string }) => {
+      for (const id of e.ids.slice(0, 60)) {
+        const view = this.buildings.get(id);
+        if (view && this.cameras.main.worldView.contains(view.cx, view.cy)) this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [0xffd84a, 0xffffff], count: 6, speed: [30, 90], lifespan: 450, scale: [1, 0] });
+      }
+      if (e.by === this.room.sessionId) {
+        sfx.anvil();
+        showToast(`⏫ ${BUILDINGS[e.kind as BuildingKind]?.name ?? "건물"} ${e.ids.length}개를 업그레이드했어요`, 2200);
+      }
       this.upgradeKey = "";
     });
     this.room.onMessage("pause", (e: { on: boolean; by: string; auto?: boolean }) => {
@@ -2648,6 +2693,8 @@ export class GameScene extends Phaser.Scene {
   // ───────────────────────── 23단계: 화면 밖 자원 빼기 ─────────────────────────
 
   private cullAt = 0;
+  /** 50단계: 자동 합치기 알림 간격 */
+  private mergeToastAt = 0;
   private cullKey = "";
   private cullX = 0;
   private cullY = 0;
@@ -3464,6 +3511,15 @@ export class GameScene extends Phaser.Scene {
         g.strokeCircle(b.cx, b.cy, light * DARKNESS.lightMul);
       }
     });
+    // 50단계: 제단 영원의 불꽃 (생존 모드만 · 날이 갈수록 넓어짐 · 최종 보스가 나와도 그대로)
+    if (!this.adv) {
+      const r = altarFlameRadius(this.room.state.day);
+      lights.push({ x: ALTAR.x, y: ALTAR.y, radius: r, flicker: true, solid: true });
+      if (rings) {
+        g.lineStyle(2, 0xffc890, 0.3 * Math.min(1, darkness * 1.5));
+        g.strokeCircle(ALTAR.x, ALTAR.y, r * DARKNESS.lightMul);
+      }
+    }
     // 39단계: 유니콘·아기 달토끼의 무지개빛 — 건물 빛처럼 어둠을 지우고(같은 빛 붓), 생존 밤엔 범위를 무지개색 원으로
     const hue = (time % UNICORN_LIGHT.cycleMs) / UNICORN_LIGHT.cycleMs;
     this.room.state.players.forEach((p: { cls: string; dead: boolean; picking: boolean }, id: string) => {
@@ -3854,6 +3910,7 @@ export class GameScene extends Phaser.Scene {
     let n = 0;
     for (const e of parseQueue(t.queue)) {
       if (e.u === moving) continue; // 36단계: 옮기는 중인 배치도는 따라다니는 유령으로만
+      if (e.f && e.g === 0) continue; // 50단계: 다 짓고 멈춘 배치도 (계속 키우기 꺼짐) 는 합쳐서 빈 칸도 유령 없이
       const parts = e.parts;
       parts.forEach((p, i) => {
         const bit = e.d[i];
@@ -4235,6 +4292,8 @@ export class GameScene extends Phaser.Scene {
     return this.getTargetTile();
   }
   private upgradeKey = "";
+  /** 50단계: 제단 영원의 불꽃 그림 (생존 모드만, 테스트용) */
+  altarFlame?: Phaser.GameObjects.Ellipse;
   private nestWarnKey = "";
   /** 39-3단계: 💫 방어막 효과 (몬스터마다 너무 자주 안 그리게) · 그린 수 (테스트) */
   private zoneFxAt = new Map<string, number>();
@@ -4260,6 +4319,16 @@ export class GameScene extends Phaser.Scene {
     });
     // 제단 (2×2 칸) + 핵 4개 자리
     this.altarGlow = this.add.circle(ALTAR.x, ALTAR.y, 60).setFillStyle(0xb070ff, 0.18).setDepth(2);
+    // 50단계: 제단 영원의 불꽃 (생존 모드만) — 천천히 일렁이는 따뜻한 불 (깜빡이지 않음)
+    if (this.room.state.mode !== "adventure") {
+      const fy = ALTAR.y - 30;
+      const halo = this.add.image(ALTAR.x, fy, "glow").setTint(0xffb050).setDisplaySize(90, 90).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0.45).setDepth(11.5);
+      const outer = this.add.ellipse(ALTAR.x, fy, 16, 26, 0xff9a3c, 0.9).setDepth(11.6);
+      const inner = this.add.ellipse(ALTAR.x, fy + 3, 8, 15, 0xffe7a0, 1).setDepth(11.7);
+      this.tweens.add({ targets: [outer, inner], scaleY: 1.12, scaleX: 0.94, duration: 1100, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      this.tweens.add({ targets: halo, alpha: 0.32, duration: 1600, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      this.altarFlame = outer;
+    }
     this.add.image(ALTAR.x, ALTAR.y + TILE_SIZE, "altar").setOrigin(0.5, 1).setDepth(10 + (ALTAR.y + TILE_SIZE) / 10000);
     const slots = [-21, -7, 7, 21];
     for (let i = 0; i < FINAL.coresNeeded; i++) {
@@ -4397,10 +4466,10 @@ export class GameScene extends Phaser.Scene {
     }
     const { b, kind } = target;
     const def = BUILDINGS[kind];
-    const level = b.level || 1;
+    const level = Math.max(b.level || 1, this.upPending.get(target.id)?.level ?? 0);
     const upgradable = canUpgrade(kind);
     const cost = upgradable ? upgradeCost(kind, level) : null;
-    const affordable = !!cost && canPay(this.stock(), cost);
+    const affordable = !!cost && canPay(this.stockAfterPending(), cost);
     // 21단계: 합치기 (창고·화로) — 같은 종류·같은 단계 완성 건물 수
     const mergeable = canMerge(kind);
     let sameCount = 0;
@@ -4456,6 +4525,14 @@ export class GameScene extends Phaser.Scene {
     info.innerHTML = lines.join("<br>");
     btn.hidden = !upgradable || !cost;
     btn.disabled = !affordable || b.progress < 100;
+    // 50단계: 모두 업그레이드 (같은 종류 · 최고 레벨이 아닌 것)
+    const allBtn = document.getElementById("btn-upgrade-all") as HTMLButtonElement | null;
+    if (allBtn) {
+      let n = 0;
+      if (upgradable) this.room.state.buildings.forEach((o: any) => o.kind === b.kind && o.progress >= 100 && (o.level || 1) < UPGRADE_MAX_LEVEL && n++);
+      allBtn.hidden = !upgradable || n < 2;
+      allBtn.textContent = `⏫ 모두 업그레이드 (${def.name} ${n}개)`;
+    }
   }
 
   /** 17단계: 유니콘 주변 은은한 무지개빛 원 + 반짝이 (실제 회복 범위와 같은 크기) */
@@ -4492,20 +4569,136 @@ export class GameScene extends Phaser.Scene {
     this.room.send("merge", { id: target.id });
   }
 
-  private tryUpgrade() {
-    if (!this.canAct || !this.prediction) return;
-    if (!this.buildMode) return showToast("건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
+  /**
+   * 50단계: 부드러운 업그레이드 — 누르면 화면에 바로 레벨을 올려 보여 주고(먼저 보여 주기),
+   * 서버가 거절하거나 1.5초 안에 답이 없으면 조용히 되돌림. silent: U 를 누르고 있을 때 (알림 없이 멈춤)
+   */
+  private upPending = new Map<string, { level: number; at: number; costs: Partial<Stock>[] }>();
+  private upHoldFrom = 0;
+  private upLastAt = 0;
+
+  /** 50단계: 게임 커서 (지금 모양 — 테스트용) */
+  cursorKind: CursorKind | "" = "";
+  /** 50단계 테스트용: 커서 그림 주소 */
+  cursorImage(kind: CursorKind, size: number) {
+    return cursorUrl(kind, size);
+  }
+  private cursorAt = 0;
+  private cursorCssKey = "";
+  private updateCursor(time: number) {
+    if (time < this.cursorAt) return;
+    this.cursorAt = time + 100;
+    const kind = this.pickCursor();
+    const size = getSettings().cursorSize;
+    const key = `${kind}:${size}`;
+    this.cursorKind = kind;
+    if (key === this.cursorCssKey) return;
+    this.cursorCssKey = key;
+    this.input.setDefaultCursor(cursorCss(kind, size));
+  }
+
+  /** 마우스 아래에 무엇이 있나: 적 → 칼 · 자원 → 곡괭이 · 아군·건물 → 손 · 짓기 모드 → 망치 (못 짓는 곳 X) */
+  private pickCursor(): CursorKind {
+    const p = this.input.activePointer;
+    const x = p.worldX;
+    const y = p.worldY;
+    const tile = this.worldToTile(x, y);
+    const onBuilding = !!tile && this.tileBuildings.has(`${tile.tx},${tile.ty}`);
+    if (this.buildMode || this.moving) {
+      if (onBuilding && !this.moving) return "hand";
+      return tile && this.validate(tile) ? "no" : "hammer";
+    }
+    for (const m of this.monsters.values()) if (Math.hypot(m.x - x, m.y - y) < 26) return "sword";
+    for (const r of this.resources.values()) if (r.alive && Math.abs(r.x - x) < 20 && Math.abs(r.y - y) < 20) return "pick";
+    if (onBuilding) return "hand";
+    for (const v of this.players.values()) if (Math.hypot(v.container.x - x, v.container.y - y) < 20) return "hand";
+    for (const v of this.botViews.values()) if (Math.hypot(v.container.x - x, v.container.y - y) < 20) return "hand";
+    return "arrow";
+  }
+
+  /** 아직 서버 답이 없는 업그레이드 재료를 뺀 창고 */
+  private stockAfterPending(): Stock {
+    const s = this.stock();
+    this.upPending.forEach((p) => {
+      for (const c of p.costs) for (const [k, n] of Object.entries(c)) s[k as keyof Stock] -= n ?? 0;
+    });
+    return s;
+  }
+
+  private tryUpgrade(silent = false): boolean {
+    const say = (m: string) => {
+      if (!silent) showToast(m);
+      return false;
+    };
+    if (!this.canAct || !this.prediction) return false;
+    if (!this.buildMode) return say("건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
     const tile = this.upgradeTile ?? this.getTargetTile();
     const target = this.upgradeTarget(tile);
-    if (!tile || !target) return showToast("업그레이드할 건물을 가리키세요");
-    if (!canUpgrade(target.kind)) return showToast("방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요");
-    if ((target.b.level || 1) >= UPGRADE_MAX_LEVEL) return showToast("이미 최고 레벨이에요");
-    if (target.b.progress < 100) return showToast("다 지은 뒤에 업그레이드할 수 있어요");
-    const cost = upgradeCost(target.kind, target.b.level || 1)!;
-    if (!canPay(this.stock(), cost)) return showToast(`재료가 부족해요 (${formatStock(cost)})`);
+    if (!tile || !target) return say("업그레이드할 건물을 가리키세요");
+    if (!canUpgrade(target.kind)) return say("방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요");
+    const pend = this.upPending.get(target.id);
+    const level = Math.max(target.b.level || 1, pend?.level ?? 0);
+    if (level >= UPGRADE_MAX_LEVEL) return say("이미 최고 레벨이에요");
+    if (target.b.progress < 100) return say("다 지은 뒤에 업그레이드할 수 있어요");
+    const cost = upgradeCost(target.kind, level)!;
+    if (!canPay(this.stockAfterPending(), cost)) return say(`재료가 부족해요 (${formatStock(cost)})`);
     const me = this.prediction.position;
-    if (Math.hypot(me.x - (tile.tx + 0.5) * TILE_SIZE, me.y - (tile.ty + 0.5) * TILE_SIZE) > BUILD_RANGE) return showToast("너무 멀어요");
+    if (Math.hypot(me.x - (tile.tx + 0.5) * TILE_SIZE, me.y - (tile.ty + 0.5) * TILE_SIZE) > BUILD_RANGE) return say("너무 멀어요");
     this.room.send("upgrade", { tx: tile.tx, ty: tile.ty });
+    this.upLastAt = this.time.now;
+    // 먼저 보여 주기: 레벨 테두리 · 반짝 · 소리
+    const p = pend ?? { level, at: 0, costs: [] };
+    p.level = level + 1;
+    p.at = this.time.now;
+    p.costs.push(cost);
+    this.upPending.set(target.id, p);
+    const view = this.buildings.get(target.id);
+    if (view) {
+      view.setLevel(p.level, true);
+      this.effects.burst(view.cx, view.cy, { texture: "spark", tint: [0xffd84a, 0xffffff], count: 10, speed: [40, 120], lifespan: 500, scale: [1, 0] });
+    }
+    sfx.anvil();
+    this.upgradeKey = "";
+    return true;
+  }
+
+  /** 서버가 업그레이드를 받아 줌 → 기다리던 것 하나 빼기 */
+  private upConfirmed(id: string, level: number) {
+    const p = this.upPending.get(id);
+    if (!p) return;
+    p.costs.shift();
+    if (!p.costs.length || level >= p.level) this.upPending.delete(id);
+  }
+
+  /** 거절 · 답 없음 → 조용히 서버 레벨로 되돌림 */
+  private upRevert(id?: string) {
+    for (const [bid] of [...this.upPending]) {
+      if (id && bid !== id) continue;
+      this.upPending.delete(bid);
+      const b = this.room.state.buildings.get(bid);
+      this.buildings.get(bid)?.setLevel(b?.level || 1);
+    }
+    this.upgradeKey = "";
+  }
+
+  /** 매 프레임: U 를 누르고 있으면 계속 · 오래된 먼저 보여 주기는 되돌림 */
+  private updateUpgradeHold(time: number) {
+    if (this.upPending.size) for (const [id, p] of this.upPending) if (time - p.at > 1500) this.upRevert(id);
+    if (!this.upHoldFrom) return;
+    if (!heldKey("upgrade") || !this.buildMode) {
+      this.upHoldFrom = 0;
+      return;
+    }
+    if (time - this.upHoldFrom > 350 && time - this.upLastAt > 180 && !this.tryUpgrade(true)) this.upHoldFrom = 0;
+  }
+
+  /** 50단계: 고른 종류의 건물을 한 번에 1레벨씩 (낮은 레벨부터, 자원이 있는 만큼) */
+  private tryUpgradeAll() {
+    if (!this.canAct) return;
+    const target = this.upgradeTarget(this.upgradeTile ?? this.getTargetTile());
+    if (!target || !canUpgrade(target.kind)) return showToast("업그레이드할 건물을 가리키세요");
+    sfx.click();
+    this.room.send("upgradeAll", { kind: target.kind });
   }
 
   /** Esc: 열린 창 닫기 → 건설 모드 끄기 → 일시정지 켜기/끄기 */
@@ -4899,7 +5092,9 @@ export class GameScene extends Phaser.Scene {
       case "perf": return updateSettings({ perfHud: !getSettings().perfHud });
       case "photo": return setPhotoMode(!isPhotoMode());
       case "screenshot": return savePng(this.game);
-      case "upgrade": return this.tryUpgrade();
+      case "upgrade":
+        this.upHoldFrom = this.time.now; // 50단계: 누르고 있으면 계속
+        return void this.tryUpgrade();
       case "repair": return this.tryRepair();
       case "move": return this.startMove();
       case "merge": return this.tryMerge();

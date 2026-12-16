@@ -513,12 +513,21 @@ export function missingRequirements(kind: BuildingKind, completed: ReadonlySet<s
 export const MERGE = {
   count: 10,
   maxTier: 3,
-  kinds: ["storage", "furnace"] as BuildingKind[],
+  // 50단계: 생산(농장·자동 채집기) · 포탑도 합침 (벽·함정은 합치면 방어에 구멍이 나서 빼요)
+  kinds: ["storage", "furnace", "farm", "auto_harvester", "arrow_turret", "cannon_turret", "flame_turret", "frost_turret", "magic_turret"] as BuildingKind[],
   colors: [0xffd84a, 0x8fd8ff, 0xc8a0ff],
   names: ["금빛", "하늘빛", "보랏빛"],
   hpMul: 2,
   /** 같은 단계 건물을 찾는 거리 (타일) — 0 이면 맵 전체 */
   rangeTiles: 0,
+  /** 50단계: 자동 합치기 — 다 지은 뒤 이만큼 지나야 합침 · 합쳐서 빈 자리는 이만큼 뒤에 다시 지음 (같은 자리 짓기↔합치기 간격) */
+  autoGapMs: 2000,
+  /** 자동 합치기 검사 간격 (건물이 바뀌었을 때만, 이 간격보다 자주 하지 않음) */
+  autoCheckMs: 1000,
+  /** 한 번 검사에 합치는 최대 묶음 수 (나머지는 다음 검사에) */
+  autoPerCheck: 2,
+  /** 빈자리 다시 짓기 목록 최대 */
+  rebuildMax: 200,
 };
 
 /** 합친 단계의 효과 배율 (0단계 ×1, 1단계 ×10 …) */

@@ -20,6 +20,8 @@ export function setupSettingsPanel() {
   const perfBox = $id("set-perf") as HTMLInputElement;
   const floatBox = $id("set-floatstick") as HTMLInputElement;
   const hidePetsBox = $id("set-hidepets") as HTMLInputElement;
+  const autoMergeBox = $id("set-automerge") as HTMLInputElement;
+  const cursorSel = $id("set-cursor") as HTMLSelectElement;
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
@@ -43,6 +45,7 @@ export function setupSettingsPanel() {
     perfBox.checked = s.perfHud;
     floatBox.checked = s.floatStick;
     hidePetsBox.checked = s.hideOtherPets;
+    cursorSel.value = String(s.cursorSize);
     document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
@@ -71,6 +74,10 @@ export function setupSettingsPanel() {
   perfBox.addEventListener("change", () => updateSettings({ perfHud: perfBox.checked }));
   floatBox.addEventListener("change", () => updateSettings({ floatStick: floatBox.checked }));
   hidePetsBox.addEventListener("change", () => updateSettings({ hideOtherPets: hidePetsBox.checked }));
+  cursorSel.addEventListener("change", () => updateSettings({ cursorSize: Number(cursorSel.value) }));
+  // 50단계: 자동 합치기는 팀 설정 (게임 화면이 서버로 보내고, 서버 값이 바뀌면 다시 표시)
+  autoMergeBox.addEventListener("change", () => window.dispatchEvent(new CustomEvent("automerge:set", { detail: autoMergeBox.checked })));
+  window.addEventListener("automerge:state", (e) => (autoMergeBox.checked = (e as CustomEvent<boolean>).detail !== false));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림

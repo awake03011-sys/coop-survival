@@ -318,6 +318,10 @@ export class BotTeam extends Schema {
   @type("uint8") reserve = 30;
   /** 30단계: 막힌 자리의 건물 철거 허용 */
   @type("boolean") allowClear = true;
+  /** 50단계: 자동 합치기 (같은 종류·같은 단계 10개가 모이면 바로) */
+  @type("boolean") autoMerge = true;
+  /** 50단계: 빈자리 다시 짓기 대기 칸 수 (화면 표시용) */
+  @type("uint16") rebuildN = 0;
 }
 
 export class GameState extends Schema {

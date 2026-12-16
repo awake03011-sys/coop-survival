@@ -11,6 +11,7 @@ import {
   blueprintCost,
   classOf,
   isBlueprintId,
+  MERGE,
   type BlueprintId,
   type BotRole,
 } from "../../../shared/src/constants";
@@ -77,6 +78,11 @@ export interface QueueEntry {
   ax?: number;
   ay?: number;
   r?: number;
+  /** 50단계: 계속 키우기 (0 = 꺼짐) · 한 번 다 지음 · 합친 횟수 · 지금 가장 높은 단계 */
+  g?: 0;
+  f?: 1;
+  mc?: number;
+  top?: number;
 }
 
 /** 36단계: 배치도 자유 배치 — 게임 화면이 받아서 유령 건물을 마우스·손가락에 붙임 */
@@ -290,10 +296,12 @@ function build() {
     <div class="bp-sec"><h4>🤖 파티</h4><div class="bp-party"></div></div>
     <div class="bp-sec"><h4>⚙️ 봇 설정 <button type="button" class="bp-roles-btn">🤖 역할 바꾸기</button></h4><div class="bp-set">
       <label><input type="checkbox" data-set="allowUp"> 업그레이드 허용 <small>포탑·성벽부터, 낮은 레벨부터 고르게</small></label>
-      <label><input type="checkbox" data-set="allowMerge"> 합치기 허용 <small>같은 단계 10개가 모이면</small></label>
+      <label><input type="checkbox" data-set="autoMerge"> 자동 합치기 <small>같은 종류·같은 단계 다 지은 건물이 10개 모이면 바로 한 단계 높은 건물 1개로 (빈 9자리는 건축봇이 다시 지어요)</small></label>
+      <label><input type="checkbox" data-set="allowMerge"> 건축봇 합치기 허용 <small>자동 합치기가 꺼져 있어도 건축봇이 10개를 모아 합쳐요</small></label>
       <label><input type="checkbox" data-set="allowClear"> 막힌 건물 철거 허용 <small>배치도 자리를 막은 우리 건물을 철거하고 재료를 모두 돌려받아요 (🔒·작업대·화로·대장간·쓰는 중인 건물은 건너뜀)</small></label>
       <label class="bp-reserve">자원 보존 <input type="range" min="0" max="${BOTS.reserveMax}" step="10" data-set="reserve"> <b class="bp-reserve-v"></b> <small>업그레이드·합치기·수리 때 각 자원을 이만큼 남겨요</small></label>
       <p class="bp-tip">🔒 건물을 우클릭(폰: 길게 누르기)하면 봇이 그 건물을 건드리지 않아요</p>
+      <p class="bp-tip bp-rebuild" hidden></p>
     </div></div>
     <div class="bp-sec"><h4>🌿 채집봇이 먼저 캘 자원</h4><div class="bp-pref"></div></div>
     <div class="bp-sec"><h4>📋 짓는 순서 (대기열)</h4><div class="bp-queue"></div></div>
@@ -348,7 +356,7 @@ function render() {
   const players: string[] = [];
   s.players.forEach((p: any) => players.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   const t = s.bots;
-  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.reserve, tab, mine.length, s.mode, bots.join(";"), players.join(";")].join("#");
+  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.autoMerge, t?.rebuildN, t?.reserve, tab, mine.length, s.mode, bots.join(";"), players.join(";")].join("#");
   if (k === key) return;
   key = k;
   const coins = panel.querySelector(".bp-coins")!;
@@ -361,6 +369,10 @@ function render() {
   set("allowUp").checked = t?.allowUp !== false;
   set("allowMerge").checked = t?.allowMerge !== false;
   set("allowClear").checked = t?.allowClear !== false;
+  set("autoMerge").checked = t?.autoMerge !== false;
+  const rb = panel.querySelector<HTMLElement>(".bp-rebuild")!;
+  rb.hidden = !t?.rebuildN;
+  rb.textContent = `🔁 합쳐서 빈 자리 ${t?.rebuildN ?? 0}곳 — 자원 보존 비율보다 많으면 건축봇이 기본 단계로 다시 지어요`;
   const rv = set("reserve");
   if (document.activeElement !== rv) rv.value = String(t?.reserve ?? BOTS.reserveDefault);
   panel.querySelector(".bp-reserve-v")!.textContent = `${rv.value}%`;
@@ -439,9 +451,14 @@ function renderQueue(el: HTMLElement, r: Room) {
     row.className = "bp-row" + (e.p ? " paused" : "");
     row.dataset.u = String(e.u);
     const pct = Math.round((done / Math.max(1, total)) * 100);
+    // 50단계: 다 지은 뒤 · 계속 키우기 · 합친 횟수 · 가장 높은 단계
+    const grow = e.g !== 0;
+    const state = e.f ? (grow ? " · 🌱 계속 키우는 중" : " · ✅ 다 지음 (멈춤)") : "";
+    const top = e.top ? `${MERGE.names[Math.min(e.top, MERGE.names.length) - 1] ?? ""} ${e.top}단계` : "기본";
     row.innerHTML = `<span class="bp-n">${i + 1}</span><b class="bp-qname"></b>
       <span class="bp-bar"><i style="width:${pct}%"></i></span>
-      <small>${done}/${total}${skip ? ` · 건너뜀 ${skip}` : ""}${e.p ? " · ⏸ 멈춤" : ""}</small>`;
+      <small>${done}/${total}${skip ? ` · 건너뜀 ${skip}` : ""}${e.p ? " · ⏸ 멈춤" : ""}${state}</small>
+      <small class="bp-grow-info">합친 횟수 <b class="bp-mc">${e.mc ?? 0}</b> · 지금 가장 높은 단계 <b class="bp-top">${top}</b></small>`;
     row.querySelector(".bp-qname")!.textContent = `${e.icon} ${e.name}`;
     const btn = (label: string, title: string, op: string, dir?: number, dis = false) => {
       const b = document.createElement("button");
@@ -460,6 +477,16 @@ function renderQueue(el: HTMLElement, r: Room) {
     btn("▼", "나중에 짓기", "move", 1, i === q.length - 1);
     btn(e.p ? "▶" : "⏸", e.p ? "다시 짓기" : "일시정지", "pause");
     btn("✕", "취소 (이미 지은 건물은 그대로)", "cancel");
+    // 50단계: 계속 키우기 (짓기 → 10개 합치기 → 빈자리 다시 짓기 반복)
+    const gl = document.createElement("label");
+    gl.className = "bp-grow";
+    gl.title = "켜면 다 지은 뒤에도 합쳐서 빈 칸을 다시 지어요 (자원 보존 비율을 지킴). 끄면 한 번 다 지은 뒤 멈춰요";
+    gl.innerHTML = `<input type="checkbox" data-grow="${e.u}"${grow ? " checked" : ""}> 🌱 계속 키우기`;
+    gl.querySelector("input")!.addEventListener("change", () => {
+      sfx.click();
+      r.send("bpCtl", { op: "grow", u: e.u });
+    });
+    row.append(gl);
     // 36단계: 이미 놓은 배치도 위치 옮기기
     const mv = document.createElement("button");
     mv.type = "button";

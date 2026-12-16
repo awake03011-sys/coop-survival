@@ -208,7 +208,7 @@ import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
 import { MASTER_DROP, PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, masterDropShort, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
-import { type SkillDef, CLASSES, DARKNESS, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
+import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -331,6 +331,10 @@ export class GameRoom extends Room<GameState> {
   private runtime = new Map<string, PlayerRuntime>();
   /** "tx,ty" → 건물 id / 종류 */
   private occupancy = new Map<string, { id: string; kind: string }>();
+  /** 50단계: 자동 합치기 — 건물이 바뀔 때만 검사 (매 틱 아님) · 다 지은 시각 (같은 자리 짓기↔합치기 간격) */
+  private mergeDirty = true;
+  private mergeCheckAt = 0;
+  private builtAt = new Map<string, number>();
   /** 죽은 자원 노드의 재생 시각 */
   private respawnAt = new Map<string, number>();
   /** 자원 위치 색인 (충돌 검사 최적화) */
@@ -524,7 +528,9 @@ export class GameRoom extends Room<GameState> {
     destroy: (id) => this.removeBuilding(id),
     // 21단계 환생 "포탑 정비" (팀에서 가장 높은 사람 기준)
     turretMul: () => 1 + this.teamBestLevel("turret_up") * SPECIAL.turretUpPerLv,
-    onCompleted: () => {
+    onCompleted: (_kind, id) => {
+      this.builtAt.set(id, this.gameTime);
+      this.mergeDirty = true;
       this.updateStorageCap();
       this.monsters.markDirty();
     },
@@ -617,6 +623,10 @@ export class GameRoom extends Room<GameState> {
     },
     stock: () => this.stock(),
     buildingAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.kind,
+    mergedAt: (tx, ty) => {
+      const o = this.occupancy.get(`${tx},${ty}`);
+      return o ? (this.state.buildings.get(o.id)?.merged ?? -1) : -1;
+    },
     tryBuild: (kind, tx, ty, bot) => this.botBuild(kind, tx, ty, bot),
     blockers: (kind, tx, ty) => this.botBlockers(kind, tx, ty),
     demolish: (id) => this.botDemolish(id),
@@ -739,6 +749,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("build", act((client, msg) => this.handleBuild(client, msg)));
     this.onMessage("demolish", act((client, msg) => this.handleDemolish(client, msg)));
     this.onMessage("upgrade", act((client, msg) => this.handleUpgrade(client, msg)));
+    this.onMessage("upgradeAll", act((client, msg) => this.handleUpgradeAll(client, msg)));
     // 38단계: 명령 버튼판 R = 고른 건물 수리 (목재 1 = 체력 25, 건축봇 수리와 같은 값)
     this.onMessage("repairBld", act((client, msg) => this.handleRepair(client, msg)));
     this.onMessage("furnaceOre", act((client, msg) => this.handleFurnaceOre(client, msg)));
@@ -838,7 +849,9 @@ export class GameRoom extends Room<GameState> {
       if (this.state.players.has(client.sessionId)) this.bots.setRoles((msg as { roles?: unknown } | null)?.roles);
     });
     this.onMessage("botSet", (client, msg: unknown) => {
-      if (this.state.players.has(client.sessionId)) this.bots.setSettings(msg);
+      if (!this.state.players.has(client.sessionId)) return;
+      this.bots.setSettings(msg);
+      this.mergeDirty = true; // 50단계: 자동 합치기를 켜면 바로 검사
     });
     // 30단계: 지금 창을 열어 쓰고 있는 건물 (봇이 철거하지 않게)
     this.onMessage("usingBld", (client, msg: unknown) => {
@@ -1103,6 +1116,13 @@ export class GameRoom extends Room<GameState> {
     prof.stop("events+pets");
     prof.start("bots");
     if (!this.state.gameOver) this.bots.update(TICK_MS);
+    // 50단계: 자동 합치기 (건물이 바뀌었을 때만, 1초에 한 번까지)
+    if (this.mergeDirty && this.gameTime >= this.mergeCheckAt) {
+      this.mergeCheckAt = this.gameTime + MERGE.autoCheckMs;
+      prof.start("autoMerge");
+      this.autoMergeCheck();
+      prof.stop("autoMerge");
+    }
     prof.stop("bots");
     prof.start("structures");
     this.updateDecor();
@@ -1670,6 +1690,8 @@ export class GameRoom extends Room<GameState> {
   /** 생존 밤 규칙: 빛(모닥불·조명탑·가로등) 안인가. 모험·낮이면 늘 true */
   private litAt(x: number, y: number): boolean {
     if ((DARKNESS.survivalOnly && this.adv) || this.state.phase !== "night") return true;
+    // 50단계: 제단 영원의 불꽃 (생존 모드 · 부서지지 않고 최종 보스가 나와도 그대로)
+    if (!this.adv && Math.hypot(x - ALTAR.x, y - ALTAR.y) <= altarFlameRadius(this.state.day)) return true;
     let lit = false;
     this.state.buildings.forEach((b) => {
       if (lit || b.progress < 100 || !DARKNESS.sources.includes(b.kind)) return;
@@ -1928,6 +1950,8 @@ export class GameRoom extends Room<GameState> {
     this.state.buildings.delete(id);
     this.buildXpAwards.delete(id);
     this.buildingHitAt.delete(id);
+    this.builtAt.delete(id);
+    this.mergeDirty = true;
     for (const t of buildingTiles(b.kind, b.tx, b.ty)) this.occupancy.delete(`${t.tx},${t.ty}`);
     this.structures.remove(id);
     this.updateStorageCap();
@@ -4290,6 +4314,22 @@ export class GameRoom extends Room<GameState> {
       }
       this.adv.revealAround(pts);
     }
+    else if (action === "nodeHp") {
+      // 50단계 테스트: { action: "nodeHp", id, hp } — 자원 노드 남은 체력 (캐면서 작아지고 금 가는 그림)
+      const m = msg as { id?: unknown; hp?: unknown };
+      const node = typeof m.id === "string" ? this.state.resources.get(m.id) : undefined;
+      const hp = Number(m.hp);
+      if (node && node.alive && Number.isInteger(hp) && hp >= 0) {
+        const def = RESOURCES[node.kind as ResourceKind];
+        node.hp = Math.min(def?.hp ?? hp, hp);
+        if (hp === 0) {
+          // 다 캠 → 사라지고 부스러기 (기존 방식 그대로)
+          node.alive = false;
+          this.respawnAt.set(m.id as string, this.gameTime + (def?.respawnMs ?? 60_000));
+          this.monsters.markDirty();
+        }
+      }
+    }
     else if (action === "nodeAt") {
       // 30단계 테스트: 그 칸 가운데에 자원(나무·돌·광석) 하나 놓기
       const m = msg as Record<string, unknown>;
@@ -4864,6 +4904,37 @@ export class GameRoom extends Room<GameState> {
     if (err) client.send("buildError", { reason: err });
   }
 
+  /**
+   * 50단계: 모두 업그레이드 — 고른 종류의 다 지은 건물을 낮은 레벨부터 1레벨씩, 재료가 있는 만큼 (팀 창고).
+   * 건물마다 알림을 보내지 않고 한 번에 ("upgradedAll")
+   */
+  private handleUpgradeAll(client: Client, msg: unknown) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player || player.dead || this.state.gameOver || typeof msg !== "object" || msg === null) return;
+    const kind = (msg as Record<string, unknown>).kind;
+    if (typeof kind !== "string" || !canUpgrade(kind)) return client.send("buildError", { reason: "방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요" });
+    const list: { id: string; level: number }[] = [];
+    this.state.buildings.forEach((b, id) => {
+      if (b.kind === kind && b.progress >= 100 && b.level < UPGRADE_MAX_LEVEL) list.push({ id, level: b.level });
+    });
+    if (!list.length) return client.send("buildError", { reason: "업그레이드할 건물이 없어요 (모두 최고 레벨)" });
+    list.sort((a, c) => a.level - c.level);
+    const ids: string[] = [];
+    let xp = 0;
+    for (const o of list) {
+      const b = this.state.buildings.get(o.id)!;
+      const cost = upgradeCost(b.kind, b.level)!;
+      if (!canPay(this.stock(), cost)) continue;
+      this.pay(cost);
+      xp += buildXpFor(cost);
+      this.structures.upgrade(o.id);
+      ids.push(o.id);
+    }
+    if (!ids.length) return client.send("buildError", { reason: `재료가 부족해요 (${formatStock(upgradeCost(kind as BuildingKind, list[0].level)!)})` });
+    if (xp) this.addXp(client.sessionId, xp);
+    this.broadcast("upgradedAll", { kind, ids, by: client.sessionId });
+  }
+
   /** 38단계: 사람이 고른 건물 수리 — 모자란 체력만큼 목재 (25 당 1), 목재가 모자라면 있는 만큼 */
   private handleRepair(client: Client, msg: unknown) {
     const player = this.state.players.get(client.sessionId);
@@ -4931,7 +5002,7 @@ export class GameRoom extends Room<GameState> {
     const { id } = msg as Record<string, unknown>;
     if (typeof id !== "string") return;
     const b = this.state.buildings.get(id);
-    if (!b || !canMerge(b.kind)) return client.send("buildError", { reason: "창고·화로만 합칠 수 있어요" });
+    if (!b || !canMerge(b.kind)) return client.send("buildError", { reason: "합칠 수 없는 건물이에요 (창고·화로·농장·채집기·포탑만)" });
     if (b.progress < 100) return client.send("buildError", { reason: "다 지은 뒤에 합칠 수 있어요" });
     if (b.merged >= MERGE.maxTier) return client.send("buildError", { reason: "이미 최고 단계예요" });
     const cx = (b.tx + 0.5) * TILE_SIZE;
@@ -4944,7 +5015,7 @@ export class GameRoom extends Room<GameState> {
   /** 합치기 (사람 · 29-2단계 건축봇 공용). skipLocked: "봇이 건드리지 않기" 건물은 빼기. 실패하면 이유 */
   private mergeBuildings(id: string, by: string, skipLocked: boolean): string | null {
     const b = this.state.buildings.get(id);
-    if (!b || this.state.gameOver || !canMerge(b.kind)) return "창고·화로만 합칠 수 있어요";
+    if (!b || this.state.gameOver || !canMerge(b.kind)) return "합칠 수 없는 건물이에요 (창고·화로·농장·채집기·포탑만)";
     if (b.progress < 100) return "다 지은 뒤에 합칠 수 있어요";
     if (b.merged >= MERGE.maxTier) return "이미 최고 단계예요";
     if (skipLocked && b.botLock) return "잠근 건물이에요";
@@ -4958,16 +5029,78 @@ export class GameRoom extends Room<GameState> {
     const need = MERGE.count - 1;
     if (same.length < need) return `같은 단계 ${BUILDINGS[b.kind as BuildingKind].name} ${MERGE.count}개가 있어야 합쳐요 (지금 ${same.length + 1}개)`;
     same.sort((a, c) => a.d - c.d);
-    for (const o of same.slice(0, need)) {
-      this.buildXpAwards.delete(o.id);
-      this.removeBuilding(o.id);
+    this.applyMerge(id, same.slice(0, need).map((o) => o.id), by);
+    return null;
+  }
+
+  /**
+   * 50단계: 합치기 실제 처리 (사람 · 건축봇 · 자동 공용)
+   * 나머지 건물은 사라지고, 그 자리는 건축봇이 기본 단계 건물로 다시 지음 (배치도 칸이면 배치도가)
+   */
+  private applyMerge(id: string, removeIds: string[], by: string) {
+    const b = this.state.buildings.get(id);
+    if (!b) return;
+    const removed: { kind: BuildingKind; tx: number; ty: number }[] = [];
+    for (const oid of removeIds) {
+      const o = this.state.buildings.get(oid);
+      if (!o) continue;
+      removed.push({ kind: o.kind as BuildingKind, tx: o.tx, ty: o.ty });
+      this.buildXpAwards.delete(oid);
+      this.removeBuilding(oid);
     }
     this.structures.merge(id);
+    this.builtAt.set(id, this.gameTime);
     this.updateStorageCap();
     this.broadcast("merged", { id, tier: b.merged, kind: b.kind, by });
     const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
     this.floatAt(c.x, c.y - 24, `✨ ×${mergeMul(b.merged)}`, "#ffd84a");
-    return null;
+    this.bots.onMerged({ kind: b.kind as BuildingKind, tx: b.tx, ty: b.ty }, removed);
+  }
+
+  /**
+   * 50단계: 자동 합치기 — 같은 종류·같은 단계 다 지은 건물이 10개면 하나로.
+   * 가장 촘촘한 10개를 고르고, 그 가운데에 가장 가까운 건물이 남음 (나머지 9자리는 빔).
+   * 🔒 잠긴 건물 · 사람이 창을 연 건물 · 막 지은 건물(2초 안)은 빼요. 최고 단계는 더 합치지 않음
+   */
+  private autoMergeCheck() {
+    this.mergeDirty = false;
+    if (!this.state.bots.autoMerge || this.state.gameOver) return;
+    const now = this.gameTime;
+    const using = new Set(this.usingBld.values());
+    const groups = new Map<string, { id: string; tx: number; ty: number }[]>();
+    let young = false;
+    this.state.buildings.forEach((b, id) => {
+      if (b.progress < 100 || b.botLock || b.merged >= MERGE.maxTier || !canMerge(b.kind) || using.has(id)) return;
+      if (now - (this.builtAt.get(id) ?? -Infinity) < MERGE.autoGapMs) {
+        young = true;
+        return;
+      }
+      const k = `${b.kind}:${b.merged}`;
+      let g = groups.get(k);
+      if (!g) groups.set(k, (g = []));
+      const size = BUILDINGS[b.kind as BuildingKind]?.size ?? 1;
+      g.push({ id, tx: b.tx + size / 2, ty: b.ty + size / 2 });
+    });
+    let done = 0;
+    for (const g of groups.values()) {
+      while (g.length >= MERGE.count && done < MERGE.autoPerCheck) {
+        const pick = compactGroup(g, MERGE.count);
+        let cx = 0;
+        let cy = 0;
+        for (const o of pick) {
+          cx += o.tx / pick.length;
+          cy += o.ty / pick.length;
+        }
+        let keep = pick[0];
+        for (const o of pick) if (Math.hypot(o.tx - cx, o.ty - cy) < Math.hypot(keep.tx - cx, keep.ty - cy)) keep = o;
+        this.applyMerge(keep.id, pick.filter((o) => o !== keep).map((o) => o.id), "auto");
+        const gone = new Set(pick);
+        for (let i = g.length - 1; i >= 0; i--) if (gone.has(g[i])) g.splice(i, 1);
+        done++;
+      }
+    }
+    // 아직 남았거나(한 번에 2묶음까지) 막 지은 건물이 있으면 다음 검사에 다시
+    if (done > 0 || young) this.mergeDirty = true;
   }
 
   /** 제단: 수호자의 핵 4개로 끝판왕 소환 */
@@ -6522,3 +6655,17 @@ export class GameRoom extends Room<GameState> {
   }
 }
 
+/** 50단계: n개 중 가장 촘촘한 k개 (한 건물과 그에 가장 가까운 k-1개, 거리 합이 가장 작은 묶음) */
+function compactGroup<T extends { tx: number; ty: number }>(list: T[], k: number): T[] {
+  let best: T[] = list.slice(0, k);
+  let bestSum = Infinity;
+  for (const a of list) {
+    const near = list.map((o) => ({ o, d: Math.hypot(o.tx - a.tx, o.ty - a.ty) })).sort((x, y) => x.d - y.d).slice(0, k);
+    const sum = near.reduce((t, x) => t + x.d, 0);
+    if (sum < bestSum) {
+      bestSum = sum;
+      best = near.map((x) => x.o);
+    }
+  }
+  return best;
+}

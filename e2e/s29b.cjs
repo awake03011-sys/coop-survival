@@ -121,8 +121,9 @@ const waitFor = async (fn, ms = 20000, step = 300) => { const t = Date.now(); le
     await send(A, 'bpCtl', { op: 'pause', u: q[0].u }); await sleep(300);
     // 막힌 자리: 첫 남은 부분 칸에 다른 건물 → 건너뜀
     // 끝까지 (finishBuilds 로 빠르게)
-    const done = await waitFor(async () => { await dbg(A, { action: 'finishBuilds' }); const qq = await queue(A); return qq.every(e => e.id !== 'basic_line') ? true : null; }, 120000, 1000);
-    check('기본 방어선 완성 → 대기열에서 빠짐', !!done, JSON.stringify((await queue(A)).map(e => [e.id, e.d])));
+    const done = await waitFor(async () => { await dbg(A, { action: 'finishBuilds' }); const qq = await queue(A); const bl = qq.find(e => e.id === 'basic_line'); return bl && bl.f === 1 && !bl.d.includes('0') ? true : null; }, 120000, 1000);
+    // 50단계: 다 지은 배치도는 빠지지 않고 '다 지음' 으로 남음 (계속 키우기 · 합쳐서 빈 칸 다시 짓기)
+    check('기본 방어선 완성 → 다 지음 표시로 대기열에 남음', !!done, JSON.stringify((await queue(A)).map(e => [e.id, e.d, e.f])));
     // 상점 탭 (모험 상점) 은 s29c 에서
     check('페이지 오류 없음', errors.length === 0, errors.join(' | '));
   } catch (e) { console.log('ERR', e); fails++; }

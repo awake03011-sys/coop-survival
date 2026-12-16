@@ -3,6 +3,8 @@
  * 수치는 여기서 조정합니다.
  */
 
+import { BUILDINGS } from "./buildings";
+
 /** 새로 들어오거나(중간 참가 포함) 부활하면 잠깐 무적 (몸이 반짝임) */
 export const SPAWN_SAFE = {
   /** 무적 시간 (ms) */
@@ -40,3 +42,24 @@ export const UNICORN_LIGHT = {
   /** 무지개 색이 한 바퀴 도는 시간 (ms, 화면 표시용) */
   cycleMs: 3000,
 } as const;
+
+/**
+ * 50단계: 제단 영원의 불꽃 (생존 모드만)
+ * - 제단 위에서 늘 타는 불꽃: 부서지지 않고(건물이 아님) 최종 보스가 나와도 꺼지거나 약해지지 않음
+ * - 빛 범위는 조명탑의 약 2배에서 시작해 15일 동안 조금씩 넓어짐 (그 뒤로는 그대로)
+ * - 다른 조명처럼 이 빛 안이면 밤 패널티가 없음
+ */
+export const ALTAR_FLAME = {
+  /** 조명탑 빛의 몇 배에서 시작 · 끝 */
+  startMul: 2,
+  endMul: 3,
+  /** 이 날까지 넓어짐 (1일차 = 시작) */
+  growDays: 15,
+} as const;
+
+/** 그 날의 제단 불꽃 빛 반경 (px) */
+export function altarFlameRadius(day: number): number {
+  const lamp = BUILDINGS.lamp_tower.light ?? 680;
+  const t = Math.max(0, Math.min(1, ((day || 1) - 1) / (ALTAR_FLAME.growDays - 1)));
+  return Math.round(lamp * (ALTAR_FLAME.startMul + (ALTAR_FLAME.endMul - ALTAR_FLAME.startMul) * t));
+}

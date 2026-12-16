@@ -7152,3 +7152,8 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
   75% { transform: translateX(0) skewX(0); opacity: 1; }
   100% { transform: translateX(100%) skewX(10deg); opacity: 0; }
 }
+
+/* 50단계: 배치도 계속 키우기 · 합친 횟수 · 가장 높은 단계 */
+.bp-row .bp-grow { font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.bp-row .bp-grow-info { flex-basis: 100%; padding-left: 24px; color: #cfe8c0; }
+.bp-row .bp-grow-info b { color: #ffe6a0; }

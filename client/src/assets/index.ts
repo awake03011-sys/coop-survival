@@ -1,7 +1,7 @@
 import Phaser from "phaser";
 import { CANVAS_TEXTURES, SHAPE_TEXTURES } from "./textures";
 import { createAnimations, HIDDEN_ART, preloadSprites, SMOOTH_ART, SMOOTH_MONSTER_KEYS, SMOOTH_PLAYERS } from "./sprites";
-import { ORE_COLORS, ORE_ROCK, REGIONS, type OreType } from "../../../shared/src/constants";
+import { REGIONS, type OreType } from "../../../shared/src/constants";
 
 export { GRASS_VARIANTS } from "./textures";
 
@@ -16,25 +16,46 @@ export { GRASS_VARIANTS } from "./textures";
 /** 11단계: Ninja Adventure (pixel-boy, CC0) 타일셋에서 잘라 온 그림 (scripts/pack-assets.py) */
 const PACK_TILES = [
   "grass",
-  "tree", "tree_2", "tree_3", "stump", "rock", "rubble",
-  "ore_vein", "ore_vein_remains", "copper_vein", "copper_vein_remains", "crystal_node", "crystal_node_remains",
+  "tree", "tree_2", "tree_3", "stump", "rubble",
   "wood_wall", "stone_wall", "door", "workbench", "furnace", "blacksmith", "storage", "bed", "campfire",
   "arrow_turret", "cannon_turret", "frost_turret", "flame_turret", "magic_turret", "watchtower", "lamp_tower", "heal_totem",
 ];
 
 export const ASSET_FILES: Record<string, string> = Object.fromEntries(PACK_TILES.map((k) => [k, `assets/tiles/${k}.png`]));
 
-/** 49단계: 2배로 크게 그린 필드 그림 (부드러운 그림, 화면에는 0.5배로). 광석 바위 4종도 ore_vein 에서 만들어 같은 크기 */
+/** 49단계: 2배로 크게 그린 필드 그림 (부드러운 그림, 화면에는 0.5배로) */
 export const HD_FIELD_SCALE = 0.5;
-const HD_FIELD = new Set(["tree", "tree_2", "tree_3", "stump", "rock", "rubble", ...["ore_vein", "copper_vein", "gold_vein", "crystal_node"].flatMap((k) => [k, `${k}_remains`])]);
-export const fieldScale = (key: string) => (HD_FIELD.has(key) ? HD_FIELD_SCALE : 1);
+const HD_FIELD = new Set(["tree", "tree_2", "tree_3", "stump", "rubble"]);
+
+/**
+ * 50단계: 광석 노드 그림 (ore-art 브랜치 그림 → scripts/make-ore-art.py 로 테두리·금 간 그림·부스러기·아이콘을 만듦)
+ * 노드 → 그림 이름. 돌 노드(rock)는 회색 돌무더기(silver)
+ */
+export const ORE_ART: Record<string, string> = { ore_vein: "iron", copper_vein: "copper", gold_vein: "gold", crystal_node: "crystal", rock: "silver" };
+/** 노드 그림 화면 배율 (가장 긴 변 112px → 약 45px) */
+export const ORE_ART_SCALE = 0.4;
+/** 노드마다 텍스처 키: 그대로 · 금 1 · 금 2 · 다 캔 자리 */
+export const oreArtKeys = (node: string) => ({ main: node, c1: `${node}_c1`, c2: `${node}_c2`, remains: `${node}_remains` });
+const ORE_ART_FILES: Record<string, string> = Object.fromEntries(
+  Object.entries(ORE_ART).flatMap(([node, n]) => {
+    const k = oreArtKeys(node);
+    return [
+      [k.main, `assets/ores/node_${n}.png`],
+      [k.c1, `assets/ores/node_${n}_c1.png`],
+      [k.c2, `assets/ores/node_${n}_c2.png`],
+      [k.remains, `assets/ores/rem_${n}.png`],
+    ];
+  }),
+);
+export const fieldScale = (key: string) => (HD_FIELD.has(key) ? HD_FIELD_SCALE : ORE_ART_FILES[key] ? ORE_ART_SCALE : 1);
 
 /** 모든 텍스처 키 (코드로 그리는 것 + 파일) */
-export const TEXTURE_KEYS = [...new Set([...Object.keys(SHAPE_TEXTURES), ...Object.keys(CANVAS_TEXTURES), ...Object.keys(ASSET_FILES)])];
+export const TEXTURE_KEYS = [...new Set([...Object.keys(SHAPE_TEXTURES), ...Object.keys(CANVAS_TEXTURES), ...Object.keys(ASSET_FILES), ...Object.keys(ORE_ART_FILES)])];
 
 /** Scene.preload 에서 호출: 그림 파일 불러오기 */
 export function preloadAssets(scene: Phaser.Scene) {
   for (const [key, url] of Object.entries(ASSET_FILES)) scene.load.image(key, url);
+  for (const [key, url] of Object.entries(ORE_ART_FILES)) scene.load.image(key, url);
   preloadSprites(scene);
   // 17단계 모험 모드: 지역 바닥(지역 6줄 × 변형 4칸) · 장식 · 지역 나무 · 순간이동 돌 · 몬스터 진지
   scene.load.image("adv_ground", "assets/adventure/ground.png");
@@ -74,13 +95,12 @@ const ADV_KEYS = ["portal_blue", "portal_orange", "adv_ground", "adv_props", "ad
 
 /** Scene.create 에서 호출: 파일로 불러오지 않은 텍스처를 코드로 그린다 */
 export function createTextures(scene: Phaser.Scene) {
-  recolorOres(scene);
   // 픽셀 그림은 확대해도 번지지 않게
   for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS, ...HIDDEN_ART]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   // 41단계: 3D 렌더 그림(상자 고양이)은 부드럽게
-  for (const key of [...SMOOTH_ART, ...SMOOTH_MONSTER_KEYS, ...HD_FIELD, ...Object.keys(SMOOTH_PLAYERS).flatMap((b) => [`${b}_walk`, `${b}_attack`, `${b}_hit`])]) {
+  for (const key of [...SMOOTH_ART, ...SMOOTH_MONSTER_KEYS, ...HD_FIELD, ...Object.keys(ORE_ART_FILES), ...Object.keys(SMOOTH_PLAYERS).flatMap((b) => [`${b}_walk`, `${b}_attack`, `${b}_hit`])]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
   createAnimations(scene);
@@ -121,65 +141,7 @@ export function createTextures(scene: Phaser.Scene) {
   }
 }
 
-// ───────── 33단계: 광석 바위 색 = 자원 아이콘 색 ─────────
+// ───────── 33단계: 광석 노드 → 광석 ─────────
 
-import { drawOreShape } from "./oreShapes";
-
-/** 광석 바위 그림(ore_vein.png)의 색 → 바꿀 자리 */
-const ORE_SRC = {
-  rock: ["#5f7160", "#8d977f", "#4e484a"], // 몸통 · 밝은 쪽 · 그늘
-  speck: ["#ef914f", "#d14b34", "#f1c471", "#f2eaf1"], // 가운데 · 그늘 · 밝은 쪽 · 반짝임
-};
 /** 노드 종류 → 광석 */
 export const ORE_NODES: Record<string, OreType> = { ore_vein: "ore", copper_vein: "copper_ore", gold_vein: "gold_ore", crystal_node: "crystal_ore" };
-
-const hex = (c: string) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
-
-/**
- * 모든 광석 바위를 같은 바위 그림(ore_vein.png)에서 만든다: 바위는 ORE_ROCK, 박힌 광석은 ORE_COLORS (자원 아이콘과 같은 색).
- * 예전에는 구리 바위가 주황 바위에 초록 점, 수정이 청록 바위에 분홍 결정이라 아이콘과 달라 헷갈렸다.
- */
-function recolorOres(scene: Phaser.Scene) {
-  const game = scene.game as Phaser.Game & { __oresRecolored?: boolean };
-  if (game.__oresRecolored || !scene.textures.exists("ore_vein") || !scene.textures.exists("ore_vein_remains")) return;
-  game.__oresRecolored = true;
-  const rockTo = [ORE_ROCK.body, ORE_ROCK.light, ORE_ROCK.shade].map(hex);
-  const src = scene.textures.get("ore_vein").getSourceImage() as HTMLImageElement;
-  const srcRem = scene.textures.get("ore_vein_remains").getSourceImage() as HTMLImageElement;
-  const make = (key: string, img: HTMLImageElement, speckTo: number[][] | null) => {
-    const from = [...ORE_SRC.rock, ...ORE_SRC.speck].map(hex);
-    const to = [...rockTo, ...(speckTo ?? ORE_SRC.speck.map(hex))];
-    if (scene.textures.exists(key)) scene.textures.remove(key);
-    const tex = scene.textures.createCanvas(key, img.width, img.height)!;
-    const ctx = tex.getContext();
-    ctx.drawImage(img, 0, 0);
-    const data = ctx.getImageData(0, 0, img.width, img.height);
-    const d = data.data;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
-      for (let j = 0; j < from.length; j++) {
-        const f = from[j];
-        if (d[i] === f[0] && d[i + 1] === f[1] && d[i + 2] === f[2]) {
-          d[i] = to[j][0];
-          d[i + 1] = to[j][1];
-          d[i + 2] = to[j][2];
-          break;
-        }
-      }
-    }
-    ctx.putImageData(data, 0, 0);
-    tex.refresh();
-    tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
-  };
-  for (const [node, type] of Object.entries(ORE_NODES)) {
-    const k = ORE_COLORS[type];
-    // 36단계: 원래 점(광석 색)은 바위 색으로 지우고, 그 위에 광석마다 다른 모양을 그림 (철 네모 · 구리 동글 · 수정 뾰족 · 금 별)
-    make(node, src, [ORE_ROCK.light, ORE_ROCK.shade, ORE_ROCK.light, ORE_ROCK.light].map(hex));
-    const tex = scene.textures.get(node) as Phaser.Textures.CanvasTexture;
-    const ctx = tex.getContext();
-    const sc = src.width / 48;
-    for (const [x, y, r] of [[17, 22, 5.5], [31, 17, 4.5], [29, 29, 4]] as [number, number, number][]) drawOreShape(ctx, type, x * sc, y * sc, r * sc, k, "rgba(20,18,28,0.95)", Math.max(1, sc));
-    tex.refresh();
-    make(`${node}_remains`, srcRem, null);
-  }
-}

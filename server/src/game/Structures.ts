@@ -14,6 +14,7 @@ import {
   TILE_SIZE,
   TURRET_VS_BIG,
 } from "../../../shared/src/constants";
+import type { ResourceType } from "../../../shared/src/data/resources";
 import { distanceToTile } from "../../../shared/src/movement";
 import { BUILDING_AGGRO } from "../../../shared/src/constants";
 import type { BlastEvent, FlameEvent, RepairBeamEvent, ShotEvent } from "../../../shared/src/messages";
@@ -35,7 +36,7 @@ export interface StructureContext {
   /** 건물이 부서짐 (함정이 닳아 없어질 때 등) */
   destroy(id: string): void;
   /** 건물이 완성됨 → 기술 단계/길찾기 갱신 */
-  onCompleted(kind: BuildingKind): void;
+  onCompleted(kind: BuildingKind, id: string): void;
   broadcast(type: string, message: unknown): void;
   /**
    * 자동 채집기: (x,y) 반경 안 가장 가까운 자원을 한 번 캠 (채집량 ×mul, 소수점은 frac 에 모아 둠). 캤으면 true
@@ -295,7 +296,7 @@ export class Structures {
     if (s.schema.hp >= s.schema.maxHp - 1) s.schema.hp = s.schema.maxHp;
     this.completed.add(s.kind);
     if (s.def.teleport) this.relinkPads();
-    this.ctx.onCompleted(s.kind);
+    this.ctx.onCompleted(s.kind, s.id);
   }
 
   // ───────────────────────── 8-B 지원 건물 (GameRoom 이 물어봄) ─────────────────────────
@@ -381,7 +382,7 @@ export class Structures {
     const e: FlameEvent = { by: s.id, x: Math.round(s.cx), y: Math.round(s.cy), range: Math.round(range) };
     this.ctx.broadcast("flame", e);
     // 불길은 밀어내지 않음 (넉백 0) — 방패로도 못 막음
-    for (const h of hits) this.ctx.monsters.damage(h.id, a.damage * lv.damage, s.id, 0, 0);
+    for (const h of hits) this.ctx.monsters.damage(h.id, a.damage * lv.damage * mergeMul(s.schema.merged), s.id, 0, 0);
   }
 
   /** 수리 로봇: 주기마다 범위 안 가장 많이 부서진(체력 비율이 가장 낮은) 완성 건물 수리 */
@@ -469,7 +470,8 @@ export class Structures {
     s.timer -= dtMs;
     if (s.timer > 0) return;
     const lv = levelStats(s.schema.level);
-    const damage = turret.damage * lv.damage * (this.ctx.turretMul?.() ?? 1);
+    // 50단계: 합친 포탑은 피해 ×10 (×100 …)
+    const damage = turret.damage * lv.damage * (this.ctx.turretMul?.() ?? 1) * mergeMul(s.schema.merged);
     const range = turret.range * lv.range;
     // 33단계: 자기를 때린 몬스터가 사거리 안이면 그놈부터
     const t = this.revengeTarget(s, range, now) ?? this.nearestMonster(s.cx, s.cy, range);
@@ -600,7 +602,8 @@ export class Structures {
     s.timer += dtMs;
     if (s.timer < h.intervalMs) return;
     s.timer -= h.intervalMs;
-    this.ctx.harvestNear(s.cx, s.cy, h.radius, s.id, h.amount);
+    // 50단계: 합친 채집기는 ×10 (×100 …)
+    this.ctx.harvestNear(s.cx, s.cy, h.radius, s.id, h.amount * mergeMul(s.schema.merged));
   }
 
   /** 농장: 주기마다 생산 (consumes 가 있으면 소비해서 변환) */
@@ -619,7 +622,14 @@ export class Structures {
     if (s.timer < prod.intervalMs) return;
     s.timer -= prod.intervalMs;
     if (prod.consumes) this.ctx.pay(prod.consumes);
-    this.ctx.gain(prod.gives);
+    // 50단계: 합친 농장은 한 번에 ×10 (×100 …)
+    const mul = mergeMul(s.schema.merged);
+    if (mul === 1) this.ctx.gain(prod.gives);
+    else {
+      const g: Partial<Record<ResourceType, number>> = {};
+      for (const [k, n] of Object.entries(prod.gives) as [ResourceType, number][]) g[k] = n * mul;
+      this.ctx.gain(g);
+    }
   }
 
   /** 치료소: 1초마다 주변 살아있는 플레이어 회복 */

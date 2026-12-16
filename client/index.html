@@ -66,6 +66,7 @@
       <div id="upgrade-info"></div>
       <div class="upgrade-actions">
         <button id="btn-upgrade" type="button">⬆️ 업그레이드 <span class="hk-tag">[<b class="hk-l">U</b>]</span></button>
+        <button id="btn-upgrade-all" type="button" hidden>⏫ 모두 업그레이드</button>
         <button id="btn-rotate" type="button" hidden>↻ 돌리기 <span class="hk-tag">[<b class="hk-l">T</b>]</span></button>
         <button id="btn-move" type="button" hidden>✥ 옮기기 <span class="hk-tag">[<b class="hk-l">M</b>]</span></button>
         <button id="btn-merge" type="button" hidden>✨ 합치기 <span class="hk-tag">[<b class="hk-l">G</b>]</span></button>
@@ -301,6 +302,14 @@
         <label class="set-row check">
           <span>🌷 부드러운 화면 <small>(빨간 깜박임 대신 연한 색 · 깜박이지 않음. 끄면 예전 효과)</small></span>
           <input id="set-soft" type="checkbox" />
+        </label>
+        <label class="set-row check">
+          <span>✨ 자동 합치기 <small>(팀 설정 · 같은 종류·같은 단계 건물 10개가 모이면 한 단계 높은 건물 1개로. 게임 안에서만 바꿀 수 있어요)</small></span>
+          <input id="set-automerge" type="checkbox" checked />
+        </label>
+        <label class="set-row">
+          <span>🖱️ 커서 크기 <small>(색깔 게임 커서 · 밤에도 잘 보이게 테두리)</small></span>
+          <select id="set-cursor"><option value="32">32</option><option value="48">48</option><option value="64">64</option></select>
         </label>
         <label class="set-row check">
           <span>🙈 다른 사람 펫도 숨기기 <small>(내 화면에서만 · 내 펫은 펫 창에서)</small></span>
