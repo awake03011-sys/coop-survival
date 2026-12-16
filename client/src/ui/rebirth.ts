@@ -10,7 +10,7 @@ import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 import { GAME_DIFFICULTIES } from "../../../shared/src/data/difficulty";
 import { HIDDEN_BONUS } from "../../../shared/src/data/hiddenPlus";
 import { ENDLESS } from "../../../shared/src/data/endless";
-import { endlessBestText, loadEndlessBest, recordEndless } from "../progress/endlessBest";
+import { endlessBestText, loadEndlessBest, mergeEndlessBest, recordEndless } from "../progress/endlessBest";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -79,12 +79,27 @@ export function setupRebirth(room: Room, progression: Progression) {
     };
     // 53단계: 무한 생존 결과 — 최종 보스 점수(클리어 때 받음) + 무한 하루마다 추가 점수
     const en = r.endless;
+    // 54단계: 손님이 "여기서 마치기" / 지난 판에서 못 받은 점수를 이번 접속에 받음 → 알림만 (결과 화면이 없음)
+    if (en && (en.how === "early" || en.how === "late")) {
+      if (en.best) mergeEndlessBest(en.best);
+      recordEndless(en.days, en.humans);
+      const range = en.paidDays && en.paidDays > 0 ? `무한 ${en.paidDays + 1}~${en.days}일` : `무한 ${en.days}일`;
+      const why = en.how === "late" ? "지난 무한 생존에서 못 받은 점수" : "여기서 마치기";
+      if (r.total > 0) showToast(`🦋 환생 포인트 +${r.total} (${why} · ${range})`, 4200);
+      panels.forEach((p) => p.render());
+      return;
+    }
     if (en) {
+      if (en.best) mergeEndlessBest(en.best);
       recordEndless(en.days, en.humans);
       const b = loadEndlessBest();
       const best = en.days > 0 && en.days >= (en.humans > 1 ? b.team : b.solo);
       line(`${butterflyHtml(true)} 환생 포인트 <b>+${r.total}</b>`);
-      line(`<small>🏆 최종 보스 점수 ${en.clearPoints} (클리어 때 받음) + ♾️ 무한 ${en.days}일 × ${ENDLESS.pointsPerDay}${en.diffMul !== 1 ? ` × 난이도 ${en.diffMul}` : ""} = ${en.bonus}</small>`);
+      // 54단계: 이미 받은 날(손님으로 나갔다 들어옴 · 지난 접속)은 빼고 그 뒤만
+      const paidDays = Math.min(en.paidDays ?? 0, en.days);
+      const dayText = paidDays > 0 ? `♾️ 무한 ${paidDays + 1}~${en.days}일 (${en.days - paidDays}일, ${paidDays}일치는 이미 받음)` : `♾️ 무한 ${en.days}일`;
+      line(`<small>🏆 최종 보스 점수 ${en.clearPoints} (클리어 때 받음) + ${dayText} × ${ENDLESS.pointsPerDay}${en.diffMul !== 1 ? ` × 난이도 ${en.diffMul}` : ""} = ${en.bonus}</small>`);
+      if (en.how === "finish") line(`<small>🏁 여기서 마치기 — 쌓인 점수를 모두 받았어요</small>`);
       line(`<small>이번 판 합계 <b>${en.clearPoints + r.total}</b> · ${en.humans > 1 ? `함께 ${en.humans}명` : "혼자"}</small>`);
       if (r.hiddenBonus) line(`<small class="hidden-bonus">${HIDDEN_BONUS.label} +${HIDDEN_BONUS.pct}% (+${r.hiddenBonus})</small>`);
       line(`<small class="endless-best">${best ? "🎉 최고 기록! " : ""}${endlessBestText()}</small>`);

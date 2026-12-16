@@ -18,6 +18,7 @@ import { setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
 import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
+import { setupEndlessScore } from "./ui/endlessScore";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
 import { setupBpEditor } from "./ui/bpEditor";
@@ -171,6 +172,7 @@ async function start() {
   setupBossBar(room);
   setupTutorial(room);
   setupSaveUi(room);
+  setupEndlessScore(room); // 54단계
 
   room.onLeave((code) => {
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");

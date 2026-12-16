@@ -226,6 +226,7 @@ import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_PO
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
+import { endlessLedger, type EndlessPayout } from "../save/EndlessLedger";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
@@ -384,6 +385,11 @@ export class GameRoom extends Room<GameState> {
   private gameNumber = 0;
   /** 53단계: 최종 보스를 이겼을 때 받은 환생 점수 (플레이어 id → 점수) — 무한 생존 결과 화면에 함께 보여 줌 */
   private clearPts = new Map<string, number>();
+  /** 54단계: 판 고유 번호 (무한 점수 장부) — 새 판마다 새로, 이어하기는 저장된 것 */
+  private runId = GameRoom.newRunId();
+  private static newRunId() {
+    return `r${Date.now().toString(36)}${Math.floor(Math.random() * 36 ** 6).toString(36)}`;
+  }
   /** 53단계: "계속 살아남아 볼까요?" 묻는 중 · 고르는 사람(방장) — 화면에는 Player.endlessPick 으로 */
   private endlessAsk = false;
   private endlessHostSid = "";
@@ -776,6 +782,8 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("ready", (client) => this.handleReady(client));
     // 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" — 방장만
     this.onMessage("endlessChoice", (client, msg: unknown) => this.handleEndlessChoice(client, msg));
+    // 54단계: 무한 생존 "여기서 마치기" (방장: 모두 끝 · 손님: 그 사람만 받고 나감)
+    this.onMessage("endlessFinish", (client) => void this.handleEndlessFinish(client));
     this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
@@ -971,6 +979,8 @@ export class GameRoom extends Room<GameState> {
     // 45단계: 결투 중에 들어오면 관중석으로 (화면 준비 뒤)
     if (this.duels.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.duels.sendSnapshot(client), 1000);
     if (this.masterDrops.length) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.sendMasterDrops(client), 1000);
+    // 54단계: 지난 판에서 못 받은 무한 점수 (창을 닫았거나 끊겼던 판) + 지금 판의 쌓인 점수 표시
+    void this.endlessOnJoin(client, rt.pid);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
@@ -1268,6 +1278,8 @@ export class GameRoom extends Room<GameState> {
         this.state.coins = Math.min(4_000_000_000, this.state.coins + coins);
         this.broadcast("dawnCoins", { coins });
       }
+      // 54단계: 무한 생존 — 아침마다 지금 있는 사람마다 "쌓인 점수" 하루 더 (서버 장부에 저장)
+      if (this.state.endlessFrom > 0) void this.bankEndlessDay();
       // 10단계: 아침마다 자동 저장
       void this.saveGame("dawn").catch(() => undefined);
     }
@@ -1292,6 +1304,7 @@ export class GameRoom extends Room<GameState> {
     this.recentDemolish.clear();
 
     this.gameNumber++;
+    this.runId = GameRoom.newRunId(); // 54단계
     this.scoreHelper = 0;
     this.scoreBosses = 0;
     this.runtime.forEach((rt) => (rt.directKills = 0));
@@ -1680,28 +1693,132 @@ export class GameRoom extends Room<GameState> {
    * 53단계: 무한 생존이 끝남 — 최종 보스 점수(클리어 때 이미 받음)에 무한 하루마다 추가 점수.
    * 하루 점수는 1인당이라 혼자·함께 같음 (기존 규칙: 날짜 점수는 인원 보정 없음) · 난이도 배율 · 숨은 친구 +20%
    */
-  private sendEndlessRewards() {
+  private sendEndlessRewards(how?: "finish") {
     this.saving = this.saving.then(() => saves.remove(this.roomId)).catch((err) => console.error(`[room ${this.roomId}] save remove failed`, err));
-    const days = endlessDay(this.state.day, this.state.endlessFrom);
-    const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
-    const humans = Math.max(1, this.state.players.size);
-    for (const client of this.clients) {
-      const p = this.state.players.get(client.sessionId);
-      const rt = this.runtime.get(client.sessionId);
-      if (!p || !rt) continue;
-      const bonus = endlessPoints(days, diffMul);
-      const reward: RebirthReward = {
-        rewardId: `${this.roomId}-${this.gameNumber}-endless-${client.sessionId}`,
-        survivedDays: this.state.survivedDays, kills: rt.directKills ?? 0, base: bonus, catchUp: 0, total: bonus,
-        myLevel: p.level, teamAverage: p.level,
-        endless: { days, bonus, clearPoints: this.clearPts.get(rt.pid) ?? 0, from: this.state.endlessFrom, humans, diffMul },
-      };
-      if (classOf(p.cls).hidden) {
-        reward.hiddenBonus = hiddenBonusOf(reward.total);
-        reward.total += reward.hiddenBonus;
+    const runId = this.runId;
+    const clients = [...this.clients];
+    // 54단계: 장부에서 "쌓인 점수 − 이미 받은 점수" 만 (같은 사람이 두 창이어도 사람 id 로 한 번) · 판은 끝남으로
+    void (async () => {
+      await endlessLedger.end(runId).catch(() => undefined);
+      const paid = new Set<string>();
+      for (const client of clients) {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt) continue;
+        // 같은 사람(사람 id)의 두 번째 창: 점수는 첫 창에만
+        if (paid.has(rt.pid)) {
+          client.send("notice", { text: "🦋 무한 점수는 다른 창에서 받았어요" });
+          continue;
+        }
+        paid.add(rt.pid);
+        const pay = await endlessLedger.payout(runId, rt.pid, { hidden: !!classOf(p.cls).hidden }).catch(() => null);
+        const best = await endlessLedger.getBest(rt.pid).catch(() => undefined);
+        this.sendEndlessReward(client, pay, rt.pid, how, best, endlessDay(this.state.day, this.state.endlessFrom));
       }
-      client.send("rebirthReward", reward);
+    })();
+  }
+
+  /** 54단계: 무한 점수 지급 한 건을 환생 보상으로 보냄 (pay 가 없으면 0 점 — 이미 다 받음) */
+  private sendEndlessReward(client: Client, pay: EndlessPayout | null, pid: string, how: "early" | "late" | "finish" | undefined, best: { solo: number; team: number } | undefined, daysNow: number) {
+    const p = this.state.players.get(client.sessionId);
+    const diffMul = pay?.diffMul ?? REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
+    const bonus = pay?.points ?? 0;
+    const days = pay?.to ?? daysNow;
+    const reward: RebirthReward = {
+      // 같은 지급(같은 판 · 같은 사람 · 같은 날까지)은 같은 id → 브라우저에서도 두 번 안 더함
+      rewardId: `endless-${pay?.runId ?? this.runId}-${pid}-${pay ? `${pay.from}-${pay.to}` : "none"}`,
+      survivedDays: this.state.survivedDays, kills: this.runtime.get(client.sessionId)?.directKills ?? 0, base: bonus, catchUp: 0, total: bonus,
+      myLevel: p?.level ?? 1, teamAverage: p?.level ?? 1,
+      endless: {
+        days, bonus, clearPoints: how === "late" ? 0 : this.clearPts.get(pid) ?? 0, from: this.state.endlessFrom,
+        humans: pay?.humans ?? Math.max(1, this.state.players.size), diffMul, paidDays: pay?.from ?? days, how, best,
+      },
+    };
+    if (pay?.hidden && bonus > 0) {
+      reward.hiddenBonus = hiddenBonusOf(reward.total);
+      reward.total += reward.hiddenBonus;
     }
+    client.send("rebirthReward", reward);
+  }
+
+  /** 54단계: 아침 — 지금 있는 사람마다 쌓인 날 +1 (장부), 각자 화면에 쌓인 점수 */
+  private async bankEndlessDay() {
+    const n = endlessDay(this.state.day, this.state.endlessFrom);
+    if (n <= 0 || this.adv) return;
+    const pids: { pid: string; hidden: boolean }[] = [];
+    this.state.players.forEach((p, sid) => {
+      const rt = this.runtime.get(sid);
+      if (rt && isPlayerId(rt.pid)) pids.push({ pid: rt.pid, hidden: !!classOf(p.cls).hidden });
+    });
+    const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
+    const run = await endlessLedger.dawn(this.runId, n, pids, diffMul, this.state.players.size).catch((err) => {
+      console.error(`[room ${this.roomId}] endless bank failed`, err);
+      return null;
+    });
+    if (run) this.sendEndlessBanks(run.people, run.diffMul, run.humans);
+  }
+
+  /** 54단계: 각 사람 화면에 "쌓인 무한 점수" (사람 id 마다) */
+  private sendEndlessBanks(people: Record<string, { earned: number; paid: number; closed?: boolean }>, diffMul: number, humans: number, only?: Client) {
+    for (const client of only ? [only] : this.clients) {
+      const rt = this.runtime.get(client.sessionId);
+      const me = rt && people[rt.pid];
+      const earned = me?.earned ?? 0;
+      client.send("endlessBank", { days: earned, points: endlessPoints(earned, diffMul), paid: me ? endlessPoints(me.paid, diffMul) : 0, closed: !!me?.closed, humans });
+    }
+  }
+
+  /** 54단계: 들어올 때 — 다른 판에서 못 받은 점수를 주고, 지금 무한 판이면 쌓인 점수를 보여 줌 */
+  private async endlessOnJoin(client: Client, pid: string) {
+    if (!isPlayerId(pid)) return;
+    try {
+      const pays = await endlessLedger.claimOthers(pid, this.runId);
+      for (const pay of pays) {
+        if (!this.clients.includes(client)) return;
+        const best = await endlessLedger.getBest(pid).catch(() => undefined);
+        this.sendEndlessReward(client, pay, pid, "late", best, pay.to);
+      }
+      if (this.state.endlessFrom > 0 && this.clients.includes(client)) {
+        const run = await endlessLedger.getRun(this.runId);
+        if (run) this.sendEndlessBanks(run.people, run.diffMul, run.humans, client);
+      }
+    } catch (err) {
+      console.error(`[room ${this.roomId}] endless join claim failed`, err);
+    }
+  }
+
+  /** 54단계: "여기서 마치기" — 방장은 판을 끝내고 모두 받음 · 손님은 그 사람만 받고 나감 */
+  private async handleEndlessFinish(client: Client) {
+    if (this.adv || this.state.endlessFrom <= 0 || this.state.gameOver) return;
+    const p = this.state.players.get(client.sessionId);
+    const rt = this.runtime.get(client.sessionId);
+    if (!p || !rt) return;
+    if (client.sessionId === this.hostSid()) {
+      // 방장: 모두 끝 — 쓰러진 것처럼 결과 화면 (남은 시간 뒤 새 판)
+      this.state.gameOver = true;
+      this.state.victory = false;
+      this.state.dawnVote = false;
+      this.state.paused = false;
+      this.state.survivedDays = this.state.day;
+      this.restartTimer = RESTART_DELAY_MS;
+      this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
+      this.monsters.clearAll();
+      this.broadcast("endlessFinished", { by: p.name, all: true, days: endlessDay(this.state.day, this.state.endlessFrom) });
+      console.log(`[room ${this.roomId}] endless finished by host on day ${this.state.day} (endless ${endlessDay(this.state.day, this.state.endlessFrom)})`);
+      this.sendEndlessRewards("finish");
+      return;
+    }
+    // 손님: 그 사람(사람 id)만 지금까지 쌓인 점수를 받고, 이 판에서는 더 쌓이지 않음 → 나감
+    const pay = await endlessLedger.payout(this.runId, rt.pid, { close: true, hidden: !!classOf(p.cls).hidden }).catch(() => null);
+    const best = await endlessLedger.getBest(rt.pid).catch(() => undefined);
+    const mine = this.clients.filter((c) => this.runtime.get(c.sessionId)?.pid === rt.pid);
+    // 점수는 누른 창에만 (같은 사람의 다른 창은 함께 나감)
+    this.sendEndlessReward(client, pay, rt.pid, "early", best, endlessDay(this.state.day, this.state.endlessFrom));
+    for (const c of mine) c.send("endlessFinished", { by: p.name, all: false, days: pay?.to ?? 0 });
+    // 멈춤 창에서 눌렀으면 멈춘 채로 나가지 않게 (남은 사람은 계속)
+    if (this.state.paused && this.state.pausedBy === p.name) this.setPaused(false, p.name);
+    this.broadcast("notice", { text: `🏁 ${p.name} 님이 여기서 마쳤어요` }, { except: mine });
+    console.log(`[room ${this.roomId}] ${rt.pid} finished endless early (${pay?.to ?? 0} days, +${pay?.points ?? 0})`);
   }
 
   /** 36단계: 환생 점수 — 포탑·봇·함정·펫이 잡은 수 · 잡은 보스 수 (판마다 0 부터) */
@@ -4509,7 +4626,14 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "endlessDay") {
       // { action: "endlessDay", n: 10 } — 53단계: 무한 생존 n일째로 (다음 밤이 그날 밤)
       const n = Number((msg as { n?: unknown }).n);
-      if (this.state.endlessFrom > 0 && Number.isInteger(n) && n >= 0 && n < 900) this.state.day = this.state.endlessFrom + n;
+      if (this.state.endlessFrom > 0 && Number.isInteger(n) && n >= 0 && n < 900) {
+        this.state.day = this.state.endlessFrom + n;
+        // 54단계: 지금 있는 사람은 n일 동안 있었던 것으로 장부도 맞춤 (테스트용 — 긴 판 흉내)
+        const pids: string[] = [];
+        this.runtime.forEach((rt) => isPlayerId(rt.pid) && pids.push(rt.pid));
+        const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
+        void endlessLedger.debugSetDay(this.runId, n, pids, diffMul, this.state.players.size).then((run) => run && this.sendEndlessBanks(run.people, run.diffMul, run.humans));
+      }
     } else if (action === "setDay") {
       // { action: "setDay", day: 5 } — 보스 테스트 (다음 밤이 그날 밤)
       const day = Number((msg as { day?: unknown }).day);

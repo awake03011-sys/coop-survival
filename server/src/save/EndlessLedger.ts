@@ -1,0 +1,315 @@
+import fs from "node:fs";
+import path from "node:path";
+import { endlessPoints } from "../../../shared/src/data/endless";
+
+/**
+ * 54단계: 무한 생존 점수 장부 (서버에서만 읽고 씀).
+ *
+ * - 판마다 고유 번호(runId). 판 기록: 끝났나 · 마지막으로 센 무한 날 · 사람(pid)마다 "쌓인 날 수"와 "이미 준 날 수"
+ * - 사람 기록: 최고 무한 일수(혼자/함께) · 아직 다 못 받았을 수 있는 판 목록
+ * - 하루가 지날 때(아침) 그 자리에 있던 사람마다 쌓인 날 +1 (같은 사람이 두 창이어도 사람 id 로 한 번)
+ * - 줄 때는 "쌓인 날 − 이미 준 날" 만큼만 주고 이미 준 날을 올림 → 나갔다 들어오기 · 이어하기 · 두 창으로 두 번 못 받음
+ * - 저장소는 판 저장(SaveStore)과 같은 곳: Upstash 설정이 있으면 Upstash, 없으면 SAVE_DIR/endless 폴더
+ */
+
+export interface EndlessPerson {
+  /** 쌓인 무한 날 수 (이 사람이 있을 때 지난 아침 수) */
+  earned: number;
+  /** 이미 환생 점수로 준 날 수 */
+  paid: number;
+  /** 마지막으로 센 무한 날 (이어하기로 같은 날을 다시 세지 않게) */
+  last: number;
+  /** 손님이 "여기서 마치기"로 먼저 끝냄 → 이 판에서 더 쌓이지 않음 */
+  closed?: boolean;
+  /** 숨은 친구로 하고 있었나 (나중에 받을 때 +20%) */
+  hidden?: boolean;
+}
+
+export interface EndlessRun {
+  runId: string;
+  /** 끝난 판 (모두 쓰러짐 / 방장이 여기서 마치기) — 다시 이어하거나 받을 수 없음 */
+  ended: boolean;
+  /** 마지막으로 센 무한 날 (이어하기로 이보다 예전 날로 못 돌아감) */
+  day: number;
+  /** 난이도 배율 */
+  diffMul: number;
+  /** 함께 한 사람 수 (최고 기록 혼자/함께) */
+  humans: number;
+  people: Record<string, EndlessPerson>;
+}
+
+export interface EndlessProfile {
+  best: { solo: number; team: number };
+  /** 아직 받을 점수가 남았을 수 있는 판 (최근 것만) */
+  runs: string[];
+}
+
+export interface EndlessPayout {
+  runId: string;
+  from: number;
+  to: number;
+  points: number;
+  diffMul: number;
+  hidden: boolean;
+  humans: number;
+  ended: boolean;
+}
+
+interface JsonKv {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown, ttlDays: number): Promise<void>;
+}
+
+const RUN_TTL_DAYS = 90;
+const PROFILE_TTL_DAYS = 365;
+const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+class FileJsonKv implements JsonKv {
+  constructor(private dir: string) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  private file(key: string) {
+    const [kind, id] = key.split(":");
+    if (!KEY_RE.test(kind) || !KEY_RE.test(id ?? "")) throw new Error("잘못된 키");
+    return path.join(this.dir, `${kind}-${id}.json`);
+  }
+  async get(key: string) {
+    try {
+      return JSON.parse(await fs.promises.readFile(this.file(key), "utf8"));
+    } catch {
+      return null;
+    }
+  }
+  async set(key: string, value: unknown) {
+    const file = this.file(key);
+    const tmp = `${file}.${process.pid}.tmp`;
+    await fs.promises.writeFile(tmp, JSON.stringify(value));
+    await fs.promises.rename(tmp, file);
+  }
+}
+
+class UpstashJsonKv implements JsonKv {
+  constructor(private url: string, private token: string, private prefix: string) {}
+  private async cmd(args: (string | number)[]): Promise<unknown> {
+    const res = await fetch(this.url.replace(/\/$/, ""), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+    });
+    const body = (await res.json().catch(() => ({}))) as { result?: unknown; error?: string };
+    if (!res.ok || body.error) throw new Error(`Upstash ${args[0]}: ${body.error ?? res.status}`);
+    return body.result;
+  }
+  async get(key: string) {
+    const v = await this.cmd(["GET", `${this.prefix}:endless:${key}`]);
+    return typeof v === "string" ? JSON.parse(v) : null;
+  }
+  async set(key: string, value: unknown, ttlDays: number) {
+    await this.cmd(["SET", `${this.prefix}:endless:${key}`, JSON.stringify(value), "EX", ttlDays * 86_400]);
+  }
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+function cleanRun(runId: string, raw: unknown): EndlessRun {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<EndlessRun>;
+  const people: Record<string, EndlessPerson> = {};
+  if (r.people && typeof r.people === "object") {
+    for (const [pid, v] of Object.entries(r.people)) {
+      if (!KEY_RE.test(pid) || !v || typeof v !== "object") continue;
+      const p = v as Partial<EndlessPerson>;
+      people[pid] = { earned: num(p.earned), paid: Math.min(num(p.paid), num(p.earned)), last: num(p.last), closed: p.closed === true, hidden: p.hidden === true };
+    }
+  }
+  const diffMul = typeof r.diffMul === "number" && r.diffMul > 0 && r.diffMul < 10 ? r.diffMul : 1;
+  return { runId, ended: r.ended === true, day: num(r.day), diffMul, humans: Math.max(1, num(r.humans)), people };
+}
+
+function cleanProfile(raw: unknown): EndlessProfile {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<EndlessProfile>;
+  return {
+    best: { solo: num(r.best?.solo), team: num(r.best?.team) },
+    runs: Array.isArray(r.runs) ? r.runs.filter((x): x is string => typeof x === "string" && KEY_RE.test(x)).slice(-20) : [],
+  };
+}
+
+export class EndlessLedger {
+  /** 한 서버 안에서 같은 기록을 동시에 고치지 않게 순서대로 */
+  private chain: Promise<unknown> = Promise.resolve();
+  constructor(private kv: JsonKv, readonly kind: string) {}
+
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(fn, fn);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+
+  private async run(runId: string) {
+    return cleanRun(runId, await this.kv.get(`run:${runId}`));
+  }
+  private async profile(pid: string) {
+    return cleanProfile(await this.kv.get(`pid:${pid}`));
+  }
+
+  getRun(runId: string): Promise<EndlessRun | null> {
+    if (!KEY_RE.test(runId)) return Promise.resolve(null);
+    return this.serial(async () => {
+      const raw = await this.kv.get(`run:${runId}`);
+      return raw ? cleanRun(runId, raw) : null;
+    });
+  }
+
+  getBest(pid: string): Promise<EndlessProfile["best"]> {
+    if (!KEY_RE.test(pid)) return Promise.resolve({ solo: 0, team: 0 });
+    return this.serial(async () => (await this.profile(pid)).best);
+  }
+
+  /**
+   * 아침: 무한 n일째가 됨 → 지금 있는 사람(pid)마다 쌓인 날 +1.
+   * 같은 날을 두 번 세지 않음 (이어하기로 예전 날로 돌아가도). 끝난 판·먼저 마친 사람은 안 셈.
+   */
+  dawn(runId: string, n: number, pids: { pid: string; hidden: boolean }[], diffMul: number, humans: number): Promise<EndlessRun> {
+    return this.serial(async () => {
+      const run = await this.run(runId);
+      if (run.ended) return run;
+      run.diffMul = diffMul;
+      run.humans = Math.max(run.humans, humans);
+      const seen = new Set<string>();
+      const newPids: string[] = [];
+      for (const { pid, hidden } of pids) {
+        if (!KEY_RE.test(pid) || seen.has(pid)) continue;
+        seen.add(pid);
+        const p = (run.people[pid] ??= { earned: 0, paid: 0, last: 0 });
+        if (p.closed || n <= p.last) continue;
+        if (p.earned === p.paid) newPids.push(pid);
+        p.earned++;
+        p.last = n;
+        p.hidden = hidden;
+      }
+      run.day = Math.max(run.day, n);
+      await this.kv.set(`run:${runId}`, run, RUN_TTL_DAYS);
+      // 사람 기록에 "받을 점수가 남은 판" 으로 적어 둠 (다음 접속 때 찾게)
+      for (const pid of newPids) {
+        const prof = await this.profile(pid);
+        if (!prof.runs.includes(runId)) {
+          prof.runs.push(runId);
+          prof.runs = prof.runs.slice(-20);
+          await this.kv.set(`pid:${pid}`, prof, PROFILE_TTL_DAYS);
+        }
+      }
+      return run;
+    });
+  }
+
+  /** 테스트용(디버그 endlessDay): 지금 있는 사람의 쌓인 날을 n 으로 (이미 받은 날보다 적게는 안 됨) */
+  debugSetDay(runId: string, n: number, pids: string[], diffMul: number, humans: number): Promise<EndlessRun | null> {
+    if (!KEY_RE.test(runId)) return Promise.resolve(null);
+    return this.serial(async () => {
+      const run = await this.run(runId);
+      if (run.ended) return run;
+      run.diffMul = diffMul;
+      run.humans = Math.max(run.humans, humans);
+      for (const pid of pids) {
+        if (!KEY_RE.test(pid)) continue;
+        const p = (run.people[pid] ??= { earned: 0, paid: 0, last: 0 });
+        if (p.closed) continue;
+        p.earned = Math.max(p.paid, n);
+        p.last = n;
+        const prof = await this.profile(pid);
+        if (!prof.runs.includes(runId)) {
+          prof.runs.push(runId);
+          prof.runs = prof.runs.slice(-20);
+          await this.kv.set(`pid:${pid}`, prof, PROFILE_TTL_DAYS);
+        }
+      }
+      run.day = n;
+      await this.kv.set(`run:${runId}`, run, RUN_TTL_DAYS);
+      return run;
+    });
+  }
+
+  /** 지금 들어온 사람의 판 기록 (화면 위 "쌓인 점수" 표시용) */
+  person(runId: string, pid: string): Promise<EndlessPerson | null> {
+    if (!KEY_RE.test(runId) || !KEY_RE.test(pid)) return Promise.resolve(null);
+    return this.serial(async () => (await this.run(runId)).people[pid] ?? null);
+  }
+
+  /**
+   * 한 사람에게 이 판에서 아직 안 준 점수를 줌 (이미 준 날을 올림).
+   * opts.close: 손님이 먼저 마침 → 이 판에서 더 안 쌓임 · opts.end: 판 끝남 표시
+   */
+  payout(runId: string, pid: string, opts: { close?: boolean; hidden?: boolean } = {}): Promise<EndlessPayout | null> {
+    if (!KEY_RE.test(runId) || !KEY_RE.test(pid)) return Promise.resolve(null);
+    return this.serial(async () => {
+      const run = await this.run(runId);
+      const p = run.people[pid];
+      if (!p) return null;
+      if (opts.close) p.closed = true;
+      if (opts.hidden !== undefined) p.hidden = opts.hidden;
+      const from = p.paid;
+      const to = p.earned;
+      p.paid = to;
+      await this.kv.set(`run:${runId}`, run, RUN_TTL_DAYS);
+      await this.recordBest(pid, to, run.humans);
+      if (to <= from) return null;
+      const points = endlessPoints(to, run.diffMul) - endlessPoints(from, run.diffMul);
+      return { runId, from, to, points, diffMul: run.diffMul, hidden: !!p.hidden, humans: run.humans, ended: run.ended };
+    });
+  }
+
+  /** 판 끝남 (모두 쓰러짐 / 방장이 여기서 마치기) */
+  end(runId: string): Promise<void> {
+    if (!KEY_RE.test(runId)) return Promise.resolve();
+    return this.serial(async () => {
+      const run = await this.run(runId);
+      run.ended = true;
+      await this.kv.set(`run:${runId}`, run, RUN_TTL_DAYS);
+    });
+  }
+
+  /** 다음 접속: 지금 판(skipRunId) 말고 받을 점수가 남은 판을 모두 줌 */
+  async claimOthers(pid: string, skipRunId: string): Promise<EndlessPayout[]> {
+    if (!KEY_RE.test(pid)) return [];
+    const prof = await this.serial(() => this.profile(pid));
+    const out: EndlessPayout[] = [];
+    for (const runId of prof.runs) {
+      if (runId === skipRunId) continue;
+      const pay = await this.payout(runId, pid);
+      if (pay) out.push(pay);
+    }
+    // 다 받은 판은 목록에서 뺌 (끝난 판만 — 아직 이어할 수 있는 판은 더 쌓일 수 있음)
+    await this.serial(async () => {
+      const p2 = await this.profile(pid);
+      const keep: string[] = [];
+      for (const runId of p2.runs) {
+        const run = await this.run(runId);
+        const me = run.people[pid];
+        if (runId === skipRunId || !run.ended || (me && me.earned > me.paid)) keep.push(runId);
+      }
+      if (keep.length !== p2.runs.length) {
+        p2.runs = keep;
+        await this.kv.set(`pid:${pid}`, p2, PROFILE_TTL_DAYS);
+      }
+    });
+    return out;
+  }
+
+  /** 최고 무한 일수 (혼자/함께) — serial 안에서 부름 */
+  private async recordBest(pid: string, days: number, humans: number) {
+    if (days <= 0) return;
+    const prof = await this.profile(pid);
+    const key = humans > 1 ? "team" : "solo";
+    if (days <= prof.best[key]) return;
+    prof.best[key] = days;
+    await this.kv.set(`pid:${pid}`, prof, PROFILE_TTL_DAYS);
+  }
+}
+
+export function createEndlessLedger(): EndlessLedger {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) return new EndlessLedger(new UpstashJsonKv(url, token, process.env.SAVE_PREFIX || "coop"), "upstash");
+  return new EndlessLedger(new FileJsonKv(path.join(path.resolve(process.env.SAVE_DIR || "saves"), "endless")), "file");
+}
+
+export const endlessLedger = createEndlessLedger();

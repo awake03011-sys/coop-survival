@@ -2213,6 +2213,23 @@ body.touch .xp-bar {
   white-space: nowrap;
 }
 
+/* 54단계: 무한 생존 — 지금 쌓인 점수 (작게) */
+#final-days .endless-pts {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: #e6c9ff;
+  opacity: 0.9;
+}
+
+/* 54단계: 여기서 마치기 */
+.title-btn.endless-finish {
+  background: linear-gradient(180deg, #8a5cd6, #6a3fb4);
+  color: #fff;
+}
+.title-btn.endless-finish[hidden] {
+  display: none;
+}
+
 #final-days.today {
   color: #ff9ecf;
   animation: boss-warn 1.4s ease-in-out infinite;
