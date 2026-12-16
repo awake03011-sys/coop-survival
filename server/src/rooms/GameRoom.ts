@@ -580,7 +580,8 @@ export class GameRoom extends Room<GameState> {
       return out;
     },
     threatDir: () => this.threatDir(),
-    findNode: (x, y, cx, cy, range, prefer, ok, skip) => {
+    nodeAlive: (id) => !!this.resourceById.get(id)?.node.alive,
+    findNode: (x, y, cx, cy, range, prefer, ok, skip, full) => {
       let best: ResourceEntry | null = null;
       let bd = Infinity;
       let bestPref: ResourceEntry | null = null;
@@ -589,6 +590,7 @@ export class GameRoom extends Room<GameState> {
         if (!e.node.alive || skip.has(e.id) || Math.hypot(e.x - cx, e.y - cy) > range) return;
         const d = Math.hypot(e.x - x, e.y - y);
         const gives = RESOURCES[e.node.kind as ResourceKind].gives;
+        if (full?.has(gives)) return; // 53단계: 창고가 꽉 찬 자원은 건너뜀
         // 46단계: 빛 검사(밤)는 무거워서 지금까지 찾은 것보다 가까울 때만
         if (!(d < bd || (prefer && gives === prefer && d < bdp)) || !ok(e.x, e.y)) return;
         if (prefer && gives === prefer && d < bdp) {
