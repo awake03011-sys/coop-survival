@@ -186,8 +186,9 @@ const drain = (p) => p.evaluate(() => { const s = window.__game.room.state; cons
     if (res) kinds.pick = await cursorAt(res.x, res.y);
     kinds.hand = await cursorAt((T0.tx - 4 + 0.5) * 32, (T0.ty - 4 + 0.5) * 32);
     await dbg(A, { action: 'spawn', kind: 'zombie', dx: 120, dy: 40 }); await dbg(A, { action: 'stunAll' }); await sleep(500);
-    const mon = await g(() => { const s = window.__game.game.scene.getScene('game'); for (const m of s.monsters.values()) return { x: m.x, y: m.y }; return null; });
-    if (mon) kinds.sword = await cursorAt(mon.x, mon.y);
+    // 54단계: 목록 첫 몬스터가 아니라 방금 내 옆에 부른(기절한) 좀비 — 가끔 멀리 있는 다른 몬스터를 골라 실패하던 것
+    const monNear = () => g(([px, py]) => { const s = window.__game.game.scene.getScene('game'); let best = null, bd = 1e9; for (const m of s.monsters.values()) { const d = Math.hypot(m.x - px, m.y - py); if (d < bd) { bd = d; best = { x: m.x, y: m.y }; } } return best; }, [me.x, me.y]);
+    for (let i = 0; i < 3 && kinds.sword !== 'sword'; i++) { const mon = await monNear(); if (mon) kinds.sword = await cursorAt(mon.x, mon.y); }
     kinds.arrow = await cursorAt(me.x - 200, me.y + 330);
     await g(() => window.__game.game.scene.getScene('game').setBuildMode(true));
     kinds.hammer = await cursorAt(me.x + 70, me.y + 60);
