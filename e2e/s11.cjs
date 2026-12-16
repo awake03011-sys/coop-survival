@@ -158,7 +158,7 @@ const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1
   await A.mouse.click(600, 600); await sleep(200);
   const snd = await A.evaluate(async () => {
     const { audio, music } = window.__game;
-    const urls = ['assets/audio/bgm/2_day_village.mp3', 'assets/audio/bgm/3_night_wave.mp3', 'assets/audio/sfx/swing.wav', 'assets/audio/sfx/monster_hit.wav', 'assets/audio/sfx/explosion.wav', 'assets/audio/sfx/heal.wav'];
+    const urls = ['assets/audio/bgm/day_a_village.mp3?v=47', 'assets/audio/bgm/night_a_mystic.mp3?v=47', 'assets/audio/sfx/swing.wav', 'assets/audio/sfx/monster_hit.wav', 'assets/audio/sfx/explosion.wav', 'assets/audio/sfx/heal.wav'];
     const bufs = await Promise.all(urls.map((u) => audio.load(u)));
     await new Promise((r) => setTimeout(r, 300));
     return { decoded: bufs.map((b) => (b ? Math.round(b.duration * 10) / 10 : null)), mood: music.currentMood, file: music.playingFile, ready: audio.ready };

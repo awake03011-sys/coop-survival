@@ -236,7 +236,7 @@ function watchReveal() {
       return { key: v.spriteKey, filter: mag('boxcat_walk'), bunny: mag('moonbunny_walk'), art: mag('stomp_paw'), sx: v.body?.scaleX ?? null, w: v.body?.width ?? null };
     });
     check('상자 고양이로 시작 · 체력 +30', m0.cls === 'boxcat' && m0.hp === 130, JSON.stringify(m0));
-    check('그림: 3D 그림은 LINEAR (픽셀 그림 달토끼는 NEAREST) · 0.5배', look.key === 'boxcat' && look.filter === 'LINEAR' && look.art === 'LINEAR' && look.bunny === 'NEAREST' && (look.w == null || look.w === 112), JSON.stringify(look));
+    check('그림: 3D 그림은 LINEAR (47단계부터 달토끼 새 그림도 LINEAR) · 0.5배', look.key === 'boxcat' && look.filter === 'LINEAR' && look.art === 'LINEAR' && look.bunny === 'LINEAR' && (look.w == null || look.w === 112), JSON.stringify(look));
     await P.evaluate(() => { window.__huh = []; window.__game.room.onMessage('huh', (e) => window.__huh.push(e)); });
     await dbg(P, { action: 'god' });
     for (let i = 0; i < 5; i++) await dbg(P, { action: 'spawn', kind: 'zombie', dx: 150 + (i % 3) * 30, dy: -30 + Math.floor(i / 3) * 60 });

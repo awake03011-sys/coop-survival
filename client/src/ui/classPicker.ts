@@ -1,4 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
+import { PORTRAIT_CLASSES, portraitUrl } from "../assets/sprites";
 import {
   CLASS_IDS,
   CLASS_LEVEL_BONUS,
@@ -213,6 +214,14 @@ export function setupClassPicker(room: Room) {
     if (def.hidden) {
       card.classList.add("hidden-friend");
       if (fresh) card.classList.add("new");
+    }
+    // 47단계: 기본 캐릭터 6명은 새 큰 그림(<키>_portrait.png), 다른 숨은 친구는 걷기 첫 칸, 그림이 없으면 아이콘
+    if ((PORTRAIT_CLASSES as readonly string[]).includes(id)) {
+      const art = document.createElement("span");
+      art.className = "c-art c-portrait";
+      art.style.backgroundImage = `url(${portraitUrl(id)})`;
+      card.append(art);
+    } else if (def.hidden) {
       const art = document.createElement("span");
       art.className = "c-art";
       card.append(art);
