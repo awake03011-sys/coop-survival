@@ -85,6 +85,12 @@ export function isBpEditorOpen() {
 
 export function openBpEditor() {
   build();
+  // 51단계: 열 때마다 새로 시작 — 지난번에 남은 끌기·순서 찍기·커서 상태를 비움 (그리던 배치도는 그대로)
+  reorder = null;
+  moving = null;
+  hover = null;
+  flash = null;
+  if (!root!.isConnected) document.body.appendChild(root!);
   root!.hidden = false;
   if (!root!.dataset.tab) setTab("make");
   if (!parts.length && !editId) newBlueprint(false);

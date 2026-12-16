@@ -204,6 +204,11 @@ interface MonsterRuntime {
   losAt?: number;
   losOk?: boolean;
   farAcc?: number;
+  /** 51단계: 몰림 — 지난번 밀어내기에서 겹친 이웃 수 · 앞으로 못 나아간 횟수 (몰려서 기다리는 중이면 2틱에 한 번만 생각) */
+  crowd?: number;
+  stuckN?: number;
+  /** 51단계: 몰렸을 때 옆으로 퍼지는 방향 (1 / -1, 몬스터마다 고정) */
+  spreadSide?: number;
   /** 25단계 모험 스릴: 풀숲에 숨은 매복 무리 (무리 번호) · 끝까지 쫓아오는 사냥꾼 (지역 번호) */
   lurk?: number;
   hunter?: number;
@@ -381,6 +386,17 @@ const VERY_FAR_PX = 1600;
 const VERY_FAR_EVERY = 4;
 /** 46단계: 제자리 몬스터 밀어내기 간격 (틱) */
 const STILL_EVERY = 3;
+/** 51단계: 한곳에 몰린 몬스터 — 겹친 이웃이 이만큼이면 "몰림" */
+const CROWD_N = 5;
+/** 51단계: 몰려서 앞으로 못 나아가는(막혀서 기다리는) 몬스터는 이 틱마다 한 번만 생각·이동 */
+const CROWD_EVERY = 2;
+/** 51단계: 밀어내기에서 셈하는 겹친 이웃 최대 수 (수십 마리가 한 점에 쌓여도 몬스터마다 일이 일정하게) */
+const SEP_MAX = 8;
+/** 51단계: 이만큼 넘게 겹치면 옆으로 살짝 퍼짐 (속도 비율) */
+const SPREAD_N = 7;
+const SPREAD_SPEED = 0.45;
+/** 51단계: 몰린 몬스터는 위치가 이만큼(px) 넘게 바뀌어야 보냄 (밀어내기로 1px 씩 떨리는 것까지 매 틱 보내지 않게) */
+const CROWD_SYNC_PX = 2;
 /** 16단계: 들판 몬스터가 플레이어를 알아채는 거리 */
 const WILD_AGGRO = 1000;
 /** 36단계: 봇이 대상이면 이 거리 안에선 길찾기 지도 대신 곧장 (도발 반경보다 조금 넓게) */
@@ -2483,7 +2499,13 @@ export class MonsterSystem {
       // 36단계: 멀리 있는 보통 몬스터는 3틱에 한 번 (그만큼 길게 움직임) — 몬스터마다 틱을 엇갈려 고르게
       // 46단계: 거리별로 더 넓게 — 1000px 밖 3틱, 1600px 밖 4틱에 한 번 (한 번에 움직이는 거리는 벽을 넘지 않게 28px 까지)
       let mdt = dt;
-      const every = !m.ai && !m.home && !m.boss && !m.hunter ? this.farEvery(m, targets) : 1;
+      let every = !m.ai && !m.home && !m.boss && !m.hunter ? this.farEvery(m, targets) : 1;
+      // 51단계: 한곳에 몰린 몬스터 · 막혀서 앞으로 못 나아가는 몬스터 (가까워도) 는 2틱에 한 번 — 무리가 반씩 번갈아 생각
+      //        (원거리 몬스터는 쏘는 때가 어긋나지 않게 제외)
+      if (every < CROWD_EVERY && !m.ai && !m.boss && !m.def.ranged && ((m.crowd ?? 0) >= CROWD_N || (m.stuckN ?? 0) >= 3)) {
+        every = CROWD_EVERY;
+        this.crowdTicks++;
+      }
       if (every > 1) {
         m.farPhase ??= Math.floor(Math.random() * 12);
         m.farAcc = (m.farAcc ?? 0) + dtMs;
@@ -2511,6 +2533,20 @@ export class MonsterSystem {
   /** 36단계: 틱 번호 · 멀어서 몰아서 움직인 횟수 (확인용) */
   private tickNo = 0;
   farTicks = 0;
+  /** 51단계: 몰려서 건너뛴 생각 수 (확인용) */
+  crowdTicks = 0;
+  /** 51단계 측정: 지금 몰린(겹친 이웃 CROWD_N 넘게) · 막혀 기다리는 몬스터 수 · 몰려서 2틱에 한 번이 된 누적 수 */
+  crowdStats() {
+    let crowded = 0;
+    let stuck = 0;
+    let maxCrowd = 0;
+    this.monsters.forEach((m) => {
+      if ((m.crowd ?? 0) >= CROWD_N) crowded++;
+      if ((m.stuckN ?? 0) >= 2) stuck++;
+      maxCrowd = Math.max(maxCrowd, m.crowd ?? 0);
+    });
+    return { crowded, stuck, maxCrowd, throttled: this.crowdTicks };
+  }
   private farEvery(m: MonsterRuntime, targets: { id: string; p: Player }[]): number {
     let d = Infinity;
     for (const t of targets) {
@@ -2899,9 +2935,14 @@ export class MonsterSystem {
     const near = this.sepBuf;
     const nn = this.grid.queryInto(m.x, m.y, def.radius + 34, near);
     const weightMe = def.boss ? 0 : -1;
+    let crowd = 0;
+    let crowdX = 0;
+    let crowdY = 0;
     for (let k = 0; k < nn; k++) {
       const o = near[k];
       near[k] = undefined as unknown as MonsterRuntime;
+      // 51단계: 겹친 이웃은 SEP_MAX 마리까지만 셈 (나머지는 버퍼만 비움)
+      if (crowd >= SEP_MAX) continue;
       if (o === m || o.burrow) continue;
       // 24단계: 자기 마을 문·함정 (칸 충돌로 막힐 건 이미 막힘) 에는 밀리지 않음
       if (team && o.def.structure && o.rival?.team === team) continue;
@@ -2911,6 +2952,9 @@ export class MonsterSystem {
       if (dx >= min || dx <= -min || dy >= min || dy <= -min) continue;
       const d = Math.sqrt(dx * dx + dy * dy);
       if (d >= min) continue;
+      crowd++;
+      crowdX += o.x;
+      crowdY += o.y;
       // 보스는 졸개에게 밀리지 않는다
       const weight = weightMe === 0 ? 0 : o.def.boss ? 1 : 0.5;
       if (d < 0.001) {
@@ -2922,10 +2966,34 @@ export class MonsterSystem {
         sepY += dy * push;
       }
     }
+    m.crowd = crowd;
+    const speed = (speedOverride ?? def.speed) * (now < m.slowUntil ? m.slowMul : 1);
+    // 51단계: 너무 많이 겹쳤으면 (한 점에 쌓임) 가려던 방향의 옆으로 살짝 퍼짐 — 무리 가운데에서 멀어지는 쪽
+    if (crowd >= SPREAD_N && !def.boss && !def.structure && weightMe !== 0) {
+      const cx = m.x - crowdX / crowd;
+      const cy = m.y - crowdY / crowd;
+      let sx = -dirY;
+      let sy = dirX;
+      if (sx === 0 && sy === 0) {
+        sx = cx;
+        sy = cy;
+      } else {
+        m.spreadSide ??= Math.random() < 0.5 ? -1 : 1;
+        // 무리 가운데 반대쪽 옆으로 (가운데에 딱 있으면 몬스터마다 정해 둔 쪽)
+        const side = Math.abs(sx * cx + sy * cy) > 0.5 ? Math.sign(sx * cx + sy * cy) : m.spreadSide;
+        sx *= side;
+        sy *= side;
+      }
+      const sl = Math.hypot(sx, sy);
+      if (sl > 0.001) {
+        const k = (speed * SPREAD_SPEED * dt) / sl;
+        sepX += sx * k;
+        sepY += sy * k;
+      }
+    }
 
     prof.stop("mon.move.sep");
     prof.start("mon.move.col");
-    const speed = (speedOverride ?? def.speed) * (now < m.slowUntil ? m.slowMul : 1);
     const want = speed * dt;
     const startX = m.x + sepX;
     const startY = m.y + sepY;
@@ -2949,8 +3017,14 @@ export class MonsterSystem {
     this.syncPosition(m);
 
     // ── 길이 건물로 막혔으면 건물 공격 ──
-    if (want <= 0 || (dirX === 0 && dirY === 0)) return 1;
+    if (want <= 0 || (dirX === 0 && dirY === 0)) {
+      m.stuckN = 0;
+      return 1;
+    }
     const progress = (p.x - startX) * dirX + (p.y - startY) * dirY;
+    // 51단계: 몰려서 앞으로 못 나아감 (밀어내기 포함 실제 움직임이 가려던 거리의 1/4 미만)
+    const real = (m.x - (startX - sepX)) * dirX + (m.y - (startY - sepY)) * dirY;
+    m.stuckN = real < want * 0.25 ? Math.min(10, (m.stuckN ?? 0) + 1) : 0;
     if (!attackBlocking) return progress / want;
     let buildingId: string | undefined;
     let btx = 0;
@@ -3694,6 +3768,8 @@ export class MonsterSystem {
   private syncPosition(m: MonsterRuntime) {
     const x = Math.round(m.x);
     const y = Math.round(m.y);
+    // 51단계: 몰린 몬스터가 밀어내기로 1px 씩 떠는 건 보내지 않음 (보내는 양 · 화면 쪽 처리 줄이기)
+    if ((m.crowd ?? 0) >= CROWD_N && Math.abs(m.schema.x - x) < CROWD_SYNC_PX && Math.abs(m.schema.y - y) < CROWD_SYNC_PX) return;
     if (m.schema.x !== x) m.schema.x = x;
     if (m.schema.y !== y) m.schema.y = y;
   }

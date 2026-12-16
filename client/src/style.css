@@ -4378,7 +4378,8 @@ body.touch #hud.compact #diff-badge {
 }
 
 /* 23단계: 게임 중 "타이틀로 나가기" — 같은 페이지에서 곧장 타이틀 (게임 화면·창은 모두 숨김) */
-body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#collection-modal):not(script) {
+/* 51단계: 타이틀에서 여는 창(배치도 만들기·장터 알림·키 설정·숨은 친구 연출)은 숨기지 않음 */
+body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#collection-modal):not(#bp-editor):not(#market-pop):not(#key-settings):not(#hidden-reveal):not(script) {
   display: none !important;
 }
 

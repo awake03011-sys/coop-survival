@@ -4153,7 +4153,7 @@ export class GameRoom extends Room<GameState> {
     } else if (action === "perfParts") {
       // { action: "perfParts", reset? } — 46단계: 서버 틱 부분별 시간 (reset 이면 지금부터 다시 셈)
       if ((msg as { reset?: unknown }).reset === true) prof.reset();
-      else client.send("perfParts", { ...prof.report(), monsters: this.monsters.count, buildings: this.state.buildings.size, bots: this.state.bots.list.size, mem: Math.round(process.memoryUsage().heapUsed / 1048576) });
+      else client.send("perfParts", { ...prof.report(), crowd: this.monsters.crowdStats(), monsters: this.monsters.count, buildings: this.state.buildings.size, bots: this.state.bots.list.size, mem: Math.round(process.memoryUsage().heapUsed / 1048576) });
     } else if (action === "perf") {
       // 최근 200틱(10초) 처리 시간
       const t = this.tickTimes;
@@ -4378,7 +4378,14 @@ export class GameRoom extends Room<GameState> {
       const elite = m.elite === true;
       // n 마리를 주면 웨이브처럼 화면 밖 링에 (성능 테스트)
       const n = Math.min(300, Math.max(1, Number((msg as { n?: unknown }).n) || 1));
-      if (n > 1) for (let i = 0; i < n; i++) this.monsters.spawnRandom(kind, elite);
+      // 51단계 측정: { cluster: 반지름 } — n 마리를 내 둘레 한곳에 몰아서
+      const cl = Number((msg as { cluster?: unknown }).cluster);
+      if (n > 1 && cl > 0 && p) {
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * cl;
+          this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0) + Math.cos(a) * r, p.y + (Number(m.dy) || 0) + Math.sin(a) * r, elite);
+        }
+      } else if (n > 1) for (let i = 0; i < n; i++) this.monsters.spawnRandom(kind, elite);
       else if (p && (m as { wild?: unknown }).wild === true) this.monsters.spawnWild(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), { hp: 1, dmg: 1 }, elite);
       else if (p) {
         const id = this.monsters.spawnAt(kind, p.x + (Number(m.dx) || 0), p.y + (Number(m.dy) || 0), elite);

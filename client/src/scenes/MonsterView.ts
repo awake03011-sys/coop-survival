@@ -517,7 +517,10 @@ export class MonsterView {
       this.body.setScale(sc * (1.1 - 0.1 * e), sc * (0.9 + 0.1 * e));
     }
     // 날아다니는 몹은 벽·사람 위에 그림 (어둠 아래)
-    this.container.setPosition(x, y).setDepth((this.flying ? 600 : this.burrowed || this.kind === "rv_trap" ? 4 : 10) + (this.rivalBuilding ? TILE_SIZE / 2 : 0) / 10000 + y / 10000);
+    // 51단계: 깊이는 바뀔 때만 (바꿀 때마다 그리기 목록 전체를 다시 정렬함 — 몰려서 서 있는 몬스터가 많으면 매 프레임 정렬하던 것 줄이기)
+    const depth = (this.flying ? 600 : this.burrowed || this.kind === "rv_trap" ? 4 : 10) + (this.rivalBuilding ? TILE_SIZE / 2 : 0) / 10000 + Math.round(y) / 10000;
+    this.container.setPosition(x, y);
+    if (this.container.depth !== depth) this.container.setDepth(depth);
     if (this.flying) this.body.setY(-FLY_HEIGHT + Math.sin(now / 180) * 3);
     if (this.floatBar) this.bar.setPosition(x, y + this.barY);
 
