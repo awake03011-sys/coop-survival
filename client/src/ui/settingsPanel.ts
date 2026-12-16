@@ -19,6 +19,7 @@ export function setupSettingsPanel() {
   const photoBars = $id("set-photo-bars") as HTMLInputElement;
   const perfBox = $id("set-perf") as HTMLInputElement;
   const floatBox = $id("set-floatstick") as HTMLInputElement;
+  const hidePetsBox = $id("set-hidepets") as HTMLInputElement;
   const sfxVal = $id("set-sfx-val");
   const musicVal = $id("set-music-val");
   const tutorialBtn = $id("set-tutorial") as HTMLButtonElement;
@@ -41,6 +42,7 @@ export function setupSettingsPanel() {
     photoBars.checked = s.photoHideBars;
     perfBox.checked = s.perfHud;
     floatBox.checked = s.floatStick;
+    hidePetsBox.checked = s.hideOtherPets;
     document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
     spaceBox.checked = s.spaceAttack;
@@ -68,6 +70,7 @@ export function setupSettingsPanel() {
   photoBars.addEventListener("change", () => updateSettings({ photoHideBars: photoBars.checked }));
   perfBox.addEventListener("change", () => updateSettings({ perfHud: perfBox.checked }));
   floatBox.addEventListener("change", () => updateSettings({ floatStick: floatBox.checked }));
+  hidePetsBox.addEventListener("change", () => updateSettings({ hideOtherPets: hidePetsBox.checked }));
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림

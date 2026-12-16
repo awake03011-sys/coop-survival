@@ -258,6 +258,8 @@ export class Pet extends Schema {
   @type("uint8") mood = 70;
   /** 19단계 펫 마당: 쉬는 펫이면 true (주인을 따라다니지 않고 펫 집 근처에서 놂) */
   @type("boolean") resting = false;
+  /** 44단계: 주인이 숨긴 펫 (모두의 화면에서 안 그림 · 능력은 그대로 · 위치 갱신은 드물게) */
+  @type("boolean") hidden = false;
 }
 
 /** 29단계: 도우미 봇 (사람이 아님 — players 와 따로) */

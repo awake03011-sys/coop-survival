@@ -64,9 +64,10 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   const code = await A.evaluate(() => window.__game.room.roomId);
   check('방 만들기 → 주소에 방 코드', A.url().includes(`room=${code}`), A.url());
   check('오디오 켜짐 (클릭으로 unlock)', await A.evaluate(() => window.__game.audio.ready));
-  check('배경음 낮 분위기', await A.evaluate(() => window.__game.music.currentMood === 'day'));
+  check('배경음: 직업 고르는 동안 자장가', await A.evaluate(() => window.__game.music.currentMood === 'title'));
   await A.click(`.class-card[data-cls="warrior"]`); await E2E.confirmPick(A);
   await sleep(300);
+  check('배경음: 고른 뒤 낮 곡', await A.waitForFunction(() => window.__game.music.currentMood === 'day', null, { timeout: 3000 }).then(() => true, () => false));
   check('닉네임 표시 (앞뒤 공백 정리)', (await me(A)).name === '나무꾼', (await me(A)).name);
   const labelOk = await A.evaluate(() => { const sc = window.__game.game.scene.getScene('game'); return sc.localView.label.text; });
   check('이름표에 닉네임', labelOk.includes('나무꾼 (나)'), labelOk);

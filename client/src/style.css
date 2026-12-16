@@ -6948,3 +6948,17 @@ body.touch #tutorial .tut-fox { width: 64px; height: 64px; }
 }
 .fox-tip .ft-head { color: #ffe7a8; font-size: 12px; }
 #guide-tip { margin: 4px auto 10px; }
+
+/* 44단계: 펫 숨기기 버튼 (펫 창 위) */
+#pet-panel .pet-hide {
+  border: 1px solid #e9b3cc;
+  background: #fff0f6;
+  color: #7a3a5c;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#pet-panel .pet-hide.on { background: #e6f4ff; border-color: #a9cdea; color: #2f5876; }
