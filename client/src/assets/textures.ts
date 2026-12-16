@@ -39,20 +39,6 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
     g.fillStyle(0xa47148).fillEllipse(16, 10, 14, 6);
     g.fillStyle(0x3b8a35).fillCircle(22, 6, 3);
   } },
-  // ── 바위 (48x40) ──
-  rock: { width: 48, height: 40, draw: (g) => {
-    g.fillStyle(0x000000, 0.25).fillEllipse(24, 34, 40, 10);
-    g.fillStyle(0x7d7d85).fillPoints(
-      [
-        { x: 6, y: 32 }, { x: 4, y: 20 }, { x: 12, y: 8 }, { x: 26, y: 4 },
-        { x: 40, y: 10 }, { x: 45, y: 24 }, { x: 40, y: 34 }, { x: 12, y: 35 },
-      ].map((p) => new Phaser.Math.Vector2(p.x, p.y)),
-      true,
-    );
-    g.fillStyle(0x9a9aa3).fillTriangle(12, 10, 26, 6, 20, 20);
-    g.fillStyle(0x5e5e66).fillTriangle(40, 12, 44, 26, 32, 30);
-    g.lineStyle(2, 0x55555c).lineBetween(22, 18, 30, 28);
-  } },
   // ── 돌 부스러기 ──
   rubble: { width: 32, height: 24, draw: (g) => {
     g.fillStyle(0x7d7d85).fillCircle(8, 14, 4).fillCircle(18, 12, 5).fillCircle(24, 17, 3);
@@ -130,25 +116,7 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
   eyes: { width: 13, height: 6, draw: (g) => {
     g.fillStyle(0xff3030).fillCircle(3, 3, 2).fillCircle(10, 3, 2);
   } },
-  // ───────── 5단계: 철광석 / 새 건물 / 화살 ─────────
-  // ── 철광석 (48x40): 어두운 바위 + 녹슨 주황 광맥 ──
-  ore_vein: { width: 48, height: 40, draw: (g) => {
-    g.fillStyle(0x000000, 0.25).fillEllipse(24, 34, 40, 10);
-    g.fillStyle(0x4a4650).fillPoints(
-      [
-        { x: 6, y: 32 }, { x: 5, y: 18 }, { x: 14, y: 7 }, { x: 28, y: 5 },
-        { x: 41, y: 12 }, { x: 44, y: 26 }, { x: 38, y: 34 }, { x: 12, y: 35 },
-      ].map((p) => new Phaser.Math.Vector2(p.x, p.y)),
-      true,
-    );
-    g.fillStyle(0x625d6b).fillTriangle(14, 9, 28, 7, 20, 20);
-    g.fillStyle(0xc8743a).fillCircle(16, 24, 3).fillCircle(30, 16, 3.5).fillCircle(34, 27, 2.5).fillCircle(22, 14, 2);
-    g.fillStyle(0xe8a060).fillCircle(29, 15, 1.3).fillCircle(15, 23, 1.2);
-  } },
-  ore_vein_remains: { width: 32, height: 24, draw: (g) => {
-    g.fillStyle(0x4a4650).fillCircle(8, 14, 4).fillCircle(18, 12, 5).fillCircle(24, 17, 3);
-    g.fillStyle(0xc8743a).fillCircle(18, 12, 1.5);
-  } },
+  // ───────── 5단계: 새 건물 / 화살 (광석 노드는 50단계부터 assets/ores/ 그림) ─────────
   // ── 철 벽 (32x40) ──
   iron_wall: { width: 32, height: 40, draw: (g) => {
     g.fillStyle(0x5f6b78).fillRect(0, 0, 32, 40);
@@ -229,24 +197,6 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
     g.fillStyle(0xcfd6de).fillTriangle(17, 0, 24, 3, 17, 6);
     g.fillStyle(0xffffff).fillTriangle(0, 0, 4, 3, 0, 6);
   } },
-  // ───────── 7-B: 희귀 광석 ─────────
-  copper_vein: { width: 48, height: 40, draw: (g) => oreRock(g, 0x5a4a44, 0x76625a, [0xd9824a, 0xf0a36e]) },
-  copper_vein_remains: { width: 32, height: 24, draw: (g) => oreRemains(g, 0x5a4a44, 0xd9824a) },
-  gold_vein: { width: 48, height: 40, draw: (g) => oreRock(g, 0x55504a, 0x6e6860, [0xf2c230, 0xfff0a0]) },
-  gold_vein_remains: { width: 32, height: 24, draw: (g) => oreRemains(g, 0x55504a, 0xf2c230) },
-  // ── 수정 (48x40): 바위에서 솟은 하늘색 결정 ──
-  crystal_node: { width: 48, height: 40, draw: (g) => {
-    g.fillStyle(0x000000, 0.25).fillEllipse(24, 34, 40, 10);
-    g.fillStyle(0x4a4a58).fillEllipse(24, 30, 36, 14);
-    const shard = (x: number, w: number, h: number, c: number, hi: number) => {
-      g.fillStyle(c).fillTriangle(x - w, 31, x + w, 31, x, 31 - h);
-      g.fillStyle(hi).fillTriangle(x - w * 0.4, 31, x, 31, x, 31 - h);
-    };
-    shard(14, 6, 18, 0x5fb8e8, 0xa8e4ff);
-    shard(34, 6, 20, 0x5fb8e8, 0xa8e4ff);
-    shard(24, 8, 30, 0x7fd0ff, 0xd8f4ff);
-  } },
-  crystal_node_remains: { width: 32, height: 24, draw: (g) => oreRemains(g, 0x4a4a58, 0x7fd0ff) },
 
   // ───────── 7-B: 새 적 ─────────
   // ── 해골 궁수 (36x36): 하얀 해골 + 활. 오른쪽을 보는 모양 ──
@@ -748,24 +698,6 @@ function slimeShape(g: Phaser.GameObjects.Graphics, w: number, h: number) {
   g.fillStyle(0xffffff, 0.8).fillCircle(w * 0.32, h * 0.38, Math.max(1.5, w * 0.06));
 }
 
-function oreRock(g: Phaser.GameObjects.Graphics, base: number, light: number, ore: [number, number]) {
-  g.fillStyle(0x000000, 0.25).fillEllipse(24, 34, 40, 10);
-  g.fillStyle(base).fillPoints(
-    [
-      { x: 6, y: 32 }, { x: 5, y: 18 }, { x: 14, y: 7 }, { x: 28, y: 5 },
-      { x: 41, y: 12 }, { x: 44, y: 26 }, { x: 38, y: 34 }, { x: 12, y: 35 },
-    ].map((p) => new Phaser.Math.Vector2(p.x, p.y)),
-    true,
-  );
-  g.fillStyle(light).fillTriangle(14, 9, 28, 7, 20, 20);
-  g.fillStyle(ore[0]).fillCircle(16, 24, 3.5).fillCircle(30, 16, 4).fillCircle(34, 27, 3).fillCircle(22, 14, 2.5);
-  g.fillStyle(ore[1]).fillCircle(29, 15, 1.6).fillCircle(15, 23, 1.4).fillCircle(33, 26, 1.2);
-}
-
-function oreRemains(g: Phaser.GameObjects.Graphics, base: number, ore: number) {
-  g.fillStyle(base).fillCircle(8, 14, 4).fillCircle(18, 12, 5).fillCircle(24, 17, 3);
-  g.fillStyle(ore).fillCircle(18, 12, 1.8);
-}
 
 type CanvasDraw = (ctx: CanvasRenderingContext2D) => void;
 export interface CanvasTexture {

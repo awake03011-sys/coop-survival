@@ -59,6 +59,20 @@ export interface BlueprintJob {
   ax?: number;
   ay?: number;
   r?: number;
+  /** 50단계: 계속 키우기 (false 면 한 번 다 지은 뒤 멈춤, 없으면 켜짐) · 한 번 다 지었나 · 이 배치도 칸에서 합친 횟수 */
+  g?: boolean;
+  f?: boolean;
+  mc?: number;
+}
+
+/** 50단계: 합쳐서 빈 자리 (배치도 밖) — 건축봇이 기본 단계로 다시 지음 */
+export interface RebuildSlot {
+  kind: BuildingKind;
+  tx: number;
+  ty: number;
+  /** 이 시각부터 지음 (짓기↔합치기 간격) · 막힌 횟수 */
+  at: number;
+  n?: number;
 }
 
 /** 36단계: 배치도를 놓을 자리 */
@@ -91,6 +105,9 @@ export interface BotSave {
   allowMerge?: boolean;
   reserve?: number;
   allowClear?: boolean;
+  /** 50단계: 자동 합치기 · 빈자리 다시 짓기 */
+  autoMerge?: boolean;
+  rebuild?: RebuildSlot[];
   bots: { role: BotRole; x: number; y: number; hp: number; dead: boolean; respawnAt: number; carry?: Partial<Record<ResourceType, number>> }[];
 }
 
@@ -146,6 +163,8 @@ export interface BotContext {
   stock(): Record<ResourceType, number>;
   /** 그 칸에 있는 건물 종류 */
   buildingAt(tx: number, ty: number): string | undefined;
+  /** 50단계: 그 칸 건물의 합친 단계 (없으면 -1) */
+  mergedAt(tx: number, ty: number): number;
   /** 봇이 짓기 (재료는 팀 창고에서) */
   tryBuild(kind: BuildingKind, tx: number, ty: number, bot: { x: number; y: number }): BuildResult;
   /** 고칠 건물 (본진 근처, 다 지은 것 중 체력이 낮은 것) */
@@ -240,6 +259,8 @@ export class BotSystem {
   /** 부분마다 다시 시도할 시각 · 막힌 횟수 (키: u:부분) */
   private retryAt = new Map<string, number>();
   private blockedCount = new Map<string, number>();
+  /** 50단계: 합쳐서 빈 자리 (배치도 밖) */
+  private rebuild: RebuildSlot[] = [];
   /** 건축봇이 기다리는 자원 (채집봇이 먼저 캠) */
   private waitRes: ResourceType | "" = "";
   private nextBotId = 1;
@@ -443,8 +464,9 @@ export class BotSystem {
 
   /** 29-2단계: 봇 설정 (업그레이드 허용 · 합치기 허용 · 자원 보존 %) */
   setSettings(msg: unknown) {
-    const m = (msg ?? {}) as { allowUp?: unknown; allowMerge?: unknown; reserve?: unknown; allowClear?: unknown };
+    const m = (msg ?? {}) as { allowUp?: unknown; allowMerge?: unknown; reserve?: unknown; allowClear?: unknown; autoMerge?: unknown };
     const t = this.ctx.state.bots;
+    if (typeof m.autoMerge === "boolean") t.autoMerge = m.autoMerge;
     if (typeof m.allowClear === "boolean") t.allowClear = m.allowClear;
     if (typeof m.allowUp === "boolean") t.allowUp = m.allowUp;
     if (typeof m.allowMerge === "boolean") t.allowMerge = m.allowMerge;
@@ -633,6 +655,7 @@ export class BotSystem {
     const c = validateCustom(raw);
     if (!c) return "배치도가 올바르지 않아요";
     if (c.mode !== mode) return c.mode === "adventure" ? "모험용 배치도는 모험 모드에서만 쓸 수 있어요" : "생존용 배치도는 생존 모드에서만 쓸 수 있어요";
+    this.dropStopped();
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
     this.queue.push(this.placed({ u: this.nextU++, id: "custom", c, p: false, sk: [] }, at));
     this.publishQueue();
@@ -649,6 +672,7 @@ export class BotSystem {
 
   buy(id: unknown, at?: BlueprintAt): string | null {
     if (!isBlueprintId(id)) return "없는 배치도예요";
+    this.dropStopped();
     if (this.queue.length >= BLUEPRINT_QUEUE_MAX) return `배치도는 ${BLUEPRINT_QUEUE_MAX}장까지 쌓을 수 있어요`;
     this.queue.push(this.placed({ u: this.nextU++, id, p: false, sk: [] }, at));
     this.publishQueue();
@@ -684,6 +708,7 @@ export class BotSystem {
       this.placed(j, at);
     }
     else if (op === "cancel") this.queue.splice(i, 1);
+    else if (op === "grow") j.g = j.g === false; // 50단계: 계속 키우기 켜기/끄기
     else if (op === "move") {
       const to = i + (dir === -1 ? -1 : 1);
       if (to < 0 || to >= this.queue.length) return;
@@ -712,26 +737,30 @@ export class BotSystem {
   private jobProgress(j: BlueprintJob) {
     const parts = this.jobParts(j);
     let done = 0;
+    let top = 0;
     const bits = parts.map((p, i) => {
       if (this.partDone(j, p)) {
         done++;
+        if (canMerge(p.kind)) {
+          const t = this.partTile(j, p);
+          top = Math.max(top, this.ctx.mergedAt(t.tx, t.ty));
+        }
         return "1";
       }
       return j.sk.includes(i) ? "2" : "0";
     });
-    return { done, total: parts.length, bits: bits.join("") };
+    return { done, total: parts.length, bits: bits.join(""), top };
   }
 
   /** 대기열을 화면용 JSON 으로 (바뀌었을 때만) + 다 지은 배치도는 빼기 */
   private publishQueue(force = false) {
-    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string; ax?: number; ay?: number; r?: number }[] = [];
+    const out: { u: number; id: BlueprintId | "custom"; d: string; p: boolean; c?: string; ax?: number; ay?: number; r?: number; g?: 0; f?: 1; mc?: number; top?: number }[] = [];
     for (const j of [...this.queue]) {
       const pr = this.jobProgress(j);
-      if (!pr.bits.includes("0")) {
-        // 다 지음 (건너뛴 것 빼고)
-        this.queue = this.queue.filter((x) => x !== j);
+      if (!pr.bits.includes("0") && !j.f) {
+        // 다 지음 (건너뛴 것 빼고) — 50단계: 빼지 않고 남겨 둠 (계속 키우기 · 합친 자리 다시 짓기 · 끄면 그대로 멈춤)
+        j.f = true;
         this.ctx.broadcast("blueprintDone", { id: j.id, name: this.jobName(j), skipped: j.sk.length });
-        continue;
       }
       // 30단계: 내 배치도는 공유 코드로 (화면에서 유령 건물·이름을 그리게)
       const e: (typeof out)[number] = j.c ? { u: j.u, id: j.id, d: pr.bits, p: j.p, c: encodeCustom(j.c) } : { u: j.u, id: j.id, d: pr.bits, p: j.p };
@@ -741,6 +770,11 @@ export class BotSystem {
         e.ay = j.ay;
       }
       if (j.r) e.r = j.r;
+      // 50단계: 계속 키우기 · 다 지음 · 합친 횟수 · 지금 가장 높은 단계
+      if (j.g === false) e.g = 0;
+      if (j.f) e.f = 1;
+      if (j.mc) e.mc = j.mc;
+      if (pr.top > 0) e.top = pr.top;
       out.push(e);
     }
     const key = JSON.stringify(out);
@@ -753,6 +787,8 @@ export class BotSystem {
   private nextPart(now: number): { job: BlueprintJob; index: number; kind: BuildingKind; tx: number; ty: number; done: number; total: number } | null {
     for (const j of this.queue) {
       if (j.p) continue;
+      // 50단계: 한 번 다 지은 배치도 — 계속 키우기가 꺼져 있으면 멈춤, 켜져 있으면 자원 보존을 지키며 빈 칸 다시 짓기
+      if (j.f && j.g === false) continue;
       const parts = this.jobParts(j);
       let done = 0;
       for (const p of parts) if (this.partDone(j, p)) done++;
@@ -760,6 +796,7 @@ export class BotSystem {
         const p = parts[i];
         if (j.sk.includes(i) || this.partDone(j, p)) continue;
         if ((this.retryAt.get(`${j.u}:${i}`) ?? 0) > now) continue;
+        if (j.f && !this.affordable(BUILDINGS[p.kind].cost)) continue;
         const t = this.partTile(j, p);
         return { job: j, index: i, kind: p.kind, tx: t.tx, ty: t.ty, done, total: parts.length };
       }
@@ -918,6 +955,8 @@ export class BotSystem {
     // 3. 배치도
     if (this.thinkBlueprint(b, r, now)) return;
     this.waitRes = "";
+    // 3b. 50단계: 합쳐서 빈 자리 다시 짓기 (자원 보존을 지킴)
+    if (this.thinkRebuild(b, r, now)) return;
     // 4. 업그레이드
     if (t.allowUp) {
       const up = this.pickUpgrade(list, r);
@@ -934,7 +973,7 @@ export class BotSystem {
     if (fix) return this.doRepair(b, r, now, fix, "수리", true);
     r.job = undefined;
     b.say = "";
-    b.task = this.queue.length ? "배치도 기다리는 중 (멈춤·막힘)" : "할 일 없음 (배치도를 사 주세요)";
+    b.task = this.queue.some((j) => !j.f) ? "배치도 기다리는 중 (멈춤·막힘)" : this.queue.length ? "할 일 없음 (자원이 모이면 계속 키우기)" : "할 일 없음 (배치도를 사 주세요)";
     this.idleNearBase(r, now);
   }
 
@@ -1111,6 +1150,98 @@ export class BotSystem {
     this.retryAt.set(key, now + BOTS.retryMs);
     if (n >= 3) part.job.sk.push(part.index);
     this.publishQueue();
+  }
+
+  /**
+   * 50단계: 합치기가 끝남 → 빈 자리 기억.
+   * 배치도 칸이면 그 배치도가 (짓기↔합치기 간격 뒤에) 다시 짓고, 아니면 빈자리 다시 짓기 목록에.
+   * 이 배치도 칸이 합치기에 쓰였으면 합친 횟수 +1
+   */
+  onMerged(at: { kind: BuildingKind; tx: number; ty: number }, removed: { kind: BuildingKind; tx: number; ty: number }[]) {
+    const now = this.ctx.now();
+    const touched = new Set<BlueprintJob>();
+    const findParts = (o: { kind: string; tx: number; ty: number }, fn: (j: BlueprintJob, i: number) => void) => {
+      for (const j of this.queue) {
+        this.jobParts(j).forEach((p, i) => {
+          if (p.kind !== o.kind) return;
+          const t = this.partTile(j, p);
+          if (t.tx === o.tx && t.ty === o.ty) fn(j, i);
+        });
+      }
+    };
+    findParts(at, (j) => touched.add(j));
+    for (const o of removed) {
+      let planned = false;
+      findParts(o, (j, i) => {
+        planned = true;
+        touched.add(j);
+        this.retryAt.set(`${j.u}:${i}`, now + MERGE.autoGapMs);
+      });
+      if (planned) continue;
+      if (this.rebuild.length >= MERGE.rebuildMax) this.rebuild.shift();
+      this.rebuild.push({ kind: o.kind, tx: o.tx, ty: o.ty, at: now + MERGE.autoGapMs });
+    }
+    for (const j of touched) j.mc = (j.mc ?? 0) + 1;
+    this.ctx.state.bots.rebuildN = this.rebuild.length;
+    this.publishQueue();
+  }
+
+  /** 50단계: 한 번 다 짓고 멈춘 배치도 (계속 키우기 꺼짐) — 대기열이 꽉 차면 오래된 것부터 빼기 */
+  private dropStopped() {
+    while (this.queue.length >= BLUEPRINT_QUEUE_MAX) {
+      const i = this.queue.findIndex((j) => j.f && j.g === false);
+      if (i < 0) return;
+      this.queue.splice(i, 1);
+    }
+  }
+
+  /** 50단계: 합쳐서 빈 자리 다시 짓기 (자원 보존 비율을 지킴 — 모자라면 다른 일을 하며 기다림) */
+  private thinkRebuild(b: Bot, r: Runtime, now: number): boolean {
+    if (!this.rebuild.length) return false;
+    // 이미 뭔가 지어진 자리는 빼기
+    const before = this.rebuild.length;
+    this.rebuild = this.rebuild.filter((x) => this.ctx.buildingAt(x.tx, x.ty) === undefined);
+    if (this.rebuild.length !== before) this.ctx.state.bots.rebuildN = this.rebuild.length;
+    let slot: RebuildSlot | undefined;
+    let bd = Infinity;
+    for (const x of this.rebuild) {
+      if (x.at > now || !this.affordable(BUILDINGS[x.kind].cost)) continue;
+      const d = Math.hypot((x.tx + 0.5) * TILE_SIZE - r.x, (x.ty + 0.5) * TILE_SIZE - r.y);
+      if (d < bd) {
+        bd = d;
+        slot = x;
+      }
+    }
+    if (!slot) return false;
+    r.job = undefined;
+    const def = BUILDINGS[slot.kind];
+    const size = def.size ?? 1;
+    const cx = (slot.tx + size / 2) * TILE_SIZE;
+    const cy = (slot.ty + size / 2) * TILE_SIZE;
+    const label = `빈자리 다시 짓기 (${this.rebuild.length}곳)`;
+    if (Math.hypot(cx - r.x, cy - r.y) > BOTS.buildReach - 8) {
+      r.goal = { x: cx, y: cy, near: BOTS.buildReach - 16 };
+      b.task = `${label} · ${def.name}${euro(def.name)} 가는 중`;
+      b.say = `${def.name} 다시 지으러`;
+      return true;
+    }
+    r.goal = undefined;
+    b.task = label;
+    b.say = `${def.name} 다시 짓는 중`;
+    if (now < r.actAt) return true;
+    r.actAt = now + BOTS.attackMs;
+    const res = this.ctx.tryBuild(slot.kind, slot.tx, slot.ty, { x: r.x, y: r.y });
+    if ("ok" in res) {
+      b.act = (b.act + 1) % 256;
+      this.rebuild = this.rebuild.filter((x) => x !== slot);
+    } else if ("blocked" in res) {
+      // 막힌 자리: 나중에 다시, 3번이면 포기
+      slot.n = (slot.n ?? 0) + 1;
+      slot.at = now + BOTS.retryMs;
+      if (slot.n >= 3) this.rebuild = this.rebuild.filter((x) => x !== slot);
+    }
+    this.ctx.state.bots.rebuildN = this.rebuild.length;
+    return true;
   }
 
   /** 3. 배치도 짓기 (할 게 있으면 true) */
@@ -1595,18 +1726,19 @@ export class BotSystem {
       bots.push({ role: b.role as BotRole, x: Math.round(r?.x ?? b.x), y: Math.round(r?.y ?? b.y), hp: b.hp, dead: b.dead, respawnAt: b.dead && r ? Math.max(0, r.respawnAt - now) : 0, carry: r?.carry });
     });
     const t = this.ctx.state.bots;
-    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: t.pref, nextU: this.nextU, bots, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve, allowClear: t.allowClear };
+    return { queue: this.queue.map((j) => ({ ...j, sk: [...j.sk] })), pref: t.pref, nextU: this.nextU, bots, unlocked: t.unlocked, roles: t.roles, allowUp: t.allowUp, allowMerge: t.allowMerge, reserve: t.reserve, allowClear: t.allowClear, autoMerge: t.autoMerge, rebuild: this.rebuild.map((x) => ({ ...x, at: Math.max(0, x.at - now) })) };
   }
 
   load(s: Partial<BotSave> | undefined) {
     this.queue = [];
+    this.rebuild = [];
     this.list.clear();
     this.rt.clear();
     if (!s) return;
     const t = this.ctx.state.bots;
     t.unlocked = true; // 33단계: 예전 저장(잠긴 채 저장됨)도 열린 채로
     t.roles = typeof s.roles === "string" ? s.roles.split(",").filter(isBotRole).join(",") : "";
-    this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true });
+    this.setSettings({ allowUp: s.allowUp, allowMerge: s.allowMerge, reserve: s.reserve, allowClear: s.allowClear ?? true, autoMerge: s.autoMerge ?? true });
     for (const j of s.queue ?? []) {
       const sk = Array.isArray(j.sk) ? j.sk.filter((n) => Number.isInteger(n)) : [];
       // 36단계: 놓은 자리·돌림 (옛 저장은 없음 → 본진 기준)
@@ -1616,6 +1748,12 @@ export class BotSystem {
         pos.ay = j.ay;
       }
       if (Number.isInteger(j.r)) pos.r = (((j.r as number) % 4) + 4) % 4;
+      // 50단계: 계속 키우기 · 다 지음 · 합친 횟수
+      const grow: Pick<BlueprintJob, "g" | "f" | "mc"> = {};
+      if (j.g === false) grow.g = false;
+      if (j.f) grow.f = true;
+      if (Number.isInteger(j.mc) && (j.mc as number) > 0) grow.mc = j.mc;
+      Object.assign(pos, grow);
       if (isBlueprintId(j.id)) this.queue.push({ u: Number(j.u) || this.nextU++, id: j.id, p: !!j.p, sk, ...pos });
       else if (j.id === "custom") {
         const c = validateCustom(j.c);
@@ -1624,6 +1762,14 @@ export class BotSystem {
     }
     this.nextU = Math.max(this.nextU, Number(s.nextU) || 1, ...this.queue.map((j) => j.u + 1));
     this.setPref(s.pref ?? "");
+    // 50단계: 빈자리 다시 짓기 목록
+    const now0 = this.ctx.now();
+    for (const x of s.rebuild ?? []) {
+      if (!x || !BUILDINGS[x.kind as BuildingKind] || !Number.isInteger(x.tx) || !Number.isInteger(x.ty)) continue;
+      if (this.rebuild.length >= MERGE.rebuildMax) break;
+      this.rebuild.push({ kind: x.kind, tx: x.tx, ty: x.ty, at: now0 + Math.max(0, Number(x.at) || 0) });
+    }
+    t.rebuildN = this.rebuild.length;
     const now = this.ctx.now();
     for (const sb of s.bots ?? []) {
       if (!BOT_ROLES[sb.role]) continue;

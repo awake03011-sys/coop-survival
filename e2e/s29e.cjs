@@ -182,7 +182,7 @@ const say = async (p, role = 'builder') => (await team(p)).bots.find(b => b.role
     // 본진 옆에 나무 벽 4개 (가까운 곳)
     const bx = t.bx, by = t.by;
     await dbg(P, { action: 'tp', x: bx * 32 + 16, y: (by - 3) * 32 + 16 }); await sleep(300);
-    await send(P, 'botSet', { allowUp: false, allowMerge: false }); await sleep(200);
+    await send(P, 'botSet', { allowUp: false, allowMerge: false, autoMerge: false }); await sleep(200); // 50단계: 자동 합치기 끔
     await dbg(P, { action: 'give', res: { wood: 60 } }); await sleep(200);
     const wallTiles = [];
     for (const [dx, dy] of [[-3, -6], [-2, -6], [-1, -6], [0, -6], [1, -6], [2, -6], [3, -6], [-3, -7], [3, -7]]) {
@@ -287,7 +287,7 @@ const say = async (p, role = 'builder') => (await team(p)).bots.find(b => b.role
     check('nightPrepMs 60초 · 대비 수리 95% 아래', BOTSD.BOTS.nightPrepMs === 60000 && BOTSD.BOTS.prepBelow === 0.95);
     void ws1;
     // 합치기: 창고 10개
-    await send(P, 'botSet', { allowUp: false, allowMerge: false }); await sleep(200);
+    await send(P, 'botSet', { allowUp: false, allowMerge: false, autoMerge: false }); await sleep(200); // 50단계: 자동 합치기 끔
     await dbg(P, { action: 'give', res: { wood: 400, stone: 200 } }); await sleep(200);
     let stores = 0;
     for (let dy = -10; dy <= -8 && stores < 10; dy++) for (let dx = -6; dx <= 6 && stores < 10; dx += 1) {

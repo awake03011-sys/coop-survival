@@ -120,7 +120,9 @@ const expectTiles = (parts, at) => parts.map(pp => BP.placedPartTile(pp, BL.BUIL
     b = await bar(A);
     check('옮기기 시작: 지금 자리에서 · 이름에 "위치 옮기기"', pr && pr.u === ringJob.u && pr.at.tx === ringJob.ax && pr.at.ty === ringJob.ay && b.name.includes('위치 옮기기'), JSON.stringify(pr?.at) + ' ' + b?.name);
     const hidOld = await A.evaluate(() => window.__game.game.scene.getScene('game').bpGhosts.filter(g => g.visible).length);
-    check('옮기는 배치도의 원래 유령은 숨김', hidOld === parts.length, `${hidOld}`);
+    // 다른 배치도(기본 방어선)는 건축봇이 짓는 중일 수 있음 → 아직 안 지은 칸 수만큼만 유령
+    const basicLeft = [...((await queue(A)).find(e => e.id === 'basic_line')?.d ?? '')].filter(c => c !== '1').length;
+    check('옮기는 배치도의 원래 유령은 숨김', hidOld === basicLeft && basicLeft > 0, `${hidOld}/${basicLeft}`);
     const dest = { tx: Math.floor(m0.x / T) - 8, ty: Math.floor(m0.y / T) + 6 };
     await A.evaluate((d) => { const g = window.__game.game.scene.getScene('game'); g.bpPlace.tile = d; }, dest); await sleep(200);
     pr = await place(A);

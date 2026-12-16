@@ -32,6 +32,8 @@ const st = (p) => p.evaluate(() => { const s = window.__game.room.state; return 
     await send(A, 'chooseClass', { cls: 'builder' }); await sleep(400); await dbg(A, { action: 'god' }); await clean(A);
     await A.evaluate(() => { window.__err = []; window.__game.room.onMessage('buildError', (e) => window.__err.push(e.reason)); });
     await dbg(A, { action: 'give', res: { wood: 3000, stone: 3000 } });
+    // 50단계: 손으로 합치기를 보려고 자동 합치기는 끔
+    await send(A, 'botSet', { autoMerge: false }); await sleep(100);
     const me = await A.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { x: q.x, y: q.y }; });
     const T0 = { tx: Math.floor(me.x / 32), ty: Math.floor(me.y / 32) };
     // 주변 자원 치우기 어려우니 빈 칸을 찾아서 짓기

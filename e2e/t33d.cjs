@@ -29,40 +29,21 @@ const COLORS = { ore: '#cfd6e0', copper_ore: '#c8602e', gold_ore: '#f4c430', cry
     await send(A, 'chooseClass', { cls: 'hunter' }); await sleep(500);
     await dbg(A, { action: 'god' });
 
-    // ── 1) 텍스처 픽셀: 아이콘 색(mid)이 박혀 있고, 옛 초록/분홍 점 없음 ──
-    const px = await A.evaluate(([ORE, COLORS]) => {
+    // ── 1·2) 50단계: 광석 바위와 자원 아이콘이 같은 ore-art 그림 → 평균 색이 같음 ──
+    const avg = await A.evaluate(async (ORE) => {
       const tm = window.__game.game.textures;
-      const hex = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+      const mean = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let r = 0, gg = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const l = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]; if (l > 235) continue; r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; } return [r / n, gg / n, b / n].map(Math.round); };
       const out = {};
       for (const [key, [res]] of Object.entries(ORE)) {
-        const img = tm.get(key).getSourceImage();
-        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-        const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-        const d = g.getImageData(0, 0, c.width, c.height).data;
-        const cnt = {}; let green = 0;
-        for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 200) continue; const h = hex(d[i], d[i + 1], d[i + 2]); cnt[h] = (cnt[h] || 0) + 1; if (['#ef914f', '#d14b34', '#f1c471', '#f2eaf1', '#5f7160', '#8d977f'].includes(h)) green++; }
-        out[key] = { mid: cnt[COLORS[res]] || 0, old: green, w: c.width };
+        const img = new Image(); img.src = window.__game.resIconUrl(res); await img.decode();
+        out[key] = { rock: mean(tm.get(key).getSourceImage()), icon: mean(img), url: img.getAttribute('src') };
       }
       return out;
-    }, [ORE, COLORS]);
-    for (const [k, v] of Object.entries(px)) check(`${k}: 광석 점 = 아이콘 색 ${COLORS[ORE[k][0]]} (${v.mid}픽셀), 옛 팔레트 없음`, v.mid >= 4 && v.old === 0, JSON.stringify(v));
-
-    // ── 2) 아이콘도 같은 색을 씀 ──
-    const icon = await A.evaluate(async ([ORE, COLORS]) => {
-      const out = {};
-      for (const [, [res]] of Object.entries(ORE)) {
-        const url = window.__game.resIconUrl(res);
-        const img = new Image(); img.src = url; await img.decode();
-        const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-        const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-        const d = g.getImageData(0, 0, c.width, c.height).data;
-        const want = COLORS[res]; const [r, gg, b] = [1, 3, 5].map(i => parseInt(want.slice(i, i + 2), 16));
-        let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && Math.abs(d[i] - r) < 4 && Math.abs(d[i + 1] - gg) < 4 && Math.abs(d[i + 2] - b) < 4) n++;
-        out[res] = n;
-      }
-      return out;
-    }, [ORE, COLORS]);
-    for (const [k, n] of Object.entries(icon)) check(`아이콘 ${k}: 같은 색 ${COLORS[k]} 사용`, n > 0, `${n}픽셀`);
+    }, ORE);
+    for (const [k, v] of Object.entries(avg)) {
+      const d = Math.hypot(v.rock[0] - v.icon[0], v.rock[1] - v.icon[1], v.rock[2] - v.icon[2]);
+      check(`${k}: 바위 색 = 아이콘 색 (같은 그림, 평균 색 거리 ${d.toFixed(0)})`, d < 45 && v.url.includes('assets/ores/icon_'), JSON.stringify(v));
+    }
 
     // ── 3) 광석끼리 색이 확실히 다름 (RGB 거리) ──
     const rgb = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));

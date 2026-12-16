@@ -1,15 +1,12 @@
 import Phaser from "phaser";
-import { ASSET_FILES, fieldScale, ORE_NODES } from "../assets";
+import { ASSET_FILES, fieldScale, ORE_ART, oreArtKeys, ORE_NODES } from "../assets";
 import { ORE_COLORS, RESOURCE_TYPES, resourceHitPoint } from "../../../shared/src/constants";
 
 /** 자원 종류별 텍스처 (살아있을 때 / 캐낸 뒤) */
 const LOOKS: Record<string, { main: string; remains: string }> = {
   tree: { main: "tree", remains: "stump" },
-  rock: { main: "rock", remains: "rubble" },
-  ore_vein: { main: "ore_vein", remains: "ore_vein_remains" },
-  copper_vein: { main: "copper_vein", remains: "copper_vein_remains" },
-  gold_vein: { main: "gold_vein", remains: "gold_vein_remains" },
-  crystal_node: { main: "crystal_node", remains: "crystal_node_remains" },
+  // 50단계: 돌·광석 노드는 ore-art 그림 (assets/ores/)
+  ...Object.fromEntries(Object.keys(ORE_ART).map((k) => [k, { main: oreArtKeys(k).main, remains: oreArtKeys(k).remains }])),
 };
 
 /** 나무/돌/철광석 하나의 화면 표시 */
@@ -18,6 +15,11 @@ export class ResourceView {
   private remains: Phaser.GameObjects.Image;
   private shakeTween?: Phaser.Tweens.Tween;
   private baseScale = 1;
+  /** 50단계: 캐면서 줄어듦 (남은 체력 1 → 1배, 0 → 0.82배) · 금 간 단계 (0 · 1 · 2) */
+  private hpMul = 1;
+  private crack = 0;
+  /** 50단계: ore-art 그림 노드 (돌·광석) */
+  readonly art: boolean;
   /** 33단계: 광석이면 이름 · 색 (가까이 가거나 마우스를 올리면 작게 보여 줌) */
   readonly oreName: string | null;
   readonly oreColor: string | null;
@@ -35,6 +37,7 @@ export class ResourceView {
     this.oreName = ore ? RESOURCE_TYPES[ore].label : null;
     this.oreColor = ore ? ORE_COLORS[ore].light : null;
     const isTree = kind === "tree";
+    this.art = kind in ORE_ART && scene.textures.exists(oreArtKeys(kind).main);
     const look = LOOKS[kind] ?? LOOKS.rock;
     let main = look.main;
     // 나무는 자리마다 모양이 조금 다르게 (둥근 나무 / 소나무 / 연두 나무)
@@ -45,16 +48,16 @@ export class ResourceView {
     }
     // 원점을 밑동에 맞춰 y 정렬(깊이)이 자연스럽게. 팩 그림은 아래쪽 끝이 밑동
     // 33단계: 광석 바위는 모두 팩 그림(ore_vein.png)에서 만듦 (금 포함)
-    const packed = !!ASSET_FILES[main] || main in ORE_NODES;
+    const packed = !!ASSET_FILES[main] || this.art;
     const advTree = isTree && skin && scene.textures.exists(skin);
     this.main = advTree
       ? scene.add.image(x, y + 8, skin).setOrigin(0.5, 0.97).setScale(1.5)
       : scene.add
           .image(x, y + (isTree ? 6 : 10), main)
-          .setOrigin(0.5, packed ? 0.96 : isTree ? 74 / 80 : 34 / 40)
+          .setOrigin(0.5, this.art ? 0.93 : packed ? 0.96 : isTree ? 74 / 80 : 34 / 40)
           .setScale(fieldScale(main));
     this.baseScale = this.main.scaleX;
-    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, ASSET_FILES[look.remains] || kind in ORE_NODES ? 0.9 : 20 / 24).setScale(fieldScale(look.remains));
+    this.remains = scene.add.image(x, y + 6, look.remains).setOrigin(0.5, this.art ? 0.8 : ASSET_FILES[look.remains] ? 0.9 : 20 / 24).setScale(fieldScale(look.remains));
 
     const depth = 10 + y / 10000;
     this.main.setDepth(depth);
@@ -74,6 +77,7 @@ export class ResourceView {
   setAlive(alive: boolean, animate = true) {
     this.main.setVisible(alive);
     this.remains.setVisible(!alive);
+    if (alive) this.setHp(1);
     if (alive && animate) {
       // 다시 자라나는 연출
       const full = this.baseScale;
@@ -99,10 +103,36 @@ export class ResourceView {
     }
   }
 
+  /**
+   * 50단계: 남은 체력 비율 (1 = 처음 · 0 = 다 캠) — 돌·광석 노드는 조금씩 작아지고 금이 감.
+   * 다 캐면 사라지고 부스러기만 남는 것은 그대로 (setAlive)
+   */
+  setHp(frac: number) {
+    if (!this.art) return;
+    const f = Math.max(0, Math.min(1, frac));
+    const crack = f > 0.67 ? 0 : f > 0.34 ? 1 : 2;
+    if (crack !== this.crack) {
+      this.crack = crack;
+      const k = oreArtKeys(this.kind);
+      const key = crack === 0 ? k.main : crack === 1 ? k.c1 : k.c2;
+      if (this.scene.textures.exists(key)) this.main.setTexture(key);
+    }
+    const mul = 0.82 + 0.18 * f;
+    if (mul === this.hpMul) return;
+    this.hpMul = mul;
+    this.main.setScale(this.baseScale * mul);
+  }
+
+  /** 테스트용: 금 간 단계 · 크기 배율 */
+  get hpLook() {
+    return { crack: this.crack, mul: this.hpMul, key: this.main.texture.key, scale: this.main.scaleX / this.baseScale };
+  }
+
   setHighlight(on: boolean) {
     // 33단계: 광석은 노란 물들이기 대신 살짝 키움 (물들이면 철이 금처럼 보여서 색이 헷갈림)
-    if (this.oreName) {
-      if (this.main.scaleX >= this.baseScale * 0.95) this.main.setScale(on ? this.baseScale * 1.08 : this.baseScale);
+    if (this.oreName || this.art) {
+      const base = this.baseScale * this.hpMul;
+      if (this.main.scaleX >= base * 0.95) this.main.setScale(on ? base * 1.08 : base);
       return;
     }
     if (on) this.main.setTint(0xfff2b0);
