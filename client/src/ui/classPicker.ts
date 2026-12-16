@@ -13,34 +13,23 @@ import { showToast } from "./hud";
 import { WHISPER_SWIPE_PX, whisper, type WhisperStep } from "../../../shared/src/data/whisper";
 
 const KEY = "coop-survival.class";
-/** 39단계: 히든 직업 해금 (플레이어별 영구, 브라우저에 저장 · 서버 저장에도 기록) */
-const HIDDEN_KEY = "coop-survival.hidden.v1";
+/**
+ * 39-4단계: 숨은 친구는 방(판)마다 — 해금 여부는 서버 방 상태(hiddenOpen)에만 있음.
+ * 39단계의 브라우저 영구 해금 기록은 더 쓰지 않고 지움.
+ */
+const OLD_HIDDEN_KEY = "coop-survival.hidden.v1";
+try {
+  window.localStorage.removeItem(OLD_HIDDEN_KEY);
+} catch {
+  // 못 지워도 더는 읽지 않음
+}
 const $id = (id: string) => document.getElementById(id)!;
 
-export function isHiddenUnlocked(): boolean {
-  try {
-    return window.localStorage.getItem(HIDDEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function markHiddenUnlocked() {
-  try {
-    window.localStorage.setItem(HIDDEN_KEY, "1");
-  } catch {
-    // 저장 못 해도 이번 접속 동안은 서버가 기억
-  }
-}
-
-/** 고를 수 있는 직업인가 (히든은 해금한 뒤에만) */
-const canPick = (id: ClassId) => !CLASSES[id].hidden || isHiddenUnlocked();
-
-/** 지난번에 고른 직업 (접속할 때 기본값으로 보냄) */
+/** 지난번에 고른 직업 (접속할 때 기본값으로 보냄 · 히든 직업은 방마다 새로 찾아야 해서 빼고) */
 export function lastClass(): ClassId {
   try {
     const v = window.localStorage.getItem(KEY);
-    return isClassId(v) && canPick(v) ? v : DEFAULT_CLASS;
+    return isClassId(v) && !CLASSES[v].hidden ? v : DEFAULT_CLASS;
   } catch {
     return DEFAULT_CLASS;
   }
@@ -64,6 +53,10 @@ const KEY_STEP: Record<string, WhisperStep> = { ArrowUp: "u", ArrowDown: "d", Ar
  */
 export function setupClassPicker(room: Room) {
   const $ = getStateCallbacks(room);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const roomOpen = () => (room.state as any).hiddenOpen === true;
+  /** 고를 수 있는 직업인가 (히든은 이 방에서 찾은 뒤에만) */
+  const canPick = (id: ClassId) => !CLASSES[id].hidden || roomOpen();
   const modal = $id("class-modal");
   const cards = $id("class-cards");
   const row = $id("gameover-class");
@@ -146,15 +139,44 @@ export function setupClassPicker(room: Room) {
     addRowButton(HIDDEN_CLASS);
   };
 
+  // 39-4단계: 게임 중에 숨은 친구가 나타나면 직업 칸을 다시 열어 한 번만 아기 달토끼로 바꿀 수 있게
+  let swapOpen = false;
+  const keepBtn = document.createElement("button");
+  keepBtn.type = "button";
+  keepBtn.id = "class-keep";
+  keepBtn.textContent = "지금 직업 그대로 할게요";
+  keepBtn.hidden = true;
+  cards.after(keepBtn);
+  const closeSwap = () => {
+    if (!swapOpen) return;
+    swapOpen = false;
+    modal.classList.remove("swap");
+    keepBtn.hidden = true;
+    const me = room.state.players.get(room.sessionId);
+    modal.hidden = !me?.picking;
+  };
+  keepBtn.addEventListener("click", closeSwap);
+  const offerSwap = () => {
+    const me = room.state.players.get(room.sessionId);
+    if (!me || me.picking || room.state.gameOver || me.cls === HIDDEN_CLASS) return;
+    swapOpen = true;
+    modal.classList.add("swap");
+    keepBtn.hidden = false;
+    modal.hidden = false;
+    showToast("🐰 지금 아기 달토끼로 바꿀 수 있어요 (한 번만)", 3200);
+  };
+
   $(room.state).players.onAdd((player: any, sessionId: string) => {
     if (sessionId !== room.sessionId) return;
     $(player).listen("picking", (picking: boolean) => {
+      if (swapOpen && !picking) return;
       modal.hidden = !picking;
     });
     $(player).listen("cls", (cls: string, prev: string | undefined) => {
       rowButtons.forEach((btn, id) =>
         btn.classList.toggle("selected", id === cls),
       );
+      if (swapOpen && cls === HIDDEN_CLASS) closeSwap();
       if (prev !== undefined && isClassId(cls) && room.state.gameOver)
         showToast(`다음 판은 ${CLASSES[cls].icon} ${CLASSES[cls].name}!`);
     });
@@ -163,15 +185,18 @@ export function setupClassPicker(room: Room) {
   room.onMessage("classError", (e: { reason: string }) => showToast(e.reason));
 
   // ── 39단계: 숨은 친구 ──
-  // 해금 연출은 방 안 모두에게, 해금(영구 저장)도 그 방에 있던 모두에게 (39-2단계)
-  room.onMessage("hiddenUnlocked", (e: { quiet?: boolean }) => {
-    markHiddenUnlocked();
-    if (e.quiet || !isRevealPlaying()) showHidden(false);
+  // 해금 연출은 방 안 모두에게, 해금은 그 방(판) 전체에 (39-4단계: 방 상태 hiddenOpen — 중간에 들어온 사람 · 이어하기도)
+  $(room.state).listen("hiddenOpen" as never, (open: boolean) => {
+    if (open && !isRevealPlaying()) showHidden(false);
   });
   room.onMessage("hiddenReveal", (e: { by?: string[] }) => {
     playHiddenReveal({
       names: e.by,
-      onSlot: () => isHiddenUnlocked() && showHidden(true),
+      onSlot: () => {
+        if (!roomOpen()) return;
+        showHidden(true);
+        offerSwap();
+      },
     });
   });
 

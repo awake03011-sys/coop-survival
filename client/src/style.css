@@ -5870,3 +5870,22 @@ body.hr-shake-soft #class-modal .modal-card {
   50% { transform: translate(2px, -1px); }
   75% { transform: translate(-1px, 1px); }
 }
+
+/* 39-4단계: 게임 중 숨은 친구가 나타났을 때 — 아기 달토끼만 고를 수 있게 */
+#class-modal.swap .class-card:not(.hidden-friend) {
+  opacity: 0.35;
+  pointer-events: none;
+}
+#class-keep {
+  display: block;
+  margin: 12px auto 0;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #3b3355;
+  color: #fff;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+#class-keep[hidden] { display: none; }

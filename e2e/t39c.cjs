@@ -15,7 +15,7 @@ const cardShown = (p) => p.evaluate(() => { const e = document.getElementById('c
     const ctx = await browser.newContext(ctxOpts);
     const p = await ctx.newPage();
     p.on('pageerror', e => errors.push(e.message));
-    await p.addInitScript(() => { localStorage.setItem('coop-survival.tutorialDone', '1'); localStorage.setItem('coop-survival.hidden.v1', '1'); });
+    await p.addInitScript(() => { localStorage.setItem('coop-survival.tutorialDone', '1'); });
     await p.goto(`http://localhost:${PORT}/${url}`);
     return p;
   };
@@ -60,6 +60,9 @@ const cardShown = (p) => p.evaluate(() => { const e = document.getElementById('c
     ];
     for (const [name, opts] of DEV) {
       const p = await open(opts, '?debug=1&quick=1');
+      // 39-4단계: 해금은 방마다 — 6칸(달토끼 포함)을 보려고 테스트 명령으로 이 방 해금
+      await p.waitForFunction(() => window.__game?.room, null, { timeout: 30000 });
+      await p.evaluate(() => window.__game.room.send('debug', { action: 'hiddenOpen' }));
       await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
       await sleep(900);
       const res = await p.evaluate(async () => {
