@@ -252,8 +252,8 @@ type PlayerRuntime = {
   skillReadyAt: number;
   /** 36단계: 두 번째 스킬 (전사 가시 함성) · 도발 시작/끝 시각 */
   skill2ReadyAt?: number;
-  /** 39단계: 히든 직업(아기 달토끼) 해금 */
-  hidden?: boolean;
+  /** 39-4단계: 게임 중에 숨은 친구가 나타났을 때 한 번만 아기 달토끼로 바꿀 수 있음 */
+  hiddenSwap?: boolean;
   roarSince?: number;
   roarUntil?: number;
   /** 디버그: 피해 안 받음 */
@@ -774,7 +774,7 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
-  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown; bots?: unknown; hidden?: unknown }) {
+  onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown; bots?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
     player.name = sanitizeName(options?.name) || `P${player.color + 1}`;
@@ -805,10 +805,9 @@ export class GameRoom extends Room<GameState> {
       pid: isPlayerId(options?.pid) ? options.pid : `s-${client.sessionId}`,
       gear: emptyTotals(),
       bots: this.state.noRebirth ? 0 : Math.max(0, Math.min(BOT_SHOP_MAX, Math.floor(Number(options?.bots) || 0))),
-      hidden: options?.hidden === true,
     };
-    // 39단계: 해금 안 한 히든 직업으로는 시작 못 함
-    if (classOf(player.cls).hidden && !rt.hidden) player.cls = DEFAULT_CLASS;
+    // 39-4단계: 이 방에서 아직 숨은 친구를 못 찾았으면 히든 직업으로는 시작 못 함
+    if (classOf(player.cls).hidden && !this.state.hiddenOpen) player.cls = DEFAULT_CLASS;
     this.resetPerks(player, rt);
     this.applyLevels(player, rt, levels);
     player.hp = player.maxHp;
@@ -2424,10 +2423,13 @@ export class GameRoom extends Room<GameState> {
     const rt = this.runtime.get(client.sessionId);
     const cls = (msg as { cls?: unknown } | null)?.cls;
     if (!player || !rt || !isClassId(cls)) return;
-    if (CLASSES[cls].hidden && !rt.hidden) return client.send("classError", { reason: "아직 만나지 못한 친구예요" });
-    if (!player.picking && !this.state.gameOver) {
+    if (CLASSES[cls].hidden && !this.state.hiddenOpen) return client.send("classError", { reason: "아직 만나지 못한 친구예요" });
+    // 39-4단계: 게임 중에 숨은 친구가 나타났으면 그때 한 번만 아기 달토끼로 바꿀 수 있음
+    const swap = !player.picking && !this.state.gameOver && cls === HIDDEN_CLASS && rt.hiddenSwap === true;
+    if (!player.picking && !this.state.gameOver && !swap) {
       return client.send("classError", { reason: "직업은 판이 시작할 때만 바꿀 수 있어요" });
     }
+    if (swap) rt.hiddenSwap = false;
     const fresh = player.picking;
     player.cls = cls;
     player.picking = false;
@@ -2457,13 +2459,14 @@ export class GameRoom extends Room<GameState> {
   /**
    * 39-2단계: 숨은 친구 해금 — 한 사람 · 한 기기로, 직업 선택 화면에서 두 단계 (규칙은 shared/src/data/whisper.ts)
    * 1단계 신호(s=1) 뒤 정해진 시간 안에 2단계 신호(s=2)가 같은 사람에게서 오면,
-   * 방 전체에 해금 연출을 보여 주고 그 방에 있던 사람 모두 영구 해금.
+   * 방 전체에 해금 연출을 보여 주고 그 방(판)에서 해금 — 나중에 들어온 사람도 고를 수 있고, 이어하기 저장에 남음.
+   * 39-4단계: 플레이어별 영구 해금은 없앰 (새 방을 만들면 다시 숨겨짐).
    */
   private whisperAt = new Map<string, number>();
   private handleSecret(client: Client, msg: unknown) {
     const p = this.state.players.get(client.sessionId);
     const m = (typeof msg === "object" && msg !== null ? msg : {}) as { s?: unknown };
-    if (!p || !p.picking) return;
+    if (!p || !p.picking || this.state.hiddenOpen) return;
     const now = Date.now();
     if (m.s === 1) {
       this.whisperAt.set(client.sessionId, now);
@@ -2474,14 +2477,15 @@ export class GameRoom extends Room<GameState> {
     if (at === undefined || now - at > whisper().nextMs + 1000) return; // 1초는 네트워크 여유
     this.whisperAt.delete(client.sessionId);
     const by: string[] = [p.name];
+    this.state.hiddenOpen = true;
     this.state.players.forEach((q, sid) => {
       const rt = this.runtime.get(sid);
       if (!rt) return;
-      rt.hidden = true;
+      // 이미 게임 중인 사람은 직업을 못 바꾸니, 이번에 한 번만 달토끼로 바꿀 수 있게
+      if (!q.picking && !this.state.gameOver) rt.hiddenSwap = true;
       if (sid !== client.sessionId && q.name) by.push(q.name);
     });
     this.broadcast("hiddenReveal", { cls: HIDDEN_CLASS, by });
-    for (const c of this.clients) c.send("hiddenUnlocked", { cls: HIDDEN_CLASS });
     console.log(`[room ${this.roomId}] hidden class unlocked by ${client.sessionId} (${this.clients.length} in room)`);
     void this.saveGame("auto").catch(() => undefined);
   }
@@ -3165,6 +3169,11 @@ export class GameRoom extends Room<GameState> {
     }
     if (action === "botInfo") {
       client.send("botInfo", this.bots.debugInfo());
+      return;
+    }
+    if (action === "hiddenOpen") {
+      // { action: "hiddenOpen" } — 39-4단계 테스트: 이 방(판)에서 숨은 친구 해금 (연출 없이)
+      this.state.hiddenOpen = true;
       return;
     }
     if (action === "zoneInfo") {
@@ -5292,7 +5301,6 @@ export class GameRoom extends Room<GameState> {
       pid: rt.pid,
       name: p.name,
       cls: p.cls,
-      hidden: rt.hidden || undefined,
       perks: Array.from(p.perks),
       perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
@@ -5335,6 +5343,7 @@ export class GameRoom extends Room<GameState> {
       weaponLevel: this.state.weaponLevel,
       difficulty: this.state.difficulty,
       noRebirth: this.state.noRebirth || undefined,
+      hidden: this.state.hiddenOpen || undefined,
       mapTiles: this.adv ? undefined : MAP_TILES,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
@@ -5498,6 +5507,8 @@ export class GameRoom extends Room<GameState> {
     this.state.weaponLevel = Math.max(0, Math.min(WEAPON_UPGRADES.length, data.weaponLevel | 0));
     this.state.difficulty = isGameDifficulty(data.difficulty) ? data.difficulty : "normal";
     this.state.noRebirth = data.noRebirth === true;
+    // 39-4단계: 숨은 친구는 판마다 — 같은 판을 이어 하면 그대로 (옛 플레이어별 해금 기록은 쓰지 않음)
+    this.state.hiddenOpen = data.hidden === true;
     this.state.guardiansDown = data.guardiansDown & 0x0f;
     this.scoreHelper = Math.max(0, Number(data.score?.helper) || 0);
     this.scoreBosses = Math.max(0, Number(data.score?.bosses) || 0);
@@ -5540,12 +5551,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 다시 들어온 팀원 되살리기 */
   private restorePlayer(sessionId: string, p: Player, rt: PlayerRuntime, saved: SavedPlayer) {
-    // 39단계: 서버 저장에 해금 기록이 있으면 되살리고, 브라우저에도 다시 적게 알림
-    if (saved.hidden) {
-      rt.hidden = true;
-      this.clock.setTimeout(() => this.clients.find((c) => c.sessionId === sessionId)?.send("hiddenUnlocked", { cls: HIDDEN_CLASS, quiet: true }), 600);
-    }
-    if (isClassId(saved.cls) && (!CLASSES[saved.cls].hidden || rt.hidden)) p.cls = saved.cls;
+    if (isClassId(saved.cls) && (!CLASSES[saved.cls].hidden || this.state.hiddenOpen)) p.cls = saved.cls;
     p.picking = false;
     p.perks.clear();
     // 17단계: 능력을 정리해서 순서가 바뀜 → 옛 저장(perkVer 없음)은 옛 순서에서 옮김
