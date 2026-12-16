@@ -153,7 +153,9 @@ export interface BotContext {
   threatDir(): { x: number; y: number } | null;
   hitMonster(id: string, damage: number, by: string, kx: number, ky: number): void;
   /** 채집할 자원: (cx, cy) 에서 range 안, (x, y) 에서 가까운 것. prefer 가 있으면 그 자원 먼저 */
-  findNode(x: number, y: number, cx: number, cy: number, range: number, prefer: ResourceType | "", ok: (x: number, y: number) => boolean, skip: Set<string>): { id: string; x: number; y: number; r: number; gives: ResourceType } | null;
+  findNode(x: number, y: number, cx: number, cy: number, range: number, prefer: ResourceType | "", ok: (x: number, y: number) => boolean, skip: Set<string>, full?: ReadonlySet<ResourceType>): { id: string; x: number; y: number; r: number; gives: ResourceType } | null;
+  /** 53단계: 이 자원 노드가 아직 있나 (고른 것을 다시 쓰려고) */
+  nodeAlive(id: string): boolean;
   /** 봇이 자원을 한 번 캠 → 들고 다닐 양 (창고에는 아직) */
   hitNode(id: string, by: string): { gives: ResourceType; amount: number } | null;
   /** 창고에 넣기 → 실제로 들어간 양 */
@@ -229,6 +231,12 @@ interface Runtime {
   /** 채집봇: 들고 있는 것 · 지금 캐는 자원 · 못 가는 자원 */
   carry: Partial<Record<ResourceType, number>>;
   node?: string;
+  /** 53단계: 고른 자원 (창고 수가 바뀌거나 없어질 때만 다시 고름) · 꽉 찬 자원 목록 열쇠 · 모든 자원이 꽉 참 · 짐 먼저 넣으러 가기 */
+  pick?: { id: string; x: number; y: number; r: number; gives: ResourceType };
+  fullKey?: string;
+  allFull?: boolean;
+  dropFirst?: boolean;
+  prevFull?: ReadonlySet<ResourceType>;
   skipNodes: Set<string>;
   skipAt: number;
   /** 막힘 감지 */
@@ -251,6 +259,9 @@ interface Runtime {
 
 /** 봇 길찾기: 맵 일부(창)만 계산하는 플로우 필드 (기존 FlowField 재사용) */
 const WIN = 80;
+/** 53단계: 채집봇이 캐는 자원 (꽉 참 검사) · 모두 꽉 찼을 때 머리 위 표시 (빨간색 아님 — 말풍선 기본 색) */
+const GATHER_RES: ResourceType[] = ["wood", "stone", "ore", "copper_ore", "gold_ore", "crystal_ore"];
+const BOTS_FULL_SAY = "📦 창고 꽉 참";
 
 export class BotSystem {
   private rt = new Map<string, Runtime>();
@@ -500,6 +511,7 @@ export class BotSystem {
     r.role = role;
     r.goal = undefined;
     r.node = undefined;
+    r.pick = undefined;
     // 34단계: 건물 안을 지나던 건축봇이 다른 역할이 되면 건물 밖 빈자리로
     if (!passesBuildings(role) && isStuck(r.x, r.y, PLAYER_RADIUS, this.ctx.world, "player")) {
       const free = findFreeSpot(r.x, r.y, PLAYER_RADIUS, this.ctx.world, "player");
@@ -1318,12 +1330,36 @@ export class BotSystem {
     const carried = Object.values(r.carry).reduce((a, n) => a + (n ?? 0), 0);
     b.carry = Math.min(255, carried);
     const night = this.ctx.night();
-    // 가득 찼으면 (또는 밤에 빛 밖이면) 창고로
+    // 53단계: 창고가 꽉 찬(storageCap) 자원 — 열쇠가 바뀔 때(창고 수가 꽉 참↔자리 남 으로 바뀔 때)만 다시 고름
+    const full = this.fullResources();
+    const fullKey = [...full].join(",");
+    const changed = fullKey !== r.fullKey;
+    if (changed) {
+      r.fullKey = fullKey;
+      r.allFull = undefined;
+      // 고른 자원이 꽉 찼으면 바로 다른 자원으로 · 들고 있는 짐은 먼저 넣으러 감
+      if (r.pick && full.has(r.pick.gives)) {
+        r.pick = undefined;
+        if (carried > 0) r.dropFirst = true;
+      }
+      // 들고 있던 짐 중 꽉 찼던 자원에 자리가 났으면 넣으러 감
+      if ((Object.keys(r.carry) as ResourceType[]).some((res) => (r.carry[res] ?? 0) > 0 && !full.has(res) && r.prevFull?.has(res))) r.dropFirst = true;
+      r.prevFull = full;
+    }
+    // 넣을 수 있는 짐 (꽉 차지 않은 자원)
+    const droppable = (Object.keys(r.carry) as ResourceType[]).reduce((a, res) => a + (full.has(res) ? 0 : (r.carry[res] ?? 0)), 0);
+    // 가득 찼으면 (또는 밤에 빛 밖이면 · 자원을 바꾸기 전에) 창고로
     const lit = this.ctx.isLit(r.x, r.y);
-    if (carried >= BOTS.carryMax || (carried > 0 && night && !lit)) {
+    if (carried >= BOTS.carryMax || (carried > 0 && night && !lit) || (r.dropFirst && droppable > 0)) {
       // 36단계: 본진(창고)이 멀면 가까운 저장 건물에 (dropSpot = 가까운 창고, 없으면 본진)
       const drop = this.ctx.dropSpot(r.x, r.y);
       const d = Math.hypot(drop.x - r.x, drop.y - r.y);
+      if (droppable <= 0 && !(carried > 0 && night && !lit)) {
+        // 53단계: 손이 꽉 찼는데 들고 있는 것이 모두 창고에 자리가 없음 → 버리지 않고 창고 옆에서 기다림
+        r.dropFirst = false;
+        this.restFull(b, r, drop);
+        return;
+      }
       b.say = "";
       if (d > 70) {
         r.goal = { x: drop.x, y: drop.y, near: 50 };
@@ -1331,14 +1367,18 @@ export class BotSystem {
         return;
       }
       r.goal = undefined;
+      r.dropFirst = false;
       const parts: string[] = [];
+      const left: Partial<Record<ResourceType, number>> = {};
       for (const [res, n] of Object.entries(r.carry) as [ResourceType, number][]) {
         if (!n) continue;
-        const got = this.ctx.deposit(res, n);
+        // 53단계: 넣을 자리가 없는 만큼은 버리지 않고 계속 들고 있음 (자리가 나면 넣음)
+        const got = full.has(res) ? 0 : this.ctx.deposit(res, n);
         if (got > 0) parts.push(`${RESOURCE_TYPES[res].icon}+${got}`);
+        if (n - got > 0) left[res] = n - got;
       }
-      r.carry = {};
-      b.carry = 0;
+      r.carry = left;
+      b.carry = Math.min(255, Object.values(left).reduce((a, n) => a + (n ?? 0), 0));
       if (parts.length) this.ctx.float(r.x, r.y - 34, parts.join(" "), "#c8ffb0");
       b.task = "창고에 넣음";
       return;
@@ -1346,18 +1386,30 @@ export class BotSystem {
     if (now > r.skipAt) {
       r.skipNodes.clear();
       r.skipAt = now + 30_000;
+      r.pick = undefined;
     }
-    // 고를 자원: 팀이 정한 것 → 건축봇이 기다리는 것 → 가까운 것
-    const pref = (this.ctx.state.bots.pref || this.gatherable(this.waitRes)) as ResourceType | "";
+    // 고를 자원: 팀이 정한 것 → 건축봇이 기다리는 것 → 가까운 것 (꽉 찬 자원은 건너뜀)
+    const prefRaw = (this.ctx.state.bots.pref || this.gatherable(this.waitRes)) as ResourceType | "";
+    const pref = prefRaw && full.has(prefRaw) ? "" : prefRaw;
     const base = this.ctx.base();
     const okSpot = (x: number, y: number) => !night || this.ctx.isLit(x, y);
-    const node = this.ctx.findNode(r.x, r.y, base.x, base.y, BOTS.gatherRange, pref, okSpot, r.skipNodes);
+    // 53단계: 고른 자원이 그대로 있으면 다시 찾지 않음 (밤·낮이 바뀌거나 꽉 참이 바뀌면 다시)
+    let node = r.pick && !changed && !r.skipNodes.has(r.pick.id) && this.ctx.nodeAlive(r.pick.id) && (!night || okSpot(r.pick.x, r.pick.y)) && (!pref || r.pick.gives === pref) ? r.pick : null;
+    if (!node && !r.allFull) node = this.ctx.findNode(r.x, r.y, base.x, base.y, BOTS.gatherRange, pref, okSpot, r.skipNodes, full);
+    r.pick = node ?? undefined;
     if (!node) {
+      // 53단계: 꽉 찬 자원을 빼서 없는 것 → 모든 자원이 꽉 참 (다음 창고 수 변화까지 다시 찾지 않음)
+      if (r.allFull === undefined) r.allFull = full.size > 0 && !!this.ctx.findNode(r.x, r.y, base.x, base.y, BOTS.gatherRange, "", () => true, r.skipNodes);
+      if (r.allFull) {
+        this.restFull(b, r, this.ctx.dropSpot(r.x, r.y));
+        return;
+      }
+      b.say = "";
       b.task = night ? "어두워서 빛 안에서 쉬는 중" : "캘 자원이 없어요";
-      if (carried > 0) r.carry = { ...r.carry };
       this.idleNearBase(r, now);
       return;
     }
+    if (b.say === BOTS_FULL_SAY) b.say = "";
     r.node = node.id;
     const d = Math.hypot(node.x - r.x, node.y - r.y);
     const label = `${RESOURCE_TYPES[node.gives]?.label ?? node.gives} 캐는 중${pref && pref === node.gives ? " (우선)" : ""}`;
@@ -1383,6 +1435,22 @@ export class BotSystem {
       b.act = (b.act + 1) % 256;
       r.carry[got.gives] = (r.carry[got.gives] ?? 0) + got.amount;
     }
+  }
+
+  /** 53단계: 창고가 꽉 찬 자원 (팀 창고 = storageCap) */
+  private fullResources(): Set<ResourceType> {
+    const st = this.ctx.state as unknown as Record<string, number> & { storageCap: number };
+    const out = new Set<ResourceType>();
+    for (const res of GATHER_RES) if ((st[res] ?? 0) >= st.storageCap) out.add(res);
+    return out;
+  }
+
+  /** 53단계: 모든 자원(또는 들고 있는 것)이 창고에 자리가 없음 → 창고 옆에서 쉬며 머리 위에 작게 표시 (자리가 나면 다시 일함) */
+  private restFull(b: Bot, r: Runtime, drop: { x: number; y: number }) {
+    b.task = "창고 꽉 참 · 쉬는 중";
+    b.say = BOTS_FULL_SAY;
+    if (Math.hypot(drop.x - r.x, drop.y - r.y) > 110) r.goal = { x: drop.x, y: drop.y, near: 80 };
+    else r.goal = undefined;
   }
 
   /** 노드에서 캘 수 있는 자원만 (철은 철광석으로) */

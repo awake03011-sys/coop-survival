@@ -1,6 +1,10 @@
 import { prof } from "./Prof";
 import {
   scaleBossDamage,
+  ENDLESS,
+  endlessBossMul,
+  endlessDay,
+  endlessScale,
   PET,
   TAME_INTO,
   type PetKind,
@@ -440,7 +444,7 @@ export class MonsterSystem {
   /** 25단계: 플레이어가 둘레에 있는 AI 요새 팀 */
   private rivalAwake = new Set<number>();
   /** 오늘 밤 나올 보스 (밤 시작 후 BOSS_DELAY_MS 뒤) */
-  private bossPending?: { kind: BossKind; hp: number; inMs: number };
+  private bossPending?: { kind: BossKind; hp: number; inMs: number; dmgMul?: number; endless?: boolean };
   /** 오늘 밤 배율들 (보스 소환물에도 적용) */
   private wave: Wave = waveFor(1, 1);
   /** 종류·엘리트별 능력치 (밤마다 다시 계산) */
@@ -696,12 +700,26 @@ export class MonsterSystem {
 
   /** 밤 시작: 몬스터 줄 세우기 + 대규모 습격·보스 일정. nightMs: 이번 밤 길이 */
   startWave(day: number, playerCount: number, nightMs: number) {
-    const wave = waveFor(day, playerCount, this.difficulty);
+    // 53단계: 무한 생존 — 몹 수·조합은 최종 보스를 이긴 날 기준 (늘리지 않음), 체력·공격력·정예 비율만 날마다
+    const from = this.ctx.state.endlessFrom;
+    const n = endlessDay(day, from);
+    const baseDay = from > 0 ? from : day;
+    const wave = waveFor(baseDay, playerCount, this.difficulty);
+    if (from > 0) {
+      const sc = endlessScale(n);
+      wave.hpMultiplier *= sc.hp;
+      wave.damageMultiplier *= sc.dmg;
+      wave.eliteChance = Math.min(Math.max(wave.eliteChance, ENDLESS.eliteMax), wave.eliteChance + sc.elite);
+    }
     this.wave = wave;
     this.defCache.clear();
     // 날짜별 몹 조합: 그날 나올 수 있는 몹 + "오늘 밤 많이 나오는 몹"
-    const featured = pickFeatured(day);
-    this.roster = rosterFor(day, featured);
+    const featured = pickFeatured(baseDay);
+    this.roster = rosterFor(baseDay, featured);
+    if (from > 0) {
+      const strong = endlessScale(n).strong;
+      if (strong > 1) for (const r of this.roster) if (ENDLESS.strongKinds.includes(r.kind)) r.weight *= strong;
+    }
     this.ctx.state.featured = featured.join(",");
     this.spawnQueue = [];
     for (let i = 0; i < wave.count; i++) this.spawnQueue.push(this.rollSpec());
@@ -715,9 +733,15 @@ export class MonsterSystem {
     const ang = Math.random() * Math.PI * 2;
     this.raid = { warnAtMs: Math.max(0, atMs - R.warnMs), atMs, count: wave.raidCount, warned: false, dirX: Math.cos(ang), dirY: Math.sin(ang) };
 
-    const boss = bossFor(day);
+    let boss = from > 0 ? null : bossFor(day);
     this.bossPending = boss ? { kind: boss, hp: this.bossHp(boss), inMs: BOSS_DELAY_MS } : undefined;
-    return { ...wave, boss, featured };
+    // 53단계: 무한 10일마다 예전 보스 하나가 무작위로 조금 더 세게
+    const bmul = from > 0 ? endlessBossMul(n) : 0;
+    if (bmul > 0) {
+      boss = ENDLESS.bossPool[Math.floor(Math.random() * ENDLESS.bossPool.length)];
+      this.bossPending = { kind: boss, hp: Math.min(65000, Math.round(this.bossHp(boss) * bmul)), inMs: BOSS_DELAY_MS, dmgMul: bmul, endless: true };
+    }
+    return { ...wave, boss, featured, bossMul: bmul };
   }
 
   /** 일반 몬스터 하나: 종류(그날 비중표) + 엘리트 여부 */
@@ -2362,10 +2386,19 @@ export class MonsterSystem {
     if (this.bossPending) {
       this.bossPending.inMs -= dtMs;
       if (this.bossPending.inMs <= 0) {
-        const { kind, hp } = this.bossPending;
+        const { kind, hp, dmgMul, endless } = this.bossPending;
         this.bossPending = undefined;
         const id = this.spawn({ kind, hp });
-        const e: BossSpawnEvent = { id, kind };
+        // 53단계: 무한 생존에서 다시 나온 보스는 공격도 조금 더 세게 (몸통 · 모든 패턴)
+        const m = this.monsters.get(id);
+        if (m && dmgMul && dmgMul !== 1) {
+          m.def = { ...m.def, damage: Math.round(m.def.damage * dmgMul), buildingDamage: Math.round(m.def.buildingDamage * dmgMul) };
+          if (m.boss) {
+            m.boss.def = scaleBossDamage(m.boss.def, dmgMul);
+            m.boss.patterns = m.boss.def.patterns;
+          }
+        }
+        const e: BossSpawnEvent = { id, kind, endless: endless || undefined };
         this.ctx.broadcast("bossSpawn", e);
       }
     }
@@ -3552,8 +3585,9 @@ export class MonsterSystem {
   private bossHp(kind: BossKind) {
     const players = Math.max(1, this.ctx.state.players.size);
     // 보스 체력: 그날 몬스터 체력 배율 × 보스 배율 (uint16 한도 안에서)
-    const wave = waveFor(this.ctx.state.day, players, this.difficulty);
-    return Math.min(65000, Math.round(MONSTERS[kind].hp * BOSSES[kind].hpMul * wave.hpMultiplier));
+    // 53단계: 무한 생존은 오늘 밤 배율 (클리어한 날 기준 + 무한 날짜만큼)
+    const hpMul = this.ctx.state.endlessFrom > 0 ? this.wave.hpMultiplier : waveFor(this.ctx.state.day, players, this.difficulty).hpMultiplier;
+    return Math.min(65000, Math.round(MONSTERS[kind].hp * BOSSES[kind].hpMul * hpMul));
   }
 
   private emitAttack(m: MonsterRuntime, x: number, y: number) {

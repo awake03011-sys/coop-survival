@@ -7158,3 +7158,68 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 .bp-row .bp-grow { font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
 .bp-row .bp-grow-info { flex-basis: 100%; padding-left: 24px; color: #cfe8c0; }
 .bp-row .bp-grow-info b { color: #ffe6a0; }
+
+/* 53단계: 최종 보스 뒤 무한 생존 (빨간색·깜빡임 없음) */
+#endless-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(40, 20, 80, 0.55);
+  border: 1px solid rgba(185, 140, 255, 0.6);
+  max-width: 420px;
+}
+#endless-ask[hidden],
+#endless-wait[hidden],
+.endless-btns[hidden] {
+  display: none;
+}
+#endless-ask .endless-q {
+  margin: 0;
+  font-size: 1.25em;
+  font-weight: 800;
+  color: #ffe9a8;
+}
+#endless-ask .endless-sub {
+  margin: 0;
+  font-size: 0.85em;
+  opacity: 0.85;
+  text-align: center;
+}
+.endless-btns {
+  display: flex;
+  gap: 10px;
+}
+.endless-btns button {
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+#btn-endless-go {
+  background: #b98cff;
+  color: #1c0b33;
+}
+#btn-endless-home {
+  background: rgba(255, 255, 255, 0.85);
+  color: #222;
+}
+#endless-wait {
+  margin: 0;
+  color: #ffe9a8;
+}
+#final-days.endless {
+  color: #c9a8ff;
+}
+.endless-best {
+  color: #c9a8ff;
+  font-weight: 700;
+}
+#gameover.endless-over h1 {
+  color: #c9a8ff;
+}

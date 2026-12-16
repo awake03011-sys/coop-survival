@@ -9,6 +9,8 @@ import { butterflyHtml } from "./resIcons";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 import { GAME_DIFFICULTIES } from "../../../shared/src/data/difficulty";
 import { HIDDEN_BONUS } from "../../../shared/src/data/hiddenPlus";
+import { ENDLESS } from "../../../shared/src/data/endless";
+import { endlessBestText, loadEndlessBest, recordEndless } from "../progress/endlessBest";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -75,6 +77,20 @@ export function setupRebirth(room: Room, progression: Progression) {
       div.innerHTML = html;
       rewardEl.append(div);
     };
+    // 53단계: 무한 생존 결과 — 최종 보스 점수(클리어 때 받음) + 무한 하루마다 추가 점수
+    const en = r.endless;
+    if (en) {
+      recordEndless(en.days, en.humans);
+      const b = loadEndlessBest();
+      const best = en.days > 0 && en.days >= (en.humans > 1 ? b.team : b.solo);
+      line(`${butterflyHtml(true)} 환생 포인트 <b>+${r.total}</b>`);
+      line(`<small>🏆 최종 보스 점수 ${en.clearPoints} (클리어 때 받음) + ♾️ 무한 ${en.days}일 × ${ENDLESS.pointsPerDay}${en.diffMul !== 1 ? ` × 난이도 ${en.diffMul}` : ""} = ${en.bonus}</small>`);
+      line(`<small>이번 판 합계 <b>${en.clearPoints + r.total}</b> · ${en.humans > 1 ? `함께 ${en.humans}명` : "혼자"}</small>`);
+      if (r.hiddenBonus) line(`<small class="hidden-bonus">${HIDDEN_BONUS.label} +${HIDDEN_BONUS.pct}% (+${r.hiddenBonus})</small>`);
+      line(`<small class="endless-best">${best ? "🎉 최고 기록! " : ""}${endlessBestText()}</small>`);
+      panels.forEach((p) => p.render());
+      return;
+    }
     line(`${butterflyHtml(true)} 환생 포인트 <b>+${r.total}</b>`);
     const d = r.detail;
     if (d) {
@@ -140,6 +156,14 @@ class RebirthPanel {
     note.className = "rebirth-note";
     note.textContent = this.note();
     this.el.append(head, note);
+    // 53단계: 무한 생존 최고 기록 (혼자 / 함께)
+    const bestText = endlessBestText();
+    if (bestText) {
+      const best = document.createElement("p");
+      best.className = "rebirth-note endless-best";
+      best.textContent = bestText;
+      this.el.append(best);
+    }
 
     // 21단계: 모두 다 찍었으면 안내 (남은 포인트 쓰는 곳)
     if (this.progression.allMaxed) {

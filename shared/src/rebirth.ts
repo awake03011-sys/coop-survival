@@ -330,6 +330,8 @@ export interface RebirthReward {
   detail?: RebirthDetail;
   /** 43-2단계: 숨은 친구 보너스 (+20%, total 에 이미 더함) */
   hiddenBonus?: number;
+  /** 53단계: 무한 생존 결과 — 버틴 무한 날 · 무한 점수(total 의 기본) · 최종 보스 때 받은 점수 · 시작한 날 · 사람 수 · 난이도 배율 */
+  endless?: { days: number; bonus: number; clearPoints: number; from: number; humans: number; diffMul: number };
 }
 
 /** 36단계: 게임 오버 점수 내역 */
