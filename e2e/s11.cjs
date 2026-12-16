@@ -67,7 +67,7 @@ const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1
   console.log('   scene maps:', viewsField.join(','));
   const PV = viewsField.includes('playerViews') ? 'playerViews' : viewsField.includes('players') ? 'players' : viewsField.find((k) => k.toLowerCase().includes('player'));
   const pv = (p, id) => p.evaluate(([PV, id]) => { const sc = window.__game.game.scene.getScene('game'); const v = sc[PV].get(id ?? window.__game.room.sessionId); return v ? { key: v.spriteKey, anim: v.body.anims.currentAnim?.key ?? '', playing: v.body.anims.isPlaying, frame: v.body.frame.name, tex: v.body.texture.key } : null; }, [PV, id]);
-  await A.click('.class-card[data-cls="warrior"]'); await sleep(400);
+  await A.click('.class-card[data-cls="warrior"]'); await E2E.confirmPick(A); await sleep(400);
   check('전사 → 전사 그림', (await pv(A)).tex.startsWith('warrior_'), JSON.stringify(await pv(A)));
   const swap = await A.evaluate((PV) => { const sc = window.__game.game.scene.getScene('game'); const v = sc[PV].get(window.__game.room.sessionId); const out = {}; for (const c of ['hunter', 'builder', 'gatherer', 'warrior']) { v.setSprite(c); out[c] = v.body.texture.key; } return out; }, PV);
   check('직업마다 다른 캐릭터', ['hunter', 'builder', 'gatherer', 'warrior'].every((c) => swap[c].startsWith(c + '_')), JSON.stringify(swap));
@@ -87,11 +87,11 @@ const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1
   const B = await newPage({ ...devices['Galaxy S24'] });
   const code = await A.evaluate(() => window.__game.room.roomId);
   await B.goto(`${BASE}?room=${code}&debug=1&quick=1`); await inGame(B);
-  await B.click('.class-card[data-cls="gatherer"]'); await sleep(300);
+  await B.click('.class-card[data-cls="gatherer"]'); await E2E.confirmPick(B); await sleep(300);
   const idB = await B.evaluate(() => window.__game.room.sessionId);
   await sleep(500);
   check('다른 사람 화면에서도 직업 그림 (채집가)', (await pv(A, idB))?.tex.startsWith('gatherer_') && (await pv(B))?.tex.startsWith('gatherer_'), JSON.stringify(await pv(A, idB)));
-  await B.click('.class-card[data-cls="hunter"]').catch(() => {});
+  await B.click('.class-card[data-cls="hunter"]').catch(() => {}); await E2E.confirmPick(B);
 
   // ───────── 4. 몬스터: 그림·걷기·공격·그림자 (낮) ─────────
   const MV = viewsField.find((k) => k.toLowerCase().includes('monster'));

@@ -37,7 +37,7 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
       }
       r.onMessage('projectiles', (arr) => { for (const e of arr) window.__ev.projectile?.push(e); }); // 25단계: 한 틱에 여러 발은 묶어서 옴
     });
-    await p.click(`.class-card[data-cls="${cls}"]`);
+    await p.click(`.class-card[data-cls="${cls}"]`); await E2E.confirmPick(p);
     await sleep(300);
     return p;
   };

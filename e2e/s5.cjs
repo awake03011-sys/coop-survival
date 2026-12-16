@@ -28,8 +28,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   const popErr = (p) => p.evaluate(() => { const e = window.__errs.slice(); window.__errs.length = 0; return e; });
 
   // ── 1. 직업 선택 ──
-  await A.click('.class-card[data-cls=builder]');
-  await B.tap('.class-card[data-cls=warrior]');
+  await A.click('.class-card[data-cls=builder]'); await E2E.confirmPick(A);
+  await B.tap('.class-card[data-cls=warrior]'); await E2E.confirmPick(B);
   await sleep(400);
   let a = await me(A), b = await me(B);
   check('직업 선택 (A 건축가, B 전사 체력 150)', a.cls === 'builder' && !a.picking && b.cls === 'warrior' && b.maxHp === 150 && b.hp === 150, JSON.stringify({ a: [a.cls, a.maxHp], b: [b.cls, b.maxHp, b.hp] }));
@@ -104,7 +104,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   // (B 가 게임 오버 뒤에 바꾸는 대신, 세 번째 플레이어 C 를 채집가로)
   const C = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
   await C.evaluate(() => { window.__errs = []; window.__game.room.onMessage('buildError', (e) => window.__errs.push(e.reason)); });
-  await C.click('.class-card[data-cls=gatherer]'); await sleep(300);
+  await C.click('.class-card[data-cls=gatherer]'); await E2E.confirmPick(C); await sleep(300);
   // 뒤 단계부터 요리는 누구나 (채집가는 식량 3 → 회복식 2, 다른 직업은 식량 5 → 1)
   const sc0 = await st(C);
   await send(C, 'cook'); await sleep(300);
@@ -136,7 +136,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
 
   // 사냥꾼 D
   const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
-  await D.click('.class-card[data-cls=hunter]'); await sleep(300);
+  await D.click('.class-card[data-cls=hunter]'); await E2E.confirmPick(D); await sleep(300);
   await send(D, 'debug', { action: 'god' }); await send(A, 'debug', { action: 'nuke' }); /* 36단계: 사냥꾼이 밤 몬스터에게 쓰러지지 않게 */
   await D.evaluate(() => { window.__arrows = 0; window.__hits = []; const mine = (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }; window.__game.room.onMessage('shot', mine); window.__game.room.onMessage('projectile', mine); window.__game.room.onMessage('projectiles', (arr) => arr.forEach(mine)); /* 25단계: 화살은 projectile(s) 로 옴 */ window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
 

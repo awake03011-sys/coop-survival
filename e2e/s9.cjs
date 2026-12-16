@@ -68,7 +68,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
       window.__ev = {}; const r = window.__game.room;
       for (const n of ['monsterHit', 'blast', 'buildError', 'guardianDefeated', 'bossPhase', 'finalSummon', 'gameClear', 'upgraded', 'pause', 'rebirthReward', 'bossCast', 'bossSpawn', 'projectile']) { window.__ev[n] = []; r.onMessage(n, (e) => window.__ev[n].push(e)); }
     });
-    await p.click(`.class-card[data-cls="${cls}"]`);
+    await p.click(`.class-card[data-cls="${cls}"]`); await E2E.confirmPick(p);
     await sleep(300);
     return p;
   };
