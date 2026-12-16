@@ -1,3 +1,4 @@
+import { prof } from "./Prof";
 import { MapSchema } from "@colyseus/schema";
 import {
   BLUEPRINTS,
@@ -196,6 +197,13 @@ interface Runtime {
   step?: { x: number; y: number };
   pathKey?: string;
   pathAt: number;
+  /** 46단계: 봇마다 자기 길찾기 창 (예전엔 하나를 같이 써서 봇이 여럿이면 매번 다시 계산) */
+  pf?: FlowField;
+  pfKey?: string;
+  pfOx?: number;
+  pfOy?: number;
+  pfGoal?: string;
+  stuckPathAt?: number;
   /** 도망 끝나는 시각 */
   fleeUntil: number;
   fleeFrom?: { x: number; y: number };
@@ -235,7 +243,6 @@ export class BotSystem {
   /** 건축봇이 기다리는 자원 (채집봇이 먼저 캠) */
   private waitRes: ResourceType | "" = "";
   private nextBotId = 1;
-  private flow = new FlowField(WIN, WIN * 1.6);
   private queueKey = "";
   private lastRolesKey = "";
   /** 디버그: 봇 끄기 (옛 테스트가 자원 수를 정확히 셀 때) */
@@ -764,7 +771,11 @@ export class BotSystem {
 
   update(dtMs: number) {
     const now = this.ctx.now();
+    this.thinkLeft = 1;
+    this.pathLeft = 1;
+    prof.start("bot.sync");
     this.syncAll(now);
+    prof.stop("bot.sync");
     this.list.forEach((b, id) => {
       const r = this.rt.get(id);
       if (!r) return;
@@ -777,11 +788,17 @@ export class BotSystem {
         if (now >= r.respawnAt) this.revive(id, b, r);
         return;
       }
-      if (now >= r.thinkAt) {
+      // 46단계: 한 틱에 한 봇만 생각 (여럿이 같은 틱에 몰려 튀지 않게 — 나머지는 다음 틱으로)
+      if (now >= r.thinkAt && this.thinkLeft > 0) {
+        this.thinkLeft--;
         r.thinkAt = now + BOTS.thinkMs;
+        prof.start("bot.think");
         this.think(id, b, r, now);
+        prof.stop("bot.think");
       }
+      prof.start("bot.move");
       this.move(b, r, dtMs);
+      prof.stop("bot.move");
       // 체력 회복
       r.regenFrac += b.maxHp * BOTS.regenFrac * (dtMs / 1000);
       if (r.regenFrac >= 1) {
@@ -1439,12 +1456,15 @@ export class BotSystem {
     const gtx = Math.floor(g.x / TILE_SIZE);
     const gty = Math.floor(g.y / TILE_SIZE);
     const key = `${gtx},${gty}`;
-    if (key !== r.pathKey || now >= r.pathAt || r.stuckMs > 600) {
+    // 46단계: 막혔을 때 다시 찾기는 0.5초에 한 번 (예전엔 막혀 있는 동안 틱마다 길찾기 창을 새로 계산)
+    const stuckRetry = r.stuckMs > 600 && now >= (r.stuckPathAt ?? 0);
+    if (key !== r.pathKey || now >= r.pathAt || stuckRetry) {
+      if (stuckRetry) r.stuckPathAt = now + 500;
       r.pathKey = key;
       r.pathAt = now + 1500;
-      r.step = this.pathStep(r.x, r.y, g.x, g.y, false, pass);
+      r.step = this.pathStep(r, r.x, r.y, g.x, g.y, false, pass);
     } else if (r.step && Math.hypot(r.step.x - r.x, r.step.y - r.y) < 10) {
-      r.step = this.pathStep(r.x, r.y, g.x, g.y, true, pass);
+      r.step = this.pathStep(r, r.x, r.y, g.x, g.y, true, pass);
     }
     const tgt = r.step && d > TILE_SIZE * 1.4 ? r.step : g;
     let ix = tgt.x - r.x;
@@ -1497,12 +1517,24 @@ export class BotSystem {
   }
 
   /** 길찾기 창 (WIN × WIN 칸) 안에서 플로우 필드로 다음 칸. 창 밖 목표면 창 가장자리 쪽으로 */
-  private stepCache?: { ox: number; oy: number; key: string };
-  private pathStep(x: number, y: number, gx: number, gy: number, reuse = false, pass = false): { x: number; y: number } | undefined {
+  /** 46단계: 이번 틱에 남은 생각 · 길 새로 계산 횟수 */
+  private thinkLeft = 1;
+  private pathLeft = 1;
+  private pathStep(r: Runtime, x: number, y: number, gx: number, gy: number, reuse = false, pass = false): { x: number; y: number } | undefined {
     const tx = Math.floor(x / TILE_SIZE);
     const ty = Math.floor(y / TILE_SIZE);
     let gtx = Math.floor(gx / TILE_SIZE);
     let gty = Math.floor(gy / TILE_SIZE);
+    // 46단계: 경유 칸만 다시 고를 때(reuse)는 목표가 같고 아직 지난 창 안이면 그 창을 그대로 씀 (봇이 두 칸 갈 때마다 다시 계산하던 것)
+    const goalKey = `${gtx},${gty},${pass ? 1 : 0}`;
+    if ((reuse || this.pathLeft <= 0) && r.pf && r.pfGoal === goalKey && r.pfOx !== undefined && r.pfOy !== undefined) {
+      const lx = tx - r.pfOx;
+      const ly = ty - r.pfOy;
+      if (lx >= 1 && ly >= 1 && lx < WIN - 1 && ly < WIN - 1) {
+        const st = r.pf.nextStep(lx, ly);
+        if (st) return { x: (st.tx + r.pfOx + 0.5) * TILE_SIZE, y: (st.ty + r.pfOy + 0.5) * TILE_SIZE };
+      }
+    }
     // 목표가 멀면 창 안쪽 가장자리로 잘라서
     const half = WIN / 2 - 2;
     const ddx = gtx - tx;
@@ -1515,7 +1547,14 @@ export class BotSystem {
     const ox = Math.floor((tx + gtx) / 2) - WIN / 2;
     const oy = Math.floor((ty + gty) / 2) - WIN / 2;
     const key = `${ox},${oy},${gtx},${gty},${pass ? 1 : 0}`;
-    if (!reuse || this.stepCache?.key !== key) {
+    // 같은 창·목표면 다시 계산하지 않음. 주기적 새로 고침(reuse=false)은 한 틱에 한 봇만 (남은 봇은 지난 길로)
+    const same = r.pfKey === key && !!r.pf;
+    const refresh = !reuse && this.pathLeft > 0;
+    if (!same || refresh) {
+      // 한 틱에 새로 계산은 2번까지 — 넘으면 이번 틱은 목표로 곧장 (다음 틱에 계산)
+      if (this.pathLeft <= -1) return undefined;
+      this.pathLeft--;
+      r.pf ??= new FlowField(WIN, WIN * 1.6);
       const blocked: number[] = [];
       const W = WIN;
       const tiles = Math.floor(this.ctx.mapPx() / TILE_SIZE);
@@ -1534,11 +1573,14 @@ export class BotSystem {
         const j = Math.floor(oyp / TILE_SIZE) - oy;
         if (i >= 0 && j >= 0 && i < W && j < W) blocked.push(j * W + i);
       });
-      this.flow.setCells(blocked, []);
-      this.flow.compute([{ x: (gtx - ox + 0.5) * TILE_SIZE, y: (gty - oy + 0.5) * TILE_SIZE }]);
-      this.stepCache = { ox, oy, key };
+      r.pf.setCells(blocked, []);
+      r.pf.compute([{ x: (gtx - ox + 0.5) * TILE_SIZE, y: (gty - oy + 0.5) * TILE_SIZE }]);
+      r.pfKey = key;
+      r.pfOx = ox;
+      r.pfOy = oy;
+      r.pfGoal = goalKey;
     }
-    const s = this.flow.nextStep(tx - ox, ty - oy);
+    const s = r.pf!.nextStep(tx - ox, ty - oy);
     if (!s) return undefined;
     return { x: (s.tx + ox + 0.5) * TILE_SIZE, y: (s.ty + oy + 0.5) * TILE_SIZE };
   }

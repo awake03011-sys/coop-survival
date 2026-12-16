@@ -1,3 +1,4 @@
+import { prof } from "./Prof";
 import {
   BuildingDef,
   BuildingKind,
@@ -261,7 +262,11 @@ export class Structures {
       else if (def.thorns) this.updateThorns(s, dtMs);
       else if (def.aura) this.updateAura(s, dtMs);
       else if (def.repairer) this.updateRepairer(s, dtMs);
-      else if (def.turret) this.updateTurret(s, dtMs, now);
+      else if (def.turret) {
+        prof.start("str.turret");
+        this.updateTurret(s, dtMs, now);
+        prof.stop("str.turret");
+      }
       else if (def.production) this.updateProduction(s, dtMs, day);
       else if (def.smelter) this.updateSmelter(s, dtMs);
       else if (def.harvester) this.updateHarvester(s, dtMs);

@@ -61,7 +61,7 @@ function scanSources() {
     await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView);
     await p.evaluate(() => {
       window.__ev = {}; const r = window.__game.room;
-      for (const n of ['monsterHit', 'monsterAttack', 'blast', 'poison', 'monsterHeal', 'moleSurface', 'repairBeam', 'flame', 'teleport', 'shot', 'buildError', 'skill', 'secondLife']) { window.__ev[n] = []; r.onMessage(n, (e) => window.__ev[n].push(e)); }
+      for (const n of ['monsterHit', 'monsterAttack', 'blast', 'poison', 'monsterHeal', 'moleSurface', 'repairBeam', 'flame', 'teleport', 'shot', 'buildError', 'skill', 'secondLife']) { window.__ev[n] = []; r.onMessage(n, (e) => window.__ev[n].push(e)); } r.onMessage('monsterAttacks', (a) => { for (const e of a) window.__ev.monsterAttack.push(e); });
     });
     await p.click(`.class-card[data-cls="${cls}"]`); await E2E.confirmPick(p);
     await sleep(300);

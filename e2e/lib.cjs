@@ -25,7 +25,7 @@ async function startServer(port, env = {}, opts = {}) {
   const saves = outDir(`saves_${port}`);
   fs.rmSync(saves, { recursive: true, force: true });
   const child = spawn('node', ['server/dist/server/src/index.js'], {
-    cwd: ROOT,
+    cwd: process.env.E2E_SERVER_ROOT || ROOT, // 46단계: 바꾸기 전 서버와 비교할 때 다른 폴더의 서버로
     env: { ...process.env, PORT: String(port), SAVE_DIR: saves, ...env },
     stdio: opts.log ? ['ignore', fs.openSync(opts.log, 'w'), fs.openSync(opts.log, 'a')] : ['ignore', 'ignore', 'inherit'],
   });

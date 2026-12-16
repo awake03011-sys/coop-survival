@@ -1,3 +1,4 @@
+import { prof } from "./Prof";
 import {
   scaleBossDamage,
   PET,
@@ -199,6 +200,9 @@ interface MonsterRuntime {
   kind: MonsterKind;
   /** 36단계: 멀리 있을 때 몇 번째 틱에 움직이나 (0~2) · 건너뛴 시간 (ms) */
   farPhase?: number;
+  /** 46단계: 원거리 시야 검사 결과를 잠깐 (0.15초) 기억 */
+  losAt?: number;
+  losOk?: boolean;
   farAcc?: number;
   /** 25단계 모험 스릴: 풀숲에 숨은 매복 무리 (무리 번호) · 끝까지 쫓아오는 사냥꾼 (지역 번호) */
   lurk?: number;
@@ -367,9 +371,16 @@ interface Projectile {
 }
 
 const FLOW_INTERVAL_MS = 400;
+/** 46단계: 길찾기를 한 틱에 이만큼 칸만 계산 (130×130 맵 ≈ 4~6틱에 나눠) */
+const FLOW_STEP_BUDGET = 4000;
 /** 36단계: 모든 플레이어·봇에서 이만큼(px) 넘게 떨어진 몬스터는 FAR_EVERY 틱에 한 번만 생각·이동 (안 보이는 곳 · 서버 계산·보내는 데이터 줄이기) */
 const FAR_PX = 1000;
 const FAR_EVERY = 3;
+/** 46단계: 더 멀면 (화면 두 개 넘게) 4틱에 한 번 */
+const VERY_FAR_PX = 1600;
+const VERY_FAR_EVERY = 4;
+/** 46단계: 제자리 몬스터 밀어내기 간격 (틱) */
+const STILL_EVERY = 3;
 /** 16단계: 들판 몬스터가 플레이어를 알아채는 거리 */
 const WILD_AGGRO = 1000;
 /** 36단계: 봇이 대상이면 이 거리 안에선 길찾기 지도 대신 곧장 (도발 반경보다 조금 넓게) */
@@ -386,6 +397,10 @@ const BOSS_ENGAGE_DIST = 650;
 export class MonsterSystem {
   private monsters = new Map<string, MonsterRuntime>();
   private grid = new SpatialGrid<MonsterRuntime>(64);
+  /** 46단계: 밀어내기 후보 담는 재사용 배열 */
+  private sepBuf: MonsterRuntime[] = [];
+  /** 46단계: 길찾기용 건물 칸 (재사용) */
+  private flowBuildings: { tx: number; ty: number; hp: number }[] = [];
   private flow = new FlowField();
   /** 16단계: 맵 한 변 (px). 모험 모드는 configureMap 으로 바꿈 */
   private mapPx = MAP_SIZE;
@@ -653,6 +668,12 @@ export class MonsterSystem {
   }
 
   /** 건물이 생기거나 부서졌을 때 → 다음 틱에 길찾기 다시 계산 */
+  /** 46단계: 건물 체력만 바뀜 → 다음 정기 계산(0.4초)에 반영 (플레이어가 가만히 있어도 건너뛰지 않음) */
+  markHpChanged() {
+    this.flowHpDirty = true;
+  }
+  private flowHpDirty = false;
+
   markDirty() {
     this.flowDirty = true;
   }
@@ -2260,6 +2281,16 @@ export class MonsterSystem {
   update(dtMs: number, now: number) {
     this.updateInner(dtMs, now);
     this.flushShots();
+    this.flushAttacks();
+  }
+
+  /** 46단계: 이번 틱 몬스터 공격 몸짓을 한 메시지로 */
+  private flushAttacks() {
+    const n = this.attackQueue.length;
+    if (n === 0) return;
+    if (n === 1) this.ctx.broadcast("monsterAttack", this.attackQueue[0]);
+    else this.ctx.broadcast("monsterAttacks", this.attackQueue);
+    this.attackQueue = [];
   }
 
   /** 25단계: 이번 틱에 쏜 투사체를 한 메시지로 (포탑이 많아도 메시지 수가 늘지 않게) */
@@ -2279,6 +2310,7 @@ export class MonsterSystem {
 
   private updateInner(dtMs: number, now: number) {
     const { state } = this.ctx;
+    prof.start("mon.spawn");
 
     // ── 스폰 ──
     // 38단계: 밤 웨이브 + 습격 합쳐 한 틱에 최대 maxSpawnPerTick 마리 (남은 몬스터는 다음 틱으로, 총 수는 같음)
@@ -2345,12 +2377,15 @@ export class MonsterSystem {
       }
     }
     this.refillNests(now);
+    prof.stop("mon.spawn");
 
     const dt = dtMs / 1000;
+    prof.start("mon.proj");
     this.updateProjectiles(dt, now);
     this.updatePuddles(dtMs, now);
     this.updateAffixes(now);
     this.updateHostiles();
+    prof.stop("mon.proj");
     if (this.monsters.size === 0) return;
 
     const targets: { id: string; p: Player }[] = [];
@@ -2373,10 +2408,13 @@ export class MonsterSystem {
       const key = targets.map((t) => `${Math.floor(t.p.x / TILE_SIZE)},${Math.floor(t.p.y / TILE_SIZE)}`).join(";");
       this.flowStill = key === this.flowKey ? this.flowStill + 1 : 0;
       this.flowKey = key;
-      if (this.flowStill > 0 && this.flowStill % 5 !== 0) this.flowTimer = FLOW_INTERVAL_MS;
+      if (this.flowStill > 0 && this.flowStill % 5 !== 0 && !this.flowHpDirty) this.flowTimer = FLOW_INTERVAL_MS;
     }
-    if (this.flowDirty || this.flowTimer <= 0) {
-      const buildings: { tx: number; ty: number; hp: number }[] = [];
+    // 46단계: 계산 중에 건물이 또 바뀌면 지금 것을 끝낸 뒤 다시 (계속 처음부터 하다 끝나지 않는 일 막기)
+    if ((this.flowDirty || this.flowTimer <= 0) && !this.flow.computing) {
+      prof.start("mon.flow");
+      const buildings = this.flowBuildings;
+      buildings.length = 0;
       // 함정처럼 몬스터가 밟고 지나가는 건물은 길을 막지 않는다
       state.buildings.forEach((b) => {
         if (!blocksMover(b.kind, "monster")) return;
@@ -2384,16 +2422,27 @@ export class MonsterSystem {
         for (const t of buildingTiles(b.kind, b.tx, b.ty)) buildings.push({ tx: t.tx, ty: t.ty, hp: b.hp });
       });
       this.flow.setCells(this.ctx.blockedCells(), buildings);
-      this.flow.compute(targets.map((t) => t.p));
+      // 46단계: 한 틱에 다 하지 않고 여러 틱에 나눠 (다 될 때까지 몬스터는 지난 길을 씀)
+      this.flow.begin(targets.map((t) => t.p));
       this.flowTimer = FLOW_INTERVAL_MS;
       this.flowDirty = false;
+      this.flowHpDirty = false;
+      prof.stop("mon.flow");
+    }
+    if (this.flow.computing) {
+      prof.start("mon.flow");
+      this.flow.step(FLOW_STEP_BUDGET);
+      prof.stop("mon.flow");
     }
 
     // ── 공간 분할 갱신 (몬스터끼리 밀어내기용) ──
+    prof.start("mon.grid");
     this.grid.clear();
     this.monsters.forEach((m) => this.grid.insert(m));
     this.tickNo++;
+    prof.stop("mon.grid");
 
+    prof.start("mon.ai");
     this.monsters.forEach((m) => {
       if (m.slowUntil && now >= m.slowUntil) {
         m.slowUntil = 0;
@@ -2432,32 +2481,43 @@ export class MonsterSystem {
         return void this.move(m, 0, 0, dt, now, targets, false);
       }
       // 36단계: 멀리 있는 보통 몬스터는 3틱에 한 번 (그만큼 길게 움직임) — 몬스터마다 틱을 엇갈려 고르게
+      // 46단계: 거리별로 더 넓게 — 1000px 밖 3틱, 1600px 밖 4틱에 한 번 (한 번에 움직이는 거리는 벽을 넘지 않게 28px 까지)
       let mdt = dt;
-      if (!m.ai && !m.home && !m.boss && !m.hunter && this.farFromAll(m, targets)) {
-        m.farPhase ??= Math.floor(Math.random() * FAR_EVERY);
+      const every = !m.ai && !m.home && !m.boss && !m.hunter ? this.farEvery(m, targets) : 1;
+      if (every > 1) {
+        m.farPhase ??= Math.floor(Math.random() * 12);
         m.farAcc = (m.farAcc ?? 0) + dtMs;
-        if ((this.tickNo + m.farPhase) % FAR_EVERY !== 0) return;
-        mdt = Math.min(m.farAcc, dtMs * FAR_EVERY) / 1000;
+        if ((this.tickNo + m.farPhase) % every !== 0) return;
+        mdt = Math.min(m.farAcc, dtMs * every, (28 / Math.max(1, m.def.speed)) * 1000) / 1000;
         m.farAcc = 0;
         this.farTicks++;
       } else m.farAcc = 0;
       if (m.ai) this.thinkAi(m, targets, mdt, now);
       else if (m.home) this.thinkHome(m, targets, mdt, now);
-      else if (m.boss) this.thinkBoss(m, targets, mdt, now);
+      else if (m.boss) {
+        prof.start("mon.boss");
+        this.thinkBoss(m, targets, mdt, now);
+        prof.stop("mon.boss");
+      }
       else if (m.burrow) this.thinkBurrow(m, targets, mdt, now);
       else if (m.def.bomb) this.thinkBomb(m, targets, mdt, now);
       // 36단계: 도발에 걸린 건물 부수기 몬스터는 도발한 쪽으로
       else if (m.def.siege && !(this.taunts.length > 0 && this.tauntTarget(m, targets))) this.thinkSiege(m, targets, mdt, now);
       else this.think(m, targets, mdt, now);
     });
+    prof.stop("mon.ai");
   }
 
   /** 36단계: 틱 번호 · 멀어서 몰아서 움직인 횟수 (확인용) */
   private tickNo = 0;
   farTicks = 0;
-  private farFromAll(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
-    for (const t of targets) if (Math.abs(t.p.x - m.x) < FAR_PX && Math.abs(t.p.y - m.y) < FAR_PX) return false;
-    return true;
+  private farEvery(m: MonsterRuntime, targets: { id: string; p: Player }[]): number {
+    let d = Infinity;
+    for (const t of targets) {
+      const c = Math.max(Math.abs(t.p.x - m.x), Math.abs(t.p.y - m.y));
+      if (c < d) d = c;
+    }
+    return d < FAR_PX ? 1 : d < VERY_FAR_PX ? FAR_EVERY : VERY_FAR_EVERY;
   }
 
   /** 16단계: 들판 몬스터는 가까운(WILD_AGGRO) 플레이어가 있을 때만 움직임 */
@@ -2706,19 +2766,28 @@ export class MonsterSystem {
   private nearestTarget(m: MonsterRuntime, targets: { id: string; p: Player }[]) {
     if (this.taunts.length > 0) {
       const t = this.tauntTarget(m, targets);
-      if (t) return { target: t, dist: Math.hypot(t.p.x - m.x, t.p.y - m.y) };
+      if (t) {
+        this.nearOut.target = t;
+        this.nearOut.dist = Math.hypot(t.p.x - m.x, t.p.y - m.y);
+        return this.nearOut;
+      }
     }
     let target = targets[0];
     let dist = Infinity;
-    for (const t of targets) {
+    for (let k = 0; k < targets.length; k++) {
+      const t = targets[k];
       const d = Math.hypot(t.p.x - m.x, t.p.y - m.y);
       if (d < dist) {
         dist = d;
         target = t;
       }
     }
-    return { target, dist };
+    // 46단계: 결과 객체를 재사용 (부르는 쪽은 바로 꺼내 씀 — 몬스터마다 틱마다 새 객체를 만들지 않게)
+    this.nearOut.target = target;
+    this.nearOut.dist = dist;
+    return this.nearOut;
   }
+  private nearOut: { target: { id: string; p: Player }; dist: number } = { target: undefined as unknown as { id: string; p: Player }, dist: 0 };
 
   private think(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const { def } = m;
@@ -2759,7 +2828,7 @@ export class MonsterSystem {
 
     // 원거리: 사거리 안 + 시야가 트였으면 멈춰서 쏘고, 너무 가까우면 도망
     const r = def.ranged;
-    if (r && targetDist <= r.range && this.lineOfSight(m.x, m.y, target.p.x, target.p.y)) {
+    if (r && targetDist <= r.range && this.losCached(m, target.p.x, target.p.y, now)) {
       let dirX = 0;
       let dirY = 0;
       if (targetDist < r.flee) m.fleeing = true;
@@ -2817,20 +2886,33 @@ export class MonsterSystem {
     speedOverride?: number,
   ): number {
     const { def } = m;
+    // 46단계: 제자리에서 때리는 몬스터(밤에 절반쯤)는 밀어내기·충돌을 3틱에 한 번만 (자리는 거의 그대로라서)
+    if (dirX === 0 && dirY === 0 && !def.boss) {
+      m.farPhase ??= Math.floor(Math.random() * 12);
+      if ((this.tickNo + m.farPhase) % STILL_EVERY !== 0) return 1;
+    }
+    prof.start("mon.move.sep");
     let sepX = 0;
     let sepY = 0;
     const team = m.rival?.team;
-    this.grid.query(m.x, m.y, def.radius + 34, (o) => {
-      if (o === m || o.burrow) return;
+    // 46단계: 콜백 함수를 만들지 않고 재사용 배열로 (몬스터 300마리 × 틱마다 → 가비지 줄이기)
+    const near = this.sepBuf;
+    const nn = this.grid.queryInto(m.x, m.y, def.radius + 34, near);
+    const weightMe = def.boss ? 0 : -1;
+    for (let k = 0; k < nn; k++) {
+      const o = near[k];
+      near[k] = undefined as unknown as MonsterRuntime;
+      if (o === m || o.burrow) continue;
       // 24단계: 자기 마을 문·함정 (칸 충돌로 막힐 건 이미 막힘) 에는 밀리지 않음
-      if (team && o.def.structure && o.rival?.team === team) return;
+      if (team && o.def.structure && o.rival?.team === team) continue;
       const dx = m.x - o.x;
       const dy = m.y - o.y;
-      const d = Math.hypot(dx, dy);
       const min = def.radius + o.def.radius;
-      if (d >= min) return;
+      if (dx >= min || dx <= -min || dy >= min || dy <= -min) continue;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d >= min) continue;
       // 보스는 졸개에게 밀리지 않는다
-      const weight = m.def.boss ? 0 : o.def.boss ? 1 : 0.5;
+      const weight = weightMe === 0 ? 0 : o.def.boss ? 1 : 0.5;
       if (d < 0.001) {
         sepX += Math.random() - 0.5;
         sepY += Math.random() - 0.5;
@@ -2839,14 +2921,17 @@ export class MonsterSystem {
         sepX += dx * push;
         sepY += dy * push;
       }
-    });
+    }
 
+    prof.stop("mon.move.sep");
+    prof.start("mon.move.col");
     const speed = (speedOverride ?? def.speed) * (now < m.slowUntil ? m.slowMul : 1);
     const want = speed * dt;
     const startX = m.x + sepX;
     const startY = m.y + sepY;
     const world = this.worldFor(m);
     const p = moveCircle(startX, startY, dirX * want, dirY * want, def.radius, world);
+    prof.stop("mon.move.col");
 
     // 플레이어를 밀지는 않고, 몬스터만 비켜선다 (플레이어 예측과 어긋나지 않게)
     for (const t of targets) {
@@ -2889,6 +2974,14 @@ export class MonsterSystem {
       return 1; // 막혔지만 부수는 중
     }
     return progress / want;
+  }
+
+  /** 46단계: 원거리 몬스터의 시야 검사 (선 위 칸 수십 개)를 틱마다 하지 않고 0.15초 동안 기억 */
+  private losCached(m: MonsterRuntime, x: number, y: number, now: number) {
+    if (m.losAt !== undefined && now < m.losAt) return !!m.losOk;
+    m.losOk = this.lineOfSight(m.x, m.y, x, y);
+    m.losAt = now + 150;
+    return m.losOk;
   }
 
   /** 두 점 사이에 몬스터를 막는 건물이 없는지 (원거리 공격 가능 여부) */
@@ -3391,8 +3484,10 @@ export class MonsterSystem {
 
   private emitAttack(m: MonsterRuntime, x: number, y: number) {
     const event: MonsterAttackEvent = { id: m.id, x: Math.round(x), y: Math.round(y) };
-    this.ctx.broadcast("monsterAttack", event);
+    // 46단계: 틱마다 모아서 한 메시지로 (밤에 수백 마리가 벽을 치면 초당 수백 개 메시지였음)
+    this.attackQueue.push(event);
   }
+  private attackQueue: MonsterAttackEvent[] = [];
 
   /**
    * 스폰 위치: 살아있는 플레이어 한 명을 골라, 화면 밖 거리(DIFFICULTY.spawnDistance)의 링 위.
@@ -3595,9 +3690,12 @@ export class MonsterSystem {
     this.ctx.state.monsters.delete(id);
   }
 
+  /** 46단계: 값이 바뀔 때만 상태에 씀 (제자리 몬스터는 보낼 것도 바뀐 표시도 없게) */
   private syncPosition(m: MonsterRuntime) {
-    m.schema.x = Math.round(m.x);
-    m.schema.y = Math.round(m.y);
+    const x = Math.round(m.x);
+    const y = Math.round(m.y);
+    if (m.schema.x !== x) m.schema.x = x;
+    if (m.schema.y !== y) m.schema.y = y;
   }
 }
 
