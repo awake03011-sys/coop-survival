@@ -52,7 +52,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
 
   // ───────── 2. 직업 선택 화면: 레벨업 보너스 표시 ─────────
   const P = await open('picker', '구경');
-  await P.waitForSelector('.class-card .c-level', { timeout: 10000 });
+  await P.waitForSelector('.class-card .c-level', { state: 'attached', timeout: 10000 }); // 41단계: 자세한 설명은 접힌 칸에 (화면엔 설명 칸으로)
   const lvTexts = await P.evaluate(() => [...document.querySelectorAll('.class-card')].map(c => c.dataset.cls + ':' + c.querySelector('.c-level')?.textContent));
   check('직업 카드에 레벨업 보너스', lvTexts.length === 5 && ['공격력 +1', '방어력 +1', '채집량 +1', '건설 비용 1%', '오라 회복량 +1'].every(t => lvTexts.some(x => x.includes(t))), lvTexts.join(' | '));
   await P.screenshot({ path: OUT + 'class_picker.png' });
