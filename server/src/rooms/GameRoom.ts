@@ -1691,7 +1691,7 @@ export class GameRoom extends Room<GameState> {
   private litAt(x: number, y: number): boolean {
     if ((DARKNESS.survivalOnly && this.adv) || this.state.phase !== "night") return true;
     // 50단계: 제단 영원의 불꽃 (생존 모드 · 부서지지 않고 최종 보스가 나와도 그대로)
-    if (!this.adv && Math.hypot(x - ALTAR.x, y - ALTAR.y) <= altarFlameRadius(this.state.day)) return true;
+    if (!this.adv && Math.hypot(x - ALTAR.x, y - ALTAR.y) <= altarFlameRadius(this.state.day) * DARKNESS.lightMul) return true; // 52단계: 화면 빛·범위 원과 같은 값
     let lit = false;
     this.state.buildings.forEach((b) => {
       if (lit || b.progress < 100 || !DARKNESS.sources.includes(b.kind)) return;
