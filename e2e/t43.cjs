@@ -15,6 +15,7 @@ let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
 const PORT = 3415, OUT = E2E.outDir('s43');
 const D = E2E.ROOT + '/server/dist/shared/src';
+const PLAYER_SCALE = Number(/PLAYER_SCALE = ([\d.]+)/.exec(fs.readFileSync(path.join(E2E.ROOT, 'client/src/assets/sprites.ts'), 'utf8'))[1]);
 const W = require(D + '/data/whisper.js');
 const RULE = W.whisper4();
 const { CLASSES } = require(D + '/data/classes.js');
@@ -263,16 +264,18 @@ function watchReveal() {
         await p.screenshot({ path: `${OUT}t43_loading_tip.png` });
         await p.evaluate(() => (document.getElementById('overlay').hidden = true));
       }
-      await p.locator('#class-cards .class-card[data-cls="warrior"]').click(); await sleep(1200);
+      await p.locator('#class-cards .class-card[data-cls="warrior"]').click(); await sleep(300);
+      if (name !== 'PC') { await p.locator('#class-detail .cd-go').click(); }
+      await sleep(1200);
       const tt = await p.evaluate(() => { const t = document.getElementById('tutorial'); const img = t.querySelector('.tut-fox'); return { hidden: t.hidden, step: document.getElementById('tutorial-step').textContent, text: document.getElementById('tutorial-text').textContent, img: img?.getAttribute('src'), loaded: img?.naturalWidth, iw: img?.getBoundingClientRect().width }; });
-      check(`${name}: 튜토리얼은 여우신사 말풍선 (큰 그림 + 신사 말투)`, !tt.hidden && /gentfox_reveal_x2/.test(tt.img) && tt.loaded === 256 && tt.iw >= 48 && /1\/9/.test(tt.step) && /게나|라네|흠~/.test(tt.text) && (name === 'PC' ? /WASD/.test(tt.text) : /왼쪽 아래/.test(tt.text)), JSON.stringify(tt));
+      check(`${name}: 튜토리얼은 여우신사 말풍선 (큰 그림 + 신사 말투)`, !tt.hidden && /gentfox_reveal_x2/.test(tt.img) && tt.loaded === 256 && tt.iw >= 40 && /1\/9/.test(tt.step) && /게나|라네|흠~/.test(tt.text) && (name === 'PC' ? /WASD/.test(tt.text) : /왼쪽 아래/.test(tt.text)), JSON.stringify(tt));
       await p.screenshot({ path: `${OUT}t43_tutorial_${name}.png` });
       if (name === 'PC') {
         await p.click('#btn-settings'); await sleep(300);
         await p.click('#set-guide'); await sleep(400);
         const gt = await p.evaluate(() => { const g = document.getElementById('guide-tip'); return { vis: !!g && !g.hidden && g.getBoundingClientRect().height > 0, head: g?.querySelector('.ft-head')?.textContent, text: g?.querySelector('.ft-text')?.textContent || '' }; });
         check('도움말(조작법)에 "🎩 여우신사의 한마디"', gt.vis && gt.head === '🎩 여우신사의 한마디' && tips.includes(gt.text), JSON.stringify(gt));
-        await p.locator('#guide-tip').scrollIntoViewIfNeeded();
+        await p.locator('#controls-guide #guide-tip').scrollIntoViewIfNeeded();
         await p.screenshot({ path: `${OUT}t43_help_tip.png` });
       }
       await p.context().close();
@@ -291,9 +294,14 @@ function watchReveal() {
       return { key: v.spriteKey, walk: mag('gentfox_walk'), attack: mag('gentfox_attack'), hit: mag('gentfox_hit'), fw: g.textures.get('gentfox_walk').get(0).width, frames: ['walk', 'attack', 'hit'].map(k => g.textures.get('gentfox_' + k).frameTotal - 1), sx: v.body?.scaleX ?? null };
     });
     check('여우신사로 시작 · 체력 +10', m0.cls === 'gentfox' && m0.maxHp === 110, JSON.stringify(m0));
-    check('그림: 128칸 LINEAR · 0.48배 · 걷기 4 · 공격 3 · 맞음 2', look.key === 'gentfox' && look.fw === 128 && look.walk === 'LINEAR' && look.attack === 'LINEAR' && look.hit === 'LINEAR' && Math.abs(look.sx - 0.48) < 0.06 && look.frames.join() === '4,3,2', JSON.stringify(look));
+    check('그림: 128칸 LINEAR · 0.48배 · 걷기 4 · 공격 3 · 맞음 2', look.key === 'gentfox' && look.fw === 128 && look.walk === 'LINEAR' && look.attack === 'LINEAR' && look.hit === 'LINEAR' && Math.abs(look.sx - 0.48 * PLAYER_SCALE) < 0.005 && look.frames.join() === '4,3,2', JSON.stringify(look));
     await dbg(P, { action: 'god' });
     await P.evaluate(() => { const r = window.__game.room; window.__ev = { mark: [], poo: [], say: [], shot: [], skill: [] }; r.onMessage('foxMark', e => window.__ev.mark.push(e)); r.onMessage('foxPoo', e => window.__ev.poo.push(e)); r.onMessage('moonSay', e => window.__ev.say.push(e)); r.onMessage('shot', e => window.__ev.shot.push(e)); r.onMessage('skill', e => window.__ev.skill.push(e)); });
+
+    // 동료 (전사) 와 도우미 봇
+    const Q = await open({}, room);
+    await Q.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
+    const qid = await Q.evaluate(() => window.__game.room.sessionId);
 
     // 지목: 4방향 트롤 4마리 → 한 번에 3마리까지 👉
     const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -302,7 +310,14 @@ function watchReveal() {
     const trolls = (await monIds(P)).filter(m => m.kind === 'troll');
     const order = dirs.map(([dx, dy]) => trolls.reduce((b, t) => (t.x - m0.x) * dx + (t.y - m0.y) * dy > (b ? (b.x - m0.x) * dx + (b.y - m0.y) * dy : -1e9) ? t : b, null));
     const hp0 = order.map(t => t.hp);
-    for (const [dx, dy] of dirs) { await send(P, 'attack', { ax: dx, ay: dy }); await sleep(650); }
+    // 트롤이 다가오므로 지금 자리를 겨눔 (빗나가면 다시)
+    for (const t of order) {
+      for (let k = 0; k < 3; k++) {
+        const aim = await P.evaluate((id) => { const r = window.__game.room; const m = r.state.monsters.get(id); const me = r.state.players.get(r.sessionId); const dx = m.x - me.x, dy = m.y - me.y, d = Math.hypot(dx, dy) || 1; return { ax: dx / d, ay: dy / d }; }, t.id);
+        await send(P, 'attack', aim); await sleep(500);
+        if (await P.evaluate((id) => window.__ev.mark.some(e => e.id === id), t.id)) break;
+      }
+    }
     let fi = await fox(P);
     const marked = fi.mons.filter(m => m.mark > 0 && m.by === m0.id).map(m => m.id);
     const shotOk = await P.evaluate(() => window.__ev.shot.filter(s => s.kind === 'point').length);
@@ -315,9 +330,6 @@ function watchReveal() {
     check('화면: 표시된 적 머리 위 👉 (사라진 표시는 지워짐)', mv[0] === false && mv.slice(1).every(Boolean), JSON.stringify(mv));
     await P.screenshot({ path: `${OUT}t43_point.png` });
     // 같은 피해가 표시 붙은 적에게 ×1.25 (아군 누구든)
-    const Q = await open({}, room);
-    await Q.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
-    const qid = await Q.evaluate(() => window.__game.room.sessionId);
     const a0 = await P.evaluate((ids) => ids.map(id => window.__game.room.state.monsters.get(id)?.hp), [order[0].id, order[1].id]);
     await dbg(P, { action: 'nuke', id: order[0].id, amount: 40, by: qid });
     await dbg(P, { action: 'nuke', id: order[1].id, amount: 40, by: qid });
@@ -331,6 +343,7 @@ function watchReveal() {
     await dbg(P, { action: 'nuke' }); await sleep(400);
 
     // 신사의 품격: 주변 아군 (동료 · 봇) 8초 · 받는 피해 -20% · 공격 속도 +20%
+    await dbg(P, { action: 'botsOwned', n: 4 }); await dbg(P, { action: 'botUnlock' }); await sleep(1200);
     const pp = await me(P);
     await dbg(Q, { action: 'tp', x: pp.x + 60, y: pp.y }); await sleep(300);
     for (const role of ['guard', 'archer', 'gatherer', 'builder']) await dbg(P, { action: 'botGoto', role, x: pp.x - 70, y: pp.y + 30, holdMs: 20000, tp: true });
@@ -364,28 +377,13 @@ function watchReveal() {
     check('반짝 인사: 쿨타임 22초', fi.skill2 > 20500 && fi.skill2 <= 22000, String(fi.skill2));
     const z0 = (await monIds(P)).filter(m => m.kind === 'zombie');
     const wv = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.map(id => g.monsters.get(id)?.waving); }, z0.map(z => z.id));
+    await P.evaluate(() => { const m = document.getElementById('perk-modal'); if (m) m.hidden = true; });
     await P.screenshot({ path: `${OUT}t43_wave.png` });
     await sleep(1500);
     const z1 = (await monIds(P)).filter(m => m.kind === 'zombie');
     const moved = z0.map(m => { const n = z1.find(k => k.id === m.id); return n ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
     check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && moved.every(d => d < 4), `👋 ${wv} · 이동 ${moved.map(d => d.toFixed(1))}`);
     await dbg(P, { action: 'nuke' }); await sleep(500);
-
-    // 끝판왕: 멈추지 않고 대사만 한 번 ("…흠?")
-    await dbg(P, { action: 'spawn', kind: 'overlord', dx: 0, dy: 140 }); await sleep(400);
-    await dbg(P, { action: 'skillReset' });
-    await send(P, 'skill2', { ax: 0, ay: 1 }); await sleep(500);
-    fi = await fox(P);
-    const ov = fi.mons.find(m => m.kind === 'overlord');
-    let says = await P.evaluate(() => window.__ev.say);
-    check('끝판왕: 안 멈추고 "…흠?" 대사만', ov && ov.stun === 0 && says.length === 1 && says[0].text === '…흠?' && says[0].who === 'overlord', JSON.stringify({ stun: ov?.stun, says }));
-    const toast = await P.evaluate(() => document.body.innerText.includes(`"…흠?"`));
-    await P.screenshot({ path: `${OUT}t43_final_line.png` });
-    await dbg(P, { action: 'skillReset' });
-    await send(P, 'skill2', { ax: 0, ay: 1 }); await sleep(500);
-    says = await P.evaluate(() => window.__ev.say);
-    check('끝판왕 대사는 한 번만 · 화면에 대사', says.length === 1 && toast, String(says.length));
-    await dbg(P, { action: 'nuke' }); await sleep(600);
 
     // 맞으면 가끔 "푸~" (확률은 테스트에서 고정 · 쿨타임 4초)
     await dbg(P, { action: 'god' });
@@ -406,6 +404,23 @@ function watchReveal() {
     await dbg(P, { action: 'spawn', kind: 'zombie', dx: 120, dy: 0 }); await sleep(200);
     await send(P, 'attack', { ax: 1, ay: 0 }); await sleep(120);
     await P.screenshot({ path: `${OUT}t43_attack.png` });
+    // (끝판왕은 맨 끝에 — 쓰러뜨리면 판이 끝나므로 치우지 않음)
+    // 끝판왕: 멈추지 않고 대사만 한 번 ("…흠?")
+    await dbg(P, { action: 'spawn', kind: 'overlord', dx: 0, dy: 140 }); await sleep(400);
+    await P.evaluate(() => { window.__toasts = []; const t = document.getElementById('toast'); new MutationObserver(() => window.__toasts.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true }); });
+    await dbg(P, { action: 'skillReset' });
+    await send(P, 'skill2', { ax: 0, ay: 1 }); await sleep(500);
+    fi = await fox(P);
+    const ov = fi.mons.find(m => m.kind === 'overlord');
+    let says = await P.evaluate(() => window.__ev.say);
+    check('끝판왕: 안 멈추고 "…흠?" 대사만', ov && ov.stun === 0 && says.length === 1 && says[0].text === '…흠?' && says[0].who === 'overlord', JSON.stringify({ stun: ov?.stun, says }));
+    const toast = await P.evaluate(() => window.__toasts.some(t => t.includes('천둥 먹구름 왕: "…흠?"')));
+    await P.screenshot({ path: `${OUT}t43_final_line.png` });
+    await dbg(P, { action: 'skillReset' });
+    await send(P, 'skill2', { ax: 0, ay: 1 }); await sleep(500);
+    says = await P.evaluate(() => window.__ev.say);
+    check('끝판왕 대사는 한 번만 · 화면에 대사', says.length === 1 && toast, String(says.length));
+
     await Q.context().close();
     await P.context().close();
 

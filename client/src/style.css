@@ -6856,8 +6856,8 @@ body.soft-screen #class-fox .cf-art { animation: none; }
 }
 body.soft-screen #tutorial.pop .tut-bubble,
 body.soft-screen #tutorial.pop .tut-fox { animation: none; }
-body.touch #tutorial { width: min(310px, calc(100vw - 130px)); }
-body.touch #tutorial .tut-fox { width: 54px; height: 54px; }
+body.touch #tutorial { width: min(340px, calc(100vw - 100px)); }
+body.touch #tutorial .tut-fox { width: 62px; height: 62px; }
 
 /* 43단계: 🎩 여우신사의 한마디 (로딩 화면 · 도움말) */
 .fox-tip {
@@ -6902,4 +6902,4 @@ body.touch #tutorial .tut-fox { width: 54px; height: 54px; }
   border-left: 0;
 }
 .fox-tip .ft-head { color: #ffe7a8; font-size: 12px; }
-#guide-tip { margin: 10px auto 8px; }
+#guide-tip { margin: 4px auto 10px; }

@@ -161,7 +161,7 @@ export function setupClassPicker(room: Room) {
     let y: number;
     let front = false;
     if (side) {
-      x = r.right - 14;
+      x = r.right - 10; // 창 안쪽 여백(12px)만큼만 겹침 → 카드와는 안 겹침
       y = Math.min(r.bottom - FOX - 6, vh - FOX - 2);
     } else {
       x = Math.min(r.right - FOX - 8, vw - FOX - 2);
