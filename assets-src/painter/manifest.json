@@ -1,0 +1,11 @@
+{
+ "painter": {
+  "group": "players",
+  "name": "숨은 화가",
+  "frame": 56,
+  "walk": 4,
+  "attack": 3,
+  "hit": 2,
+  "facing": "left"
+ }
+}
