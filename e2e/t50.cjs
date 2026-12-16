@@ -1,5 +1,5 @@
 // 50단계: 자동 합치기 · 빈자리 다시 짓기 · 부드러운 업그레이드 · 게임 커서 · 광석 모양 · 제단 영원의 불꽃 · 배치도 계속 키우기
-//   ① 데이터: 합칠 수 있는 종류 · 간격 · 제단 불꽃 반경 (조명탑 2배 → 15일 동안 3배까지)
+//   ① 데이터: 합칠 수 있는 종류 · 간격 · 제단 불꽃 반경 (52단계: 1일차 420px → 15일차 600px, 그 뒤로 그대로)
 //   ② 자동 합치기: 10개 → 가운데에 가장 가까운 자리에 1개 · 2초 간격 · 끄면 안 합침 · 켜면 바로 · 반짝임 1번(빨강 없음)
 //   ③ 빈자리 다시 짓기: 자원 보존 비율보다 적으면 기다림 · 넉넉하면 건축봇이 기본 단계로 다시 지음
 //   ④ 배치도 계속 키우기: 다 지어도 남음 · 합친 횟수 · 가장 높은 단계 · 빈 칸 다시 짓기 · 끄면 멈춤 · 저장
@@ -29,9 +29,9 @@ const drain = (p) => p.evaluate(() => { const s = window.__game.room.state; cons
   const M = C.MERGE;
   check('합칠 수 있는 종류: 창고·화로·농장·채집기·포탑 (벽·함정은 빼기)', ['storage', 'furnace', 'farm', 'auto_harvester', 'arrow_turret', 'magic_turret'].every(k => C.canMerge(k)) && !C.canMerge('stone_wall') && !C.canMerge('spike_trap'), M.kinds.join());
   check('10개 · 최고 3단계 · 짓기↔합치기 간격 2초 · 검사 1초에 한 번까지', M.count === 10 && M.maxTier === 3 && M.autoGapMs === 2000 && M.autoCheckMs === 1000);
-  const lamp = C.BUILDINGS.lamp_tower.light;
   const r1 = C.altarFlameRadius(1), r8 = C.altarFlameRadius(8), r15 = C.altarFlameRadius(15), r40 = C.altarFlameRadius(40);
-  check('제단 불꽃: 1일차 조명탑의 2배 → 15일차까지 조금씩 넓어짐 → 그 뒤로 그대로', r1 === lamp * 2 && r1 < r8 && r8 < r15 && r15 === lamp * 3 && r40 === r15, `${lamp} → ${r1} ${r8} ${r15} ${r40}`);
+  check('제단 불꽃 (52단계): 1일차 420px(모닥불 정도) → 15일차 600px 까지 조금씩 → 그 뒤로 그대로', r1 === 420 && r1 === C.BUILDINGS.campfire.light && r1 < r8 && r8 < r15 && r15 === 600 && r40 === 600 && C.altarFlameRadius(16) === 600, `${r1} ${r8} ${r15} ${r40}`);
+  check('제단 불꽃은 조명탑보다 좁음 (예전엔 조명탑의 2~3배)', r15 < C.BUILDINGS.lamp_tower.light, `${r15} < ${C.BUILDINGS.lamp_tower.light}`);
 
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1200', NIGHT_SECONDS: '600' });
   const browser = await chromium.launch();
@@ -232,10 +232,10 @@ const drain = (p) => p.evaluate(() => { const s = window.__game.room.state; cons
     // 오른쪽 아래 비스듬히 (다른 불빛이 닿지 않는 쪽)
     const dir = (d) => ({ x: AL.x + d * 0.6, y: AL.y - d * 0.8 });
     const a1 = await lit(dir(r1 - 40).x, dir(r1 - 40).y), a2 = await lit(dir(r1 + 60).x, dir(r1 + 60).y);
-    check('1일차 밤: 제단 불꽃 빛 안 = 밝음 · 밖 = 어두움 (조명탑의 2배)', a1 === true && a2 === false, `${a1} ${a2} (${ph})`);
+    check('1일차 밤: 제단 불꽃 빛 안 = 밝음 · 밖 = 어두움 (420px)', a1 === true && a2 === false, `${a1} ${a2} (${ph})`);
     await dbg(A, { action: 'setDay', day: 15 }); await sleep(200);
-    const b1 = await lit(dir(r15 - 40).x, dir(r15 - 40).y);
-    check('15일차: 빛이 넓어짐 (조명탑의 3배)', b1 === true, `${b1}`);
+    const b1 = await lit(dir(r15 - 40).x, dir(r15 - 40).y), b2 = await lit(dir(r15 + 60).x, dir(r15 + 60).y);
+    check('15일차: 빛이 넓어짐 (600px) · 그 밖은 어두움', b1 === true && b2 === false && r15 - 40 > r1 + 60, `${b1} ${b2}`);
     await dbg(A, { action: 'cores', n: 4 }); await dbg(A, { action: 'tp', x: AL.x, y: AL.y + 60 }); await sleep(500);
     await send(A, 'summonFinal', {}); await sleep(1500);
     const fin = await g(() => window.__game.room.state.finalState);
