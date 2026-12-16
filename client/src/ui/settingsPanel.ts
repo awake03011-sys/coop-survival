@@ -192,7 +192,7 @@ function renderHotkeyList(body: HTMLElement) {
   cols.className = "hk-cols";
   for (const g of keyListFor(getBinds())) cols.append(table(g.group, g.keys));
   for (const m of BUILD_MENUS) {
-    const rows = BUILD_HOTKEYS[m.id].map(([k, kind]) => [`${keyLabel(m.action)} → ${k}`, `${BUILDINGS[kind].icon} ${BUILDINGS[kind].name}${BUILDINGS[kind].adventureOnly ? " (모험)" : ""}`] as [string, string]);
+    const rows = BUILD_HOTKEYS[m.id].map(([k, kind]) => [`${keyLabel(m.action)} → ${k}`, `${BUILDINGS[kind].icon} ${BUILDINGS[kind].name}${BUILDINGS[kind].adventureOnly ? " (모험)" : ""}${BUILDINGS[kind].classOnly ? " (숨은 화가)" : ""}`] as [string, string]);
     cols.append(table(`${m.icon} ${m.name} (${keyLabel(m.action)})`, rows));
   }
   body.append(cols);

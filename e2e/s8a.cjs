@@ -146,7 +146,9 @@ function scanSources() {
   /* 36단계: 기대값은 지금 게임 데이터(간격·양)에서 계산 (옛 기준 "6초마다"는 바뀜) */
   const HV = require(E2E.ROOT + '/server/dist/shared/src/data/buildings.js').BUILDINGS.auto_harvester.harvester;
   const hvN = Math.floor(25000 / HV.intervalMs);
-  check(`자동 채집기: ${HV.intervalMs / 1000}초마다 ${HV.amount}개, 25초에 ${hvN}번 안팎`, !!hvB && Math.abs(hh.length - hvN) <= 1 && Math.abs(hhSum - hh.length * HV.amount) <= 1, `${hh.length}번, ${hhSum}개`);
+  /* 54단계: 나무 하나가 4번이면 다 캐지므로(목재 5), 주변 자원이 바닥나 일찍 멈춘 건 정상 */
+  const leftNear = hvB ? await aliveNear((hvB.tx + 0.5) * 32, (hvB.ty + 0.5) * 32, HV.radius + 16) : -1;
+  check(`자동 채집기: ${HV.intervalMs / 1000}초마다 ${HV.amount}개, 25초에 ${hvN}번 안팎 (주변 자원이 바닥나면 거기서 멈춤)`, !!hvB && hh.length >= 2 && (Math.abs(hh.length - hvN) <= 1 || (hh.length < hvN && leftNear === 0)) && Math.abs(hhSum - hh.length * HV.amount) <= 1, `${hh.length}번, ${hhSum}개, 남은 자원 ${leftNear}`);
   // 보관 한도: 한도를 넘게는 안 쌓임
   await dbg(A, { action: 'give', res: { stone: 0 } });
 
@@ -193,16 +195,20 @@ function scanSources() {
   check('습격 경고: 방향 알림 + 화면 가장자리 화살표', !!warn && ann.includes('대규모 습격') && /(동|서|남|북)쪽/.test(ann) && arrowVis, ann);
   await A.screenshot({ path: SHOT + 'a8_raid_warn.png' });
   await B.screenshot({ path: SHOT + 'a8_raid_warn_m.png' });
+  const beforeIds = new Set((await monsters(A)).map(m => m.id));
   const start = await waitFor(async () => (await ev(A, 'raid')).find(e => e.stage === 'start'), 9000);
-  await sleep(300);
+  /* 54단계: 37단계부터 몬스터를 몇 프레임에 나눠 내보내고, 풀에서 꺼낸 몬스터는 목록 끝에 붙지 않음
+     → 다 나올 때까지 기다린 뒤 "새 id" 로 골라 방향을 잼 */
+  await waitFor(async () => (await monsters(A)).filter(m => !beforeIds.has(m.id)).length >= (start?.count ?? 0) - 2, 4000);
+  await sleep(200);
   const after = await monsters(A);
   const centroid = await A.evaluate(() => { let x = 0, y = 0, n = 0; window.__game.room.state.players.forEach(q => { if (!q.dead) { x += q.x; y += q.y; n++; } }); return { x: x / n, y: y / n }; });
   // 새로 생긴 몬스터들의 방향 평균
-  const fresh = after.slice(-start?.count || 0);
+  const fresh = after.filter(m => !beforeIds.has(m.id));
   let vx = 0, vy = 0; for (const m of fresh) { const d = Math.hypot(m.x - centroid.x, m.y - centroid.y) || 1; vx += (m.x - centroid.x) / d; vy += (m.y - centroid.y) / d; }
   const len = Math.hypot(vx, vy) || 1;
   const dot = warn ? (vx / len) * warn.dirX + (vy / len) * warn.dirY : 0;
-  check('습격: 경고 6초 뒤 한꺼번에 등장, 예고한 방향에서', !!start && start.count >= 10 && after.length - before >= start.count - 2 && dot > 0.85, `+${after.length - before}마리 (count ${start?.count}), 방향 일치 ${dot.toFixed(2)}`);
+  check('습격: 경고 6초 뒤 한꺼번에 등장, 예고한 방향에서', !!start && start.count >= 10 && fresh.length >= start.count - 2 && dot > 0.85, `+${fresh.length}마리 (count ${start?.count}), 방향 일치 ${dot.toFixed(2)}`);
   await sleep(2500);
   await A.screenshot({ path: SHOT + 'a8_raid.png' });
   await dbg(A, { action: 'nuke' });

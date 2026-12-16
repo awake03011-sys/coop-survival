@@ -79,13 +79,13 @@ const bots = (p) => p.evaluate(() => { const out = {}; window.__game.room.state.
     await sleep(600); B = await bots(A);
     check('건축봇: 맵 가장자리는 못 넘음 (x ≥ 반지름)', B.builder.x >= 10 && B.builder.x < 40, `x=${B.builder.x}`);
 
-    // 4) 채집봇·호위봇: 성벽에 막혀 못 들어감
+    // 4) 호위봇: 성벽에 막혀 못 들어감 · 채집봇: 37단계부터 1.5초 막히면 건물을 지나감 (끼임 방지 — t37b 가 검사)
     for (const role of ['gatherer', 'guard']) {
       await dbg(A, { action: 'botGoto', role, x: center.x, y: center.y });
     }
     await sleep(9000);
     B = await bots(A);
-    check('채집봇: 성벽에 막혀 안으로 못 들어감', B.gatherer && !inside(B.gatherer), JSON.stringify(B.gatherer));
+    check('채집봇: 37단계 — 막히면 성벽을 지나 안으로 들어감', B.gatherer && inside(B.gatherer), JSON.stringify(B.gatherer));
     check('호위봇: 성벽에 막혀 안으로 못 들어감', B.guard && !inside(B.guard), JSON.stringify(B.guard));
     const walls = await A.evaluate((ring) => { const g = window.__game.game.scene.getScene('game'); const hit = []; g.room.state.bots.list.forEach((b) => { if (b.role === 'builder') return; for (const [x, y] of ring) { const bx = x * 32, by = y * 32; const qx = Math.max(bx, Math.min(b.x, bx + 32)), qy = Math.max(by, Math.min(b.y, by + 32)); if (Math.hypot(b.x - qx, b.y - qy) < 10) hit.push(b.role); } }); return hit; }, ring);
     check('채집봇·호위봇: 벽 속에 박히지 않음', walls.length === 0, JSON.stringify(walls));

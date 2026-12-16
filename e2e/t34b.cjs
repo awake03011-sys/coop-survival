@@ -74,7 +74,8 @@ async function monsterLooks(A, soft, tag) {
     const tint = v.bar.fill.tintTopLeft;
     v.setWildLook('hunter');
     const [ring, label] = v.hunterTag;
-    const cols = ring.commandBuffer.filter(x => typeof x === 'number' && x > 0xffff);
+    // 36단계부터 고리는 Graphics 대신 그림 — 색은 그림 이름(hunter_ring_w_h_색)에
+    const cols = [Number(String(ring.texture?.key ?? '').split('_').pop())].filter(x => x > 0xffff);
     return { tint, cols, label: label.style.color, tweens: g.tweens.getTweensOf(ring).length };
   });
   if (!r) { check(`[${tag}] 몬스터 없음 (건너뜀)`, false); return; }

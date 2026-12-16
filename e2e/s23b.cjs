@@ -200,7 +200,9 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
   await inGame(P); await clean(P);
   await send(P, 'chooseClass', { cls: 'warrior' }); await sleep(400); await clean(P);
   const pb = await shown(P, '#controls button');
-  check('폰 버튼 6개 (메뉴·건설·상호작용·스킬·공격 + 21단계 대시)', JSON.stringify(pb.sort()) === JSON.stringify(['btn-action', 'btn-build', 'btn-dash', 'btn-interact', 'btn-menu', 'btn-skill'].sort()), JSON.stringify(pb));
+  // 36단계: 전사는 두 번째 스킬(가시 함성) 버튼 · 40단계: 폰 메뉴 버튼은 오른쪽 위 구석 아이콘 줄로 옮김
+  check('폰 버튼 6개 (건설·상호작용·스킬·두 번째 스킬·공격·대시)', JSON.stringify(pb.sort()) === JSON.stringify(['btn-action', 'btn-build', 'btn-dash', 'btn-interact', 'btn-skill', 'btn-skill2'].sort()), JSON.stringify(pb));
+  check('폰: 메뉴 버튼은 구석 아이콘 줄', await P.evaluate(() => { const b = document.querySelector('#corner-icons #btn-menu'); return !!b && b.getBoundingClientRect().width > 0; }));
   check('폰: 빠른 칸 아래', await vis(P, '#quickbar'));
   await dbg(P, { action: 'tp', x: shopC.x + 20, y: shopC.y + 90 }); await dbg(P, { action: 'nuke' }); await sleep(800);
   const pi = await interact(P);

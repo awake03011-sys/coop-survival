@@ -57,6 +57,7 @@ export const BUILD_HOTKEYS: Record<BuildMenuId, [string, BuildingKind][]> = {
     ["R", "repair_workshop"], // Repair
     ["C", "war_banner"], // Cheer
     ["L", "lamp_tower"], // Lamp
+    ["P", "easel"], // Painter — 54단계: 숨은 화가만 보임 (그림 복권 이젤)
   ],
 };
 

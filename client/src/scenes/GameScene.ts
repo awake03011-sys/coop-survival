@@ -1397,6 +1397,8 @@ export class GameScene extends Phaser.Scene {
         // 28단계: 건물을 누르면 그 건물 창에 고정 · 빈칸을 누르면 고정 풀기
         this.pinnedTile = !this.moving && this.tileBuildings.has(`${this.mouseTile.tx},${this.mouseTile.ty}`) ? this.mouseTile : undefined;
         this.tryPlace();
+      } else if (this.bowlInReach(this.worldToTile(p.worldX, p.worldY)) && this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) {
+        // 54단계: 가까이 있는 밥그릇은 고르기보다 쿠키 넣기 먼저 (38단계 건물 고르기에 막혀 있던 19단계 기능)
       } else if (this.trySelectAt(p.worldX, p.worldY)) {
         // 38단계: 봇·건물을 누르면 고르기 (가까이에 몬스터가 없을 때만 — 싸울 땐 클릭 = 공격)
       } else if (this.myPetAt(p.worldX, p.worldY)) {
@@ -1467,6 +1469,14 @@ export class GameScene extends Phaser.Scene {
       }
       v.setSwinging(on);
     });
+  }
+
+  /** 54단계: 그 칸이 손 닿는 밥그릇인지 */
+  private bowlInReach(tile: Tile): boolean {
+    const t = this.tileBuildings.get(`${tile.tx},${tile.ty}`);
+    if (!t || t.kind !== "bowl_food" || !this.prediction) return false;
+    const me = this.prediction.position;
+    return Math.hypot((tile.tx + 0.5) * TILE_SIZE - me.x, (tile.ty + 0.5) * TILE_SIZE - me.y) <= PET_YARD.useRange;
   }
 
   /** 19단계: 누른 칸이 밥그릇이면 펫 쿠키 넣기 (넣었으면 true) */
@@ -3877,6 +3887,9 @@ export class GameScene extends Phaser.Scene {
     if (!open) return;
     const kind = hotkeyKind(open, code);
     if (!kind || (BUILDINGS[kind].adventureOnly && !this.adv)) return;
+    // 54단계: 직업 전용 건물(화가 이젤)은 그 직업만
+    const cl = BUILDINGS[kind].classOnly;
+    if (cl && this.room.state.players.get(this.room.sessionId)?.cls !== cl) return;
     e.preventDefault();
     e.stopPropagation();
     sfx.click();

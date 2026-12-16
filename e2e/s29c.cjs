@@ -16,7 +16,8 @@ const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$(
 const inGame = async (p) => { await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 }); await p.evaluate(() => { const r = window.__game.room; r.send('debug', { action: 'safeOff' }); r.send('debug', { action: 'botsOwned', n: 3 }); r.send('debug', { action: 'botUnlock' }); }); await new Promise(r => setTimeout(r, 700)); await p.evaluate(() => { const e = document.getElementById('bot-roles'); if (e) e.hidden = true; }); };
 const hook = (p) => p.evaluate(() => { window.__bi = null; window.__game.room.onMessage('botInfo', (e) => (window.__bi = e)); });
 const info = async (p) => { await p.evaluate(() => (window.__bi = null)); await dbg(p, { action: 'botInfo' }); await p.waitForFunction(() => window.__bi, null, { timeout: 5000 }); return p.evaluate(() => window.__bi); };
-const bot = async (p, role) => (await info(p)).bots.find(b => b.role === role);
+// 38단계부터 유니콘 개인 봇(owner 있음)도 함께 오니 팀 봇만
+const bot = async (p, role) => (await info(p)).bots.find(b => b.role === role && !b.owner);
 const st = (p) => p.evaluate(() => { const s = window.__game.room.state; return { wood: s.wood, stone: s.stone, ore: s.ore, phase: s.phase }; });
 const me = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.state.players.get(r.sessionId); return { id: r.sessionId, x: m.x, y: m.y }; });
 const waitFor = async (fn, ms = 20000, step = 300) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await sleep(step); } return v; };
@@ -108,6 +109,7 @@ async function join(ctx, url, cls, errors) {
     await dbg(A, { action: 'give', res: { wood: 500, stone: 500 } });
     const blk = await waitFor(async () => { const b = await bot(A, 'builder'); return b.say.includes('막혀서') ? b : null; }, 90000, 250);
     check('지을 자리가 막혀 있으면 건너뛰고 나중에 (말풍선)', !!blk, JSON.stringify(blk ?? await bot(A, 'builder')));
+    if (!blk) console.log('   diag queue', await A.evaluate(() => window.__game.room.state.bots.queue), JSON.stringify(await A.evaluate((tile) => { const o = []; window.__game.room.state.buildings.forEach((b) => { if (Math.abs(b.tx - tile.tx) < 4 && Math.abs(b.ty - tile.ty) < 4) o.push([b.kind, b.tx, b.ty, b.progress]); }); return o; }, tile)), JSON.stringify(await A.evaluate(() => ({ bx: window.__game.room.state.bots.bx, by: window.__game.room.state.bots.by }))));
     const next = await waitFor(async () => { const qq = await A.evaluate(() => JSON.parse(window.__game.room.state.bots.queue)); return qq[0] && qq[0].d.slice(0, LI).split('').every(c => c === '1') ? qq[0] : null; }, 90000, 500);
     check('막힌 건물은 건너뛰고 나머지는 다 지음', !!next && next.d[LI] !== '1', JSON.stringify(next));
     await A.screenshot({ path: OUT + 'bp_blocked.png' });
@@ -143,7 +145,7 @@ async function join(ctx, url, cls, errors) {
     const H2 = await join(ctx, '?debug=1&quick=1&room=' + code, 'gatherer', errors);
     const H3 = await join(ctx, '?debug=1&quick=1&room=' + code, 'unicorn', errors);
     await sleep(800);
-    const roles = (await info(H1)).bots.map(b => b.role).join(',');
+    const roles = (await info(H1)).bots.filter(b => !b.owner).map(b => b.role).join(','); // 유니콘 개인 봇 3 은 빼고
     check('3명 (건축가·채집가·유니콘) → 호위봇 1', roles === 'guard', roles);
     const p1 = await me(H1);
     await dbg(H3, { action: 'tp', x: p1.x + 700, y: p1.y + 60 }); await sleep(400);

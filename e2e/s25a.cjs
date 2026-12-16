@@ -79,6 +79,8 @@ const teamMonsters = (p, team) => p.evaluate((team) => { const out = []; window.
     const hv = await A.evaluate((id) => window.__game.game.scene.getScene('game').monsters.get(id)?.spriteKey, hall.id);
     check('화면: 촌장 집 그림 (25단계 요새 촌장 집)', /^fort_t\d_hall__78beff$/.test(hv), hv);
     const hun = res.find(r => r.look === 'hunter');
+    // 38단계부터 몬스터 그림은 프레임마다 몇 개씩 만들어서 — 생길 때까지 잠깐 기다림
+    await A.waitForFunction((id) => window.__game.game.scene.getScene('game').monsters.get(id)?.aiLabel, hun.id, { timeout: 5000 }).catch(() => undefined);
     const rv = await A.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v ? { key: v.spriteKey, label: v.aiLabel?.text, color: v.aiLabel?.style.color, outline: !!v.outline } : null; }, hun.id);
     check('화면: 사냥꾼 그림 + 펭귄 색 테두리 + 이름표', rv && rv.key.startsWith('hunter_') && rv.outline && rv.label === `AI 사냥꾼 Lv${hun.lv}` && rv.color === '#78beff', JSON.stringify(rv));
     // 충돌 (클라이언트도 같게)

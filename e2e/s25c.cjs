@@ -70,7 +70,13 @@ const team = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     await dbg(A, { action: 'tp', x: D.x, y: D.y + 14 * 32 }); await sleep(400);
     await send(A, 'build', { kind: 'wood_wall', tx: Math.floor(D.x / 32) + 2, ty: Math.floor(D.y / 32) + 10 }); await sleep(500);
     const err = await A.evaluate(() => window.__ev.err);
-    check('꼬마용 마을 땅에는 지을 수 없음', err.some(e => e.includes('꼬마용 마을')), JSON.stringify(err));
+    // 36단계: AI 마을 땅에도 지을 수 있음 (AI 건물 바로 위·바로 옆 1칸만 막음)
+    check('꼬마용 마을 땅에도 지을 수 있음 (36단계, 건물 옆 1칸만 막음)', !err.some(e => e.includes('꼬마용 마을')), JSON.stringify(err));
+    const hall = tm.find(m => m.kind === 'rv_hall');
+    await A.evaluate(() => { window.__ev.err = []; });
+    await send(A, 'build', { kind: 'wood_wall', tx: Math.floor(hall.x / 32), ty: Math.floor(hall.y / 32) + 1 }); await sleep(500);
+    const err2 = await A.evaluate(() => window.__ev.err);
+    check('꼬마용 마을 건물 바로 옆에는 못 지음', err2.some(e => e.includes('바로 옆')), JSON.stringify(err2));
 
     // 날짜가 지날수록 세짐 (7일차 ×8)
     await dbg(A, { action: 'setDay', day: 4 }); await sleep(2600);
@@ -131,9 +137,9 @@ const team = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
 
     // 촌장 집 → 큰 보상 + 이틀 조용 → 처음부터 다시
     const day = await A.evaluate(() => window.__game.room.state.day);
-    const hall = (await team(A)).find(m => m.kind === 'rv_hall');
+    const hall2 = (await team(A)).find(m => m.kind === 'rv_hall');
     const s0 = await A.evaluate(() => ({ wood: window.__game.room.state.wood, gold: window.__game.room.state.gold }));
-    await dbg(A, { action: 'nuke', amount: 99999999, id: hall.id }); await sleep(1000);
+    await dbg(A, { action: 'nuke', amount: 99999999, id: hall2.id }); await sleep(1000);
     ev = await A.evaluate(() => window.__ev);
     const s1 = await A.evaluate(() => ({ wood: window.__game.room.state.wood, gold: window.__game.room.state.gold }));
     rs = await rivals(A);

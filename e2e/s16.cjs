@@ -51,7 +51,8 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
       upAll: async () => { for (const id of [...act.keys()]) await T.up(id); },
     };
     const W = dev.vp.width, H = dev.vp.height;
-    const L = [W * 0.18, H * 0.62];            // 왼손 조이스틱 시작
+    /* 54단계: 40단계부터 조이스틱은 왼쪽 아래 고정 자리 둘레만 잡음 (떠다니는 조이스틱은 설정) → 그 자리를 누름 */
+    const L = await p.evaluate(() => { const j = window.__game.game.scene.getScene('game').joystick; const c = j.idlePosition(); const r = window.__game.game.canvas.getBoundingClientRect(); return [r.left + c.x * r.width / window.__game.game.scale.width, r.top + c.y * r.height / window.__game.game.scale.height]; });
     const R = [W * 0.8, H * 0.35];             // 오른손
 
     await dbg(p, { action: 'god' });
@@ -118,7 +119,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     // 3. 건설 모드 끄고 ⚔️ 공격 버튼(오른손) + 왼손 이동 동시
     await send(p, 'debug', { action: 'tp', x: 1500, y: 1500 });
     await p.evaluate(() => window.__game.game.scene.getScene('game').setBuildMode(false)); await sleep(300);
-    await T.down(1, 70, H - 170); await T.move(1, 70, H - 120); await sleep(200); // 왼쪽 아래 구석 (건설 모드가 남아 있어도 조이스틱)
+    await T.down(1, L[0], L[1] - 25); await T.move(1, L[0], L[1] + 50); await sleep(200); // 54단계: 고정 조이스틱 자리 (건설 모드가 남아 있어도 조이스틱)
     const ab = await (await p.$('#btn-action')).boundingBox();
     const ax = ab.x + ab.width / 2, ay = ab.y + ab.height / 2;
     await T.down(2, ax, ay); await sleep(250);

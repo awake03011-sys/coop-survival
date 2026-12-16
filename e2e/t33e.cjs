@@ -35,7 +35,7 @@ const myBuildings = (p, kind) => p.evaluate((kind) => { let n = 0; window.__game
     }
   }
   const missing = Bd.BUILDING_KINDS.filter(k => Bd.BUILDINGS[k].category !== 'decor' && !seenKind.has(k));
-  check('꾸미기 빼고 모든 건물에 단축키', missing.length === 0, missing.join(','));
+  check('꾸미기 빼고 모든 건물에 단축키 (54단계: 화가 이젤 N → P)', missing.length === 0, missing.join(','));
   check('예: B→O 창고, B→L 나무 벽, V→T 포탑 (37단계 새 글자)', H.hotkeyKind('basic', 'O') === 'storage' && H.hotkeyKind('basic', 'l') === 'wood_wall' && H.hotkeyKind('advanced', 'T') === 'arrow_turret');
 
   const server = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', PORT: String(PORT), SAVE_DIR: SAVES }, stdio: ['ignore', 'ignore', 'inherit'] });
