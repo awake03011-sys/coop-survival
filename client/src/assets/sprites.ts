@@ -4,7 +4,7 @@ import { MONSTERS, RIVAL_KEYS } from "../../../shared/src/constants";
 /**
  * 13-B: 귀여운 오리지널 캐릭터 그림 (게임 전용 픽셀 아트, client/public/assets/sprites/).
  *
- * - 플레이어 직업 5종·몬스터 11종은 56x56 칸, 보스 7종은 112x112 칸
+ * - 몬스터 11종은 56x56 칸, 보스 7종은 112x112 칸 (플레이어 직업은 47단계부터 모두 부드러운 그림: SMOOTH_PLAYERS)
  * - 가로 한 줄 시트: walk 4칸 / attack 3칸 / hit 2칸
  * - 모두 **왼쪽을 봄** → 오른쪽으로 갈 때 좌우 뒤집기. 위/아래도 같은 그림.
  * - 텍스처 키: `<그림이름>_walk` / `_attack` / `_hit`, 애니메이션 키도 같음
@@ -16,6 +16,13 @@ export const PLAYER_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unic
  * 다른 캐릭터(픽셀 아트, NEAREST)와 일부러 달라 보이게 (그림자·빛이 입체)
  */
 export const SMOOTH_PLAYERS: Record<string, { frame: number; scale: number }> = {
+  // 47단계: 기본 캐릭터 6명 새 그림 (사용자가 다듬은 원화) — 128 칸 LINEAR. 요청은 약 0.45배였지만 화가·여우신사(0.48)와 나란히 세우니 작아 보여 0.48 로 맞춤
+  warrior: { frame: 128, scale: 0.48 },
+  hunter: { frame: 128, scale: 0.48 },
+  builder: { frame: 128, scale: 0.48 },
+  gatherer: { frame: 128, scale: 0.48 },
+  unicorn: { frame: 128, scale: 0.48 },
+  moonbunny: { frame: 128, scale: 0.48 },
   boxcat: { frame: 112, scale: 0.5 },
   // 42단계 숨은 화가: 128 칸 부드러운 그림 — 그림 README 대로 0.48배, LINEAR
   painter: { frame: 128, scale: 0.48 },
@@ -24,8 +31,11 @@ export const SMOOTH_PLAYERS: Record<string, { frame: number; scale: number }> = 
 };
 /** 41단계: 상자 고양이 해금 연출 큰 그림(224x224) · 차원 발(256x256) — LINEAR */
 export const SMOOTH_ART = ["boxcat_reveal_x2", "stomp_paw", "painter_reveal", "brush_stroke", "easel_lottery", "easel_lottery_open", "gentfox_reveal_x2"] as const;
-/** 39단계 히든 아기 달토끼: 떡 투사체(12x12) · 해금 연출 큰 그림(224x224) — 모두 NEAREST */
-export const HIDDEN_ART = ["proj_tteok", "moonbunny_reveal_x4"] as const;
+/** 39단계 히든 아기 달토끼: 떡 투사체(12x12) — NEAREST (해금 연출 큰 그림은 47단계부터 moonbunny_portrait) */
+export const HIDDEN_ART = ["proj_tteok"] as const;
+/** 47단계: 직업 카드 · 해금 연출에 쓰는 큰 그림 (assets/sprites/players/<키>_portrait.png, 128x128) */
+export const portraitUrl = (cls: string) => `assets/sprites/players/${cls}_portrait.png`;
+export const PORTRAIT_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny"] as const;
 const MONSTER_ART = ["zombie", "wolf", "skeleton", "troll", "bomb_bat", "mole", "spider", "shield", "shaman", "slime", "giant_bat"] as const;
 const BOSS_ART = ["golem", "lich", "fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian", "overlord"] as const;
 
@@ -107,12 +117,13 @@ export const DECOR_STILL = new Set<string>(["deco_bench", "deco_swing", "deco_pi
  */
 // prettier-ignore
 const HEAD: Record<string, { x: number; y: number; eyeY: number }> = {
-  warrior:  { x: 28, y: 12, eyeY: 21 },
-  hunter:   { x: 28, y: 12, eyeY: 21 },
-  builder:  { x: 28, y: 9, eyeY: 30 }, // 헬멧 꼭대기(10줄)에 얹고, 선글라스는 헬멷 아래 얼굴 눈 높이
-  gatherer: { x: 28, y: 11, eyeY: 18 },
-  unicorn:  { x: 25, y: 11, eyeY: 19 },
-  moonbunny: { x: 27, y: 14, eyeY: 24 },
+  // 47단계 새 그림 (128 칸 0.48배) — 56 칸 기준으로 옮긴 자리
+  warrior:  { x: 26, y: 7, eyeY: 32 },
+  hunter:   { x: 27, y: 8, eyeY: 26 }, // 두 귀 사이
+  builder:  { x: 27, y: 5, eyeY: 27 }, // 헬멧 꼭대기, 선글라스는 헬멧 아래 얼굴 눈 높이
+  gatherer: { x: 27, y: 4, eyeY: 18 },
+  unicorn:  { x: 17, y: 14, eyeY: 26 }, // 뿔 앞 머리 위
+  moonbunny: { x: 17, y: 14, eyeY: 25 }, // 두 귀 사이
   // 41단계: 112 칸 그림을 0.5배로 그리니 56 칸 기준 자리 (머리 = 상자 위 고양이)
   boxcat: { x: 27, y: 9, eyeY: 20 },
   // 42단계: 128 칸 0.48배 — 베레모가 칸 위쪽 끝까지 닿아 56 칸 기준으로는 음수

@@ -5778,8 +5778,7 @@ body:not(.touch) #help { max-width: max(300px, calc(100vw - 690px)); white-space
 .class-card .c-art {
   width: 56px;
   height: 56px;
-  background: url("/assets/sprites/players/moonbunny_walk.png") 0 0 / 224px 56px no-repeat;
-  image-rendering: pixelated;
+  background: 0 0 / 224px 56px no-repeat;
   transform: scale(1.1);
 }
 
@@ -5815,6 +5814,12 @@ body:not(.touch) #help { max-width: max(300px, calc(100vw - 690px)); white-space
   image-rendering: pixelated;
   transform: translateY(-130vh);
   filter: drop-shadow(0 0 18px rgba(255, 233, 160, 0.7));
+}
+
+/* 47단계: 아기 달토끼 해금은 새 큰 그림 (128 칸 · 부드럽게) */
+#hidden-reveal .hr-art.hr-portrait {
+  width: min(44vw, 300px);
+  image-rendering: auto;
 }
 
 #hidden-reveal .hr-art.land {
@@ -6338,6 +6343,16 @@ body.touch .class-cards {
   flex: none;
   background-size: 120px 30px;
   transform: none;
+}
+/* 47단계: 기본 캐릭터 6명 큰 그림 (128 칸을 34px 로 · 부드럽게) */
+.class-card .c-art.c-portrait {
+  width: 34px;
+  height: 34px;
+  margin: -2px 0 -2px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  image-rendering: auto;
 }
 .class-card[data-cls="boxcat"] .c-art {
   width: 34px;

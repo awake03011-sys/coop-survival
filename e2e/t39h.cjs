@@ -149,8 +149,8 @@ function watchReveal() {
     check('큰 글씨 "✨ 히든 캐릭터 해금! 아기 달토끼 ✨"', title === '✨ 히든 캐릭터 해금! 아기 달토끼 ✨', title);
     const sub = await K.evaluate(() => document.querySelector('#hidden-reveal .hr-sub')?.textContent || '');
     check('혼자: "○○ 님이 숨은 친구를 찾았어요!"', /님이 숨은 친구를 찾았어요!/.test(sub), sub);
-    const art = await K.evaluate(() => { const i = document.querySelector('#hidden-reveal .hr-art'); return i ? { ok: i.complete && i.naturalWidth > 0, land: i.classList.contains('land'), render: getComputedStyle(i).imageRendering } : null; });
-    check('달토끼 큰 그림이 떨어져 착지 (NEAREST 픽셀)', art && art.ok && art.land && /pixelated|crisp/.test(art.render), JSON.stringify(art));
+    const art = await K.evaluate(() => { const i = document.querySelector('#hidden-reveal .hr-art'); return i ? { ok: i.complete && i.naturalWidth > 0, land: i.classList.contains('land'), render: getComputedStyle(i).imageRendering, src: i.src } : null; });
+    check('달토끼 큰 그림(47단계 새 그림 moonbunny_portrait · 부드럽게)이 떨어져 착지', art && art.ok && art.land && art.render === 'auto' && /moonbunny_portrait\.png/.test(art.src), JSON.stringify(art));
     const sparks = await K.evaluate(() => document.querySelectorAll('#hidden-reveal .hr-spark').length);
     const dust = await K.evaluate(() => window.__rv.dust);
     check('착지 먼지 + 반짝이', sparks > 5 && dust > 0, `spark ${sparks} dust ${dust}`);

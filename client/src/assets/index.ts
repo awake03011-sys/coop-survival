@@ -71,7 +71,7 @@ const ADV_KEYS = ["portal_blue", "portal_orange", "adv_ground", "adv_props", "ad
 export function createTextures(scene: Phaser.Scene) {
   recolorOres(scene);
   // 픽셀 그림은 확대해도 번지지 않게
-  for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS, ...HIDDEN_ART, "moonbunny_walk", "moonbunny_attack", "moonbunny_hit"]) {
+  for (const key of [...Object.keys(ASSET_FILES), ...ADV_KEYS, ...EQUIP_KEYS, ...HIDDEN_ART]) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
   }
   // 41단계: 3D 렌더 그림(상자 고양이)은 부드럽게

@@ -14,26 +14,31 @@ const PORT = 3417, OUT = E2E.outDir('s44');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const { PET_HIDE } = require(D + '/constants.js');
 const BGM_DIR = path.join(E2E.ROOT, 'client/public/assets/audio/bgm');
-const SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', '5_adventure_field'];
+// 47단계: 최종 6곡 (낮 · 밤 · 모험은 두 곡을 번갈아)
+const SONGS = ['title_lullaby', 'day_a_village', 'day_b_jig', 'night_a_mystic', 'night_b_lantern', 'boss_rush'];
+const OLD_SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', '5_adventure_field'];
 
 (async () => {
   // ══ 데이터 · 파일 ══
-  check('곡 5개 (mp3 · 루프 곡)', SONGS.every(s => fs.existsSync(path.join(BGM_DIR, s + '.mp3')) && fs.statSync(path.join(BGM_DIR, s + '.mp3')).size > 300000));
+  check('최종 곡 6개 (mp3 · 루프 곡)', SONGS.every(s => fs.existsSync(path.join(BGM_DIR, s + '.mp3')) && fs.statSync(path.join(BGM_DIR, s + '.mp3')).size > 300000));
   check('옛 배경음 파일(day.ogg · night.ogg) 지움', !fs.existsSync(path.join(E2E.ROOT, 'client/public/assets/audio/music/day.ogg')) && !fs.existsSync(path.join(E2E.ROOT, 'client/public/assets/audio/music/night.ogg')));
+  check('예전 곡 파일 5개 지움', OLD_SONGS.every(s => !fs.existsSync(path.join(BGM_DIR, s + '.mp3'))) && fs.readdirSync(BGM_DIR).length === 6, fs.readdirSync(BGM_DIR).join());
   const mus = fs.readFileSync(path.join(E2E.ROOT, 'client/src/audio/music.ts'), 'utf8');
-  check('옛 생성음 코드 지움 · 곡 표 한곳', !/createOscillator|MOODS/.test(mus) && /fadeSec: 2\b/.test(mus) && SONGS.every(s => mus.includes(s + '.mp3')));
+  check('옛 생성음 코드 지움 · 곡 표 한곳', !/createOscillator|MOODS/.test(mus) && /fadeSec: 2\b/.test(mus) && SONGS.every(s => mus.includes(s)) && /BGM_VERSION = \d+/.test(mus) && /\.mp3\?v=\$\{BGM_VERSION\}/.test(mus));
+  check('곡 주소에 버전 표시 (?v=) — 예전 파일을 기억하지 않게', /\?v=\$\{BGM_VERSION\}/.test(mus));
   check('숨긴 펫 위치는 1초에 한 번 (데이터)', PET_HIDE.syncMs === 1000 && typeof PET_HIDE.storageKey === 'string');
 
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900', NIGHT_SECONDS: '900' });
   const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
   const errors = [];
   const mp3 = new Map(); // page → [곡 이름]
+  const noVer = []; // 버전 표시 없이 받은 곡
   const open = async (opts = {}) => {
     const ctx = opts.ctx ?? await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const p = await ctx.newPage();
     p.on('pageerror', e => errors.push(e.message));
     mp3.set(p, []);
-    p.on('request', r => { const m = /bgm\/([\w]+)\.mp3/.exec(r.url()); if (m) mp3.get(p).push(m[1]); });
+    p.on('request', r => { const m = /bgm\/([\w]+)\.mp3(\?v=\d+)?/.exec(r.url()); if (m) { mp3.get(p).push(m[1]); if (!m[2]) noVer.push(r.url()); } });
     await p.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
     await p.goto(`http://localhost:${PORT}/?${opts.room ? `room=${opts.room}&` : ''}debug=1${opts.title ? '' : '&quick=1'}`);
     if (!opts.title) await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
@@ -43,7 +48,7 @@ const SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', '5_a
   const dbg = (p, o) => p.evaluate((o) => window.__game.room.send('debug', o), o);
   const send = (p, t, o) => p.evaluate(([t, o]) => window.__game.room.send(t, o), [t, o]);
   const pick = async (p, cls = 'warrior') => { await p.locator(`#class-cards .class-card[data-cls="${cls}"]`).click(); await sleep(900); };
-  const mus2 = (p) => p.evaluate(() => { const { music, audio } = window.__game ?? window.__audio; const pl = music.playing; return { mood: music.currentMood, url: music.playingUrl, file: music.playingFile, gain: pl ? pl.gain.gain.value : 0, ctx: audio.ctx?.state ?? 'none', bus: audio.musicBus?.gain.value ?? -1 }; });
+  const mus2 = (p) => p.evaluate(() => { const { music, audio } = window.__game ?? window.__audio; const pl = music.playing; return { mood: music.currentMood, song: music.playingSong, url: music.playingUrl, file: music.playingFile, gain: pl ? pl.gain.gain.value : 0, ctx: audio.ctx?.state ?? 'none', bus: audio.musicBus?.gain.value ?? -1 }; });
   const waitMood = (p, mood, ms = 8000) => p.waitForFunction((m) => { const mu = (window.__game ?? window.__audio).music; return mu.playingFile && mu.currentMood === m; }, mood, { timeout: ms }).then(() => true, () => false);
 
   try {
@@ -56,7 +61,7 @@ const SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', '5_a
     check('타이틀: 누르기 전엔 곡을 안 받음 (지연 로딩) · 소리 꺼짐', mp3.get(T).length === 0 && t0.ctx === 'none' && t0.mood === 'title', JSON.stringify({ req: mp3.get(T), t0 }));
     await T.mouse.click(5, 5); // 첫 입력
     const okTitle = await waitMood(T, 'title');
-    check('첫 입력 → 타이틀 곡 "달님 자장가"만 받아서 틂', okTitle && mp3.get(T).join() === '1_lullaby' && (await mus2(T)).url.endsWith('1_lullaby.mp3'), JSON.stringify(mp3.get(T)));
+    check('첫 입력 → 타이틀 곡 "달님 자장가"만 받아서 틂', okTitle && mp3.get(T).join() === 'title_lullaby' && (await mus2(T)).song === 'title_lullaby', JSON.stringify(mp3.get(T)));
     // 모험 모드 방 → 직업 선택(자장가) → 모험 곡
     await T.click('#title-mode .mode-btn[data-mode=adventure]');
     await T.click('#title-create');
@@ -64,8 +69,8 @@ const SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', '5_a
     await sleep(800);
     check('직업 고르는 동안은 자장가', (await mus2(T)).mood === 'title');
     await send(T, 'chooseClass', { cls: 'warrior' });
-    check('모험 모드 → "들판 모험"', await waitMood(T, 'adventure'), JSON.stringify(await mus2(T)));
-    check('필요한 곡만 받음 (낮 · 밤 · 보스 곡은 아직 안 받음)', mp3.get(T).join() === '1_lullaby,5_adventure_field', JSON.stringify(mp3.get(T)));
+    check('모험 모드 → 낮 곡 "마을 짓는 날"', await waitMood(T, 'adventure'), JSON.stringify(await mus2(T)));
+    check('필요한 곡만 받음 (낮 · 밤 · 보스 곡은 아직 안 받음)', mp3.get(T).join() === 'title_lullaby,day_a_village' && (await mus2(T)).song === 'day_a_village', JSON.stringify(mp3.get(T)));
     await T.context().close();
 
     // 생존: 낮 → 밤 → 보스 → 다시 밤 · 크로스페이드 2초
@@ -78,19 +83,27 @@ const SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', '5_a
     const g0 = (await mus2(A)).gain;
     await sleep(2300);
     const g1 = await mus2(A);
-    check('생존 낮: "마을 짓는 날" · 2초 동안 천천히 커짐 (크로스페이드)', dayOk && g1.url.endsWith('2_day_village.mp3') && g0 < 0.5 && g1.gain > 0.5, `${g0.toFixed(2)} → ${g1.gain.toFixed(2)}`);
+    check('생존 낮: "마을 짓는 날" · 2초 동안 천천히 커짐 (크로스페이드)', dayOk && g1.song === 'day_a_village' && g0 < 0.5 && g1.gain > 0.5, `${g0.toFixed(2)} → ${g1.gain.toFixed(2)}`);
     await A.screenshot({ path: `${OUT}t44_day.png` });
     await dbg(A, { action: 'god' });
     await dbg(A, { action: 'skipPhase' });
-    check('생존 밤: "밤이 왔어요"', await waitMood(A, 'night') && (await mus2(A)).url.endsWith('3_night_wave.mp3'));
+    check('생존 밤: "신비로운 밤"', await waitMood(A, 'night') && (await mus2(A)).song === 'night_a_mystic');
+    // 한 바퀴가 끝나면 같은 분위기의 다른 곡으로 (테스트: 한 바퀴를 5초로 줄임) → 다시 처음 곡
+    await A.evaluate(() => { window.__game.music.testLoopSec = 5; });
+    const toB = await A.waitForFunction(() => window.__game.music.playingSong === 'night_b_lantern', null, { timeout: 12000 }).then(() => true, () => false);
+    const fadeB = (await mus2(A)).gain;
+    const toA = await A.waitForFunction(() => window.__game.music.playingSong === 'night_a_mystic', null, { timeout: 12000 }).then(() => true, () => false);
+    await A.evaluate(() => { window.__game.music.testLoopSec = 0; });
+    check('밤 곡 두 개를 번갈아 ("신비로운 밤" → "등불 지키기" → 다시), 2초 크로스페이드', toB && toA && fadeB < 0.5, JSON.stringify({ toB, toA, fadeB }));
     // 옛 곡은 2초 동안 줄어들며 남아 있다가 멈춤 (바로 뚝 끊기지 않음)
     await dbg(A, { action: 'spawn', kind: 'golem', dx: 160, dy: 0 });
-    check('보스가 나오면 "잠꾸러기 달님 깨어나다"', await waitMood(A, 'boss') && (await mus2(A)).url.endsWith('4_boss_moon.mp3'), JSON.stringify(await mus2(A)));
+    check('보스가 나오면 "잠꾸러기 달님 깨어나다"', await waitMood(A, 'boss') && (await mus2(A)).song === 'boss_rush', JSON.stringify(await mus2(A)));
     await A.screenshot({ path: `${OUT}t44_boss.png` });
     await dbg(A, { action: 'nuke' });
     check('보스가 쓰러지면 원래 곡(밤)으로', await waitMood(A, 'night'));
     const reqA = mp3.get(A);
-    check('돌아갈 땐 다시 안 받음 (최근 2곡은 기억)', reqA.filter(s => s === '3_night_wave').length === 1, JSON.stringify(reqA));
+    check('돌아갈 땐 다시 안 받음 (최근 3곡은 기억)', reqA.filter(s => s === 'night_a_mystic').length === 1, JSON.stringify(reqA));
+    check('모든 곡을 버전 표시(?v=)를 붙여 받음', noVer.length === 0, noVer.join());
     // 배경음 크기 슬라이더
     const vol = await A.evaluate(async () => {
       const set = (v) => { const el = document.getElementById('set-music'); el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); };

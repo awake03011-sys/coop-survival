@@ -1,4 +1,5 @@
 import { sfx } from "../audio/sfx";
+import { portraitUrl } from "../assets/sprites";
 import { isSoftScreen } from "../settings";
 import { FOX_LINES } from "../../../shared/src/data/gentfox";
 
@@ -29,8 +30,8 @@ export function playHiddenReveal(opts: { cls?: string; names?: string[]; onSlot?
   const flash = document.createElement("div");
   flash.className = "hr-flash";
   const art = document.createElement("img");
-  art.className = "hr-art";
-  art.src = "assets/hidden/moonbunny_reveal_x4.png";
+  art.className = "hr-art hr-portrait";
+  art.src = portraitUrl("moonbunny"); // 47단계: 새 그림 (부드럽게)
   art.alt = "아기 달토끼";
   art.draggable = false;
   const title = document.createElement("div");
