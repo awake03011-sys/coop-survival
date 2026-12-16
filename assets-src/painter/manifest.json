@@ -2,10 +2,12 @@
  "painter": {
   "group": "players",
   "name": "숨은 화가",
-  "frame": 56,
+  "frame": 128,
   "walk": 4,
   "attack": 3,
   "hit": 2,
-  "facing": "left"
+  "facing": "left",
+  "filter": "linear",
+  "drawScale": 0.48
  }
 }

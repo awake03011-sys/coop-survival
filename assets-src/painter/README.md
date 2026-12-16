@@ -1,9 +1,9 @@
-# 히든 캐릭터 3: 숨은 화가 (painter) — 숨은 관리자(운영자)
+# 히든 캐릭터 3: 숨은 화가 (painter) — 숨은 관리자
 
-- `painter_walk.png` (4), `painter_attack.png` (3, 붓 휘두르기 · 2번째 칸에 무지개 붓 자국), `painter_hit.png` (2): 56×56, 왼쪽을 봄, NEAREST
-- 분홍 베레모, 곱슬 머리, 노란 멜빵바지(물감 자국), 팔레트, 붓
-- `painter_reveal_x4.png` (224×224): 해금 연출용
-- `easel_lottery.png` (64×64): 그림 복권 이젤 — 물감 덮인 캔버스 + 가운데 은색 긁는 칸
-- `easel_lottery_open.png` (64×64): 긁은 뒤 (별 그림). 상품마다 그림은 코드로 아이콘을 얹어도 됨
-- `brush_stroke.png` (96×48): 그림을 그려 보스를 불러낼 때 쓰는 무지개 붓 자국
-- 생성 코드: `src/painter.py` (cute-art 의 ckit 사용)
+- 사용자가 다듬은 원화(`original_sheet.png`, 부드러운 그림체)를 배경만 지우고 씀. 분홍 베레모 버전 두 자세로 동작을 만듦
+- `painter_walk.png` (4) · `painter_attack.png` (3, 2~3번째 칸이 붓 들고 "와!") · `painter_hit.png` (2): **128×128 프레임**
+  - 게임에서는 **0.48배, LINEAR(부드럽게) 필터**로 그릴 것 (여우신사·상자 고양이처럼). NEAREST 로 그리지 말 것
+  - 정면을 보는 그림이라 좌우 뒤집기는 해도 되고 안 해도 됨
+- `painter_reveal.png`: 해금 연출용 큰 그림
+- `easel_lottery.png` / `easel_lottery_open.png` (64×64, 픽셀): 그림 복권 이젤 (긁기 전 / 긁은 뒤)
+- `brush_stroke.png` (96×48): 그림 소환 때 무지개 붓 자국
