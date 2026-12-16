@@ -11,8 +11,9 @@ export class SpatialGrid<T extends { x: number; y: number }> {
     return cx * 4096 + cy; // 맵이 작아서 충돌 없음
   }
 
+  /** 46단계: 칸 배열은 그대로 두고 비우기만 (틱마다 새 배열을 만들지 않게 — 가비지 줄이기) */
   clear() {
-    this.cells.clear();
+    for (const cell of this.cells.values()) cell.length = 0;
   }
 
   insert(item: T) {
@@ -43,5 +44,22 @@ export class SpatialGrid<T extends { x: number; y: number }> {
         if (cell) for (const item of cell) cb(item);
       }
     }
+  }
+
+  /** 46단계: query 와 같지만 콜백 대신 out 배열에 담아 줌 (부를 때마다 함수를 만들지 않게). 담은 수를 돌려줌 */
+  queryInto(x: number, y: number, range: number, out: T[]): number {
+    const minCx = Math.floor((x - range) / this.cellSize);
+    const maxCx = Math.floor((x + range) / this.cellSize);
+    const minCy = Math.floor((y - range) / this.cellSize);
+    const maxCy = Math.floor((y + range) / this.cellSize);
+    let n = 0;
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cy = minCy; cy <= maxCy; cy++) {
+        const cell = this.cells.get(this.key(cx, cy));
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) out[n++] = cell[i];
+      }
+    }
+    return n;
   }
 }

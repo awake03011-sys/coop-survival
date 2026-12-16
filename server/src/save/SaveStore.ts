@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { performance } from "node:perf_hooks";
+import { prof } from "../game/Prof";
 import type { SaveData, SaveMeta } from "../../../shared/src/save";
 import { isRoomCode } from "../../../shared/src/save";
 
@@ -24,7 +26,30 @@ export interface SaveStore {
  * 읽을 때는 압축 안 된 옛 저장(JSON 그대로)도 읽는다.
  */
 export function packSave(data: SaveData): string {
-  return "z1:" + zlib.deflateRawSync(Buffer.from(JSON.stringify(data)), { level: 9 }).toString("base64");
+  const t0 = performance.now();
+  const out = "z1:" + zlib.deflateRawSync(Buffer.from(JSON.stringify(data)), { level: 9 }).toString("base64");
+  prof.once("save.pack", performance.now() - t0);
+  return out;
+}
+
+const deflateRawAsync = (buf: Buffer, level: number) =>
+  new Promise<Buffer>((res, rej) => zlib.deflateRaw(buf, { level }, (e, out) => (e ? rej(e) : res(out))));
+
+/** 46단계: 마지막 저장 크기 (로그용 — 다시 압축하지 않게) */
+export const lastPack = { json: 0, packed: 0 };
+
+/**
+ * 46단계: 저장할 때 쓰는 압축 — 압축은 틱을 막지 않게 따로(스레드 풀)에서, 단계 6 (9 와 크기는 거의 같고 훨씬 빠름).
+ * 틱 안에서 하는 일은 JSON 만들기뿐. 읽는 쪽(unpackSave)은 그대로.
+ */
+export async function packSaveAsync(data: SaveData): Promise<string> {
+  const t0 = performance.now();
+  const json = Buffer.from(JSON.stringify(data));
+  prof.once("save.json", performance.now() - t0);
+  const out = "z1:" + (await deflateRawAsync(json, 6)).toString("base64");
+  lastPack.json = json.length;
+  lastPack.packed = out.length;
+  return out;
 }
 
 export function unpackSave(text: string): SaveData {
@@ -57,7 +82,7 @@ export class FileSaveStore implements SaveStore {
 
   async save(data: SaveData, meta: SaveMeta) {
     // 쓰다가 꺼져도 깨진 파일이 남지 않게: 임시 파일에 쓰고 이름 바꾸기
-    for (const [ext, text] of [["save", packSave(data)], ["meta", JSON.stringify(meta)]] as const) {
+    for (const [ext, text] of [["save", await packSaveAsync(data)], ["meta", JSON.stringify(meta)]] as const) {
       const file = this.file(data.code, ext);
       const tmp = `${file}.${process.pid}.tmp`;
       await fs.promises.writeFile(tmp, text);
@@ -128,7 +153,7 @@ export class UpstashSaveStore implements SaveStore {
 
   async save(data: SaveData, meta: SaveMeta) {
     const ttl = SAVE_TTL_DAYS * 86_400;
-    await this.cmd(["SET", this.key(data.code, "save"), packSave(data), "EX", ttl]);
+    await this.cmd(["SET", this.key(data.code, "save"), await packSaveAsync(data), "EX", ttl]);
     await this.cmd(["SET", this.key(data.code, "meta"), JSON.stringify(meta), "EX", ttl]);
   }
 

@@ -1,3 +1,4 @@
+import { prof } from "../game/Prof";
 import { Client, Room, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
@@ -216,7 +217,7 @@ import { BotSystem, parseBlueprintAt, type BlueprintAt, type BotSave, type CareI
 import { Structures } from "../game/Structures";
 import { Building, CoinDrop, GameState, LostBag, OutpostSite, Player, PortalState, ResourceNode, RivalSite } from "./schema";
 import { Outpost, RivalContext, RivalSystem, RivalVillage } from "../game/RivalSystem";
-import { packSave, saves } from "../save/SaveStore";
+import { lastPack, packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SavedRival, SaveMeta } from "../../../shared/src/save";
 import type { StatId } from "../../../shared/src/rebirth";
@@ -579,9 +580,11 @@ export class GameRoom extends Room<GameState> {
       let bestPref: ResourceEntry | null = null;
       let bdp = Infinity;
       this.resourceGrid.query(cx, cy, range, (e) => {
-        if (!e.node.alive || skip.has(e.id) || Math.hypot(e.x - cx, e.y - cy) > range || !ok(e.x, e.y)) return;
+        if (!e.node.alive || skip.has(e.id) || Math.hypot(e.x - cx, e.y - cy) > range) return;
         const d = Math.hypot(e.x - x, e.y - y);
         const gives = RESOURCES[e.node.kind as ResourceKind].gives;
+        // 46단계: 빛 검사(밤)는 무거워서 지금까지 찾은 것보다 가까울 때만
+        if (!(d < bd || (prefer && gives === prefer && d < bdp)) || !ok(e.x, e.y)) return;
         if (prefer && gives === prefer && d < bdp) {
           bdp = d;
           bestPref = e;
@@ -713,8 +716,10 @@ export class GameRoom extends Room<GameState> {
     this.setSimulationInterval(() => {
       const t0 = performance.now();
       this.update();
-      this.tickTimes.push(performance.now() - t0);
+      const ms = performance.now() - t0;
+      this.tickTimes.push(ms);
       if (this.tickTimes.length > 200) this.tickTimes.shift();
+      prof.endTick(ms);
     }, TICK_MS);
 
     // 일시정지 동안에는 게임 행동을 받지 않음 (설정·환생·능력 선택 등은 됨)
@@ -973,6 +978,14 @@ export class GameRoom extends Room<GameState> {
 
   // ───────────────────────── 시뮬레이션 ─────────────────────────
 
+  /** 46단계: 상태 보내기(직렬화 · 바뀐 값만) 시간도 잰다 */
+  override broadcastPatch() {
+    const t0 = performance.now();
+    const r = super.broadcastPatch();
+    prof.once("sync(patch)", performance.now() - t0);
+    return r;
+  }
+
   private update() {
     // 0) 일시정지: 아무것도 움직이지 않음 (13-A: 시간 제한 없이 누가 풀 때까지 계속 멈춤)
     if (this.state.paused) return;
@@ -986,6 +999,7 @@ export class GameRoom extends Room<GameState> {
     this.updateMasterDrops(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
+    prof.start("players");
     this.state.players.forEach((player, sessionId) => {
       const rt = this.runtime.get(sessionId);
       if (!rt) return;
@@ -1025,6 +1039,7 @@ export class GameRoom extends Room<GameState> {
       player.buffed = rt.buffMul > 1;
     });
 
+    prof.stop("players");
     // 2) 전멸 → 잠시 뒤 새 판
     if (this.state.gameOver) {
       this.restartTimer -= TICK_MS;
@@ -1060,6 +1075,7 @@ export class GameRoom extends Room<GameState> {
       if (this.state.phase === "day") this.adv ? this.startAdventureNight() : this.startNight();
       else this.startDay(this.state.day + 1);
     }
+    prof.start("world");
     if (this.adv) this.updateAdventure(now);
     // 27단계: 떨어진 장비 줍기 · 전설 불길
     this.gear.update();
@@ -1077,12 +1093,21 @@ export class GameRoom extends Room<GameState> {
     this.updatePaint(now);
     this.updateBoxes(now);
     this.updateHunger(TICK_MS);
+    prof.stop("world");
+    prof.start("monsters");
     this.monsters.update(TICK_MS, now);
+    prof.stop("monsters");
+    prof.start("events+pets");
     this.fieldEvents.update(TICK_MS);
     this.pets.update(TICK_MS, this.state.phase === "night");
+    prof.stop("events+pets");
+    prof.start("bots");
     if (!this.state.gameOver) this.bots.update(TICK_MS);
+    prof.stop("bots");
+    prof.start("structures");
     this.updateDecor();
     this.structures.update(TICK_MS, now);
+    prof.stop("structures");
     if (this.state.finalState === 1 && !this.monsters.finalSummoning) this.state.finalState = 2;
     // 밤 정리: 남은 몬스터 0 + 습격·보스 끝 → 아침 투표 가능 (모험 모드는 없음)
     const dawn = !this.adv && this.state.phase === "night" && this.monsters.nightCleared();
@@ -1878,6 +1903,9 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
+  /** 46단계 측정용: 건물이 부서지지 않음 (디버그 "bldGod") — 같은 장면을 오래 재려고 */
+  private bldGod = false;
+
   private damageBuilding(id: string, amount: number, by?: string) {
     const b = this.state.buildings.get(id);
     if (!b) return;
@@ -1885,10 +1913,13 @@ export class GameRoom extends Room<GameState> {
     // 36단계: 건물 방어력 (업그레이드 레벨마다, 최소 1은 들어감)
     const armor = buildingArmor(b.level);
     if (armor > 0 && amount > 0) amount = Math.max(1, amount - armor);
-    b.hp = Math.max(0, b.hp - amount);
+    // 46단계 디버그(성능 재현): 맞기는 그대로 하되 부서지지는 않게 (체력 1 남김)
+    b.hp = Math.max(this.bldGod ? 1 : 0, b.hp - amount);
     this.buildingHitAt.set(id, this.gameTime);
     if (b.hp === 0) this.removeBuilding(id);
-    this.monsters.markDirty();
+    // 46단계: 맞은 것만으로는 길찾기를 바로 다시 하지 않음 (체력에 따른 길 비용은 0.4초 안에 반영) —
+    // 예전엔 밤에 벽을 치는 몬스터 때문에 거의 틱마다 길찾기 전체를 다시 계산했음. 부서지면(removeBuilding) 바로.
+    else this.monsters.markHpChanged();
   }
 
   private removeBuilding(id: string) {
@@ -4092,6 +4123,13 @@ export class GameRoom extends Room<GameState> {
       // 테스트용: 피해 안 받기 켜기/끄기 (suicide 는 그대로 됨)
       const rt = this.runtime.get(client.sessionId);
       if (rt) rt.god = !rt.god;
+    } else if (action === "bldGod") {
+      // { action: "bldGod", on } — 46단계 측정: 건물이 부서지지 않게 (같은 장면을 오래 재기)
+      this.bldGod = (msg as { on?: unknown }).on !== false;
+    } else if (action === "perfParts") {
+      // { action: "perfParts", reset? } — 46단계: 서버 틱 부분별 시간 (reset 이면 지금부터 다시 셈)
+      if ((msg as { reset?: unknown }).reset === true) prof.reset();
+      else client.send("perfParts", { ...prof.report(), monsters: this.monsters.count, buildings: this.state.buildings.size, bots: this.state.bots.list.size, mem: Math.round(process.memoryUsage().heapUsed / 1048576) });
     } else if (action === "perf") {
       // 최근 200틱(10초) 처리 시간
       const t = this.tickTimes;
@@ -6248,7 +6286,9 @@ export class GameRoom extends Room<GameState> {
   /** 저장 (차례대로). 게임 오버면 하지 않음 */
   private saveGame(reason: "dawn" | "exit" | "leave" | "auto"): Promise<SaveData | null> {
     if (this.state.gameOver) return Promise.resolve(null);
+    const tb = performance.now();
     const data = this.buildSave();
+    prof.once("save.build", performance.now() - tb);
     if (data.players.length === 0) return Promise.resolve(null);
     const meta: SaveMeta = { code: data.code, day: data.day, savedAt: data.savedAt, players: data.players.map((p) => p.name), cores: data.cores, difficulty: data.difficulty, noRebirth: data.noRebirth };
     if (this.adv) {
@@ -6258,7 +6298,7 @@ export class GameRoom extends Room<GameState> {
     const job = this.saving.then(async () => {
       const t0 = performance.now();
       await saves.save(data, meta);
-      console.log(`[room ${this.roomId}] 💾 saved (${reason}) day ${data.day}, ${Math.round(JSON.stringify(data).length / 1024)}KB (압축 ${Math.round(packSave(data).length / 1024)}KB), ${Math.round(performance.now() - t0)}ms → ${saves.kind}`);
+      console.log(`[room ${this.roomId}] 💾 saved (${reason}) day ${data.day}, ${Math.round(lastPack.json / 1024)}KB (압축 ${Math.round(lastPack.packed / 1024)}KB), ${Math.round(performance.now() - t0)}ms → ${saves.kind}`);
       this.broadcast("saved", { ...meta, reason });
       return data;
     });

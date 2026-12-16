@@ -29,6 +29,7 @@ const hook = (p) => p.evaluate(() => {
   r.onMessage('projectiles', (a) => { for (const e of a) ev.proj.push(e); });
   r.onMessage('float', (e) => ev.float.push(e));
   r.onMessage('monsterAttack', (e) => ev.atk.push(e.id));
+  r.onMessage('monsterAttacks', (a) => { for (const e of a) ev.atk.push(e.id); });
   r.onMessage('monsterHeal', (e) => ev.heal.push(e));
 });
 const reset = (p) => p.evaluate(() => { for (const k of Object.keys(window.__ev)) window.__ev[k] = []; });

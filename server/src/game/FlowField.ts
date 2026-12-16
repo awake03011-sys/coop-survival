@@ -25,7 +25,12 @@ const NEIGHBORS: [number, number, number][] = [
  * 바뀐 칸만 되돌려서 계산 비용이 맵 크기와 상관없이 일정하다 (그 밖의 몬스터는 플레이어 쪽으로 곧장).
  */
 export class FlowField {
-  readonly dist: Float32Array;
+  /** 몬스터가 읽는 거리 (계산이 끝난 것). 46단계: 나눠 계산하는 동안에는 back 에 쓰고, 끝나면 바꿔 낌 */
+  dist: Float32Array;
+  private back: Float32Array;
+  private backTouched: number[] = [];
+  /** 나눠 계산 중인가 */
+  computing = false;
   readonly cells: Uint8Array;
   private buildingCost: Float32Array;
   private heap: MinHeap;
@@ -37,6 +42,7 @@ export class FlowField {
   constructor(readonly W = MAP_TILES, private maxCost = Infinity) {
     const n = W * W;
     this.dist = new Float32Array(n).fill(Infinity);
+    this.back = new Float32Array(n).fill(Infinity);
     this.cells = new Uint8Array(n);
     this.buildingCost = new Float32Array(n);
     this.heap = new MinHeap(Math.min(n * 4, 1 << 16));
@@ -71,26 +77,45 @@ export class FlowField {
     }
   }
 
+  /** 한 번에 끝까지 계산 (봇 길찾기처럼 작은 창) */
   compute(targets: Iterable<{ x: number; y: number }>) {
-    const { dist, cells, heap, touched } = this;
-    for (const i of touched) dist[i] = Infinity;
-    touched.length = 0;
-    heap.clear();
-    const maxCost = this.maxCost;
+    this.begin(targets);
+    this.step(Infinity);
+  }
 
+  /**
+   * 46단계: 나눠 계산 시작 — 새 거리는 back 에 쓰고, 다 될 때까지 몬스터는 지난 거리(dist)를 그대로 씀.
+   * step(n) 을 틱마다 불러 n 칸씩 진행, 끝나면 true (그때 dist 와 back 을 바꿔 낌).
+   */
+  begin(targets: Iterable<{ x: number; y: number }>) {
+    const { back, heap, backTouched } = this;
+    for (let k = 0; k < backTouched.length; k++) back[backTouched[k]] = Infinity;
+    backTouched.length = 0;
+    heap.clear();
     for (const t of targets) {
       const tx = Math.floor(t.x / TILE_SIZE);
       const ty = Math.floor(t.y / TILE_SIZE);
       if (!this.inBounds(tx, ty)) continue;
       const i = this.index(tx, ty);
-      if (dist[i] === Infinity) touched.push(i);
-      dist[i] = 0;
+      if (back[i] === Infinity) backTouched.push(i);
+      back[i] = 0;
       heap.push(i, 0);
     }
+    this.computing = true;
+  }
 
+  /** 최대 budget 칸을 꺼내 계산. 다 끝났으면 true */
+  step(budget: number): boolean {
+    if (!this.computing) return true;
+    const { cells, heap } = this;
+    const dist = this.back;
+    const touched = this.backTouched;
+    const maxCost = this.maxCost;
     const W = this.W;
     const cost = this.buildingCost;
+    let n = 0;
     while (heap.size > 0) {
+      if (n++ >= budget) return false;
       const d = heap.topPriority();
       const i = heap.pop();
       if (d > dist[i]) continue;
@@ -113,6 +138,15 @@ export class FlowField {
       if (left && down && cells[i - 1] === 0 && cells[i + W] === 0) relax(i + W - 1, d + DIAG);
       if (right && down && cells[i + 1] === 0 && cells[i + W] === 0) relax(i + W + 1, d + DIAG);
     }
+    // 다 됨 → 바꿔 끼우기 (지난 거리는 다음 계산의 back 이 됨)
+    const old = this.dist;
+    this.dist = this.back;
+    this.back = old;
+    const ot = this.touched;
+    this.touched = this.backTouched;
+    this.backTouched = ot;
+    this.computing = false;
+    return true;
 
     function relax(ni: number, base: number) {
       if (cells[ni] === CellType.Blocked) return;

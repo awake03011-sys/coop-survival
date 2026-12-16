@@ -2386,6 +2386,10 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.room.onMessage("monsterAttack", (e: MonsterAttackEvent) => this.monsters.get(e.id)?.attack(e.x, e.y));
+    // 46단계: 한 틱에 여러 마리 공격은 한 메시지로 옴
+    this.room.onMessage("monsterAttacks", (list: MonsterAttackEvent[]) => {
+      for (const e of list) this.monsters.get(e.id)?.attack(e.x, e.y);
+    });
 
     // ── 8-B: 특수 몹 / 지원 건물 ──
     this.room.onMessage("poison", (e: PoisonEvent) => {
