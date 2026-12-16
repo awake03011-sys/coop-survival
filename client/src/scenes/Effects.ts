@@ -221,6 +221,24 @@ export class Effects {
     s.img.setScale(2);
   }
 
+  /** 43단계 여우신사 지목: 금빛 점선이 쭉 → 맞은 자리에 반짝 */
+  point(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const n = Math.max(3, Math.floor(dist / 18));
+    this.flash(
+      260,
+      (g) => {
+        for (let i = 1; i <= n; i++) {
+          const t = i / n;
+          g.fillStyle(0xffe7a8, 0.5 + 0.5 * t).fillCircle(x1 + (x2 - x1) * t, y1 - 10 + (y2 - y1 + 4) * t, 1.5 + t * 1.5);
+        }
+      },
+      this.now,
+    );
+    this.burst(x2, y2 - 6, { texture: "spark", tint: [0xffe7a8, 0xffffff, 0xc8e8ff], count: 6, speed: [30, 90], lifespan: 360, scale: [1, 0] });
+  }
+
   /** 대포알: 포물선 느낌으로 살짝 떠서 날아감 */
   cannonball(x1: number, y1: number, x2: number, y2: number) {
     if (this.cull(this.pathInView(x1, y1, x2, y2))) return;

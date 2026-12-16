@@ -14,7 +14,7 @@ import {
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
 import { isKey } from "../keymap";
-import { WHISPER_SWIPE_PX, whisper, whisper2, whisper3, type WhisperRule, type WhisperStep } from "../../../shared/src/data/whisper";
+import { WHISPER_SWIPE_PX, whisper, whisper2, whisper3, whisper4, type WhisperRule, type WhisperStep } from "../../../shared/src/data/whisper";
 
 const KEY = "coop-survival.class";
 /**
@@ -137,6 +137,62 @@ export function setupClassPicker(room: Room) {
   };
   const touchNow = () => document.body.classList.contains("touch");
 
+  // 43단계: 직업 선택 창 오른쪽 아래 구석에서 빼꼼 보는 여우신사 (카드 창 뒤 · 카드를 가리지 않게)
+  const fox = document.createElement("div");
+  fox.id = "class-fox";
+  fox.setAttribute("aria-hidden", "true");
+  const foxArt = document.createElement("div");
+  foxArt.className = "cf-art";
+  const tie = document.createElement("div");
+  tie.id = "fox-tie";
+  foxArt.append(tie);
+  fox.append(foxArt);
+  modal.append(fox);
+  const box = modal.querySelector<HTMLElement>(".modal-card")!;
+  const FOX = 64;
+  function placeFox() {
+    if (modal.hidden) return;
+    const r = box.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // 오른쪽에 자리가 있으면 창 오른쪽 끝 뒤에서, 없으면 창 아래 끝 밑에서 빼꼼 (머리는 늘 보이게)
+    const side = vw - r.right >= 44;
+    let x: number;
+    let y: number;
+    let front = false;
+    if (side) {
+      x = r.right - 10; // 창 안쪽 여백(12px)만큼만 겹침 → 카드와는 안 겹침
+      y = Math.min(r.bottom - FOX - 6, vh - FOX - 2);
+    } else {
+      x = Math.min(r.right - FOX - 8, vw - FOX - 2);
+      y = r.bottom - 6;
+      if (y > vh - 44) {
+        // 창 아래에 자리가 없으면 화면 아래 끝에서 머리만 (창 위에 · 카드 줄과 겹치지 않게는 CSS 여백으로)
+        y = vh - 44;
+        front = true;
+      }
+    }
+    fox.classList.toggle("side", side);
+    fox.classList.toggle("below", !side);
+    fox.classList.toggle("front", front);
+    fox.style.left = `${Math.round(Math.max(0, x))}px`;
+    fox.style.top = `${Math.round(Math.max(0, y))}px`;
+  }
+  new ResizeObserver(placeFox).observe(box);
+  window.addEventListener("resize", placeFox);
+  new MutationObserver(() => {
+    if (!modal.hidden) requestAnimationFrame(placeFox);
+  }).observe(modal, { attributes: true, attributeFilter: ["hidden"] });
+  // 가끔 나비넥타이 만지기 (걷기 그림 둘째 칸)
+  const fidget = () => {
+    if (!modal.hidden && !fox.classList.contains("away")) {
+      foxArt.classList.add("tie");
+      window.setTimeout(() => foxArt.classList.remove("tie"), 700);
+    }
+    window.setTimeout(fidget, 4500 + Math.random() * 2500);
+  };
+  window.setTimeout(fidget, 2500);
+
   const preselect = lastClass();
   const cardOf = new Map<ClassId, HTMLButtonElement>();
   const addCard = (id: ClassId, fresh = false) => {
@@ -185,7 +241,12 @@ export function setupClassPicker(room: Room) {
     // 히든 친구는 언제나 맨 뒤 (찾은 순서대로)
     cards.append(card);
     cardOf.set(id, card);
-    cards.style.setProperty("--cols", String(cardOf.size));
+    // 43단계: 9개부터는 두 줄 (PC 5칸 · 폰 세로 3칸 · 가로 폰은 한 줄)
+    const n = cardOf.size;
+    cards.style.setProperty("--cols", String(n <= 8 ? n : Math.ceil(n / 2)));
+    cards.style.setProperty("--n", String(n));
+    cards.dataset.n = String(n);
+    placeFox();
   };
   for (const id of CLASS_IDS) if (canPick(id)) addCard(id);
   // PC: 설명 칸은 늘 보임 (평소엔 지난번 직업) — 마우스를 올려도 카드 자리가 움직이지 않게
@@ -291,6 +352,8 @@ export function setupClassPicker(room: Room) {
     { key: "box", rule: whisper2(), spot: "class-critters", taps: [] },
     // 42단계: 셋째 비밀은 한 단계뿐 (자리 · 횟수는 whisper.ts) — 직업 선택 창이 열려 있을 때만
     { key: "admin", rule: whisper3(), spot: "set-version", taps: [] },
+    // 43단계: 넷째 비밀도 한 단계뿐 (값은 whisper.ts)
+    { key: "fox", rule: whisper4(), spot: "fox-tie", taps: [] },
   ];
   let armed: (typeof secrets)[number] | undefined;
   let armedAt = -Infinity;

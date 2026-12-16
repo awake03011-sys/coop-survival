@@ -32,7 +32,7 @@ export const GEAR_BASE_DEFS: Record<GearBase, GearBaseDef> = {
 };
 
 /** 직업 → 무기 */
-export const CLASS_WEAPON: Record<string, GearBase> = { warrior: "sword", hunter: "bow", builder: "hammer", gatherer: "pickaxe", unicorn: "wand", moonbunny: "wand", boxcat: "sword", painter: "wand" };
+export const CLASS_WEAPON: Record<string, GearBase> = { warrior: "sword", hunter: "bow", builder: "hammer", gatherer: "pickaxe", unicorn: "wand", moonbunny: "wand", boxcat: "sword", painter: "wand", gentfox: "bow" };
 
 // ───────────────────────── 등급 ─────────────────────────
 

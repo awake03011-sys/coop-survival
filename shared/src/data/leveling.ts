@@ -76,6 +76,7 @@ export const CLASS_LEVEL_BONUS: Record<ClassId, { per: Partial<LevelBonus>; text
   moonbunny: { per: { auraHeal: 1 },        text: "오라 회복량 +1" },
   boxcat:   { per: { flatArmor: 1 },        text: "방어력 +1 (받는 피해 1 감소)" },
   painter:  { per: { frameDps: 1 },         text: "액자 테두리 초당 피해 +1" },
+  gentfox:  { per: { damage: 1 },           text: "공격력 +1" },
 };
 
 /** 건설 비용 감소 최대치 (레벨 보너스 + 능력 합) */

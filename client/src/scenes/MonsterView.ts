@@ -732,6 +732,53 @@ export class MonsterView {
     this.scene.time.delayedCall(ms, () => this.danceNote?.setVisible(false));
   }
 
+  // ───────────────────────── 43단계: 여우신사 ─────────────────────────
+
+  /** 지목: 머리 위 👉 (ms 동안 · 그동안 아군이 주는 피해 +) */
+  private markText?: Phaser.GameObjects.Text;
+  private markTimer?: Phaser.Time.TimerEvent;
+  mark(ms: number) {
+    const top = this.sprite ? this.sprite.top : -30;
+    if (!this.markText) {
+      this.markText = this.scene.add.text(-14, top - 2, "👉", { fontFamily: "sans-serif", fontSize: "18px" }).setOrigin(0.5, 1);
+      this.container.add(this.markText);
+    }
+    this.markText.setVisible(true).setScale(0.4).setY(top - 2);
+    this.scene.tweens.add({ targets: this.markText, scale: 1, duration: 200, ease: "Back.Out" });
+    this.markTimer?.remove();
+    this.markTimer = this.scene.time.delayedCall(ms, () => this.markText?.setVisible(false));
+  }
+  unmark() {
+    this.markTimer?.remove();
+    this.markText?.setVisible(false);
+  }
+  get marked() {
+    return !!this.markText?.visible;
+  }
+
+  /** 반짝 인사: 같이 손을 흔들며 멈춤 — 머리 위 👋 + 좌우로 살랑 (ms 동안) */
+  private waveText?: Phaser.GameObjects.Text;
+  private waveTween?: Phaser.Tweens.Tween;
+  waveHello(ms: number) {
+    const top = this.sprite ? this.sprite.top : -30;
+    if (!this.waveText) {
+      this.waveText = this.scene.add.text(10, top - 4, "👋", { fontFamily: "sans-serif", fontSize: "20px" }).setOrigin(0.5, 1);
+      this.container.add(this.waveText);
+    }
+    this.waveText.setVisible(true).setY(top - 4).setAngle(0);
+    this.waveTween?.stop();
+    this.waveTween = this.scene.tweens.add({
+      targets: this.waveText, angle: { from: -20, to: 20 }, duration: 220, yoyo: true, repeat: Math.max(0, Math.floor(ms / 440) - 1), ease: "Sine.InOut",
+      onComplete: () => this.waveText?.setVisible(false), onStop: () => this.waveText?.setAngle(0),
+    });
+    this.scene.time.delayedCall(ms, () => this.waveText?.setVisible(false));
+    this.dance(ms);
+    this.danceNote?.setVisible(false);
+  }
+  get waving() {
+    return !!this.waveText?.visible;
+  }
+
   /** 방패병: 서버가 알려준 바라보는 방향 (방패가 그쪽) */
   private faceAngle?: number;
   setFace(face: number) {

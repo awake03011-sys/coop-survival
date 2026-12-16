@@ -234,6 +234,24 @@ export class BotSystem {
   private lastRolesKey = "";
   /** 디버그: 봇 끄기 (옛 테스트가 자원 수를 정확히 셀 때) */
   enabled = true;
+  /** 43단계 여우신사 "신사의 품격": 봇마다 끝나는 시각 · 받는 피해 배율 · 공격 속도 + */
+  private graceOf = new Map<string, { until: number; takenMul: number; aspd: number }>();
+
+  /** 43단계: 신사의 품격 (봇도 받음) */
+  grace(id: string, until: number, takenMul: number, aspd: number) {
+    this.graceOf.set(id, { until, takenMul, aspd });
+  }
+
+  /** 43단계: 지금 받는 신사의 품격 (없으면 undefined) */
+  graceNow(id: string) {
+    const g = this.graceOf.get(id);
+    if (!g) return undefined;
+    if (this.ctx.now() >= g.until) {
+      this.graceOf.delete(id);
+      return undefined;
+    }
+    return g;
+  }
 
   /** 34단계: 건축봇은 건물(우리 건물·AI 마을 건물 모두)을 통과 — 나무·돌·맵 가장자리는 그대로 막힘 */
   private passWorld: CollisionWorld;
@@ -461,6 +479,8 @@ export class BotSystem {
     if (!b || !r || b.dead) return;
     // 36단계: 호위봇은 방어력 + 받는 피해 40% 감소
     if (r.role === "guard") amount = guardBotDamageTaken(amount);
+    const g = this.graceNow(id);
+    if (g) amount *= g.takenMul;
     b.hp = Math.max(0, b.hp - Math.max(1, Math.round(amount)));
     if (b.hp > 0) {
       // 맞으면 (건축·채집봇) 도망 · 화살봇은 스스로 물러남
@@ -1197,7 +1217,7 @@ export class BotSystem {
       }
       r.goal = undefined;
       if (now < r.actAt) return;
-      r.actAt = now + BOTS.attackMs;
+      r.actAt = now + BOTS.attackMs / (1 + (this.graceNow(id)?.aspd ?? 0));
       const kx = (enemy.x - r.x) / (d || 1);
       const ky = (enemy.y - r.y) / (d || 1);
       this.face(b, kx, ky);
@@ -1269,7 +1289,7 @@ export class BotSystem {
       b.task = night ? "성벽 안에서 쏘는 중" : "쏘는 중";
     }
     if (target && now >= r.actAt) {
-      r.actAt = now + A.attackMs;
+      r.actAt = now + A.attackMs / (1 + (this.graceNow(id)?.aspd ?? 0));
       const d = target.dist || 1;
       const kx = (target.x - r.x) / d;
       const ky = (target.y - r.y) / d;

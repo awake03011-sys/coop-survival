@@ -166,8 +166,11 @@
     <button id="perk-reopen" type="button" hidden>🎁 능력 선택</button>
 
     <div id="tutorial" hidden>
+      <img class="tut-fox" src="assets/hidden/gentfox_reveal_x2.png" alt="여우신사" draggable="false" />
+      <div class="tut-bubble">
       <div class="tut-head"><span id="tutorial-step">튜토리얼</span><button id="tutorial-skip" type="button">건너뛰기</button></div>
       <p id="tutorial-text"></p>
+      </div>
     </div>
 
     <div id="toast" hidden></div>
@@ -342,6 +345,7 @@
     <div id="controls-guide" hidden>
       <div class="modal-card guide-card">
         <h2>🎮 조작법</h2>
+        <div id="guide-tip" class="fox-tip" hidden><img class="ft-fox" src="assets/hidden/gentfox_reveal_x2.png" alt="" draggable="false" /><div class="ft-bubble"><b class="ft-head">🎩 여우신사의 한마디</b><span class="ft-text"></span></div></div>
         <div class="guide-pics">
           <figure class="guide-pc">
             <figcaption>💻 PC</figcaption>
@@ -390,6 +394,7 @@
 
     <div id="overlay">
       <p id="overlay-text">불러오는 중…</p>
+      <div id="overlay-tip" class="fox-tip" hidden><img class="ft-fox" src="assets/hidden/gentfox_reveal_x2.png" alt="" draggable="false" /><div class="ft-bubble"><b class="ft-head">🎩 여우신사의 한마디</b><span class="ft-text"></span></div></div>
       <a id="overlay-action" href="/" hidden>새 방 만들기</a>
     </div>
     <script type="module" src="/src/main.ts"></script>

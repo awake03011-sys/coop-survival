@@ -435,6 +435,42 @@ export const sfx = {
       [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.6, vol: 0.06, delay: 0.5 + i * 0.09 }, v));
     });
   },
+  /** 43단계 여우신사: 또각또각 발걸음 (구두 소리, 작게) */
+  foxStep(vol = 1) {
+    play("foxStep", 120, vol, (v) => {
+      tone({ type: "triangle", freq: 1250, to: 900, dur: 0.05, vol: 0.06 }, v);
+      noise({ dur: 0.03, filter: "bandpass", freq: 2200, vol: 0.06 }, v);
+    });
+  },
+  /** 43단계: "흠~" (낮게 올라갔다 내려오는 콧소리) */
+  foxHum(vol = 1) {
+    play("foxHum", 400, vol, (v) => {
+      tone({ type: "sine", freq: 220, to: 262, dur: 0.22, vol: 0.12, attack: 0.05 }, v);
+      tone({ type: "sine", freq: 262, to: 196, dur: 0.32, vol: 0.1, delay: 0.2 }, v);
+    });
+  },
+  /** 43단계: 나비넥타이 고치기 "샥" + 반짝 (신사의 품격 · 해금) */
+  tieSparkle(vol = 1) {
+    play("tieSparkle", 300, vol, (v) => {
+      noise({ dur: 0.12, filter: "bandpass", freq: 2600, to: 1800, vol: 0.1 }, v);
+      [1175, 1568, 2093].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.22, vol: 0.06, delay: 0.1 + i * 0.07 }, v));
+    });
+  },
+  /** 43단계 지목: 손가락 "띵" */
+  foxPoint(vol = 1) {
+    play("foxPoint", 90, vol, (v) => tone({ type: "triangle", freq: 1480, to: 1760, dur: 0.08, vol: 0.06 }, v));
+  },
+  /** 43단계 반짝 인사: 반짝 + 통통 (손 흔들기) */
+  foxWave(vol = 1) {
+    play("foxWave", 300, vol, (v) => {
+      [880, 1047, 880, 1047].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.1, vol: 0.07, delay: i * 0.11 }, v));
+      tone({ type: "triangle", freq: 1760, dur: 0.3, vol: 0.04, delay: 0.45 }, v);
+    });
+  },
+  /** 43단계: 맞았을 때 "푸~" (짧은 바람 빠지는 소리) */
+  foxPoo(vol = 1) {
+    play("foxPoo", 600, vol, (v) => noise({ dur: 0.28, filter: "lowpass", freq: 900, to: 400, vol: 0.12, attack: 0.03 }, v));
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

@@ -98,7 +98,7 @@ export interface ShotEvent {
   /** 쏜 사람 sessionId 또는 포탑 건물 id */
   by: string;
   /** 모양: 화살(기본) / 대포알 / 마법 번개 */
-  kind?: "arrow" | "cannon" | "magic" | "frost" | "rainbow" | "tteok";
+  kind?: "arrow" | "cannon" | "magic" | "frost" | "rainbow" | "tteok" | "point";
 }
 
 /** 적의 투사체 (해골 화살, 보스 탄막). 날아가는 동안 피할 수 있다 */
@@ -254,6 +254,9 @@ export interface SkillEvent {
   kind?: string;
   /** 42단계 오늘의 영감: 나온 결과 */
   inspire?: string;
+  /** 43단계 신사의 품격: 받은 아군 (사람 · 봇 id) · 반짝 인사: 멈춘 몬스터 id */
+  ids?: string[];
+  waved?: string[];
 }
 /** 42단계 숨은 화가 "오늘의 영감" 결과 (모두에게) */
 export interface InspireEvent {

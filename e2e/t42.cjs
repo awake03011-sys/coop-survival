@@ -48,6 +48,9 @@ function watchReveal() {
   check('그림 소환: 쿨 40초 · 30초 · 50% · 끝판왕/모서리 보스 없음',
     P0.skill.id === 'paint_summon' && P0.skill.cooldownMs === 40000 && PT.PAINT_SUMMON.power === 0.5 && PT.PAINT_SUMMON.lifeMs === 30000
     && PT.PAINT_SUMMON.pool.every(k => MONSTERS[k]?.boss && !/guardian|moon|final|king/.test(k)), JSON.stringify(PT.PAINT_SUMMON.pool));
+  // 43단계 보완: 모서리 수호자(끝판왕 빼고)도 그림으로 — 원래 강함의 35% · 구역 규칙 없음
+  check('그림 소환 목록에 모서리 수호자 4 (끝판왕 없음) · 35%', ['fire_guardian', 'frost_guardian', 'venom_guardian', 'shadow_guardian'].every(k => PT.PAINT_SUMMON.guardians.includes(k))
+    && PT.PAINT_SUMMON.guardians.every(k => MONSTERS[k]?.boss && k !== 'overlord') && PT.PAINT_SUMMON.guardianPower === 0.35, JSON.stringify(PT.PAINT_SUMMON.guardians));
   const G = PT.INSPIRE_GROUP_CHANCE;
   check('오늘의 영감: 쿨 20초 · 좋은 40 · 나쁜 25 · 이상한 35 · 12가지', P0.skill2.id === 'inspire' && P0.skill2.cooldownMs === 20000 && G.good === 0.4 && G.bad === 0.25 && G.odd === 0.35 && PT.INSPIRES.length === 12);
   const roll = { good: 0, bad: 0, odd: 0 };
@@ -262,12 +265,13 @@ function watchReveal() {
     await P.screenshot({ path: `${OUT}t42_frame.png` });
     await dbg(P, { action: 'nuke' }); await sleep(600);
 
-    // 그림 소환
+    // 그림 소환 (첫 번째는 일반 보스로 고정해서 50% 확인 · 모서리 수호자는 맨 끝에서)
+    await dbg(P, { action: 'paintKind', kind: PT.PAINT_SUMMON.pool[0] });
     await P.mouse.move(900, 400); await sleep(100);
     await P.keyboard.press('KeyQ'); await sleep(700);
     let ai = await info(P);
     const a1 = ai.allies[0];
-    check('그림 소환: 우리 편 보스 1마리 · 끝판왕/모서리 아님', ai.allies.length === 1 && PT.PAINT_SUMMON.pool.includes(a1.kind) && a1.owner === (await P.evaluate(() => window.__game.room.sessionId)), JSON.stringify(ai.allies));
+    check('그림 소환: 우리 편 보스 1마리 (일반 보스)', ai.allies.length === 1 && PT.PAINT_SUMMON.pool.includes(a1.kind) && a1.owner === (await P.evaluate(() => window.__game.room.sessionId)), JSON.stringify(ai.allies));
     check('그림 소환: 피해 50% · 30초', a1.damage === Math.max(1, Math.round(MONSTERS[a1.kind].damage * 0.5)) && a1.left > 28000 && a1.left <= 30000, JSON.stringify(a1));
     const view = await P.evaluate((id) => { const g = window.__game.game.scene.getScene('game'); const v = g.monsters.get(id); return v ? { ally: v.isAlly, label: v.allyLabel?.text, outline: !!v.outline } : null; }, a1.id);
     check('그림: 무지개 테두리 · 이름표 "🎨 그림 ○○○"', view && view.ally && view.outline && view.label === `🎨 그림 ${MONSTERS[a1.kind].name}`, JSON.stringify(view));
@@ -343,7 +347,8 @@ function watchReveal() {
     const d0 = (await monIds(P)).filter(m => m.kind === 'zombie');
     await sleep(1500);
     const d1 = (await monIds(P)).filter(m => m.kind === 'zombie');
-    const moved = d0.map(m => { const n = d1.find(k => k.id === m.id); return n ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
+    // 그림(우리 편)이 때려서 밀린 몬스터는 빼고 (넉백)
+    const moved = d0.map(m => { const n = d1.find(k => k.id === m.id); return n && n.hp >= m.hp ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
     const danceV = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.filter(id => g.monsters.get(id)?.danceTween?.isPlaying?.()).length; }, d0.map(m => m.id));
     check('몬스터 댄스 타임: 움직이지 않고 춤', d0.length >= 3 && moved.every(d => d < 4) && danceV >= 1, `이동 ${moved.map(d => d.toFixed(1))} · 춤 ${danceV}`);
     await P.screenshot({ path: `${OUT}t42_inspire_dance.png` });
@@ -446,6 +451,26 @@ function watchReveal() {
     ai = await info(P);
     const melt2 = await P.evaluate(() => window.__ev.melt);
     check('그림: 30초 뒤 물감처럼 녹아 사라짐', !ai.allies.some(a => a.id === a2.id) && melt2.some(e => e.id === a2.id && (e.why === 'time' || e.why === 'hurt')), JSON.stringify(melt2.slice(-2)));
+
+    // 43단계 보완: 모서리 수호자 그림 — 35% · 구역 규칙 없음 (구역 밖에서 구역 있는 보스도 때림)
+    await dbg(P, { action: 'inspire', id: 'cool_reset' }); await sleep(300);
+    await dbg(P, { action: 'paintKind', kind: 'fire_guardian' });
+    await P.keyboard.press('KeyQ'); await sleep(700);
+    ai = await info(P);
+    const g1 = ai.allies[0];
+    check('모서리 수호자 그림: 화난 고추 · 35% (체력 · 피해) · 구역 없음', ai.allies.length === 1 && g1.kind === 'fire_guardian' && g1.power === 0.35
+      && g1.maxHp === Math.max(1, Math.round(g1.base * 0.35)) && g1.damage === Math.max(1, Math.round(MONSTERS.fire_guardian.damage * 0.35)) && g1.zone === false, JSON.stringify(g1));
+    const gv = await P.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v ? v.allyLabel?.text : null; }, g1.id);
+    check('모서리 수호자 그림 이름표', gv === `🎨 그림 ${MONSTERS.fire_guardian.name}`, String(gv));
+    await P.screenshot({ path: `${OUT}t42_summon_guardian.png` });
+    const pm = await me(P);
+    await dbg(P, { action: 'spawn', kind: 'golem', dx: g1.x - pm.x + 70, dy: g1.y - pm.y, zone: 8 }); await sleep(300);
+    const zg = (await monIds(P)).find(m => m.kind === 'golem' && !m.ally);
+    const zi = await P.evaluate(async (id) => { window.__zi = undefined; window.__game.room.onMessage('zoneInfo', (e) => (window.__zi = e)); window.__game.room.send('debug', { action: 'zoneInfo', id }); for (let i = 0; i < 20 && window.__zi === undefined; i++) await new Promise(r => setTimeout(r, 100)); return window.__zi; }, zg.id);
+    const zh0 = zg.hp;
+    await sleep(3500);
+    const zh1 = (await monHp(P, zg.id))?.hp ?? 0;
+    check('모서리 수호자 그림: 구역 있는 보스를 구역 밖에서도 때림', zi && zi.r === 8 && zh1 < zh0, `구역 ${JSON.stringify(zi)} · 체력 ${zh0} → ${zh1}`);
     await Q.context().close();
     await P.context().close();
 

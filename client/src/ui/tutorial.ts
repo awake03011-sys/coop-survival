@@ -33,51 +33,51 @@ export function setupTutorial(room: Room) {
 
   const STEPS: (Step & { done: () => boolean; on?: () => () => void })[] = [
     {
-      pc: "👣 WASD 로 움직여 보세요",
-      touch: "👣 왼쪽 아래를 끌어서 움직여 보세요",
+      pc: "흠~ 반갑네! 👣 WASD 로 이리저리 걸어 보게나",
+      touch: "흠~ 반갑네! 👣 화면 왼쪽 아래를 끌어서 걸어 보게나",
       done: () => moved >= MOVE_GOAL,
     },
     {
       get pc() {
-        return `💨 ${keyLabel("dash")} 로 대시해 보세요 (움직이는 방향으로 휙! 멈춰 있으면 바라보는 방향)`;
+        return `좋아! 이번엔 💨 ${keyLabel("dash")} 로 대시해 보게나. 걷는 쪽으로 휙! 가는 거라네 (멈춰 있으면 보는 쪽)`;
       },
-      touch: "💨 오른쪽 💨 대시 버튼을 눌러 보세요 (조이스틱 방향으로 휙!)",
+      touch: "좋아! 이번엔 오른쪽 💨 대시 버튼을 눌러 보게나. 조이스틱 쪽으로 휙! 간다네",
       done: () => dashed,
     },
     {
-      pc: "🌲 나무 가까이 가서 마우스 왼쪽 클릭으로 목재를 모으세요",
-      touch: "🌲 나무 가까이 가서 ⚔️ 버튼으로 목재를 모으세요",
+      pc: "흠~ 집을 지으려면 나무가 필요하다네. 🌲 나무 옆에서 마우스 왼쪽 클릭으로 목재를 모아 보게나",
+      touch: "흠~ 집을 지으려면 나무가 필요하다네. 🌲 나무 옆에서 ⚔️ 버튼으로 목재를 모아 보게나",
       progress: () => `${Math.min(wood, WOOD_GOAL)}/${WOOD_GOAL}`,
       done: () => wood >= WOOD_GOAL,
     },
     {
-      pc: "🔨 B 를 눌러 건설 모드를 열어 보세요",
-      touch: "🔨 🔨 건설 버튼을 눌러 보세요",
+      pc: "훌륭하네! 🔨 B 를 눌러 건설 모드를 열어 보게나",
+      touch: "훌륭하네! 🔨 건설 버튼을 눌러 보게나",
       done: () => buildModeOpened,
     },
     {
-      pc: "🧱 아래 바에서 벽을 고르고, 땅을 클릭해서 지어 보세요",
-      touch: "🧱 아래 바에서 벽을 고르고, 땅을 탭한 뒤 🧱 설치 버튼을 누르세요",
+      pc: "🧱 아래 줄에서 벽을 고르고 땅을 클릭하면 지어진다네. 하나 지어 보게나",
+      touch: "🧱 아래 줄에서 벽을 고르고, 땅을 탭한 뒤 🧱 설치 버튼을 누르게나",
       done: () => builtAny,
     },
     {
-      pc: "🔥 '🔥생존·지원' 분류에서 모닥불을 지으세요. 밤에는 불빛 근처가 안전해요",
-      touch: "🔥 건설 바의 '🔥생존·지원' 에서 모닥불을 지으세요. 밤에는 불빛 근처가 안전해요",
+      pc: "흠~ 밤은 어둡고 무섭다네. '🔥생존·지원' 에서 🔥 모닥불을 지어 두게나. 불빛 옆이 안전하다네",
+      touch: "흠~ 밤은 어둡고 무섭다네. 건설 줄의 '🔥생존·지원' 에서 🔥 모닥불을 지어 두게나. 불빛 옆이 안전하다네",
       done: () => builtCampfire,
     },
     {
-      pc: "✨ Q 로 직업 스킬을 써 보세요 (쿨타임이 있어요)",
-      touch: "✨ 파란 스킬 버튼으로 직업 스킬을 써 보세요 (쿨타임이 있어요)",
+      pc: "✨ Q 로 직업 스킬을 써 보게나. 한 번 쓰면 잠깐 쉬어야 한다네 (쿨타임)",
+      touch: "✨ 파란 스킬 버튼으로 직업 스킬을 써 보게나. 한 번 쓰면 잠깐 쉬어야 한다네 (쿨타임)",
       done: () => usedSkill,
     },
     {
-      pc: "📋 Tab 으로 큰 메뉴를 열어 보세요 (가방·장비·요리·펫·도감·모자·지도)",
-      touch: "📋 ☰ 메뉴 버튼을 눌러 보세요 (가방·장비·요리·펫·도감·모자·지도)",
+      pc: "📋 Tab 으로 큰 메뉴를 열어 보게나. 가방·장비·요리·펫·도감·모자·지도가 다 있다네",
+      touch: "📋 ☰ 메뉴 버튼을 눌러 보게나. 가방·장비·요리·펫·도감·모자·지도가 다 있다네",
       done: () => openedMenu,
     },
     {
-      pc: "✋ 무언가 가까이 가면 'E ...' 안내가 떠요. E 를 눌러 보세요 (방금 지은 모닥불 옆도 돼요)",
-      touch: "✋ 무언가 가까이 가면 ✋ 버튼 그림이 바뀌어요. 눌러 보세요 (방금 지은 모닥불 옆도 돼요)",
+      pc: "마지막이라네! ✋ 무언가 가까이 가면 'E ...' 안내가 뜬다네. E 를 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)",
+      touch: "마지막이라네! ✋ 무언가 가까이 가면 ✋ 버튼 그림이 바뀐다네. 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)",
       done: () => interacted,
     },
   ];
@@ -99,13 +99,13 @@ export function setupTutorial(room: Room) {
   const render = () => {
     if (!active) return;
     if (index >= STEPS.length) {
-      stepEl.textContent = "완료!";
-      textEl.textContent = "✅ 준비 끝! 밤이 오면 몬스터가 몰려와요. 모닥불을 벽으로 둘러싸고 함께 버티세요";
+      stepEl.textContent = "🎩 안내 완료!";
+      textEl.textContent = "✅ 흠~ 준비 끝이라네! 밤이 오면 몬스터가 몰려온다네. 모닥불을 벽으로 둘러싸고 함께 버티게나";
       skipBtn.textContent = "닫기";
       return;
     }
     const step = STEPS[index];
-    stepEl.textContent = `튜토리얼 ${index + 1}/${STEPS.length}`;
+    stepEl.textContent = `🎩 여우신사의 안내 ${index + 1}/${STEPS.length}`;
     textEl.textContent = (touch() ? step.touch : step.pc) + (step.progress ? ` (${step.progress()})` : "");
     skipBtn.textContent = "건너뛰기";
   };
