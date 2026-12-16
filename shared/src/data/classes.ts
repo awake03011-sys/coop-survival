@@ -2,8 +2,8 @@
 // 직업은 판마다 고를 수 있고, 같은 직업을 여러 명이 골라도 된다.
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
-export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt";
+export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire";
 
 export interface SkillDef {
   id: SkillId;
@@ -77,7 +77,7 @@ export interface ClassDef {
   unicornPowers?: boolean;
   /** 39단계: 히든 직업 — 해금하기 전에는 직업 선택 화면에 안 나옴 */
   hidden?: boolean;
-  /** 41단계: 어느 비밀로 열리나 (moon: 아기 달토끼 · box: 상자 고양이) */
+  /** 41단계: 어느 비밀로 열리나 (moon: 아기 달토끼 · box: 상자 고양이 · admin: 숨은 화가) */
   secret?: HiddenKey;
   /** 41단계: 직업 칸의 한 줄 설명 (없으면 description) */
   short?: string;
@@ -87,6 +87,10 @@ export interface ClassDef {
   punch?: { dazeChance: number; dazeMs: number };
   /** 41단계 "이게 뭐지?": 처음 radius 안에 들어온 적은 dazeMs 동안 멍해짐 (적마다 한 번) */
   puzzle?: { radius: number; dazeMs: number };
+  /** 42단계 숨은 화가: 공격 버튼이 없음 (붓 휘두르는 시늉만, 피해 없음) */
+  noAttack?: boolean;
+  /** 42단계 "액자 테두리": 몸 주변 네모 안의 적에게 초당 피해 (값은 data/painter.ts PAINT_FRAME) */
+  paintFrame?: boolean;
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
@@ -189,17 +193,40 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       cooldownMs: 25000, radius: 240, durationMs: 3000, takenMul: 1.3, bossMs: 1000,
     },
   },
+  // 42단계 히든: 숨은 화가 (숨은 관리자) — 공격은 못 하고, 그림으로 싸움. 유니콘 능력 없음
+  painter: {
+    name: "숨은 화가", icon: "🎨",
+    description: "공격은 못 해요(붓 휘두르는 시늉만) · 몸 주변 무지개 액자 안의 적은 물감 범벅이 되어 계속 피해 · 그림으로 보스를 불러 우리 편으로 · 체력 +20",
+    short: "액자 테두리 · 그림 소환 · 오늘의 영감 · 복권 이젤",
+    hpBonus: 20, meleeMul: 0, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    speedMul: 1.05,
+    noAttack: true,
+    paintFrame: true,
+    gearLike: "unicorn",
+    hidden: true,
+    secret: "admin",
+    skill: {
+      id: "paint_summon", name: "그림 소환", icon: "🖌️",
+      description: "붓으로 쓱쓱 — 랜덤 일반 보스가 \"그림\"으로 나와 30초 동안 우리 편으로 싸워요 (원래 보스의 50% · 한 번에 1마리)",
+      cooldownMs: 40000, durationMs: 30000,
+    },
+    skill2: {
+      id: "inspire", name: "오늘의 영감", icon: "💡",
+      description: "랜덤으로 하나! 좋은 것 40% · 나쁜 것 25% · 이상한 것 35% (무지개 비 · 별사탕 비 · 고무 오리 …)",
+      cooldownMs: 20000,
+    },
+  },
 };
 
 export const CLASS_IDS = Object.keys(CLASSES) as ClassId[];
 /** 39단계: 히든 직업 (아기 달토끼) */
 export const HIDDEN_CLASS: ClassId = "moonbunny";
 /** 41단계: 히든 직업은 둘 — 비밀마다 하나 */
-export type HiddenKey = "moon" | "box";
-export const HIDDEN_KEYS: HiddenKey[] = ["moon", "box"];
-export const HIDDEN_OF: Record<HiddenKey, ClassId> = { moon: "moonbunny", box: "boxcat" };
-/** 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이) */
-export const HIDDEN_BIT: Record<HiddenKey, number> = { moon: 1, box: 2 };
+export type HiddenKey = "moon" | "box" | "admin";
+export const HIDDEN_KEYS: HiddenKey[] = ["moon", "box", "admin"];
+export const HIDDEN_OF: Record<HiddenKey, ClassId> = { moon: "moonbunny", box: "boxcat", admin: "painter" };
+/** 방 상태 hidden 의 비트 (1: 아기 달토끼 · 2: 상자 고양이 · 4: 숨은 화가) */
+export const HIDDEN_BIT: Record<HiddenKey, number> = { moon: 1, box: 2, admin: 4 };
 /** 히든 직업이면 그 비밀 (아니면 undefined) */
 export function hiddenKeyOf(id: string | undefined): HiddenKey | undefined {
   return isClassId(id) && CLASSES[id].hidden ? (CLASSES[id].secret ?? "moon") : undefined;

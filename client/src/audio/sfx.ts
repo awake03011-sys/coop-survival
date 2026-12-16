@@ -389,6 +389,52 @@ export const sfx = {
       noise({ dur: 0.06, filter: "bandpass", freq: 1400, vol: 0.15, delay: 0.09 }, v);
     });
   },
+  /** 42단계 숨은 화가: 붓이 "쓱" (부드러운 바람 + 맑은 울림 세 개) */
+  brush(vol = 1) {
+    play("brush", 200, vol, (v) => {
+      noise({ dur: 0.35, filter: "bandpass", freq: 1200, to: 3200, vol: 0.16, attack: 0.08 }, v);
+      [784, 988, 1175].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.25, vol: 0.06, delay: 0.18 + i * 0.07 }, v));
+    });
+  },
+  /** 42단계: 그림이 물감처럼 녹음 (뽀글 내려가는 소리) */
+  melt(vol = 1) {
+    play("melt", 300, vol, (v) => {
+      for (let i = 0; i < 4; i++) tone({ type: "sine", freq: 700 - i * 110, to: 420 - i * 80, dur: 0.12, vol: 0.07, delay: i * 0.09 }, v);
+    });
+  },
+  /** 42단계 오늘의 영감: 좋은 것 = 반짝 올라감 · 나쁜 것 = 뿅 내려감 (무섭지 않게) · 이상한 것 = 통통 */
+  inspire(group: string, vol = 1) {
+    play("inspire", 300, vol, (v) => {
+      if (group === "good") [660, 880, 1100, 1320].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.18, vol: 0.07, delay: i * 0.07 }, v));
+      else if (group === "bad") [700, 560, 440].forEach((f, i) => tone({ type: "sine", freq: f, to: f * 0.85, dur: 0.18, vol: 0.08, delay: i * 0.1 }, v));
+      else [520, 780, 520, 990].forEach((f, i) => tone({ type: "square", freq: f, dur: 0.07, vol: 0.03, lowpass: 2400, delay: i * 0.08 }, v));
+    });
+  },
+  /** 42단계 그림 복권: 긁는 소리 (짧은 사각) */
+  scratch(vol = 1) {
+    play("scratch", 70, vol, (v) => noise({ dur: 0.06, filter: "highpass", freq: 3500, vol: 0.08 }, v));
+  },
+  /** 42단계 그림 복권: 결과 (당첨 = 딩동, 꽝 = 톡) */
+  lotto(win: boolean) {
+    play("lotto", 200, 1, (v) => {
+      if (win) [784, 988, 1319].forEach((f, i) => tone({ type: "sine", freq: f, dur: 0.3, vol: 0.12, delay: i * 0.1 }, v));
+      else tone({ type: "triangle", freq: 520, to: 420, dur: 0.2, vol: 0.1 }, v);
+    });
+  },
+  /** 42단계 해금 "관리자 모드": 타자기 한 글자 (딸깍) */
+  typeKey(vol = 1) {
+    play("typeKey", 40, vol, (v) => {
+      noise({ dur: 0.025, filter: "bandpass", freq: 2600, vol: 0.12 }, v);
+      tone({ type: "square", freq: 1800, dur: 0.02, vol: 0.015, lowpass: 3000 }, v);
+    });
+  },
+  /** 42단계 해금: 큰 무지개 붓이 화면을 "쓰으윽" + 맑은 화음 */
+  rainbowSweep(vol = 1) {
+    play("rainbowSweep", 800, vol, (v) => {
+      noise({ dur: 0.9, filter: "bandpass", freq: 600, to: 4200, vol: 0.2, attack: 0.25 }, v);
+      [523, 659, 784, 1047, 1319].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.6, vol: 0.06, delay: 0.5 + i * 0.09 }, v));
+    });
+  },
   /** 튜토리얼 단계 완료 */
   ding() {
     play("ding", 100, 1, (v) => {

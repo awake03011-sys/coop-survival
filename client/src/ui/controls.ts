@@ -155,7 +155,7 @@ export class Controls {
 
   /** 지금 카테고리의 건물들 (숫자키 1~N 순서) */
   get kindsInCategory(): BuildingKind[] {
-    return buildingsIn(this.category, this.adventure);
+    return buildingsIn(this.category, this.adventure, this.cls);
   }
 
   setCategory(cat: BuildingCategory, selectFirst = false) {
@@ -179,7 +179,8 @@ export class Controls {
     if (!on) this.closeHotkeyMenu();
     if (!on) this.hideTip();
     this.buildBtn.classList.toggle("active", on);
-    this.actionBtn.innerHTML = on ? "🧱<span class=\"label\">설치</span>" : "⚔️";
+    this.buildOn = on;
+    this.actionBtn.innerHTML = on ? "🧱<span class=\"label\">설치</span>" : this.noAttack ? "🖌️" : "⚔️";
     this.setSelected(selected);
   }
 
@@ -301,6 +302,19 @@ export class Controls {
     setRich(this.forgeBtn.querySelector("small")!, label ?? "");
     this.forgeBtn.title = title;
     this.forgeBtn.classList.toggle("unaffordable", !affordable);
+  }
+
+  /** 42단계: 내 직업 — 직업 전용 건물(그림 복권 이젤) · 숨은 화가는 공격 버튼 대신 붓 (휘두르는 시늉 · 채집) */
+  private cls = "";
+  private noAttack = false;
+  private buildOn = false;
+  setClass(cls: string, noAttack: boolean) {
+    if (cls === this.cls && noAttack === this.noAttack) return;
+    this.cls = cls;
+    this.noAttack = noAttack;
+    if (!this.buildOn) this.actionBtn.innerHTML = noAttack ? "🖌️" : "⚔️";
+    this.actionBtn.title = noAttack ? "붓 휘두르기 (공격은 못 해요 · 나무·돌은 캐요)" : "";
+    this.renderItems();
   }
 
   /** 18단계: 모험 모드 — 상점 건물 · 가방 버튼 */

@@ -61,6 +61,8 @@ export interface LevelBonus {
   buildCostCut: number;
   /** 반짝이 오라 회복량 + */
   auraHeal: number;
+  /** 42단계: 액자 테두리 초당 피해 + */
+  frameDps: number;
 }
 
 /** 직업별 레벨업 보너스: 레벨이 1 오를 때마다 더해지는 양 */
@@ -73,6 +75,7 @@ export const CLASS_LEVEL_BONUS: Record<ClassId, { per: Partial<LevelBonus>; text
   unicorn:  { per: { auraHeal: 1 },         text: "오라 회복량 +1" },
   moonbunny: { per: { auraHeal: 1 },        text: "오라 회복량 +1" },
   boxcat:   { per: { flatArmor: 1 },        text: "방어력 +1 (받는 피해 1 감소)" },
+  painter:  { per: { frameDps: 1 },         text: "액자 테두리 초당 피해 +1" },
 };
 
 /** 건설 비용 감소 최대치 (레벨 보너스 + 능력 합) */
@@ -87,6 +90,7 @@ export function levelBonus(cls: string, level: number): LevelBonus {
     gatherFlat: (per.gatherFlat ?? 0) * n,
     buildCostCut: (per.buildCostCut ?? 0) * n,
     auraHeal: (per.auraHeal ?? 0) * n,
+    frameDps: (per.frameDps ?? 0) * n,
   };
 }
 

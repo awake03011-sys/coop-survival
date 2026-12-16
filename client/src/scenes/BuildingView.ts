@@ -76,10 +76,15 @@ export class BuildingView {
       else sprite.play({ key: kind, startFrame: (tx + ty) % 2 });
       this.main = sprite;
     }
+    // 42단계 그림 복권 이젤: 128 그림을 0.5배(64px) LINEAR 로, 칸 바닥 가운데 기준
+    if (kind === "easel" && scene.textures.exists("easel_lottery")) {
+      this.main.destroy();
+      this.main = scene.add.image(this.cx, y + span + 6, "easel_lottery").setOrigin(0.5, 1).setDepth(depth);
+    }
     // 19단계 밥그릇·물그릇: 작은 그림이라 칸 가운데 바닥에
     if (kind === "bowl_food" || kind === "bowl_water") this.main.setY(y + TILE_SIZE - 6);
     // 18단계: 상점 그림은 조금 크게 (2x2 칸보다 살짝 넘침)
-    const full = kind === "shop" ? 1.3 : YARD_SCALE[kind] ?? 1;
+    const full = kind === "shop" ? 1.3 : kind === "easel" ? 0.5 : YARD_SCALE[kind] ?? 1;
     this.main.setScale(0.6 * full);
     scene.tweens.add({ targets: this.main, scale: full, duration: 200, ease: "Back.Out" });
     this.objects.push(this.main);

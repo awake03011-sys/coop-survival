@@ -58,7 +58,9 @@ export type BuildingKind =
   | "shop"
   // 19단계: 꾸미기 8종 추가 · 펫 마당 (펫 집 · 울타리 · 밥그릇 · 물그릇)
   | "deco_bench" | "deco_swing" | "deco_picnic" | "deco_mailbox" | "deco_lamp" | "deco_flower_arch" | "deco_duck_pond" | "deco_rainbow"
-  | "pet_house" | "fence_h" | "fence_v" | "fence_gate" | "bowl_food" | "bowl_water";
+  | "pet_house" | "fence_h" | "fence_v" | "fence_gate" | "bowl_food" | "bowl_water"
+  // 42단계: 숨은 화가 전용 그림 복권 이젤
+  | "easel";
 
 export interface BuildingDef {
   name: string;
@@ -119,6 +121,10 @@ export interface BuildingDef {
   unique?: boolean;
   /** 19단계: 다시 짓지 않고 옮기기 · 돌리기 가능 (꾸미기 · 펫 마당) */
   movable?: boolean;
+  /** 42단계: 이 직업만 지을 수 있음 */
+  classOnly?: string;
+  /** 42단계: 그림 복권 (누구나 가까이서 긁기) */
+  lottery?: boolean;
 }
 
 /**
@@ -249,6 +255,12 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   shop: {
     name: "상점", icon: "🏪", category: "production", description: "알파카 상인이 와요 · 코인으로 사고팔기 (가까이서 E)",
     cost: { wood: 30, stone: 20 }, maxHp: 600, buildTime: 4, size: 2, adventureOnly: true, unique: true, light: 140,
+  },
+
+  // 42단계: 숨은 화가 전용 · 한 판에 하나 — 누구나 가까이서 "긁기" (한 사람 하루 3장, 게임 안 재료로만)
+  easel: {
+    name: "그림 복권 이젤", icon: "🎨", category: "production", description: "숨은 화가만 · 하나만 · 가까이서 긁기 (한 사람 하루 3장)",
+    cost: { wood: 20, stone: 10 }, maxHp: 300, buildTime: 3, unique: true, classOnly: "painter", lottery: true, movable: true,
   },
 
   // ── 생존 · 지원 ──
@@ -394,8 +406,9 @@ export function isBuildingKind(v: unknown): v is BuildingKind {
   return typeof v === "string" && v in BUILDINGS;
 }
 
-export function buildingsIn(category: BuildingCategory, adventure = false): BuildingKind[] {
-  return BUILDING_KINDS.filter((k) => BUILDINGS[k].category === category && (adventure || !BUILDINGS[k].adventureOnly));
+export function buildingsIn(category: BuildingCategory, adventure = false, cls?: string): BuildingKind[] {
+  // 42단계: 직업 전용 건물(그림 복권 이젤)은 cls 를 넘기면 그 직업에게만 (서버 쪽 목록 등 cls 없이 부르면 모두)
+  return BUILDING_KINDS.filter((k) => BUILDINGS[k].category === category && (adventure || !BUILDINGS[k].adventureOnly) && (!BUILDINGS[k].classOnly || cls === undefined || BUILDINGS[k].classOnly === cls));
 }
 
 /** 18단계: 건물이 차지하는 칸들 ((tx, ty) = 왼쪽 위) */
@@ -484,6 +497,7 @@ export const BUILDING_HELP: Record<BuildingKind, string> = {
   repair_workshop: "범위 안에서 가장 많이 부서진 건물을 2초마다 30씩 자동으로 고쳐요. 재료는 안 들어요.",
   war_banner: "범위 안 플레이어의 공격력이 +25% 올라요. 전투가 벌어지는 곳 가까이에 세우세요.",
   lamp_tower: "모닥불보다 훨씬 넓게 밝혀요. 밤에 먼 곳까지 환해져요.",
+  easel: "숨은 화가만 한 판에 하나 지을 수 있는 이젤이에요. 누구나 가까이서 E(폰은 ✋)로 은색 칸을 긁으면 자원 묶음 · 별사탕 · 반짝 버프 · 가끔 좋은 장비가 나와요. 한 사람 하루 3장 · 게임 안 재료로만.",
   shop: "모험 모드 전용, 마을 건설 구역에 하나만 지을 수 있는 2x2 건물이에요. 알파카 상인이 와서 별사탕 코인으로 씨앗·물약·펫 간식 등을 팔고, 남는 자원·농작물을 사 줘요. 근처에서 E (폰은 ✋ 상호작용 버튼).",
 };
 
