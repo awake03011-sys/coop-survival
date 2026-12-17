@@ -344,6 +344,8 @@ export function setupHud(room: Room) {
     const ask = win && picking;
     const host = !!state.players.get(room.sessionId)?.endlessPick;
     $id("endless-ask").hidden = !ask;
+    // 55-13단계: 묻는 동안엔 그 창과 환생 포인트만 (다음 난이도·직업·환생 상점은 [마을로 돌아가기] 뒤에)
+    $id("gameover").classList.toggle("asking", ask);
     $id("endless-wait").hidden = !ask || host;
     ($id("endless-ask").querySelector(".endless-btns") as HTMLElement).hidden = !ask || !host;
     // 55단계: 자동 새 판 없음 — 방장만 [다시 시작] [타이틀로], 다른 사람은 "방장이 고르는 중"
