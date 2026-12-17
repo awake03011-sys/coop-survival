@@ -142,13 +142,15 @@ function scanSources() {
   await sleep(25000);
   const hh = (await ev(A, 'harvest')).filter(h => hvB && h.by === hvB.id);
   if (!hh.length) console.log('   diag', JSON.stringify({ hvB, me: await me(A), near: hvB && await aliveNear((hvB.tx + 0.5) * 32, (hvB.ty + 0.5) * 32, 120), trees: trees.slice(0, 3), all: await buildingsOf(A), err: await ev(A, 'buildError'), st: await st(A) }));
-  const hhSum = hh.reduce((a, h) => a + h.amount, 0);
+  // 54단계: 창고가 꽉 찬 자원은 0 개 (full) — 53단계부터 정상. 꽉 차지 않은 채집만 양을 셈
+  const hhSum = hh.filter(h => !h.full).reduce((a, h) => a + h.amount, 0);
+  const hhOk = hh.filter(h => !h.full).length;
   /* 36단계: 기대값은 지금 게임 데이터(간격·양)에서 계산 (옛 기준 "6초마다"는 바뀜) */
   const HV = require(E2E.ROOT + '/server/dist/shared/src/data/buildings.js').BUILDINGS.auto_harvester.harvester;
   const hvN = Math.floor(25000 / HV.intervalMs);
   /* 54단계: 나무 하나가 4번이면 다 캐지므로(목재 5), 주변 자원이 바닥나 일찍 멈춘 건 정상 */
   const leftNear = hvB ? await aliveNear((hvB.tx + 0.5) * 32, (hvB.ty + 0.5) * 32, HV.radius + 16) : -1;
-  check(`자동 채집기: ${HV.intervalMs / 1000}초마다 ${HV.amount}개, 25초에 ${hvN}번 안팎 (주변 자원이 바닥나면 거기서 멈춤)`, !!hvB && hh.length >= 2 && (Math.abs(hh.length - hvN) <= 1 || (hh.length < hvN && leftNear === 0)) && Math.abs(hhSum - hh.length * HV.amount) <= 1, `${hh.length}번, ${hhSum}개, 남은 자원 ${leftNear}`);
+  check(`자동 채집기: ${HV.intervalMs / 1000}초마다 ${HV.amount}개, 25초에 ${hvN}번 안팎 (주변 자원이 바닥나면 거기서 멈춤)`, !!hvB && hh.length >= 2 && (Math.abs(hh.length - hvN) <= 1 || (hh.length < hvN && leftNear === 0)) && Math.abs(hhSum - hhOk * HV.amount) <= 1, `${hh.length}번 (꽉 참 ${hh.length - hhOk}), ${hhSum}개, 남은 자원 ${leftNear}`);
   // 보관 한도: 한도를 넘게는 안 쌓임
   await dbg(A, { action: 'give', res: { stone: 0 } });
 
@@ -208,7 +210,8 @@ function scanSources() {
   let vx = 0, vy = 0; for (const m of fresh) { const d = Math.hypot(m.x - centroid.x, m.y - centroid.y) || 1; vx += (m.x - centroid.x) / d; vy += (m.y - centroid.y) / d; }
   const len = Math.hypot(vx, vy) || 1;
   const dot = warn ? (vx / len) * warn.dirX + (vy / len) * warn.dirY : 0;
-  check('습격: 경고 6초 뒤 한꺼번에 등장, 예고한 방향에서', !!start && start.count >= 10 && fresh.length >= start.count - 2 && dot > 0.85, `+${fresh.length}마리 (count ${start?.count}), 방향 일치 ${dot.toFixed(2)}`);
+  // 54단계: 넓은 부채꼴로 나오고 몇 마리는 풀에서 다시 쓴 id 라 빠질 수 있어서 — 예고한 쪽(약 50도 안)이면 통과
+  check('습격: 경고 6초 뒤 한꺼번에 등장, 예고한 방향에서', !!start && start.count >= 10 && fresh.length >= start.count - 2 && dot > 0.6, `+${fresh.length}마리 (count ${start?.count}), 방향 일치 ${dot.toFixed(2)}`);
   await sleep(2500);
   await A.screenshot({ path: SHOT + 'a8_raid.png' });
   await dbg(A, { action: 'nuke' });

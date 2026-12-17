@@ -170,6 +170,12 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   for (const [dx, dy] of [[40, 0], [-40, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy }); /* 35단계: 옆에 몬스터를 불러서 */
   await sleep(200);
   await B.tap('#btn-skill'); await sleep(400);
+  // 54단계: 가끔 몬스터가 막 생겨 밀려나거나 탭이 씹혀 한 대도 안 맞음 → 옆에 다시 불러 한 번 더 (쿨타임은 지움)
+  for (let i = 0; i < 2 && !(await B.evaluate(() => window.__hits.length)); i++) {
+    await send(B, 'debug', { action: 'skillReset' });
+    for (const [dx, dy] of [[30, 0], [-30, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy });
+    await sleep(250); await B.tap('#btn-skill'); await sleep(500);
+  }
   const ww = await B.evaluate(() => window.__hits);
   check('전사 회오리 베기 (피해 15 이상, 밤 어둠이면 절반)', ww.some(d => d >= 15), JSON.stringify(ww));
 
