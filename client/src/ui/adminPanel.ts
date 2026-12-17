@@ -14,9 +14,75 @@ const $id = (id: string) => document.getElementById(id)!;
 let room: Room | null = null;
 let ok = false;
 
+/** 59-1단계: 운영자 토큰 (12시간) — 암호가 아니라 서버가 서명한 토큰만 이 기기에 둠 */
+const TOKEN_KEY = "coop-survival.adminToken";
+type Saved = { token: string; exp: number };
+function loadToken(): Saved | null {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(TOKEN_KEY) ?? "null") as Saved | null;
+    if (v && typeof v.token === "string" && typeof v.exp === "number" && v.exp > Date.now()) return v;
+  } catch {
+    /* 깨진 값 */
+  }
+  clearToken();
+  return null;
+}
+function saveToken(v: Saved) {
+  try {
+    window.localStorage.setItem(TOKEN_KEY, JSON.stringify(v));
+  } catch {
+    /* 저장 못 함 */
+  }
+}
+function clearToken() {
+  try {
+    window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* 없음 */
+  }
+}
+let expTimer = 0;
+/** 12시간이 지나면 토큰을 지우고 운영자 끄기 */
+function armExpiry(exp: number) {
+  window.clearTimeout(expTimer);
+  expTimer = window.setTimeout(() => turnOff("운영자 확인 12시간이 지나서 꺼졌어요"), Math.max(0, Math.min(exp - Date.now(), 2 ** 31 - 1)));
+}
+function hoursLeft(exp: number) {
+  const m = Math.max(0, Math.round((exp - Date.now()) / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`;
+}
+function refreshOffBtn() {
+  const b = document.getElementById("set-admin-off");
+  if (b) b.hidden = !ok && !loadToken();
+}
+/** 운영자 끄기: 토큰 지우고 🛠 숨김 · 서버에도 알림 */
+function turnOff(note: string) {
+  window.clearTimeout(expTimer);
+  clearToken();
+  ok = false;
+  room?.send("adminLogout", {});
+  const btn = document.getElementById("admin-btn");
+  if (btn) btn.hidden = true;
+  const panel = document.getElementById("admin-panel");
+  if (panel) panel.hidden = true;
+  (window as unknown as { __admin?: boolean }).__admin = false;
+  const msg = document.getElementById("set-admin-msg");
+  if (msg) msg.textContent = note;
+  refreshOffBtn();
+}
+function becomeAdmin(exp: number, auto: boolean) {
+  ok = true;
+  ensurePanel();
+  $id("admin-btn").hidden = false;
+  (window as unknown as { __admin?: boolean }).__admin = true;
+  $id("set-admin-msg").textContent = `✅ 운영자${auto ? " (자동 확인)" : " 확인됨"} — 화면 구석 🛠 · ${hoursLeft(exp)} 남음`;
+  armExpiry(exp);
+  refreshOffBtn();
+}
+
 type AdminPlayer = { id: string; name: string; cls: string; lv: number; dead: boolean; god: boolean; me: boolean };
 type AdminRoom = { code: string; n: number; max: number; day: number; phase: string; diff: string; mode: string; endless: number; admin: boolean; mons: number; tick: number };
-type AdminResult = { op: string; ok: boolean; text?: string; reason?: string; players?: AdminPlayer[]; rooms?: AdminRoom[]; stats?: Record<string, number> };
+type AdminResult = { op: string; ok: boolean; text?: string; reason?: string; token?: string; exp?: number; players?: AdminPlayer[]; rooms?: AdminRoom[]; stats?: Record<string, number> };
 
 /** 설정 창의 운영자 칸 (타이틀에서도 보이지만, 확인은 게임에 들어간 뒤) */
 export function setupAdminField() {
@@ -34,6 +100,9 @@ export function setupAdminField() {
     room.send("adminLogin", { key });
   };
   $id("set-admin-go").addEventListener("click", go);
+  // 59-1단계: 운영자 끄기 (토큰 지움)
+  $id("set-admin-off").addEventListener("click", () => turnOff("운영자 모드를 껐어요"));
+  refreshOffBtn();
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Enter") go();
@@ -184,14 +253,26 @@ export function setupAdmin(r: Room) {
   r.onMessage("adminNotice", (e: { text: string }) => showSoftNotice("📢 운영자 공지", e.text, 6000));
   r.onMessage("adminResult", (e: AdminResult) => {
     if (e.op === "login") {
-      $id("set-admin-msg").textContent = e.ok ? "✅ 운영자 확인됨 — 화면 구석 🛠" : (e.reason ?? "안 돼요");
-      if (!e.ok) return;
-      ok = true;
-      ensurePanel();
-      $id("admin-btn").hidden = false;
-      (window as unknown as { __admin?: boolean }).__admin = true;
+      if (!e.ok) {
+        $id("set-admin-msg").textContent = e.reason ?? "안 돼요";
+        return;
+      }
+      // 59-1단계: 12시간 토큰 저장 → 새 판·이어하기·다른 방에서 자동 확인
+      if (e.token && e.exp) saveToken({ token: e.token, exp: e.exp });
+      becomeAdmin(e.exp ?? Date.now() + 12 * 3600_000, false);
       return;
     }
+    if (e.op === "token") {
+      if (e.ok) becomeAdmin(e.exp ?? loadToken()?.exp ?? Date.now(), true);
+      else {
+        // 시간이 지났거나 ADMIN_KEY 가 바뀜 → 토큰을 지움
+        clearToken();
+        $id("set-admin-msg").textContent = e.reason ?? "";
+        refreshOffBtn();
+      }
+      return;
+    }
+    if (e.op === "logout") return;
     if (!ok) return;
     $id("admin-msg").textContent = e.ok ? `✅ ${e.text ?? ""}` : `🙅 ${e.reason ?? ""}`;
     if (e.players) renderPlayers(e.players);
@@ -199,4 +280,11 @@ export function setupAdmin(r: Room) {
     if (e.ok && (e.op === "god" || e.op === "kick")) r.send("admin", { op: "players" });
     if (!e.ok && e.op === "denied") showToast(e.reason ?? "운영자 확인이 필요해요", 2000);
   });
+  // 59-1단계: 저장해 둔 토큰이 있으면 서버에 다시 확인 (서버가 서명·12시간을 확인)
+  const saved = loadToken();
+  if (saved) r.send("adminToken", { token: saved.token });
+  else {
+    $id("admin-btn")?.toggleAttribute("hidden", true);
+    refreshOffBtn();
+  }
 }

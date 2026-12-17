@@ -1,5 +1,5 @@
 import { prof } from "../game/Prof";
-import { ADMIN_TRY, adminEnabled, adminKeyMatches, adminTryOk, adminWaitSec, cleanNotice } from "../admin/AdminKey";
+import { ADMIN_TRY, adminEnabled, adminKeyMatches, adminTokenExp, adminTryOk, adminWaitSec, cleanNotice, makeAdminToken } from "../admin/AdminKey";
 import { Client, Room, ServerError, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
@@ -816,6 +816,12 @@ export class GameRoom extends Room<GameState> {
     // 55-12단계: 운영자 모드 (ADMIN_KEY 가 없으면 완전히 꺼짐)
     this.onMessage("adminLogin", (client, msg: unknown) => this.handleAdminLogin(client, msg));
     this.onMessage("admin", (client, msg: unknown) => this.handleAdmin(client, msg));
+    // 59-1단계: 저장해 둔 운영자 토큰으로 다시 확인 · 운영자 끄기
+    this.onMessage("adminToken", (client, msg: unknown) => this.handleAdminToken(client, msg));
+    this.onMessage("adminLogout", (client) => {
+      this.adminSids.delete(client.sessionId);
+      client.send("adminResult", { op: "logout", ok: true });
+    });
     // 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" — 방장만
     this.onMessage("endlessChoice", (client, msg: unknown) => this.handleEndlessChoice(client, msg));
     // 54단계: 무한 생존 "여기서 마치기" (방장: 모두 끝 · 손님: 그 사람만 받고 나감)
@@ -5172,7 +5178,18 @@ export class GameRoom extends Room<GameState> {
     }
     this.adminSids.add(client.sessionId);
     console.log(`[room ${this.roomId}] admin login ok (${client.sessionId})`);
-    client.send("adminResult", { op: "login", ok: true });
+    // 59-1단계: 12시간 토큰 (화면이 브라우저에 저장 → 새 판·이어하기·다른 방에서 자동 확인)
+    const t = makeAdminToken();
+    client.send("adminResult", { op: "login", ok: true, token: t.token, exp: t.exp });
+  }
+
+  /** 59-1단계: 토큰으로 자동 확인 (서버가 서명·시간을 다시 확인 · 토큰 글자는 로그에 안 남김) */
+  private handleAdminToken(client: Client, msg: unknown) {
+    const exp = adminEnabled() ? adminTokenExp((msg as { token?: unknown } | null)?.token) : 0;
+    if (!exp) return client.send("adminResult", { op: "token", ok: false, reason: adminEnabled() ? "운영자 확인이 끝났어요 (다시 암호를 넣어 주세요)" : "운영자 모드가 꺼져 있어요" });
+    this.adminSids.add(client.sessionId);
+    console.log(`[room ${this.roomId}] admin token ok (${client.sessionId})`);
+    client.send("adminResult", { op: "token", ok: true, exp });
   }
 
   /** 운영자 기능을 쓴 판: 환생 점수·업적·기록 없음 (공지·방 목록·플레이어 목록·서버 상태는 예외) */
