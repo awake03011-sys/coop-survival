@@ -126,6 +126,24 @@ interface Crack {
 
 type Shape = (x: number, y: number, pad: number) => boolean;
 
+/** 60단계: 별가루 덩어리 */
+interface Dust {
+  id: number;
+  x: number;
+  y: number;
+  until: number;
+  /** 남은 캐기 횟수 */
+  work: number;
+}
+
+/** 60단계: 별가루 던지기 결과 (화면 효과용) */
+export interface SkyThrowResult {
+  part: "head" | Side;
+  tx: number;
+  ty: number;
+  dealt: number;
+}
+
 export interface SkySave {
   cycle: number;
   frac: number;
@@ -157,6 +175,10 @@ export class SkyDragon {
   private rings: Ring[] = [];
   private waves: RoarWave[] = [];
   private cracks: Crack[] = [];
+  /** 60단계: 별가루 덩어리 */
+  private dust: Dust[] = [];
+  private dustSeq = 0;
+  private dustDirty = false;
   /** 사람 · 봇 피해 배율 (운영자가 부를 때 세기) */
   private hitMul = 1;
   /** 브레스(대시가 꼭 필요한 공격)가 끝난 시각 */
@@ -246,6 +268,11 @@ export class SkyDragon {
     this.cracks = [];
     this.roarUntil = 0;
     this.roarSafe = [];
+    if (this.dust.length) {
+      this.dust = [];
+      this.dustDirty = true;
+      this.flushDust();
+    }
   }
 
   toSave(): SkySave | undefined {
@@ -283,10 +310,20 @@ export class SkyDragon {
     if (this.stage === 0) return { frac: 0, dead: false, dealt: 0 };
     if (part === "head") {
       const mul = this.weakUntil > 0 ? SKY.weakTakeMul : SKY.skyTakeMul;
-      const dealt = Math.min(this.hp, Math.max(0, Math.round(amount * mul)));
+      return this.damageHead(Math.round(amount * mul));
+    }
+    return this.damagePaw(part, amount);
+  }
+
+  /** 머리에 피해 (받는 피해 배율은 이미 곱한 값) */
+  /** direct: 몬스터 피해 판정을 거치지 않음 (별가루 · 노포) → 몸 체력바 · 쓰러진 몸도 여기서 */
+  private damageHead(amount: number, direct = false): { frac: number; dead: boolean; dealt: number } {
+    {
+      const dealt = Math.min(this.hp, Math.max(0, Math.round(amount)));
       this.hp -= dealt;
       if (this.hp <= 0) {
         this.hp = 0;
+        if (direct && this.head) this.ctx.monsters.removeOne(this.head);
         this.win();
         return { frac: 0, dead: true, dealt };
       }
@@ -299,8 +336,12 @@ export class SkyDragon {
       this.checkRoar();
       this.ctx.state.run.sky.hp = Math.round(this.hp);
       this.ctx.state.run.sky.phase = this.phase;
+      if (direct && this.head) this.ctx.monsters.setExternal(this.head, { frac: this.hp / this.max });
       return { frac: this.hp / this.max, dead: false, dealt };
     }
+  }
+
+  private damagePaw(part: Side, amount: number, direct = false): { frac: number; dead: boolean; dealt: number } {
     const paw = this.paws[part];
     if (!paw.ground || paw.down) return { frac: Math.max(0.001, paw.hp / paw.max), dead: false, dealt: 0 };
     const dealt = Math.min(paw.hp, Math.max(0, Math.round(amount)));
@@ -372,6 +413,7 @@ export class SkyDragon {
     this.updateTracks(now, dtMs);
     this.updateHazards(now);
     this.updateCracks(now);
+    this.updateDust(now);
     const fighting = this.stage === 2 && !this.hold && this.weakUntil === 0 && alive.length > 0;
     if (fighting && now >= this.nextCastAt) this.cast(now);
     // 페이즈 2부터: 별똥 비가 계속 깔림 (포효 중엔 멈춤)
@@ -603,6 +645,7 @@ export class SkyDragon {
     this.areaHit((px, py, pad) => Math.hypot(px - x, py - y) <= P.radius + pad, frac, this.bdmg(P.build), hit, dodged, x - P.radius, y - P.radius, x + P.radius, y + P.radius);
     for (const r of P.rings) this.rings.push({ x, y, start: now, ms: r.ms, r0: P.radius, r1: r.r1, w: P.ringW, frac: this.hitFrac(P.ringHit), hit, dodged });
     this.cracks.push({ x, y, until: now + P.crackMs });
+    for (let i = 0; i < SKY.dust.perSlam; i++) this.addDust(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 30, now);
     const p = this.paws[side];
     if (p.id) this.ctx.monsters.removeOne(p.id);
     p.x = x;
@@ -661,6 +704,9 @@ export class SkyDragon {
         const dodged = new Set<string>();
         for (const [x, y] of spots) this.areaHit((px, py, pad) => Math.hypot(px - x, py - y) <= M.radius + pad, frac, build, hit, dodged, x - M.radius, y - M.radius, x + M.radius, y + M.radius);
         this.ctx.broadcast("skyMeteor", { spots, r: M.radius });
+        // 60단계: 별똥이 떨어진 자리에 가끔 별가루
+        const t = this.ctx.now();
+        for (const [x, y] of spots) if (Math.random() < SKY.dust.meteorChance) this.addDust(x, y, t);
       },
     });
     return now + M.warnMs;
@@ -827,6 +873,102 @@ export class SkyDragon {
     }
   }
 
+// ───────────────────────── 60단계: 별가루 ─────────────────────────
+
+  addDust(x: number, y: number, now = this.ctx.now()) {
+    if (this.stage === 0) return;
+    const D = SKY.dust;
+    this.dust.push({ id: ++this.dustSeq, x: r2(x), y: r2(y), until: now + D.lifeMs, work: D.work });
+    while (this.dust.length > D.maxNodes) this.dust.shift();
+    this.dustDirty = true;
+  }
+
+  private updateDust(now: number) {
+    if (this.dust.length) {
+      const n = this.dust.length;
+      this.dust = this.dust.filter((d) => now < d.until);
+      if (this.dust.length !== n) this.dustDirty = true;
+    }
+    this.flushDust();
+  }
+
+  /** 바뀌었으면 모두에게 목록 [id, x, y, 남은 ms] */
+  private flushDust() {
+    if (!this.dustDirty) return;
+    this.dustDirty = false;
+    const now = this.ctx.now();
+    this.ctx.broadcast("skyDust", { list: this.dust.map((d) => [d.id, d.x, d.y, Math.max(0, Math.round(d.until - now))]) });
+  }
+
+  /** 새로 들어온 사람에게 지금 목록 */
+  dustList(): number[][] {
+    const now = this.ctx.now();
+    return this.dust.map((d) => [d.id, d.x, d.y, Math.max(0, Math.round(d.until - now))]);
+  }
+
+  /** (x, y) 에서 캘 수 있는 가장 가까운 덩어리 */
+  dustNear(x: number, y: number): Dust | null {
+    let best: Dust | null = null;
+    let bd = Infinity;
+    const lim = PLAYER_RADIUS + SKY.dust.radius + SKY.dust.reach;
+    for (const d of this.dust) {
+      const dd = Math.hypot(d.x - x, d.y - y);
+      if (dd <= lim && dd < bd) {
+        best = d;
+        bd = dd;
+      }
+    }
+    return best;
+  }
+
+  /** 캐기: 다 캤으면 얻는 개수 (아직이면 0). gatherer = 채집가 (2배 빠르게 · 2배 많이) */
+  mineDust(d: Dust, gatherer: boolean): number {
+    const D = SKY.dust;
+    d.work -= gatherer ? D.gatherWork : 1;
+    if (d.work > 0) return 0;
+    this.dust = this.dust.filter((x) => x !== d);
+    this.dustDirty = true;
+    this.flushDust();
+    return D.yield * (gatherer ? D.gatherYield : 1);
+  }
+
+  /** 머리 아래 빛나는 원 (모두의 가운데 쪽) */
+  throwCircle(): { x: number; y: number; r: number } {
+    return { x: r2(this.hx), y: r2(this.hy + SKY.headUp), r: SKY.dust.circleR };
+  }
+
+  /**
+   * 던지기: (x, y) 에서 n 개. 땅에 있는 앞발이 가까우면 앞발, 아니면 머리 아래 원 안이면 머리.
+   * 어디에도 못 던지면 null (별가루는 그대로)
+   */
+  throwDust(x: number, y: number, n: number): SkyThrowResult | null {
+    if (this.stage !== 2 || n <= 0) return null;
+    const amount = Math.round(this.max * SKY.dust.throwFrac * n);
+    let paw: Side | null = null;
+    let pd = Infinity;
+    for (const s of ["L", "R"] as Side[]) {
+      const p = this.paws[s];
+      if (!p.ground || p.down) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d <= SKY.pawRadius + SKY.dust.pawReach && d < pd) {
+        paw = s;
+        pd = d;
+      }
+    }
+    if (paw) {
+      const p = this.paws[paw];
+      const { dealt } = this.damagePaw(paw, amount, true);
+      if (p.id && !p.down) this.ctx.monsters.setExternal(p.id, { frac: Math.max(0.001, p.hp / p.max) });
+      return { part: paw, tx: r2(p.x), ty: r2(p.y), dealt };
+    }
+    const c = this.throwCircle();
+    if (Math.hypot(x - c.x, y - c.y) > c.r) return null;
+    const hx = this.hx;
+    const hy = this.hy;
+    const { dealt } = this.damageHead(amount, true);
+    return { part: "head", tx: r2(hx), ty: r2(hy), dealt };
+  }
+
 // ───────────────────────── 테스트 · 59-2단계 운영자 ─────────────────────────
 
   get frac() {
@@ -877,6 +1019,7 @@ export class SkyDragon {
       weak: this.weakUntil > 0, casts: this.casts, hits: this.hits, dodges: this.dodges, nextCastIn: Math.round(this.nextCastAt - this.ctx.now()),
       roarsDone: this.roarsDone, pendingRoar: this.pendingRoar, roarSafe: this.roarSafe, cracks: this.cracks.length, tracks: this.tracks.map((t) => ({ side: t.side, target: t.target, x: r2(t.x), y: r2(t.y), locked: t.locked })),
       beams: this.beams.length, hitMul: r3(this.hitMul), breathOkIn: Math.round(this.breathOkAt() - this.ctx.now()),
+      dust: this.dustList(), circle: this.stage > 0 ? this.throwCircle() : null,
     };
   }
 }

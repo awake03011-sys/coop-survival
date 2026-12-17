@@ -1063,6 +1063,8 @@ export class GameRoom extends Room<GameState> {
     void this.endlessOnJoin(client, rt.pid);
     void this.skyTitleOnJoin(client, rt.pid);
     if (ach) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("achInfo", { stats: ach }), 600);
+    // 60단계: 30일 히든 보스가 와 있으면 지금 별가루 자리
+    if (this.sky.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("skyDust", { list: this.sky.dustList() }), 800);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
@@ -1229,6 +1231,8 @@ export class GameRoom extends Room<GameState> {
       this.updateSkyTrigger();
       this.sky.update(TICK_MS);
     }
+    // 60단계: 히든 보스가 없으면 든 별가루도 없음
+    if (!this.sky.active) this.state.players.forEach((p) => p.starDust > 0 && (p.starDust = 0));
     prof.stop("monsters");
     prof.start("events+pets");
     this.fieldEvents.update(TICK_MS);
@@ -2598,6 +2602,9 @@ export class GameRoom extends Room<GameState> {
     const swing: SwingEvent = { id: client.sessionId, ax: aim.x, ay: aim.y };
     this.broadcast("swing", swing, { except: client });
 
+    // 60단계: 30일 히든 보스 — 별가루 던지기 (머리 아래 원 · 땅의 앞발) · 별가루 캐기 (모든 직업)
+    if (this.sky.stage === 2 && this.skyDustAttack(client.sessionId, player)) return;
+
     // 42단계 숨은 화가: 공격 없음 — 붓 휘두르기 시늉만 (몬스터 피해 0). 나무·돌 채집은 그대로
     if (cls.noAttack) {
       const res = this.findHarvestTarget(player, hasAim ? aim : null);
@@ -2690,6 +2697,33 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     if (resource) this.harvest(client.sessionId, rt, resource.entry, cls, now);
+  }
+
+  /** 60단계: 별가루를 들고 있으면 던지기, 아니면 (또는 못 던지는 자리면) 가까운 별가루 캐기. 했으면 true */
+  private skyDustAttack(by: string, player: Player): boolean {
+    if (player.starDust > 0) {
+      const n = player.starDust;
+      const r = this.sky.throwDust(player.x, player.y, n);
+      if (r) {
+        player.starDust = 0;
+        this.broadcast("skyThrow", { id: by, x: Math.round(player.x), y: Math.round(player.y), n, ...r });
+        return true;
+      }
+    }
+    if (player.starDust >= SKY.dust.carryMax) return false;
+    const d = this.sky.dustNear(player.x, player.y);
+    if (!d) return false;
+    const got = this.sky.mineDust(d, player.cls === "gatherer");
+    const x = d.x;
+    const y = d.y;
+    if (got > 0) {
+      const before = player.starDust;
+      player.starDust = Math.min(SKY.dust.carryMax, before + got);
+      this.broadcast("skyDustGot", { id: by, x, y, n: player.starDust - before, total: player.starDust });
+    } else {
+      this.broadcast("skyDustHit", { id: by, x, y });
+    }
+    return true;
   }
 
   /**
@@ -4972,7 +5006,7 @@ export class GameRoom extends Room<GameState> {
       }
     } else if (action === "sky") {
       // 56단계 히든 보스 테스트: { action: "sky", spawn: 1 } · { cast: "sweep" } · { hold: true } · { frac: 0.4 } · { ground: "L", x, y } · { reset: true }
-      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown };
+      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown; dust?: unknown; carry?: unknown };
       if (o.reset === true) this.sky.reset();
       if (typeof o.spawn === "number" && o.spawn >= 1 && o.spawn < 100 && !this.adv) {
         this.skyDone = Math.max(this.skyDone, Math.floor(o.spawn));
@@ -4982,6 +5016,12 @@ export class GameRoom extends Room<GameState> {
       if (typeof o.frac === "number" && Number.isFinite(o.frac)) this.sky.setFrac(o.frac);
       if (typeof o.cast === "string" && ["paws", "breath", "x", "meteor", "roar"].includes(o.cast)) this.sky.forceCast(o.cast as SkyPattern | "x");
       if ((o.ground === "L" || o.ground === "R") && typeof o.x === "number" && typeof o.y === "number") this.sky.debugGround(o.ground, o.x, o.y);
+      // 60단계 테스트: 별가루 놓기 (dust: [x, y]) · 든 별가루 (carry)
+      if (Array.isArray(o.dust) && typeof o.dust[0] === "number" && typeof o.dust[1] === "number") this.sky.addDust(o.dust[0], o.dust[1]);
+      if (typeof o.carry === "number") {
+        const me = this.state.players.get(client.sessionId);
+        if (me) me.starDust = Math.max(0, Math.min(SKY.dust.carryMax, Math.floor(o.carry)));
+      }
       client.send("skyInfo", this.sky.info());
     } else if (action === "setDay") {
       // { action: "setDay", day: 5 } — 보스 테스트 (다음 밤이 그날 밤)

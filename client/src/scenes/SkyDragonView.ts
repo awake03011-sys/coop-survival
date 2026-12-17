@@ -96,6 +96,8 @@ interface PawAnim {
 const D_CRACK = 4;
 const D_SHADOW = 6;
 const D_DIM = 901;
+/** 60단계: 별가루 덩어리 · 머리 아래 던지기 원 (어두워진 화면 위, 예고 아래) */
+const D_DUST = 950;
 const D_WARN = 955;
 const D_FIRE = 956;
 const D_GROUND = 957;
@@ -155,6 +157,10 @@ export class SkyDragonView {
   /** 지금 화면에 놓인 머리 (맞은 숫자 자리) */
   private headScreen = { x: 0, y: 0 };
   private lastNow = 0;
+  /** 60단계: 별가루 덩어리 (서버 목록) · 그리기 · 내가 든 수 글자 */
+  private dust = new Map<number, { x: number; y: number; until: number; ms: number }>();
+  private dustG?: Phaser.GameObjects.Graphics;
+  private carryText?: Phaser.GameObjects.Text;
 
   constructor(private host: SkyViewHost) {
     const room = host.room;
@@ -184,6 +190,18 @@ export class SkyDragonView {
       if (e.name) this.big(e.rage ? 0.9 : 0.6, true);
     });
     room.onMessage("skyDown", () => this.leave());
+    // 60단계: 별가루
+    room.onMessage("skyDust", (e: { list: [number, number, number, number][] }) => this.onDustList(e.list));
+    room.onMessage("skyDustHit", (e: { id: string; x: number; y: number }) => {
+      host.effects.burst(e.x, e.y, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star], count: isSoftScreen() ? 2 : 5, speed: [20, 70], lifespan: 400, scale: [1, 0] });
+    });
+    room.onMessage("skyDustGot", (e: { id: string; x: number; y: number; n: number; total: number }) => {
+      const p = host.playerPos(e.id) ?? e;
+      host.floatText(p.x, p.y - 44, `+${e.n} ✨ 별가루 (${e.total}/${SKY.dust.carryMax})`, "#fff3b0");
+      host.effects.burst(e.x, e.y, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, 0xffffff], count: isSoftScreen() ? 4 : 10, speed: [30, 110], lifespan: 600, scale: [1.2, 0] });
+      if (e.id === host.myId()) sfx.twinkle(0.4);
+    });
+    room.onMessage("skyThrow", (e: { id: string; x: number; y: number; n: number; part: "head" | Side; tx: number; ty: number; dealt: number }) => this.onThrow(e));
     // 맞으면 하얗게 살짝 (GameScene 의 숫자와 따로)
     room.onMessage("monsterHit", (e: { id: string; damage: number; blocked?: boolean; zone?: boolean }) => {
       if (e.damage > 0 && !e.zone) this.onHit(e.id);
@@ -215,6 +233,7 @@ export class SkyDragonView {
     this.dim = scene.add.rectangle(0, 0, 10, 10, 0x0a0c26, 1).setOrigin(0).setDepth(D_DIM).setAlpha(0);
     this.fx = scene.add.graphics().setDepth(D_FIRE);
     this.screenFx = scene.add.graphics().setDepth(D_SCREEN);
+    this.dustG = scene.add.graphics().setDepth(D_DUST);
     // 그림이 오면 그때 몸을 만듦 (오기 전엔 어두워짐 · 별만)
     loadSkyArt(scene, () => {
       if (!this.dim || this.rig) return;
@@ -363,6 +382,8 @@ export class SkyDragonView {
       this.clearGround();
       this.fx.clear();
       this.screenFx?.clear();
+      this.dustG?.clear();
+      this.carryText?.setVisible(false);
       for (const b of this.breathPool) b.setVisible(false);
       return;
     }
@@ -371,6 +392,7 @@ export class SkyDragonView {
     const v = cam.worldView;
     this.dim.setPosition(v.x - 2, v.y - 2).setSize(v.width + 4, v.height + 4).setAlpha(this.dimAlpha);
     this.drawHazards(now);
+    this.drawDust(now, sky);
     this.drawScreenFx(now);
     if (!rig) return;
     const A = SKY_ART;
@@ -678,6 +700,89 @@ export class SkyDragonView {
     this.host.scene.tweens.add({ targets: g, alpha: 0, delay: ms * 0.7, duration: ms * 0.3, onComplete: () => g.destroy() });
   }
 
+  // ───────────────────────── 60단계: 별가루 ─────────────────────────
+
+  private onDustList(list: [number, number, number, number][]) {
+    const now = this.host.scene.time.now;
+    const keep = new Set<number>();
+    for (const [id, x, y, ms] of list) {
+      keep.add(id);
+      const old = this.dust.get(id);
+      if (old) old.until = now + ms;
+      else this.dust.set(id, { x, y, until: now + ms, ms: Math.max(ms, 1) });
+    }
+    for (const id of [...this.dust.keys()]) if (!keep.has(id)) this.dust.delete(id);
+  }
+
+  /** 별가루 덩어리 (반짝이는 작은 별 무더기) · 머리 아래 던지기 원 · 내가 든 수 */
+  private drawDust(now: number, sky: SkyStateView | undefined) {
+    const g = this.dustG;
+    if (!g) return;
+    g.clear();
+    const D = SKY.dust;
+    const soft = isSoftScreen();
+    for (const [id, d] of this.dust) {
+      const left = d.until - now;
+      if (left <= 0) {
+        this.dust.delete(id);
+        continue;
+      }
+      const a = Math.min(1, left / 1500);
+      // 천천히 숨 쉬듯 (빠른 깜빡임 없음)
+      const tw = soft ? 0.85 : 0.75 + 0.25 * Math.sin(now / 520 + id);
+      g.fillStyle(SKY_COLORS.star, 0.22 * a);
+      g.fillCircle(d.x, d.y, D.radius * 1.9);
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2 + id;
+        const rr = D.radius * (k % 2 ? 0.55 : 0.8);
+        g.fillStyle(k % 2 ? SKY_COLORS.starGold : 0xffffff, 0.9 * a * tw);
+        g.fillCircle(d.x + Math.cos(ang) * rr, d.y + Math.sin(ang) * rr * 0.7, k % 2 ? 4 : 3);
+      }
+      g.fillStyle(SKY_COLORS.starGold, a);
+      g.fillCircle(d.x, d.y, 6);
+    }
+    // 머리 아래 빛나는 원 (모두의 가운데 쪽) — 별가루를 들면 더 또렷하게
+    const me = this.host.room.state.players?.get?.(this.host.myId()) as { starDust?: number } | undefined;
+    const carry = me?.starDust ?? 0;
+    const headPos = sky?.stage === 2 && sky.head ? this.host.monsterPos(sky.head) : null;
+    if (headPos) {
+      const cx = headPos.x;
+      const cy = headPos.y + SKY.headUp;
+      const pulse = 0.5 + 0.5 * Math.sin(now / 700);
+      const a = carry > 0 ? 0.45 + 0.25 * pulse : 0.18;
+      g.fillStyle(SKY_COLORS.starGold, carry > 0 ? 0.08 + 0.05 * pulse : 0.04);
+      g.fillCircle(cx, cy, D.circleR);
+      g.lineStyle(carry > 0 ? 4 : 2, SKY_COLORS.starGold, a);
+      g.strokeCircle(cx, cy, D.circleR);
+      g.lineStyle(2, SKY_COLORS.star, a * 0.6);
+      g.strokeCircle(cx, cy, D.circleR - 10);
+    }
+    // 내가 든 별가루 (머리 위 작은 글자)
+    const mp = this.host.myPos();
+    if (carry > 0 && mp) {
+      if (!this.carryText) this.carryText = this.host.scene.add.text(0, 0, "", { fontFamily: "sans-serif", fontSize: "14px", color: "#fff3b0", stroke: "#2a2350", strokeThickness: 4 }).setOrigin(0.5, 1).setDepth(D_SCREEN - 1);
+      this.carryText.setText(`✨ ${carry}/${D.carryMax}`).setPosition(mp.x, mp.y - 46).setVisible(true);
+    } else this.carryText?.setVisible(false);
+  }
+
+  /** 별가루 던지기: 내 자리에서 머리(하늘에 그려진 자리) · 앞발로 별 덩어리가 날아감 */
+  private onThrow(e: { id: string; x: number; y: number; n: number; part: "head" | Side; tx: number; ty: number; dealt: number }) {
+    const scene = this.host.scene;
+    const from = this.host.playerPos(e.id) ?? e;
+    const to = e.part === "head" && this.rig ? { ...this.headScreen } : { x: e.tx, y: e.ty };
+    const soft = isSoftScreen();
+    const star = scene.add.circle(from.x, from.y - 20, 7 + Math.min(5, e.n) * 1.5, SKY_COLORS.starGold, 1).setDepth(D_SCREEN - 2).setStrokeStyle(3, 0xffffff, 0.9);
+    scene.tweens.add({
+      targets: star, x: to.x, y: to.y, duration: 380, ease: "Quad.easeIn",
+      onComplete: () => {
+        star.destroy();
+        this.host.effects.burst(to.x, to.y, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, 0xffffff], count: soft ? 6 : 18, speed: [50, 180], lifespan: 700, scale: [1.5, 0] });
+        if (e.dealt > 0) this.host.floatText(to.x, to.y - 20, `✨ ${e.dealt.toLocaleString()}`, "#fff3b0");
+        sfx.twinkle(0.7);
+      },
+    });
+  }
+
   private onMeteor(spots: [number, number][], r: number) {
     const soft = isSoftScreen();
     for (const [x, y] of spots) {
@@ -919,6 +1024,11 @@ export class SkyDragonView {
     this.dim = undefined;
     this.fx?.destroy();
     this.fx = undefined;
+    this.dustG?.destroy();
+    this.dustG = undefined;
+    this.carryText?.destroy();
+    this.carryText = undefined;
+    this.dust.clear();
     this.screenFx?.destroy();
     this.screenFx = undefined;
     for (const b of this.breathPool) b.destroy();

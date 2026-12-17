@@ -81,6 +81,8 @@ export class Player extends Schema {
   @type("boolean") dark = false;
   /** 55-8단계: 이 사람이 업적으로 해금한 숨은 친구 (HIDDEN_BIT 비트 · 서버 영구 기록에서) */
   @type("uint8") unlocked = 0;
+  /** 60단계: 든 별가루 (30일 히든 보스가 있을 때만 · 최대 SKY.dust.carryMax) */
+  @type("uint8") starDust = 0;
 }
 
 export class ResourceNode extends Schema {
