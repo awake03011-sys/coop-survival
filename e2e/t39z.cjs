@@ -125,6 +125,9 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     check('구역 안 사람 + 봇: 봇도 정상 피해', bh.length > 0 && sum(bh) > 0 && bh.every(e => !e.zone), `봇 타격 ${bh.length} · 피해 ${sum(bh)}`);
     // 사람이 싸우는 중이라도 구역 밖 봇은 피해 0
     await dbg(P, { action: 'botGoto', role: 'archer', x: n.x, y: n.y + 700, holdMs: 60000, tp: true }); await sleep(500);
+    // 봇 순간이동은 봇 판단 틱에 적용됨 — 정말 구역 밖(700)에 있을 때 때려 봄 (예전엔 가끔 아직 안쪽에서 때려서 실패)
+    await P.waitForFunction(([nx, ny]) => { const r = window.__game.room; let ok = false; r.state.bots.list.forEach((b) => { if (b.role === 'archer' && b.owner === r.sessionId && Math.hypot(b.x - nx, b.y - ny) > 650) ok = true; }); return ok; }, [n.x, n.y], { timeout: 6000 }).catch(() => {});
+    await sleep(300);
     await P.evaluate(() => (window.__h = []));
     await dbg(P, { action: 'nuke', id, amount: 50, nest: true, by: archer }); await sleep(400);
     hs = (await hitsOn(P, id)).filter(e => e.by === archer);

@@ -113,7 +113,12 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   // ── 준비 완료 (낮 스킵) ──
   let s = await st(A);
   check('준비 0/3', s.readyCount === 0 && s.readyNeeded === 3, `${s.readyCount}/${s.readyNeeded}`);
-  check('준비 버튼 보임 (PC/폰)', await A.isVisible('#btn-ready-night') && await B.isVisible('#btn-ready-night'));
+  // 40단계: 폰은 준비 버튼이 위쪽 상태 줄(.rs-ready)로 옮김
+  /* 54단계: 폰 준비 버튼은 메뉴(☰) 안 상태 줄(.rs-ready) → 메뉴를 열어서 확인 */
+  const phoneMenu = async (open) => { const vis = await B.isVisible('.rs-ready'); if (open && !vis) { await B.tap('#btn-menu'); await B.waitForSelector('.rs-ready', { state: 'visible', timeout: 3000 }).catch(() => {}); } if (!open) { const x = B.locator('.menu-close:visible').first(); if (await x.count()) await x.tap().catch(() => {}); } };
+  await phoneMenu(true);
+  check('준비 버튼 보임 (PC/폰: 메뉴 안 상태 줄)', await A.isVisible('#btn-ready-night') && (await B.isVisible('#btn-ready-night') || await B.isVisible('.rs-ready')));
+  await phoneMenu(false);
   await A.keyboard.press('r'); await sleep(300);
   s = await st(A);
   check('R → 준비 1/3', s.readyCount === 1 && (await A.textContent('#btn-ready-night')).includes('준비됨'), await A.textContent('#btn-ready-night'));
@@ -121,7 +126,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   await A.keyboard.press('r'); await sleep(300);
   check('R 한 번 더 → 취소 0/3', (await st(A)).readyCount === 0);
   await A.keyboard.press('r');
-  await B.tap('#btn-ready-night'); await sleep(300);
+  await phoneMenu(true); await B.tap((await B.isVisible('.rs-ready')) ? '.rs-ready' : '#btn-ready-night'); await phoneMenu(false); await sleep(300);
   s = await st(A);
   check('폰 버튼 → 2/3, 아직 낮', s.readyCount === 2 && s.phase === 'day');
   await B.screenshot({ path: SHOT + 's7_ready_m.png' });

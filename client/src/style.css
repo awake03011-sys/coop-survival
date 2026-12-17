@@ -2213,6 +2213,23 @@ body.touch .xp-bar {
   white-space: nowrap;
 }
 
+/* 54단계: 무한 생존 — 지금 쌓인 점수 (작게) */
+#final-days .endless-pts {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: #e6c9ff;
+  opacity: 0.9;
+}
+
+/* 54단계: 여기서 마치기 */
+.title-btn.endless-finish {
+  background: linear-gradient(180deg, #8a5cd6, #6a3fb4);
+  color: #fff;
+}
+.title-btn.endless-finish[hidden] {
+  display: none;
+}
+
 #final-days.today {
   color: #ff9ecf;
   animation: boss-warn 1.4s ease-in-out infinite;
@@ -4202,7 +4219,8 @@ body.touch #build-info {
 }
 /* 20단계: 큰 지도는 오른쪽 아래 버튼 묶음 위로 (목적지 고르기가 버튼에 막히지 않게) */
 #minimap.big {
-  z-index: 14;
+  /* 54단계: 명령 버튼판(z 40) 위로 */
+  z-index: 45;
 }
 
 /* 21단계: 회복식 먹기 쿨타임 (빠른 칸) */

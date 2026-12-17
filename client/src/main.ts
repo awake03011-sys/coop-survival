@@ -18,6 +18,7 @@ import { setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
 import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
+import { setupEndlessScore } from "./ui/endlessScore";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
 import { setupBpEditor } from "./ui/bpEditor";
@@ -81,6 +82,8 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
           }
         }
         console.error(err, resumeErr);
+        // 54단계: 끝난 판(모두 쓰러짐 · 여기서 마치기)은 다시 열 수 없음
+        if (msg.includes("끝난 판")) throw new Error(`방 "${code}" 은 ${msg}`);
         throw new Error(`방 "${code}" 에 들어갈 수 없어요. (없는 방이거나 4명이 꽉 찼어요)`);
       }
     }
@@ -171,6 +174,7 @@ async function start() {
   setupBossBar(room);
   setupTutorial(room);
   setupSaveUi(room);
+  setupEndlessScore(room); // 54단계
 
   room.onLeave((code) => {
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");

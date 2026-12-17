@@ -32,7 +32,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
     }
   }
   const missing = Bd.BUILDING_KINDS.filter(k => Bd.BUILDINGS[k].category !== 'decor' && !seen.has(k));
-  check('꾸미기 빼고 모든 건물에 단축키', missing.length === 0, missing.join(','));
+  check('꾸미기 빼고 모든 건물에 단축키 (54단계: 화가 이젤 N → P)', missing.length === 0, missing.join(','));
   // 이름 첫 글자를 얼마나 썼는지 (참고)
   const firstHits = [...seen].filter(([kind, hk]) => hk.endsWith('→' + Bd.BUILDINGS[kind].name[0])).length;
   console.log(`   (건물 ${seen.size}개 · 예: 포탑 ${seen.get('arrow_turret')} · 대장간 ${seen.get('blacksmith')} · 조명탑 ${seen.get('lamp_tower')})`, firstHits >= 0 ? '' : '');
@@ -44,7 +44,8 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
   check('늘 켜진 단축키에 W A S D 없음', always.every(k => !H.MOVE_KEYS.includes(k)));
   // 단축키 목록 화면(KEY_LIST)의 키 하나하나 = 한 가지 일 (고급 단축키 제외)
   const listed = [];
-  for (const g of H.KEY_LIST) if (!g.group.startsWith("고급") && !g.ctx) for (const [k] of g.keys) for (const one of k.split(/\s*[·,]\s*|\s+~\s+/)) if (/^([A-Z]|F\d+|Tab|Space|Enter|Esc)$/.test(one)) listed.push(`${g.group}:${one}`);
+  // 45단계: 결투 키는 결투 화면에서만 쓰이므로 (같은 키가 결투 동작) 제외
+  for (const g of H.KEY_LIST) if (!g.group.startsWith("고급") && !g.group.startsWith("결투") && !g.ctx) for (const [k] of g.keys) for (const one of k.split(/\s*[·,]\s*|\s+~\s+/)) if (/^([A-Z]|F\d+|Tab|Space|Enter|Esc)$/.test(one)) listed.push(`${g.group}:${one}`);
   const plain = listed.map(s => s.split(':')[1]);
   const dupListed = plain.filter((k, i) => plain.indexOf(k) !== i && !(k === 'Esc')); // Esc 는 기본/건설 두 곳에 같은 뜻(닫기)
   check('단축키 목록: 같은 키가 두 가지 일에 안 쓰임', dupListed.length === 0, dupListed.join(','));
@@ -87,7 +88,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
     await A.keyboard.press('v'); await sleep(200);
     s = await st(A); check('V: 방어 건물 메뉴', s.menu === 'advanced' && s.menuShown, s.keys);
     await A.keyboard.press('n'); await sleep(200);
-    s = await st(A); check('N: 특수 건물 메뉴 (새로)', s.menu === 'special' && s.menuShown && s.keys === H.BUILD_HOTKEYS.special.map(([k]) => k).join(''), s.keys);
+    s = await st(A); check('N: 특수 건물 메뉴 (새로)', s.menu === 'special' && s.menuShown && s.keys === H.BUILD_HOTKEYS.special.filter(([, kind]) => !Bd.BUILDINGS[kind]?.classOnly).map(([k]) => k).join(''), s.keys);
     await A.screenshot({ path: OUT + 'hotkey_menu_n.png' });
     let p0 = await pos(A);
     await A.keyboard.down('d'); await sleep(350); await A.keyboard.up('d'); await sleep(100);

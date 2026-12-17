@@ -5,7 +5,6 @@ import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf, HUNGER } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 import { endlessBossMul, endlessDay, endlessScale } from "../../../shared/src/data/endless";
-import { recordEndless } from "../progress/endlessBest";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -163,7 +162,7 @@ export function setupHud(room: Room) {
 
   // ── 14단계: 끝판왕까지 N일 (15일차 밤에 저절로) ──
   const finalEl = $id("final-days");
-  let lastEndlessDay = 0;
+  endlessBankRender = () => updateFinal();
   const updateFinal = () => {
     const left = daysUntilFinal(state.day);
     finalEl.hidden = state.gameOver || state.victory;
@@ -173,10 +172,14 @@ export function setupHud(room: Room) {
       const n = endlessDay(state.day, state.endlessFrom);
       finalEl.classList.remove("today");
       finalEl.textContent = n > 0 ? `♾️ 무한 ${n}일째` : "♾️ 무한 생존 시작";
-      finalEl.title = "최종 보스를 이긴 뒤 계속 살아남는 중 · 하루마다 몬스터가 조금씩 세져요";
-      // 최고 기록: 판 도중 날이 넘어갈 때도 저장 (중간에 나가도 남게) — 들어온 순간에는 하지 않음 (사람 수가 아직 덜 모였을 수 있음)
-      if (n > 0 && !state.gameOver && lastEndlessDay > 0 && state.day === lastEndlessDay + 1) recordEndless(n, state.players.size);
-      lastEndlessDay = state.day;
+      // 54단계: 옆에 지금 쌓인 무한 점수 (서버 장부 — 하루가 지날 때마다 쌓임)
+      if (endlessBank.points >= 0) {
+        const pts = document.createElement("small");
+        pts.className = "endless-pts";
+        pts.textContent = endlessBank.closed ? " · 🏁 받음" : ` · 🦋 +${endlessBank.points}`;
+        finalEl.append(pts);
+      }
+      finalEl.title = "최종 보스를 이긴 뒤 계속 살아남는 중 · 하루마다 몬스터가 조금씩 세져요 · 🦋 = 지금까지 쌓인 무한 점수 (언제든 메뉴의 '여기서 마치기'로 받아요)";
       return;
     }
     finalEl.classList.toggle("today", left === 0 || state.finalState > 0);
@@ -419,6 +422,16 @@ function setHp(hp: number, maxHp: number) {
   fill.style.width = `${ratio * 100}%`;
   fill.style.backgroundColor = ratio > 0.5 ? "#4cd964" : ratio > 0.25 ? "#ffcc00" : isSoftScreen() ? LOW_HP_SOFT : "#ff3b30";
   $id("hp-text").textContent = String(hp);
+}
+
+/** 54단계: 내 무한 점수 장부 (서버 "endlessBank") — points < 0 이면 아직 모름 */
+export const endlessBank = { days: 0, points: -1, closed: false };
+let endlessBankRender: (() => void) | undefined;
+export function setEndlessBank(e: { days: number; points: number; closed?: boolean }) {
+  endlessBank.days = e.days;
+  endlessBank.points = e.points;
+  endlessBank.closed = !!e.closed;
+  endlessBankRender?.();
 }
 
 let hurtTimer: number | undefined;

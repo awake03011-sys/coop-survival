@@ -98,6 +98,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   // 하루: 밤 → 아침
   a = await me(A);
   const perksBefore = a.opts.length > 0 ? 1 + a.pending : 0;
+  const lvBefore = a.lv;
   x0 = totalXp(a);
   await dbg(A, { action: 'skipPhase' }); await A.waitForFunction(() => window.__game.room.state.phase === 'night');
   await dbg(A, { action: 'nuke' }); await sleep(300);
@@ -105,11 +106,12 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   await sleep(400);
   a = await me(A);
   x1 = totalXp(a);
-  const lvUps = (await ev(A, 'levelUp')).filter(e => e.id === a.id).length;
+  // 경험치를 한 번에 많이 받으면 레벨업 알림 1번에 2레벨이 오를 수 있음 → 오른 레벨 수로 셈
+  const lvUps = a.lv - lvBefore;
   check('하루가 지나면 경험치 +60', x1 - x0 >= LEVEL.dayXp && x1 - x0 <= LEVEL.dayXp + 40, `+${x1 - x0}`);
   const offered = a.opts.length > 0 ? 1 + a.pending : 0;
   const bossN = (await ev(A, 'bossSpawn')).length; // 34단계: 밤 웨이브에 보스가 섞이면 nuke 처치 보상으로 능력 선택 +1
-  check('아침마다 능력 고르기 없음: 능력 선택 = 레벨업 횟수 (+보스 처치 보상)', offered >= lvUps && offered <= lvUps + bossN, `레벨업 ${lvUps}번, 보스 ${bossN}, 선택 ${offered} (전 ${perksBefore})`);
+  check('아침마다 능력 고르기 없음: 능력 선택 = 레벨업 횟수 (+보스 처치 보상)', offered - perksBefore >= lvUps && offered - perksBefore <= lvUps + bossN, `레벨업 ${lvUps}번, 보스 ${bossN}, 선택 ${offered} (전 ${perksBefore})`);
   check('끝판왕까지 13일', (await txt(A, '#final-days')).includes('13일'), await txt(A, '#final-days'));
 
   // ───────── 5. 레벨업: 능력 3개 중 1개 + 귀여운 연출 ─────────

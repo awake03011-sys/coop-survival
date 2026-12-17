@@ -97,7 +97,8 @@ open.errors = [];
     check('무한 중 15일차 밤에도 끝판왕은 다시 오지 않음', (await S(A, 'phase')) === 'night' && (await S(A, 'finalState')) === 0);
     await dbg(A, { action: 'nuke' }); await dbg(A, { action: 'skipPhase' }); await sleep(900); // → 16일차 아침
     check('날짜가 이어짐 (16일차)', (await S(A, 'day')) === 16 && (await S(A, 'phase')) === 'day');
-    check('"♾️ 무한 1일째"', (await txt(A, '#final-days')) === '♾️ 무한 1일째' && (await txt(B, '#final-days')) === '♾️ 무한 1일째', await txt(A, '#final-days'));
+    /* 54단계: 옆에 쌓인 점수 " · 🦋 +n" 이 붙음 → 앞부분만 비교 */
+    check('"♾️ 무한 1일째"', (await txt(A, '#final-days')).startsWith('♾️ 무한 1일째') && (await txt(B, '#final-days')).startsWith('♾️ 무한 1일째'), await txt(A, '#final-days'));
     check('무한 표시 빨간색 아님 · 깜빡임 없음', !isRed(await colorOf(A, '#final-days')) && (await A.evaluate(() => getComputedStyle(document.getElementById('final-days')).animationName)) === 'none');
     await A.screenshot({ path: OUT + 'endless_hud.png' });
 
@@ -143,7 +144,7 @@ open.errors = [];
     const A2 = await open(browser, '방장', `http://localhost:${PORT}/?debug=1&quick=1&room=${code}`, storeA);
     await sleep(800);
     check('다시 들어오면 무한 상태 그대로', (await S(A2, 'endlessFrom')) === 15 && (await S(A2, 'day')) === dayBefore, `${await S(A2, 'endlessFrom')} / ${await S(A2, 'day')}`);
-    check('화면 위 "무한 n일째" 그대로', (await txt(A2, '#final-days')) === `♾️ 무한 ${dayBefore - 15}일째`, await txt(A2, '#final-days'));
+    check('화면 위 "무한 n일째" 그대로', (await txt(A2, '#final-days')).startsWith(`♾️ 무한 ${dayBefore - 15}일째`), await txt(A2, '#final-days'));
     const B2 = await open(browser, '손님', `http://localhost:${PORT}/?debug=1&quick=1&room=${code}`, storeB);
     await A2.evaluate(() => { window.__rw = []; window.__game.room.onMessage('rebirthReward', (r) => window.__rw.push(r)); });
 

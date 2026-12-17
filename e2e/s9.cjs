@@ -310,7 +310,14 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   s = await S(A);
   check('A 투표: 1/2, 아직 밤', s.phase === 'night' && s.readyCount === 1 && s.readyNeeded === 2, `${s.readyCount}/${s.readyNeeded}`);
   const day0 = s.day;
-  await B.tap('#btn-ready-night'); await sleep(800);
+  /* 54단계: 40단계부터 폰은 아침 투표 버튼이 메뉴 안 상태 줄(.rs-ready)에 있음 → 메뉴를 열어 누르고 닫음 */
+  if (await B.isVisible('#btn-ready-night')) await B.tap('#btn-ready-night');
+  else {
+    if (!(await B.isVisible('.rs-ready'))) { await B.tap('#btn-menu'); await B.waitForSelector('.rs-ready', { state: 'visible', timeout: 3000 }); }
+    await B.tap('.rs-ready');
+    const x = B.locator('.menu-close:visible').first(); if (await x.count()) await x.tap().catch(() => {});
+  }
+  await sleep(800);
   s = await S(A);
   check('전원 동의 → 바로 아침', s.phase === 'day' && s.day === day0 + 1, `${s.phase} ${s.day}`);
   check('아침에도 둥지는 그대로 (수호자 3마리)', (await allMon(A)).filter(m => m.kind.endsWith('_guardian')).length === 3);
@@ -370,6 +377,8 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await A.screenshot({ path: SHOT + 's9_clear.png' });
   await B.screenshot({ path: SHOT + 's9_clear_phone.png' });
   // 새 판: 진행 상황 초기화
+  /* 54단계: 53단계부터 클리어 뒤 방장이 "계속 살아남기 / 마을로 돌아가기"를 먼저 고름 → 마을로 돌아가기 */
+  await send(A, 'endlessChoice', { go: false }); await sleep(300);
   await send(A, 'ready'); await send(B, 'ready');
   await waitFor(async () => !(await S(A)).gameOver, 8000);
   s = await S(A);

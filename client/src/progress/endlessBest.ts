@@ -1,4 +1,5 @@
 // 53단계: 무한 생존 최고 기록 (버틴 무한 일수) — 혼자 / 함께 따로, 이 브라우저에 저장
+// 54단계: 서버에도 사람 id 로 저장 (환생 보상·타이틀에서 받아 와 더 큰 값으로 합침)
 const KEY = "coop-survival.endlessBest";
 
 export interface EndlessBest {
@@ -35,4 +36,30 @@ export function endlessBestText(): string {
   const b = loadEndlessBest();
   if (!b.solo && !b.team) return "";
   return `♾️ 무한 최고 기록 · 혼자 ${b.solo}일 · 함께 ${b.team}일`;
+}
+
+/** 54단계: 서버에 저장된 최고 기록과 합침 (더 큰 쪽) */
+export function mergeEndlessBest(server: Partial<EndlessBest> | null | undefined): EndlessBest {
+  const b = loadEndlessBest();
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+  const next = { solo: Math.max(b.solo, n(server?.solo)), team: Math.max(b.team, n(server?.team)) };
+  if (next.solo !== b.solo || next.team !== b.team) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(next));
+    } catch {
+      /* 무시 */
+    }
+  }
+  return next;
+}
+
+/** 54단계: 서버에서 내 최고 기록 받아 오기 (사람 id) — 실패하면 이 브라우저 기록 그대로 */
+export async function fetchEndlessBest(base: string, pid: string): Promise<EndlessBest> {
+  try {
+    const res = await fetch(`${base}/api/endless/best?pid=${encodeURIComponent(pid)}`);
+    if (!res.ok) return loadEndlessBest();
+    return mergeEndlessBest((await res.json()) as Partial<EndlessBest>);
+  } catch {
+    return loadEndlessBest();
+  }
 }

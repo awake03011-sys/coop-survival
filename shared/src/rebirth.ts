@@ -331,7 +331,15 @@ export interface RebirthReward {
   /** 43-2단계: 숨은 친구 보너스 (+20%, total 에 이미 더함) */
   hiddenBonus?: number;
   /** 53단계: 무한 생존 결과 — 버틴 무한 날 · 무한 점수(total 의 기본) · 최종 보스 때 받은 점수 · 시작한 날 · 사람 수 · 난이도 배율 */
-  endless?: { days: number; bonus: number; clearPoints: number; from: number; humans: number; diffMul: number };
+  endless?: {
+    days: number; bonus: number; clearPoints: number; from: number; humans: number; diffMul: number;
+    /** 54단계: 이미 받은 날 수 (이번에 받은 건 paidDays 다음 날부터 days 까지) */
+    paidDays?: number;
+    /** 54단계: "early" = 손님이 여기서 마치고 나감 · "late" = 지난 판에서 못 받은 점수를 이번 접속에 받음 · "finish" = 방장이 여기서 마침 */
+    how?: "early" | "late" | "finish";
+    /** 54단계: 서버에 저장된 최고 무한 일수 */
+    best?: { solo: number; team: number };
+  };
 }
 
 /** 36단계: 게임 오버 점수 내역 */

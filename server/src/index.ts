@@ -8,6 +8,8 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { GameRoom } from "./rooms/GameRoom";
 import { saves } from "./save/SaveStore";
 import { createMarket, marketRoutes } from "./market/routes";
+import { endlessLedger } from "./save/EndlessLedger";
+import { isPlayerId } from "../../shared/src/save";
 
 // 맵이 커서(자원 ~500개) 처음 접속할 때 보내는 전체 상태가 기본 버퍼(8KB)보다 크다.
 // 넉넉히 잡아 두면 매번 버퍼를 다시 만들지 않는다.
@@ -69,6 +71,13 @@ app.post("/api/saves/delete", express.json({ limit: "2kb" }), async (req, res) =
 
 // 31단계: 배치도 장터 API
 marketRoutes(app, createMarket());
+// 54단계: 무한 생존 최고 기록 (사람 id 로 서버에 저장 — 타이틀에서 보여 줌)
+app.get("/api/endless/best", async (req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  const pid = String(req.query.pid ?? "");
+  if (!isPlayerId(pid)) return void res.status(400).json({ error: "잘못된 플레이어 id" });
+  res.json(await endlessLedger.getBest(pid).catch(() => ({ solo: 0, team: 0 })));
+});
 
 // 프로덕션: 빌드된 클라이언트(client/dist)를 같은 서버에서 서빙
 // (tsx 로 src 에서 실행할 때와, 빌드된 dist/server/src 에서 실행할 때 위치가 다름)

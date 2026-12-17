@@ -92,10 +92,11 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   await A.waitForSelector('#btn-forge:not([hidden])', { state: 'attached', timeout: 3000 }).catch(() => {});
   check('대장간 근처: 강화 버튼 켜짐 (20단계부터 PC 는 버튼 줄을 숨기고 F/E 로 강화)', await A.$eval('#btn-forge', e => !e.hidden), await A.textContent('#btn-forge small'));
   const sBefore = await st(A);
-  await A.keyboard.press('f');
+  // 39단계부터 F 는 네 번째 스킬 — 강화는 E(상호작용)·강화 버튼. 화로와 붙어 있어 E 가 화로를 고를 수 있으니 버튼으로
+  await A.$eval('#btn-forge', e => e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
   await waitFor(async () => (await st(A)).weaponLevel === 1, 3000);
   const sAfter = await st(A);
-  check('F → 무기 1강 (철 10, 구리 5 소모)', sAfter.weaponLevel === 1 && (sBefore.iron - sAfter.iron) + (sBefore.ore - sAfter.ore) === 10 && sBefore.copper - sAfter.copper === 5, `iron ${sBefore.iron}→${sAfter.iron}, 화로가 제련한 철광석 ${sBefore.ore - sAfter.ore}`);
+  check('강화 버튼 → 무기 1강 (철 10, 구리 5 소모)', sAfter.weaponLevel === 1 && (sBefore.iron - sAfter.iron) + (sBefore.ore - sAfter.ore) === 10 && sBefore.copper - sAfter.copper === 5, `iron ${sBefore.iron}→${sAfter.iron}, 화로가 제련한 철광석 ${sBefore.ore - sAfter.ore}`);
   check('HUD 무기 단계 표시', (await A.textContent('#weapon-level')).includes('1강'));
   // 피해 확인: 전사 (12+3)×1.5 = 23
   await clearEv(A);
@@ -134,7 +135,9 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   await sleep(1200);
   const skAfter = (await monsters(C)).find(m => m.kind === 'skeleton');
   const d2 = skAfter ? Math.hypot(skAfter.x - cClose.x, skAfter.y - cClose.y) : 0;
-  check('가까이 가면 도망감', d2 > d1 + 30, `${d1.toFixed(0)}px → ${d2.toFixed(0)}px`);
+  // 다가가는 동안 이미 도망치므로(105px 안이면 도망, 약 137px 까지 벌어지면 멈춤) 거리를 유지했는지 + 처음 자리에서 물러났는지로 확인
+  const moved = skAfter ? Math.hypot(skAfter.x - sk.x, skAfter.y - sk.y) : 0;
+  check('가까이 가면 도망감 (거리 유지)', d2 >= 120 && moved > 30, `${d1.toFixed(0)}px → ${d2.toFixed(0)}px · 궁수 이동 ${moved.toFixed(0)}px`);
   await C.screenshot({ path: SHOT + 'b7_skeleton.png' });
   await dbg(C, { action: 'god' });
   await dbg(A, { action: 'nuke' });

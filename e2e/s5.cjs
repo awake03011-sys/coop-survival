@@ -124,6 +124,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   console.log('   night', JSON.stringify(await st(A)));
   /* 36단계: 밤 웨이브가 작업대를 부수거나 사람을 쓰러뜨리면 뒤 검사가 엉뚱하게 실패 → 첫 웨이브는 치우고, 필요한 몬스터만 불러서 씀 */
   await send(A, 'debug', { action: 'nuke' }); await sleep(200);
+  /* 54단계: 채집가(C)·건축가(A)가 불려 온 좀비에게 쓰러지면 뒤의 먹기·스킬 검사가 엉뚱하게 실패 → 피해 안 받기 */
+  for (const p of [A, C]) await send(p, 'debug', { action: 'god' });
 
   // 포탑/함정은 B 주변에 (B: 전사)
   await send(B, 'debug', { action: 'give', res: { iron: 20, wood: 50, stone: 50 } });
@@ -168,6 +170,12 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   for (const [dx, dy] of [[40, 0], [-40, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy }); /* 35단계: 옆에 몬스터를 불러서 */
   await sleep(200);
   await B.tap('#btn-skill'); await sleep(400);
+  // 54단계: 가끔 몬스터가 막 생겨 밀려나거나 탭이 씹혀 한 대도 안 맞음 → 옆에 다시 불러 한 번 더 (쿨타임은 지움)
+  for (let i = 0; i < 2 && !(await B.evaluate(() => window.__hits.length)); i++) {
+    await send(B, 'debug', { action: 'skillReset' });
+    for (const [dx, dy] of [[30, 0], [-30, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy });
+    await sleep(250); await B.tap('#btn-skill'); await sleep(500);
+  }
   const ww = await B.evaluate(() => window.__hits);
   check('전사 회오리 베기 (피해 15 이상, 밤 어둠이면 절반)', ww.some(d => d >= 15), JSON.stringify(ww));
 
@@ -180,10 +188,11 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   await C.evaluate(() => { window.__floats = []; window.__game.room.onMessage('float', (e) => window.__floats.push(e.text)); });
   // C 를 B 근처로 이동시키기는 어려우니 C 본인 치료라도 확인: C 가 다쳤는지
   // 먹기 테스트: 가장 많이 다친 플레이어가 먹음
-  const target = [[A, hurt[2]], [B, hurt[0]], [C, hurt[1]]].sort((x, y) => (x[1].hp - x[1].maxHp) - (y[1].hp - y[1].maxHp))[0];
-  if (target[1].hp < target[1].maxHp) {
+  const target = [[A, hurt[2]], [B, hurt[0]], [C, hurt[1]]].filter(x => !x[1].dead && x[1].hp > 0).sort((x, y) => (x[1].hp - x[1].maxHp) - (y[1].hp - y[1].maxHp))[0];
+  if (target && target[1].hp < target[1].maxHp) {
     const m0 = (await st(A)).meal;
-    await target[0].keyboard.press('e'); await sleep(300);
+    // 20단계부터 E 는 상호작용 — 먹기는 빠른 칸(🍲) · 메뉴. 서버 "eat" 으로 바로 먹음
+    await target[0].evaluate(() => window.__game.room.send('eat')); await sleep(300);
     const after = await me(target[0]);
     check('회복식 먹기 (체력 +40 까지, 회복식 -1)', after.hp > target[1].hp && (await st(A)).meal === m0 - 1, `${target[1].hp}→${after.hp}`);
   } else console.log('   (다친 사람이 없어 먹기 테스트 생략)');

@@ -514,6 +514,7 @@ export class Controls {
     for (const [key, kind] of BUILD_HOTKEYS[menu]) {
       const def = BUILDINGS[kind];
       if (def.adventureOnly && !this.adventure) continue;
+      if (def.classOnly && def.classOnly !== this.cls) continue; // 54단계: 직업 전용 건물은 그 직업에게만
       const b = document.createElement("button");
       b.type = "button";
       b.dataset.kind = kind;

@@ -52,8 +52,10 @@ const inGame = (p) => p.waitForFunction(() => window.__game?.game.scene.getScene
               // 타이틀에서 고르면 그 선택으로 바로 시작 (타이틀이 한 번 더 나오지 않음)
               const gameHidden = await p.evaluate(() => !document.querySelector('#game canvas') || getComputedStyle(document.getElementById('hud')).display === 'none');
               await p.click('#title-create');
-              const ok = await p.waitForFunction(() => { const h = document.getElementById('hud'); return h && !h.hidden && getComputedStyle(h).display !== 'none' && document.getElementById('title').hidden; }, null, { timeout: 20000 }).then(() => true).catch(() => false);
-              check(`${name} ${mode}: 나간 뒤 게임 화면 치움 · 타이틀에서 방 만들기 → 바로 새 게임`, gameHidden && ok);
+              // 40단계부터 폰은 #hud 대신 상태 줄을 써서 (#hud 는 늘 숨김) — 타이틀·접속 화면이 닫히고 방에 들어갔는지로
+              const ok = await p.waitForFunction(() => { const h = document.getElementById('hud'); const hudOk = document.body.classList.contains('touch') || (h && !h.hidden && getComputedStyle(h).display !== 'none'); return hudOk && document.getElementById('title').hidden && document.getElementById('overlay').hidden; }, null, { timeout: 20000 }).then(() => true).catch(() => false);
+              const why = await p.evaluate(() => { const h = document.getElementById('hud'); return { hud: h && { hidden: h.hidden, d: getComputedStyle(h).display }, title: document.getElementById('title').hidden, ov: document.getElementById('overlay')?.hidden, ovt: document.getElementById('overlay-text')?.textContent, body: document.body.className }; });
+              check(`${name} ${mode}: 나간 뒤 게임 화면 치움 · 타이틀에서 방 만들기 → 바로 새 게임`, gameHidden && ok, JSON.stringify({ gameHidden, ...why }));
             }
             await ctx.close();
           }

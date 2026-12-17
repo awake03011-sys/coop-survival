@@ -89,8 +89,8 @@ const RES = ['wood', 'stone', 'ore', 'copper_ore', 'gold_ore', 'crystal_ore'];
     let back = null;
     for (let i = 0; i < 40; i++) { await sleep(500); const s = await st(); if (s.g.say !== '📦 창고 꽉 참') { back = s; break; } }
     mark = await A.evaluate(() => window.__hv.length);
-    await sleep(8000);
-    hv = await botHarvests(s0.g.id, mark);
+    // 54단계: 짐을 넣고 바위까지 걸어가느라 8초를 넘길 때가 있어서 — 캘 때까지 최대 20초
+    for (let i = 0; i < 40; i++) { await sleep(500); hv = await botHarvests(s0.g.id, mark); if (hv.length >= 2) break; }
     check('④ 자리가 나면 다시 일함 (꽉 참 표시 사라짐 · 돌을 캠)', !!back && hv.includes('stone') && hv.every(r => r === 'stone'), `${back?.g.task} · ${JSON.stringify([...new Set(hv)])}×${hv.length}`);
     check('③ 들고 있던 짐은 버리지 않음 (넣을 자리가 없어도 들고 쉼)', carryFull > 0, `carry ${carryFull}`);
 

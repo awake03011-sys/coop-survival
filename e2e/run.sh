@@ -17,7 +17,9 @@ fail_total=0
 for t in "$@"; do
   t="${t%.cjs}"
   start=$(date +%s)
-  timeout "${E2E_TIMEOUT:-600}" node "$t.cjs" > "out/logs/$t.log" 2>&1
+  # 54단계: 바깥 필드 보스 넷과 실제로 싸우는 t45b 는 10분이 넘어서 기본 30분
+  lim=600; [ "$t" = "t45b" ] && lim=1800
+  timeout "${E2E_TIMEOUT:-$lim}" node "$t.cjs" > "out/logs/$t.log" 2>&1
   code=$?
   # ❌ 로 시작하는 줄만 실패로 셈 (알림 글자 안의 ❌ 는 세지 않음)
   fails=$(grep -c '^❌' "out/logs/$t.log")

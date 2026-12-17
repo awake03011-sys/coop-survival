@@ -26,6 +26,10 @@ const BASE = 'http://localhost:3100/';
   const C = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`, 'builder');
   const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`, 'hunter');
   const send = (p, type, msg) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [type, msg]);
+  /* 54단계: 39단계부터 Space 는 대시 → 가장 가까운 몬스터 쪽으로 공격 메시지를 직접 보냄 */
+  const hitNearest = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let b = null, bd = 1e9;
+    r.state.monsters.forEach((m) => { const d = Math.hypot(m.x - q.x, m.y - q.y); if (d < bd) { bd = d; b = m; } });
+    if (b) r.send('attack', { ax: (b.x - q.x) / (bd || 1), ay: (b.y - q.y) / (bd || 1) }); });
   const me = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { id: r.sessionId, x: q.x, y: q.y, hp: q.hp, maxHp: q.maxHp, cls: q.cls, dead: q.dead, kills: q.kills }; });
   const st = (p) => p.evaluate(() => { const s = window.__game.room.state; const o = { cap: s.storageCap, monsters: s.monsters.size }; for (const k of ['wood', 'stone', 'ore', 'iron', 'food', 'meal']) o[k] = s[k]; return o; });
   const monsters = (p) => p.evaluate(() => { const out = []; window.__game.room.state.monsters.forEach((m, id) => out.push({ id, kind: m.kind, x: m.x, y: m.y, hp: m.hp })); return out; });
@@ -71,10 +75,12 @@ const BASE = 'http://localhost:3100/';
   // ── 사냥: 늑대 식량 (전사 3, 사냥꾼 ×2 = 6) ──
   let f1 = (await st(A)).food;
   await send(A, 'debug', { action: 'spawn', kind: 'wolf', dx: 40, dy: 0 }); await sleep(100);
-  for (let i = 0; i < 6 && (await monsters(A)).length > 0; i++) { await A.keyboard.press('Space'); await sleep(380); }
+  await pop(A, '__hits');
+  for (let i = 0; i < 6 && (await monsters(A)).length > 0; i++) { await hitNearest(A); await sleep(380); }
   let f2 = (await st(A)).food;
+  if (f2 - f1 !== 3) console.log('   diag 전사', JSON.stringify({ hits: await pop(A, '__hits'), mons: await monsters(A), me: await me(A), f1, f2 }));
   await send(D, 'debug', { action: 'spawn', kind: 'wolf', dx: 200, dy: 0 }); await sleep(100);
-  for (let i = 0; i < 8 && (await monsters(D)).length > 0; i++) { await D.keyboard.press('Space'); await sleep(380); }
+  for (let i = 0; i < 8 && (await monsters(D)).length > 0; i++) { await hitNearest(D); await sleep(380); }
   let f3 = (await st(A)).food;
   check('늑대 사냥 식량: 전사 +3, 사냥꾼 +6', f2 - f1 === 3 && f3 - f2 === 6, `${f2 - f1}, ${f3 - f2}`);
 
@@ -105,10 +111,15 @@ const BASE = 'http://localhost:3100/';
   const trapHits = (await pop(C, '__hits')).filter(h => h.by === trap.id);
   const trapAfter = (await buildings(C)).find(b => b.id === trap.id);
   check('가시 함정: 위의 몬스터에게 12 피해, 함정 닳음', trapHits.length > 0 && trapHits[0].d === 12 && trapAfter.hp < trapAfter.maxHp, `${trapHits.length}회, 함정 ${trapAfter && trapAfter.hp}/${trapAfter && trapAfter.maxHp} ${JSON.stringify(trap)} ${JSON.stringify(wb)}`);
-  for (let i = 0; i < 12 && (await monsters(C)).length > 0; i++) { await A.keyboard.press('Space'); await C.keyboard.press('Space'); await sleep(380); }
+  for (let i = 0; i < 12 && (await monsters(C)).length > 0; i++) { await hitNearest(A); await hitNearest(C); await sleep(380); }
 
   // ── 건축가 수리 (공격 버튼) ──
   await send(C, 'debug', { action: 'nuke' }); await sleep(300); /* 36단계: 남은 몬스터가 있으면 공격이 몬스터로 감 */
+  /* 54단계: 위에서 건축가가 몬스터를 치다 함정을 이미 고쳤을 수 있음 → 함정 체력을 일부러 깎고 시작 */
+  await send(C, 'debug', { action: 'hurtBld', tx: trap.tx, ty: trap.ty, hp: 60 }); await send(C, 'debug', { action: 'give', res: { wood: 5 } }); await sleep(200);
+  await C.evaluate(() => (window.__errs = []));
+  /* 54단계: 몬스터와 싸우며 함정에서 멀어졌을 수 있음 → 함정 바로 옆으로 */
+  await send(C, 'debug', { action: 'tp', x: tc.x - 30, y: tc.y }); await sleep(300);
   const damaged = (await buildings(C)).find(b => b.id === trap.id);
   const w0 = (await st(C)).wood;
   // 함정 쪽 조준해서 공격 (35단계: 바로 전 공격 쿨타임이 끝나게 잠깐 쉼)
@@ -116,7 +127,7 @@ const BASE = 'http://localhost:3100/';
   await C.evaluate((t) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); const dx = t.x - q.x, dy = t.y - q.y, d = Math.hypot(dx, dy); r.send('attack', { ax: dx / d, ay: dy / d }); }, tc);
   await sleep(300);
   const repaired = (await buildings(C)).find(b => b.id === trap.id);
-  check('건축가 공격 버튼으로 수리 (목재 1 소모)', repaired.hp > damaged.hp && w0 - (await st(C)).wood === 1, `${damaged.hp} → ${repaired.hp}`);
+  check('건축가 공격 버튼으로 수리 (목재 1 소모)', repaired.hp > damaged.hp && w0 - (await st(C)).wood === 1, `${damaged.hp} → ${repaired.hp} · 거리 ${await C.evaluate((t) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return Math.round(Math.hypot(t.x - q.x, t.y - q.y)); }, tc)} · ${JSON.stringify(await C.evaluate(() => window.__errs))}`);
 
   // ── 창고 가득 ──
   await send(C, 'debug', { action: 'give', res: { wood: 400 } }); await sleep(200);
@@ -139,7 +150,7 @@ const BASE = 'http://localhost:3100/';
   await send(C, 'debug', { action: 'finishBuilds' });
   await send(C, 'debug', { action: 'spawn', kind: 'zombie', dx: 25, dy: 0 });
   await sleep(2200);
-  for (let i = 0; i < 10 && (await monsters(C)).length > 0; i++) { await C.keyboard.press('Space'); await sleep(380); }
+  for (let i = 0; i < 10 && (await monsters(C)).length > 0; i++) { await hitNearest(C); await sleep(380); }
   // C 를 치료소 옆으로
   const hc = { x: (healer.tx + 0.5) * 32, y: (healer.ty + 0.5) * 32 };
   await C.evaluate(async (t) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let seq = q.lastSeq + 5000;

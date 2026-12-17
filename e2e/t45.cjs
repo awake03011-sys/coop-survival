@@ -241,7 +241,16 @@ const fxOf = (s, e) => s.fx.filter(f => f.e === e);
     };
     // ② J 키로 결투 신청
     await F.keyboard.press('KeyJ');
-    const started = await F.waitForFunction(() => window.__duel.store.active, null, { timeout: 4000 }).then(() => true, () => false);
+    let started = await F.waitForFunction(() => window.__duel.store.active, null, { timeout: 4000 }).then(() => true, () => false);
+    for (let i = 0; !started && i < 2; i++) {
+      // 54단계: 보스가 움직여 300 밖이 되거나 키 입력이 씹히면 다시 가까이 가서 한 번 더 (원인을 남김)
+      console.log('   J 재시도', await lastErr(F));
+      const bb = await F.evaluate((id) => { const m = window.__game.room.state.monsters.get(id); return m ? { x: m.x, y: m.y } : null; }, boss);
+      if (bb) await dbg(F, { action: 'tp', x: bb.x - 180, y: bb.y });
+      await sleep(900); await F.bringToFront();
+      await F.keyboard.press('KeyJ');
+      started = await F.waitForFunction(() => window.__duel.store.active, null, { timeout: 4000 }).then(() => true, () => false);
+    }
     const w0 = await world();
     await sleep(700);
     const view = await F.evaluate(() => { const g = window.__game.game; return { duel: g.scene.isActive('duel'), gameCam: g.scene.getScene('game').cameras.main.visible, ui: !document.getElementById('duel-ui').hidden, hud: getComputedStyle(document.getElementById('hud')).visibility, cls: document.body.classList.contains('duel-on'), fox: document.getElementById('duel-ui').classList.contains('is-fox') }; });
@@ -273,6 +282,7 @@ const fxOf = (s, e) => s.fx.filter(f => f.e === e);
 
     // ③ 키보드 커맨드: ↓ → + J (넉넉한 판정)
     await dbg(F, { action: 'duel', op: 'ai', mode: 'off' });
+    await dbg(F, { action: 'duel', op: 'hazards', on: false }); // 48단계 무대 기술이 기술 확인 중에 끼어들지 않게
     await duelSet(F, { foxX: 300, bossX: 700, reset: true }); await sleep(200);
     await F.evaluate(() => (window.__fx = []));
     await F.keyboard.down('KeyS'); await sleep(40);
@@ -291,14 +301,17 @@ const fxOf = (s, e) => s.fx.filter(f => f.e === e);
     await F.evaluate(() => document.body.classList.add('touch'));
     const padShown = await F.evaluate(() => !!document.querySelector('#duel-pad .duel-techs button[data-tech="ribbon"]').offsetParent && document.querySelectorAll('#duel-pad .duel-techs button').length === 5 && document.querySelectorAll('#duel-pad .duel-btns button').length === 4);
     await shot(F, '5_phone_pad.png');
-    for (let k = 0; k < 3; k++) {
+    // 앞 기술이 끝나고 이어 넣기 시간(700ms) 안에 다시 누름 — 앞 기술 도중 누른 것은 버려질 수 있어 3타가 나올 때까지 (최대 8번)
+    for (let k = 0; k < 8; k++) {
       await F.dispatchEvent('#duel-pad .duel-techs button[data-tech="ribbon"]', 'pointerdown');
-      await sleep(330);
+      await sleep(300);
+      const hits = await F.evaluate(() => window.__fx.filter(f => f.e === 'hit').map(f => f.move));
+      if (hits.includes('ribbon3')) break;
     }
     await sleep(400);
     await F.evaluate(() => document.body.classList.remove('touch'));
     const rib = await F.evaluate(() => window.__fx.filter(f => f.e === 'hit').map(f => f.move));
-    check('폰: 방향 버튼 · 4버튼 · 기술 버튼 5개 → 리본 3연타가 이어짐', padShown && rib.join() === 'ribbon1,ribbon2,ribbon3', JSON.stringify({ padShown, rib }));
+    check('폰: 방향 버튼 · 4버튼 · 기술 버튼 5개 → 리본 3연타가 이어짐', padShown && rib.filter(m => m.startsWith('ribbon')).join() === 'ribbon1,ribbon2,ribbon3', JSON.stringify({ padShown, rib }));
 
     // 응원 (관중)
     await sleep(300);

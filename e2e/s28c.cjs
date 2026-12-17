@@ -92,16 +92,20 @@ const waitAlive = async (p) => { for (let i = 0; i < 40; i++) { const m = await 
     await dbg(A, { action: 'god' });
     // 35단계: 가끔 방울을 쓰기 직전에 다른 공격으로 쓰러져 있어서(0→0) 실패 → 살아 있고 체력 가득일 때까지 최대 3번
     let before, after;
-    for (let tryN = 0; tryN < 3; tryN++) {
+    for (let tryN = 0; tryN < 4; tryN++) {
       mi = await minfo(A);
-      await waitAlive(A); await dbg(A, { action: 'safeOff' });
+      await waitAlive(A);
+      // 54단계: 방금 부활했으면 부활 무적(10초)이 남아 맞아도 안 아픔 → 순간이동·회복 뒤에 무적 끄기
       await dbg(A, { action: 'tp', x: Math.round(mi.x), y: Math.round(mi.y + 230) }); await dbg(A, { action: 'heal' }); await sleep(300);
+      await dbg(A, { action: 'safeOff' }); await sleep(100);
       before = await me(A);
       if (before.dead || before.hp < before.maxHp * 0.9) { console.log('zzz retry (before)', before.hp, before.dead); continue; }
       await dbg(A, { action: 'moonCast', skill: 'zzz' }); await sleep(450);
       if (tryN === 0) await A.screenshot({ path: OUT + 'moon_p1_zzz_warn.png' });
-      await sleep(1200);
-      after = await me(A);
+      // 54단계: 방울 3개가 다 맞으면 1레벨은 쓰러질 수 있어서 — 첫 방울에 맞은 순간을 봄
+      after = null;
+      for (let t = 0; t < 40 && !after; t++) { const m = await me(A); if (m.hp < before.hp) after = m; else await sleep(40); }
+      after = after ?? await me(A);
       console.log('zzz', before.hp, '->', after.hp, 'chilled', after.chilled, 'maxHp', after.maxHp);
       if (after.chilled && before.hp - after.hp >= after.maxHp * 0.2 && !after.dead) break;
     }
