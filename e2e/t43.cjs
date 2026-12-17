@@ -1,8 +1,7 @@
 // 43단계: 여우신사 (안내 마스코트 + 네 번째 숨은 친구)
-//   ① 데이터: 값은 데이터 파일 한곳 · 규칙 값 인코딩 · 팁 20개 (비밀 방법 없음)
-//   ② 직업 선택 화면: 9칸이 스크롤 없이 한 화면 · 구석 여우신사가 카드를 가리지 않음
-//   ③ 해금: 혼자 · 직업 선택 중에만 · 틀리면 안 열림 · 걸어 나오는 연출 (빨강 없음 · 번쩍임 적음 · 부드러운 화면 약하게)
-//   ④ 방마다: 새 방은 다시 숨김 · 이어하기에서 유지 · 방 안 모두 고를 수 있음
+//   ① 데이터: 값은 데이터 파일 한곳 · 팁 20개
+//   ② 직업 선택 화면: 9칸(잠긴 "?" 포함)이 스크롤 없이 한 화면 · 구석 여우신사가 카드를 가리지 않음
+//   ③ 해금 (55-8단계부터 업적: 무한 생존 30일): 걸어 나오는 연출 (빨강 없음 · 번쩍임 적음 · 부드러운 화면 약하게)
 //   ⑤ 안내 마스코트: 튜토리얼 말풍선 · 로딩 화면 · 도움말 "🎩 여우신사의 한마디"
 //   ⑥ 능력: 128 LINEAR 그림 · 지목 👉 (+40% · 5마리, 43-2단계) · 신사의 품격 (봇 포함) · 반짝 인사 (보스 짧게 · 끝판왕 대사만) · "푸~"
 const E2E = require('./lib.cjs');
@@ -16,8 +15,6 @@ const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? 
 const PORT = 3415, OUT = E2E.outDir('s43');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const PLAYER_SCALE = Number(/PLAYER_SCALE = ([\d.]+)/.exec(fs.readFileSync(path.join(E2E.ROOT, 'client/src/assets/sprites.ts'), 'utf8'))[1]);
-const W = require(D + '/data/whisper.js');
-const RULE = W.whisper4();
 const { CLASSES } = require(D + '/data/classes.js');
 const GF = require(D + '/data/gentfox.js');
 const { MONSTERS } = require(D + '/data/difficulty.js');
@@ -41,11 +38,6 @@ function watchReveal() {
 (async () => {
   // ══ ① 데이터 ══
   const F = CLASSES.gentfox;
-  check('규칙 값 (데이터 파일 · 인코딩)', RULE.taps === 7 && RULE.tapMs === 3000 && RULE.steps.length === 0, JSON.stringify(RULE));
-  const readme = fs.readFileSync(path.join(E2E.ROOT, 'README.md'), 'utf8');
-  const src = ['client/src/ui/classPicker.ts', 'server/src/rooms/GameRoom.ts', 'shared/src/data/whisper.ts', 'shared/src/data/gentfox.ts', 'client/index.html'].map(f => fs.readFileSync(path.join(E2E.ROOT, f), 'utf8')).join('\n');
-  const sec43 = readme.split('## 43단계')[1]?.split('\n## ')[0] ?? '';
-  check('README 43단계에 해금 방법이 안 보임', sec43.length > 0 && !/넥타이|7\s*번|일곱|3\s*초 안|구석[^\n]{0,20}누르/.test(sec43) && !/taps:\s*7/.test(src));
   check('여우신사 데이터: 숨은 친구 · 지목 · 체력 +10 · 유니콘 능력 없음', F && F.hidden && F.secret === 'fox' && F.foxPoint && F.hpBonus === 10 && !F.aura && !F.tteok);
   check('지목: 원거리 약한 피해 · 👉 5초 · +40% · 5마리 (43-2단계)', GF.FOX_POINT.markMs === 5000 && GF.FOX_POINT.markMul === 1.4 && GF.FOX_POINT.maxMarks === 5 && GF.FOX_POINT.damage < 10 && GF.FOX_POINT.range >= 250);
   check('신사의 품격: 쿨 18초 · 8초 · 공속 +20% · 받는 피해 -20%', F.skill.id === 'gent_grace' && F.skill.cooldownMs === 18000 && F.skill.durationMs === 8000 && GF.FOX_GRACE.aspd === 0.2 && F.skill.takenMul === 0.8);
@@ -76,20 +68,8 @@ function watchReveal() {
   };
   const dbg = (p, o) => p.evaluate((o) => window.__game.room.send('debug', o), o);
   const send = (p, t, o) => p.evaluate(([t, o]) => window.__game.room.send(t, o), [t, o]);
-  const bits = (p) => p.evaluate(() => window.__game.room.state.hidden);
+  const bits = (p) => p.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).unlocked; });
   const me = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.state.players.get(r.sessionId); return { id: r.sessionId, cls: m.cls, hp: m.hp, maxHp: m.maxHp, x: m.x, y: m.y }; });
-  const pause = (p, on) => p.evaluate((on) => { const l = window.__game.game.loop; on ? l.sleep() : l.wake(); }, on);
-  const tieBox = (p) => p.evaluate(() => {
-    const t = document.getElementById('fox-tie'); if (!t) return null; const r = t.getBoundingClientRect();
-    const x = r.x + r.width / 2, y = r.y + r.height / 2;
-    return { x, y, w: r.width, h: r.height, top: document.elementFromPoint(x, y) === t };
-  });
-  const tapTie = async (p, n, touch, gap = 120) => {
-    const b = await tieBox(p);
-    await pause(p, true);
-    for (let i = 0; i < n; i++) { if (touch) await p.touchscreen.tap(b.x, b.y); else await p.mouse.click(b.x, b.y); await sleep(gap); }
-    await pause(p, false);
-  };
   const fox = async (p) => {
     await p.evaluate(() => { window.__fi = null; if (!window.__fiHook) { window.__fiHook = 1; window.__game.room.onMessage('foxInfo', (e) => (window.__fi = e)); } });
     await dbg(p, { action: 'foxInfo' });
@@ -112,10 +92,8 @@ function watchReveal() {
       const cs = [...document.querySelectorAll('#class-cards .class-card')];
       const vh = innerHeight, vw = innerWidth;
       const fx = document.getElementById('class-fox').getBoundingClientRect();
-      const tie = document.getElementById('fox-tie').getBoundingClientRect();
       const inter = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
       const go = document.querySelector('#class-detail .cd-go')?.getBoundingClientRect();
-      const tx = tie.x + tie.width / 2, ty = tie.y + tie.height / 2;
       return {
         n: cs.length, scroll: card.scrollHeight > card.clientHeight + 1,
         inView: cs.every(c => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw && r.width > 0; }),
@@ -124,7 +102,6 @@ function watchReveal() {
         overCards: Math.max(0, ...cs.map(c => inter(fx, c.getBoundingClientRect()))),
         overGo: go ? inter(fx, go) : 0,
         foxIn: fx.left >= 0 && fx.top >= 0 && fx.right <= vw + 0.5 && fx.bottom <= vh + 30,
-        tieTop: document.elementFromPoint(tx, ty)?.id === 'fox-tie' && ty <= vh && tx <= vw,
         cols: getComputedStyle(document.getElementById('class-cards')).gridTemplateColumns.split(' ').length,
       };
     });
@@ -132,11 +109,11 @@ function watchReveal() {
       const p = await open(opt);
       await sleep(300);
       const l8 = await layout(p);
-      check(`${name}: (해금 전) 구석 여우신사 · 나비 자리가 눌림 · 카드 안 가림`, l8.tieTop && l8.cardsTop && l8.foxIn && l8.overCards < 4, JSON.stringify(l8));
+      check(`${name}: (해금 전) 9칸 · 구석 여우신사 · 카드 안 가림`, l8.n === 9 && l8.cardsTop && l8.foxIn && l8.overCards < 4, JSON.stringify(l8));
       for (const k of [undefined, 'box', 'admin', 'fox']) await dbg(p, { action: 'hiddenOpen', k });
       await sleep(800);
       const fit = await layout(p);
-      check(`${name}: 9칸 · 스크롤 없이 한 화면 · 여우가 카드를 안 가림`, fit.n === 9 && !fit.scroll && fit.inView && fit.cardsTop && fit.overCards < 4 && fit.overGo === 0 && fit.tieTop, JSON.stringify(fit));
+      check(`${name}: 9칸 · 스크롤 없이 한 화면 · 여우가 카드를 안 가림`, fit.n === 9 && !fit.scroll && fit.inView && fit.cardsTop && fit.overCards < 4 && fit.overGo === 0, JSON.stringify(fit));
       await p.screenshot({ path: `${OUT}t43_picker_${name.replace(/ /g, '')}.png` });
       if (name === '폰 세로') {
         await p.locator('#class-cards .class-card[data-cls="gentfox"]').tap(); await sleep(400);
@@ -157,33 +134,20 @@ function watchReveal() {
       await p.context().close();
     }
 
-    // ══ ③ 해금 ══
+    // ══ ③ 해금 (55-8단계: 업적) ══
     const X = await open();
-    check('처음엔 여우신사 칸 없음', !(await X.evaluate(() => !!document.querySelector('.class-card[data-cls="gentfox"]'))));
-    await tapTie(X, RULE.taps - 1, false);
+    check('처음엔 여우신사 칸이 "?" (잠김)', await X.evaluate(() => !!document.querySelector('.class-card.locked[data-cls="gentfox"]')));
+    await dbg(X, { action: 'achAdd', stat: 'endlessDays', n: 29 });
     await sleep(800);
-    check('모자라게 누름 → 안 열림', (await bits(X)) === 0);
-    await sleep(RULE.tapMs + 200);
-    await tapTie(X, RULE.taps, false, Math.ceil(RULE.tapMs / (RULE.taps - 1)) + 60);
-    await sleep(800);
-    check('너무 천천히 누름 → 안 열림', (await bits(X)) === 0);
+    check('무한 생존 29일 → 안 열림', (await bits(X)) === 0);
     await X.context().close();
 
-    // 직업을 이미 고른 뒤 (선택 창 닫힘) → 안 열림 (서버도 막음)
-    const Y = await open();
-    await Y.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
-    const hid = await Y.evaluate(() => { const r = document.getElementById('class-fox').getBoundingClientRect(); return r.width === 0 || document.getElementById('class-modal').hidden; });
-    await send(Y, 'secret', { s: 1, k: 'fox' }); await sleep(600);
-    check('직업 선택 창이 닫혀 있으면 → 구석 여우도 없고 안 열림', hid && (await bits(Y)) === 0);
-    await Y.context().close();
-
-    // PC 혼자: 맞게 → 열림 + 연출
+    // 업적 (무한 생존 30일) → 열림 + 연출
     const A = await open();
-    const code = await A.evaluate(() => window.__game.room.roomId);
     const corner = await A.evaluate(() => { const r = document.querySelector('#class-fox .cf-art').getBoundingClientRect(); return { x: r.left, y: r.top }; });
-    await tapTie(A, RULE.taps, false);
+    await dbg(A, { action: 'achAdd', stat: 'endlessDays', n: 30 });
     await sleep(500);
-    check('PC 혼자: 열림 (여우신사만)', (await bits(A)) === 8, String(await bits(A)));
+    check('무한 생존 30일 → 열림 (여우신사만)', (await bits(A)) === 8, String(await bits(A)));
     const r0 = await A.evaluate(() => { const w = document.querySelector('#hidden-reveal .fx-walker'); return { root: !!document.querySelector('#hidden-reveal.fox-reveal'), bubble: document.querySelector('.fx-bubble')?.textContent, show: document.querySelector('.fx-bubble')?.classList.contains('show'), x: parseFloat(w?.style.left), y: parseFloat(w?.style.top), away: document.getElementById('class-fox').classList.contains('away') }; });
     check('연출: 구석 자리에서 "흠~ 자네, 나와 함께 가겠나?"', r0.root && r0.show && r0.bubble === GF.FOX_LINES.invite && Math.abs(r0.x - corner.x) < 2 && Math.abs(r0.y - corner.y) < 2 && r0.away, JSON.stringify({ r0, corner }));
     await A.screenshot({ path: `${OUT}t43_reveal_invite.png` });
@@ -211,44 +175,18 @@ function watchReveal() {
     check('연출 뒤 직업 칸에 여우신사 · 구석 여우 다시 보임', await A.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="gentfox"]') && !document.getElementById('hidden-reveal') && !document.getElementById('class-fox').classList.contains('away')));
     await A.screenshot({ path: `${OUT}t43_reveal_after.png` });
 
-    // 같은 방에 들어온 다른 사람도 고를 수 있음
-    const B2 = await open({}, code);
-    check('같은 방 다른 사람도 여우신사 칸', await B2.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="gentfox"]')));
-    await B2.click('#class-cards .class-card[data-cls="gentfox"]'); await sleep(700);
-    check('같은 방 다른 사람도 여우신사로 시작', (await me(B2)).cls === 'gentfox');
-    await B2.context().close();
-
-    // 이어하기 저장
-    await dbg(A, { action: 'saveNow' }); await sleep(1500);
-    const f = path.join(E2E.outDir(`saves_${PORT}`), `${code}.save.json`);
-    let saved = null;
-    if (fs.existsSync(f)) { const t = fs.readFileSync(f, 'utf8'); saved = JSON.parse(t.startsWith('z1:') ? zlib.inflateRawSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t); }
-    check('이어하기 저장: 여우신사 해금 기록', saved && saved.hidden4 === true && !saved.hidden3, JSON.stringify(saved && { h3: saved.hidden3, h4: saved.hidden4 }));
-
-    // 새 방은 다시 숨김
-    const N = await open();
-    await N.evaluate(() => { window.__ce = []; window.__game.room.onMessage('classError', (e) => window.__ce.push(e.reason)); window.__game.room.send('chooseClass', { cls: 'gentfox' }); });
-    await sleep(600);
-    const nn = await N.evaluate(() => ({ h: window.__game.room.state.hidden, card: !!document.querySelector('.class-card[data-cls="gentfox"]'), err: window.__ce }));
-    check('새 방: 다시 숨김 · 못 고름', nn.h === 0 && !nn.card && nn.err.length > 0 && (await me(N)).cls !== 'gentfox', JSON.stringify(nn));
-    await N.context().close();
-
-    // 이어하기: 모두 나간 뒤 같은 코드 → 유지
+    await A.click('#class-cards .class-card[data-cls="gentfox"]'); await sleep(700);
+    check('해금 뒤 여우신사로 시작', (await me(A)).cls === 'gentfox');
     await A.context().close();
-    await sleep(1500);
-    const R = await open({}, code);
-    await sleep(500);
-    check('이어하기: 같은 판이면 해금 유지', (await R.evaluate(() => window.__game.room.roomId)) === code && ((await bits(R)) & 8) !== 0 && await R.evaluate(() => !!document.querySelector('.class-card[data-cls="gentfox"]')));
-    await R.context().close();
 
-    // 폰 혼자 (손가락) · 부드러운 화면이면 약하게
+    // 폰 · 부드러운 화면이면 약하게
     const T = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '', true);
-    await tapTie(T, RULE.taps, true);
+    await dbg(T, { action: 'achAdd', stat: 'endlessDays', n: 30 });
     await sleep(2200);
     await T.screenshot({ path: `${OUT}t43_reveal_phone_walk.png` });
     await sleep(2600);
-    const tr = await T.evaluate(() => ({ h: window.__game.room.state.hidden, fl: window.__rv.flashes.map(f => f.o), soft: document.getElementById('hidden-reveal')?.classList.contains('soft') ?? null }));
-    check('폰 혼자 (손가락): 열림', tr.h === 8, JSON.stringify(tr));
+    const tr = await T.evaluate(() => ({ h: (() => { const r = window.__game.room; return r.state.players.get(r.sessionId).unlocked; })(), fl: window.__rv.flashes.map(f => f.o), soft: document.getElementById('hidden-reveal')?.classList.contains('soft') ?? null }));
+    check('폰: 업적으로 열림', tr.h === 8, JSON.stringify(tr));
     check('부드러운 화면: 번쩍임 약하게', tr.soft && tr.fl.every(o => o <= 0.3), JSON.stringify(tr));
     await T.screenshot({ path: `${OUT}t43_reveal_phone.png` });
     await T.context().close();
@@ -375,7 +313,8 @@ function watchReveal() {
     check('신사의 품격: 화면 반짝 · 내 공격도 빨라짐 (클라이언트 공격 간격)', fast > 6000 && sk && sk.ids.includes(qid) && sk.ids.length >= 3, JSON.stringify({ fast, ids: sk?.ids }));
     await P.screenshot({ path: `${OUT}t43_grace.png` });
 
-    // 반짝 인사: 주변 몬스터 3초 멈춤 + 👋 · 보스 1초
+    // 반짝 인사: 주변 몬스터 3초 멈춤 + 👋 · 보스 1초 (봇이 멈춘 몬스터를 때려 밀어내지 않게 봇은 끔)
+    await dbg(P, { action: 'bots', on: false });
     for (let i = 0; i < 3; i++) await dbg(P, { action: 'spawn', kind: 'zombie', dx: 110, dy: -60 + i * 60 });
     await dbg(P, { action: 'spawn', kind: 'golem', dx: -120, dy: 0 });
     await sleep(300);
@@ -388,12 +327,13 @@ function watchReveal() {
     const zs = fi.mons.filter(m => m.kind === 'zombie' && m.id !== fanId), gm = fi.mons.find(m => m.kind === 'golem');
     check('반짝 인사: 몬스터 3초 멈춤 · 보스는 1초 (1마리는 팬)', !!fanId && zs.length === 2 && zs.every(z => z.stun > 2400 && z.stun <= 3000) && gm && gm.stun > 400 && gm.stun <= 1000, JSON.stringify({ z: zs.map(z => z.stun), g: gm?.stun }));
     check('반짝 인사: 쿨타임 22초', fi.skill2 > 20500 && fi.skill2 <= 22000, String(fi.skill2));
-    const z0 = (await monIds(P)).filter(m => m.kind === 'zombie' && m.id !== fanId);
+    // 55단계: 화면 쪽 위치는 몰림 처리로 몇 px 늦게 올 수 있어 서버 위치로 확인
+    const z0 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
     const wv = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.map(id => g.monsters.get(id)?.waving); }, z0.map(z => z.id));
     await P.evaluate(() => { const m = document.getElementById('perk-modal'); if (m) m.hidden = true; });
     await P.screenshot({ path: `${OUT}t43_wave.png` });
     await sleep(1500);
-    const z1 = (await monIds(P)).filter(m => m.kind === 'zombie' && m.id !== fanId);
+    const z1 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
     const moved = z0.map(m => { const n = z1.find(k => k.id === m.id); return n ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
     check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && moved.every(d => d < 4), `👋 ${wv} · 이동 ${moved.map(d => d.toFixed(1))}`);
     await dbg(P, { action: 'nuke' }); await sleep(500);

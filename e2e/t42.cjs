@@ -1,8 +1,7 @@
 // 42단계: 히든 캐릭터 3 "숨은 화가" (숨은 관리자)
-//   ① 데이터: 값은 데이터 파일 한곳 · 규칙 값 인코딩 (비밀 방법은 화면/문서에 안 씀)
-//   ② 직업 선택 화면: 8칸이 스크롤 없이 한 화면 (PC·아이패드·폰 세로·작은 폰·폰 가로)
-//   ③ 해금: 혼자 · 직업 선택 중에만 · 틀리면 안 열림 · "관리자 모드" 연출 (빨강 없음 · 번쩍임 적음 · 부드러운 화면 약하게)
-//   ④ 방마다: 새 방은 다시 숨김 · 이어하기에서 유지
+//   ① 데이터: 값은 데이터 파일 한곳
+//   ② 직업 선택 화면: 9칸(잠긴 "?" 포함)이 스크롤 없이 한 화면 (PC·아이패드·폰 세로·작은 폰·폰 가로)
+//   ③ 해금 (55-8단계부터 업적: 자원 각각 100,000): "관리자 모드" 연출 (빨강 없음 · 번쩍임 적음 · 부드러운 화면 약하게)
 //   ⑤ 능력: 128 LINEAR 그림 · 공격 없음 · 액자 테두리 · 그림 소환(우리 편 · 50% · 1마리 · 30초) · 오늘의 영감 · 그림 복권 이젤
 const E2E = require('./lib.cjs');
 const fs = require('fs');
@@ -14,8 +13,6 @@ let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
 const PORT = 3414, OUT = E2E.outDir('s42');
 const D = E2E.ROOT + '/server/dist/shared/src';
-const W = require(D + '/data/whisper.js');
-const RULE = W.whisper3();
 const { CLASSES } = require(D + '/data/classes.js');
 const PT = require(D + '/data/painter.js');
 const { MONSTERS } = require(D + '/data/difficulty.js');
@@ -41,9 +38,6 @@ function watchReveal() {
 (async () => {
   // ══ ① 데이터 ══
   const P0 = CLASSES.painter;
-  check('규칙 값 (데이터 파일 · 인코딩)', RULE.taps === 7 && RULE.tapMs === 5000 && RULE.steps.length === 0);
-  const src = ['client/src/ui/classPicker.ts', 'server/src/rooms/GameRoom.ts', 'shared/src/data/whisper.ts', 'client/index.html', 'README.md'].map(f => fs.readFileSync(path.join(E2E.ROOT, f), 'utf8')).join('\n');
-  check('README 에 해금 방법이 안 보임', !/버전[^\n]{0,20}(7|일곱)\s*번|7\s*번[^\n]{0,20}버전/.test(fs.readFileSync(path.join(E2E.ROOT, 'README.md'), 'utf8')) && !/taps:\s*7/.test(src));
   check('화가 데이터: 숨은 친구 · 공격 없음 · 액자 · 체력 +20', P0 && P0.hidden && P0.secret === 'admin' && P0.noAttack && P0.paintFrame && P0.hpBonus === 20 && !P0.aura);
   // 43-2단계: 쿨 40 → 30초 · 30 → 45초 · 50 → 70% · 동시에 2마리
   check('그림 소환: 쿨 30초 · 45초 · 70% · 동시에 2마리 · 끝판왕/모서리 보스 없음',
@@ -82,20 +76,13 @@ function watchReveal() {
   };
   const dbg = (p, o) => p.evaluate((o) => window.__game.room.send('debug', o), o);
   const send = (p, t, o) => p.evaluate(([t, o]) => window.__game.room.send(t, o), [t, o]);
-  const bits = (p) => p.evaluate(() => window.__game.room.state.hidden);
+  const bits = (p) => p.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).unlocked; });
   const me = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.state.players.get(r.sessionId); return { cls: m.cls, hp: m.maxHp, x: m.x, y: m.y, hat: m.hat, paint: m.paint }; });
   const pause = (p, on) => p.evaluate((on) => { const l = window.__game.game.loop; on ? l.sleep() : l.wake(); }, on);
   const openSettings = async (p, touch) => {
     const sel = '#class-settings';
     if (touch) await p.locator(sel).tap(); else await p.click(sel);
     await sleep(300);
-  };
-  const tapVersion = async (p, n, touch, gap = 120) => {
-    await p.locator('#set-version').scrollIntoViewIfNeeded();
-    const b = await p.locator('#set-version').boundingBox();
-    await pause(p, true);
-    for (let i = 0; i < n; i++) { const x = b.x + b.width / 2, y = b.y + b.height / 2; if (touch) await p.touchscreen.tap(x, y); else await p.mouse.click(x, y); await sleep(gap); }
-    await pause(p, false);
   };
   const closeSettings = (p) => p.evaluate(() => { const m = document.getElementById('settings-modal'); if (m && !m.hidden) m.querySelector('[data-close], .modal-close, button.close')?.click(); if (m) m.hidden = true; });
   const info = async (p) => {
@@ -108,7 +95,7 @@ function watchReveal() {
   const monIds = (p) => p.evaluate(() => [...window.__game.room.state.monsters.entries()].map(([id, m]) => ({ id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, ally: m.ally })));
 
   try {
-    // ══ ② 직업 선택 화면 (8칸 · 스크롤 없음) ══
+    // ══ ② 직업 선택 화면 (9칸 · 스크롤 없음) ══
     const DEV = [
       ['PC', { viewport: { width: 1280, height: 800 } }],
       ['아이패드', { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true }],
@@ -128,7 +115,7 @@ function watchReveal() {
         return { n: cs.length, scroll: card.scrollHeight > card.clientHeight + 1, inView: cs.every(c => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw && r.width > 0; }),
           painter: !!document.querySelector('#class-cards .class-card[data-cls="painter"]'), gear: !!gear && gear.width > 0 && gear.top >= 0 && gear.bottom <= vh };
       });
-      check(`${name}: 8칸 · 스크롤 없이 한 화면 · ⚙️ 보임`, fit.n === 8 && !fit.scroll && fit.inView && fit.painter && fit.gear, JSON.stringify(fit));
+      check(`${name}: 9칸 · 스크롤 없이 한 화면 · ⚙️ 보임`, fit.n === 9 && !fit.scroll && fit.inView && fit.painter && fit.gear, JSON.stringify(fit));
       await p.screenshot({ path: `${OUT}t42_picker_${name.replace(/ /g, '')}.png` });
       if (name === '폰 세로') {
         await p.locator('#class-cards .class-card[data-cls="painter"]').tap(); await sleep(400);
@@ -139,42 +126,17 @@ function watchReveal() {
       await p.context().close();
     }
 
-    // ══ ③ 해금 ══
-    const X = await open();
-    check('처음엔 화가 칸 없음', !(await X.evaluate(() => !!document.querySelector('.class-card[data-cls="painter"]'))));
-    await openSettings(X, false);
-    const top = await X.evaluate(() => {
-      const v = document.getElementById('set-version'); v.scrollIntoView({ block: 'center' }); const r = v.getBoundingClientRect();
-      return { txt: v.textContent, hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === v, cls: !document.getElementById('class-modal').hidden };
-    });
-    check('직업 선택 창 위에 설정 창 · 맨 아래 작은 버전 글씨', top.hit && top.cls && /^v\d/.test(top.txt), JSON.stringify(top));
-    await tapVersion(X, RULE.taps - 1, false);
-    await sleep(800);
-    check('모자라게 누름 → 안 열림', (await bits(X)) === 0);
-    await sleep(RULE.tapMs + 200);
-    await tapVersion(X, RULE.taps, false, Math.ceil(RULE.tapMs / (RULE.taps - 1)) + 60);
-    await sleep(800);
-    check('너무 천천히 누름 → 안 열림', (await bits(X)) === 0);
-    await X.context().close();
-
-    // 직업을 이미 고른 뒤 (선택 창 닫힘) → 안 열림
-    const Y = await open();
-    await Y.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
-    await Y.click('#btn-settings'); await sleep(300);
-    await tapVersion(Y, RULE.taps, false);
-    await sleep(800);
-    check('직업 선택 창이 닫혀 있으면 → 안 열림', (await bits(Y)) === 0);
-    await Y.context().close();
-
-    // PC 혼자: 맞게 → 열림 + 연출
+    // ══ ③ 해금 (55-8단계: 업적) ══
     const A = await open();
-    const code = await A.evaluate(() => window.__game.room.roomId);
-    await openSettings(A, false);
-    await tapVersion(A, RULE.taps, false);
+    check('처음엔 화가 칸이 "?" (잠김)', await A.evaluate(() => !!document.querySelector('.class-card.locked[data-cls="painter"]')));
+    await dbg(A, { action: 'achAdd', stat: 'gatherAll', n: 99999 });
     await sleep(900);
-    check('PC 혼자: 열림 (화가만)', (await bits(A)) === 4, String(await bits(A)));
+    check('자원 하나라도 모자라면 → 안 열림', (await bits(A)) === 0);
+    await dbg(A, { action: 'achAdd', stat: 'gatherAll', n: 1 });
+    await sleep(900);
+    check('자원 각각 100,000 → 열림 (화가만)', (await bits(A)) === 4, String(await bits(A)));
     const ty = await A.evaluate(() => ({ root: !!document.querySelector('#hidden-reveal.painter-reveal'), type: document.querySelector('.pr-type')?.textContent || '', settings: document.getElementById('settings-modal').hidden }));
-    check('연출: 위쪽에 "관리자 모드…" 타자기 · 설정 창 닫힘', ty.root && /관리자/.test(ty.type) && ty.settings, JSON.stringify(ty));
+    check('연출: 위쪽에 "관리자 모드…" 타자기', ty.root && /관리자/.test(ty.type) && ty.settings, JSON.stringify(ty));
     await A.screenshot({ path: `${OUT}t42_reveal_type.png` });
     await sleep(700);
     await A.screenshot({ path: `${OUT}t42_reveal_sweep.png` });
@@ -191,43 +153,15 @@ function watchReveal() {
     check('연출: 빨강 없음 · 번쩍임 1초에 2번 이하', !rv.red && perSec <= 2 && fl.every(f => !/255,\s*0,\s*0|#f00/i.test(f.bg)), `번쩍임 ${fl.length}회`);
     await A.screenshot({ path: `${OUT}t42_reveal_title.png` });
     await sleep(3500);
-    check('연출 뒤 직업 칸에 화가', await A.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="painter"]') && !document.getElementById('hidden-reveal')));
-
-    // 같은 방에 들어온 다른 사람도 고를 수 있음
-    const B2 = await open({}, code);
-    check('같은 방 다른 사람도 화가 칸', await B2.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="painter"]')));
-    await B2.context().close();
-
-    // 이어하기 저장
-    await dbg(A, { action: 'saveNow' }); await sleep(1500);
-    const f = path.join(E2E.outDir(`saves_${PORT}`), `${code}.save.json`);
-    let saved = null;
-    if (fs.existsSync(f)) { const t = fs.readFileSync(f, 'utf8'); saved = JSON.parse(t.startsWith('z1:') ? zlib.inflateRawSync(Buffer.from(t.slice(3), 'base64')).toString('utf8') : t); }
-    check('이어하기 저장: 화가 해금 기록', saved && saved.hidden3 === true && !saved.hidden && !saved.hidden2, JSON.stringify(saved && { h: saved.hidden, h2: saved.hidden2, h3: saved.hidden3 }));
-
-    // 새 방은 다시 숨김
-    const N = await open();
-    await N.evaluate(() => { window.__ce = []; window.__game.room.onMessage('classError', (e) => window.__ce.push(e.reason)); window.__game.room.send('chooseClass', { cls: 'painter' }); });
-    await sleep(600);
-    const nn = await N.evaluate(() => ({ h: window.__game.room.state.hidden, card: !!document.querySelector('.class-card[data-cls="painter"]'), err: window.__ce }));
-    check('새 방: 다시 숨김 · 못 고름', nn.h === 0 && !nn.card && nn.err.length > 0 && (await me(N)).cls !== 'painter', JSON.stringify(nn));
-    await N.context().close();
-
-    // 이어하기: 모두 나간 뒤 같은 코드 → 유지
+    check('연출 뒤 직업 칸에 화가', await A.evaluate(() => !!document.querySelector('#class-cards .class-card:not(.locked)[data-cls="painter"]') && !document.getElementById('hidden-reveal')));
     await A.context().close();
-    await sleep(1500);
-    const R = await open({}, code);
-    await sleep(500);
-    check('이어하기: 같은 판이면 해금 유지', (await R.evaluate(() => window.__game.room.roomId)) === code && ((await bits(R)) & 4) !== 0 && await R.evaluate(() => !!document.querySelector('.class-card[data-cls="painter"]')));
-    await R.context().close();
 
-    // 폰 혼자 (손가락) · 부드러운 화면이면 약하게
+    // 폰 · 부드러운 화면이면 약하게
     const T = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '', true);
-    await openSettings(T, true);
-    await tapVersion(T, RULE.taps, true);
+    await dbg(T, { action: 'achAdd', stat: 'gatherAll', n: 100000 });
     await sleep(3200);
-    const tr = await T.evaluate(() => ({ h: window.__game.room.state.hidden, fl: window.__rv.flashes.map(f => f.o), soft: document.getElementById('hidden-reveal')?.classList.contains('soft') ?? null }));
-    check('폰 혼자 (손가락): 열림', tr.h === 4, JSON.stringify(tr));
+    const tr = await T.evaluate(() => { const r = window.__game.room; return { h: r.state.players.get(r.sessionId).unlocked, fl: window.__rv.flashes.map(f => f.o), soft: document.getElementById('hidden-reveal')?.classList.contains('soft') ?? null }; });
+    check('폰: 업적으로 열림', tr.h === 4, JSON.stringify(tr));
     check('부드러운 화면: 번쩍임 약하게', tr.fl.every(o => o <= 0.3), JSON.stringify(tr));
     await T.screenshot({ path: `${OUT}t42_reveal_phone.png` });
     await T.context().close();

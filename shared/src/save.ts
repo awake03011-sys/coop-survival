@@ -119,14 +119,6 @@ export interface SaveData {
   /** 15단계: 난이도 (옛 저장에는 없음 → 보통) */
   difficulty?: string;
   noRebirth?: boolean;
-  /** 39-4단계: 이 판에서 숨은 친구(아기 달토끼)를 찾음 */
-  hidden?: boolean;
-  /** 41단계: 두 번째 숨은 친구(상자 고양이)를 이 판에서 찾았나 */
-  hidden2?: boolean;
-  /** 42단계: 세 번째 숨은 친구(숨은 화가)를 이 판에서 찾았나 */
-  hidden3?: boolean;
-  /** 43단계: 이 판에서 여우신사 해금 */
-  hidden4?: boolean;
   /** 21단계: 생존 맵 크기 (없으면 옛 100칸 → 새 맵 가운데로 옮김) */
   mapTiles?: number;
   /** 16단계: 모험 모드 세계 (생존 모드 판이면 없음) */
