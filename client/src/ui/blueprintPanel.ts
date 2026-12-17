@@ -510,10 +510,30 @@ function renderQueue(el: HTMLElement, r: Room) {
 function renderParty(el: HTMLElement, r: Room, compact: boolean) {
   const s = r.state;
   el.textContent = "";
+  const iHost = s.run?.host === r.sessionId;
   s.players.forEach((p: any, id: string) => {
     const row = document.createElement("div");
     row.className = "party-row human" + (p.dead ? " dead" : "") + (id === r.sessionId ? " me" : "");
-    row.textContent = `${p.cls ? classOf(p.cls).icon : "❔"} ${p.name} Lv${p.lv ?? 1}${id === r.sessionId ? " (나)" : ""}`;
+    const host = s.run?.host === id ? "👑 " : "";
+    const label = document.createElement("span");
+    label.className = "pr-name";
+    label.textContent = `${host}${p.cls ? classOf(p.cls).icon : "❔"} ${p.name} Lv${p.lv ?? 1}${id === r.sessionId ? " (나)" : ""}`;
+    row.append(label);
+    // 55단계: 방장은 언제든 다른 사람을 내보낼 수 있음 (확인 창)
+    if (iHost && id !== r.sessionId) {
+      const kick = document.createElement("button");
+      kick.type = "button";
+      kick.className = "pr-kick";
+      kick.dataset.kick = id;
+      kick.textContent = "내보내기";
+      kick.title = `${p.name} 님 내보내기 (이 판에 다시 못 들어와요)`;
+      kick.addEventListener("click", (e) => {
+        e.stopPropagation();
+        sfx.click();
+        openKickConfirm(r, id, p.name);
+      });
+      row.append(" ", kick);
+    }
     el.append(row);
   });
   s.bots?.list?.forEach((b: any, id: string) => {
@@ -531,6 +551,28 @@ function renderParty(el: HTMLElement, r: Room, compact: boolean) {
     row.append(name, compact ? " " : "", task);
     el.append(row);
   });
+}
+
+// ───────── 55단계: 내보내기 확인 창 ─────────
+
+let kickBox: HTMLDivElement | undefined;
+
+export function openKickConfirm(r: Room, id: string, name: string) {
+  if (!kickBox) {
+    kickBox = document.createElement("div");
+    kickBox.id = "kick-confirm";
+    kickBox.innerHTML = `<div class="kick-card"><p class="kick-q"></p><p class="kick-sub">이 판에는 다시 들어올 수 없어요</p><div class="kick-btns"><button type="button" class="kick-yes">내보내기</button><button type="button" class="kick-no">취소</button></div></div>`;
+    kickBox.addEventListener("pointerdown", (e) => e.stopPropagation());
+    kickBox.querySelector(".kick-no")!.addEventListener("click", () => (kickBox!.hidden = true));
+    document.body.append(kickBox);
+  }
+  kickBox.querySelector(".kick-q")!.textContent = `${name} 님을 내보낼까요?`;
+  const yes = kickBox.querySelector<HTMLButtonElement>(".kick-yes")!;
+  yes.onclick = () => {
+    r.send("kick", { id });
+    kickBox!.hidden = true;
+  };
+  kickBox.hidden = false;
 }
 
 // ───────── 오른쪽 위 파티 목록 (늘 보임) ─────────
@@ -559,7 +601,8 @@ export function updatePartyList() {
   if (!party || !room) return;
   const s = room.state;
   const parts: string[] = [];
-  s.players.forEach((p: any) => parts.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
+  s.players.forEach((p: any, id: string) => parts.push(`${id}|${p.name}|${p.cls}|${p.lv}|${p.dead}`));
+  parts.push(`H${s.run?.host ?? ""}`);
   s.bots?.list?.forEach((b: any) => parts.push(`${b.role}|${b.lv}|${b.dead}|${b.task}`));
   const lock = blueprintLock(room);
   parts.push(lock ? `L${lock.title}` : "U");

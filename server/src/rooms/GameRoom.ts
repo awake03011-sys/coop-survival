@@ -1,5 +1,5 @@
 import { prof } from "../game/Prof";
-import { Client, Room, matchMaker } from "@colyseus/core";
+import { Client, Room, ServerError, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
   BOT_SHOP_MAX,
@@ -793,6 +793,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
     this.onMessage("overChoice", act((client, msg) => this.handleOverChoice(client, msg)));
+    this.onMessage("kick", act((client, msg) => this.handleKick(client, msg)));
     // 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" — 방장만
     this.onMessage("endlessChoice", (client, msg: unknown) => this.handleEndlessChoice(client, msg));
     // 54단계: 무한 생존 "여기서 마치기" (방장: 모두 끝 · 손님: 그 사람만 받고 나감)
@@ -912,6 +913,15 @@ export class GameRoom extends Room<GameState> {
     }
 
     console.log(`[room ${this.roomId}] created`);
+  }
+
+  /** 55단계: 강퇴된 사람 (플레이어 id) — 이 방(판)에는 다시 못 들어옴 */
+  private kicked = new Set<string>();
+
+  /** 55단계: 강퇴된 사람은 들어오기 전에 막음 */
+  onAuth(_client: Client, options?: { pid?: unknown }) {
+    if (isPlayerId(options?.pid) && this.kicked.has(options.pid)) throw new ServerError(4403, "강퇴되어 이 판에는 다시 들어갈 수 없어요");
+    return true;
   }
 
   onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown; bots?: unknown }) {
@@ -4922,6 +4932,24 @@ export class GameRoom extends Room<GameState> {
   /** 끝난 화면 [다시 시작] (예전 "바로 시작" 메시지) — 55단계: 방장만, 누르면 바로 새 판 */
   private handleReady(client: Client) {
     this.handleOverChoice(client, { go: "restart" });
+  }
+
+  /** 55단계: 방장은 언제든 강퇴 — 그 사람은 이 판에 다시 못 들어옴 */
+  private handleKick(client: Client, msg: unknown) {
+    if (client.sessionId !== this.hostSid()) return;
+    const id = (msg as { id?: unknown } | null)?.id;
+    if (typeof id !== "string" || id === client.sessionId) return;
+    const target = this.clients.find((c) => c.sessionId === id);
+    const p = this.state.players.get(id);
+    const rt = this.runtime.get(id);
+    if (!target || !p) return;
+    if (rt && isPlayerId(rt.pid)) this.kicked.add(rt.pid);
+    const by = this.state.players.get(client.sessionId)?.name ?? "";
+    target.send("kicked", { by });
+    this.broadcast("playerKicked", { name: p.name, by }, { except: target });
+    console.log(`[room ${this.roomId}] ${id} kicked by host`);
+    // 알림을 받을 틈을 조금 두고 끊음
+    this.clock.setTimeout(() => target.leave(4403), 300);
   }
 
   /** 55단계: 끝난 뒤 방장이 고름 — [다시 시작] 새 판 · [타이틀로] 모두 타이틀로 */
