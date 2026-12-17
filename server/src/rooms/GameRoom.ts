@@ -2082,6 +2082,7 @@ export class GameRoom extends Room<GameState> {
     if (Object.keys(missing).length) return { wait: missing };
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
+      kindAt: (x, y) => this.occupancy.get(`${x},${y}`)?.kind,
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: bot,
       stock,
@@ -4163,6 +4164,7 @@ export class GameRoom extends Room<GameState> {
     const mine = new Set(oldTiles.map((c) => `${c.tx},${c.ty}`));
     const error = validatePlacement(kind, m.tx, m.ty, {
       isOccupied: (x, y) => !mine.has(`${x},${y}`) && this.occupancy.has(`${x},${y}`),
+      kindAt: (x, y) => (mine.has(`${x},${y}`) ? undefined : this.occupancy.get(`${x},${y}`)?.kind),
       players: [...this.state.players.values()].filter((q) => !q.dead),
       builder: p,
       stock: this.stock(),
@@ -5008,6 +5010,7 @@ export class GameRoom extends Room<GameState> {
     const free = this.hasFreeTicket(player, kind);
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
+      kindAt: (x, y) => this.occupancy.get(`${x},${y}`)?.kind,
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: player,
       stock: this.stock(),

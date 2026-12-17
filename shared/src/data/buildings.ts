@@ -412,6 +412,32 @@ export function buildingsIn(category: BuildingCategory, adventure = false, cls?:
 }
 
 /** 18단계: 건물이 차지하는 칸들 ((tx, ty) = 왼쪽 위) */
+/**
+ * 55-9단계: 포탑(공격 건물)끼리는 붙여 짓지 못함 — 그림이 칸보다 커서 겹쳐 보임.
+ * gap 칸 안(8방향)에 다른 포탑이 있으면 못 지음. 사람 · 건축봇 · 배치도 모두 같은 규칙.
+ */
+export const TURRET_SPACING = { gap: 1, reason: "포탑끼리는 붙여 지을 수 없어요 (한 칸 띄우기)" } as const;
+
+/** 공격 건물(포탑)인가 */
+export function isTurretKind(kind: string): boolean {
+  return !!BUILDINGS[kind as BuildingKind]?.turret;
+}
+
+/** (tx, ty) 에 kind 를 지으면 둘레(gap 칸)에 다른 포탑이 있나 — kindAt: 그 칸의 건물 종류 */
+export function turretTooClose(kind: string, tx: number, ty: number, kindAt: (tx: number, ty: number) => string | undefined): boolean {
+  if (!isTurretKind(kind)) return false;
+  const n = BUILDINGS[kind as BuildingKind]?.size ?? 1;
+  const g = TURRET_SPACING.gap;
+  for (let y = ty - g; y < ty + n + g; y++) {
+    for (let x = tx - g; x < tx + n + g; x++) {
+      if (x >= tx && x < tx + n && y >= ty && y < ty + n) continue;
+      const k = kindAt(x, y);
+      if (k && isTurretKind(k)) return true;
+    }
+  }
+  return false;
+}
+
 export function buildingTiles(kind: string, tx: number, ty: number): { tx: number; ty: number }[] {
   const n = BUILDINGS[kind as BuildingKind]?.size ?? 1;
   const out: { tx: number; ty: number }[] = [];

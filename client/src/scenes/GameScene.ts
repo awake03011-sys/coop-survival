@@ -51,6 +51,8 @@ import {
   Stock,
   TICK_MS,
   TILE_SIZE,
+  TURRET_SPACING,
+  turretTooClose,
   CLASS_LEVEL_BONUS,
   personalCostMul,
   type ClassId,
@@ -356,6 +358,8 @@ export class GameScene extends Phaser.Scene {
   private pendingDemolish?: { tile: Tile; until: number };
   private preview!: Phaser.GameObjects.Rectangle;
   private previewGhost!: Phaser.GameObjects.Image;
+  /** 55-9단계: 포탑끼리 붙여 지으려 할 때 미리보기 위 회색 X */
+  private previewX!: Phaser.GameObjects.Graphics;
   private previewText!: Phaser.GameObjects.Text;
   private rangeCircle!: Phaser.GameObjects.Arc;
 
@@ -3748,6 +3752,10 @@ export class GameScene extends Phaser.Scene {
         const t = this.tileBuildings.get(`${x},${y}`);
         return !!t && t.id !== moveId;
       },
+      kindAt: (x, y) => {
+        const t = this.tileBuildings.get(`${x},${y}`);
+        return t && t.id !== moveId ? t.kind : undefined;
+      },
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: this.stock(),
@@ -4222,6 +4230,7 @@ export class GameScene extends Phaser.Scene {
       .setVisible(false);
     this.preview = this.add.rectangle(0, 0, TILE_SIZE, TILE_SIZE).setOrigin(0).setDepth(9).setVisible(false);
     this.previewGhost = this.add.image(0, 0, "wood_wall").setAlpha(0.55).setDepth(20).setVisible(false);
+    this.previewX = this.add.graphics().setDepth(21).setVisible(false);
     this.previewText = this.add
       .text(0, 0, "", { fontSize: "11px", color: "#ffffff", stroke: "#000000", strokeThickness: 3 })
       .setOrigin(0.5, 0)
@@ -4236,6 +4245,7 @@ export class GameScene extends Phaser.Scene {
     this.previewGhost.setVisible(visible);
     this.previewText.setVisible(visible);
     this.rangeCircle.setVisible(visible);
+    this.previewX.setVisible(false);
     if (!tile || !this.localView) return;
 
     const x = tile.tx * TILE_SIZE;
@@ -4261,7 +4271,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     const error = this.validate(tile);
-    const color = error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
+    // 55-9단계: 포탑끼리 붙여 짓기는 회색 X (빨강 대신)
+    const turretX = error === TURRET_SPACING.reason;
+    const color = turretX ? 0x9a9a9a : error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
     // 19단계: 옮기는 중이면 그 건물 모양
     const kind = this.moving?.kind ?? this.selectedKind;
     // 18단계: 2x2 건물 (상점)
@@ -4284,7 +4296,15 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.previewGhost.setTexture(texture).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
     }
-    this.previewGhost.setTint(error ? 0xff8080 : 0xffffff);
+    this.previewGhost.setTint(turretX ? 0x9a9a9a : error ? 0xff8080 : 0xffffff);
+    if (turretX) {
+      const pad = 5;
+      this.previewX.clear().lineStyle(4, 0x8a8a8a, 0.95)
+        .lineBetween(x + pad, y + pad, x + span - pad, y + span - pad)
+        .lineBetween(x + span - pad, y + pad, x + pad, y + span - pad)
+        .setVisible(true);
+    }
+    (window as unknown as { __previewX?: boolean }).__previewX = turretX;
     const freeNote = this.moving ? "✥ 여기로 옮기기 (Esc 취소)" : !error && this.hasFreeTicket(this.selectedKind) ? "🎟️ 설치권으로 공짜" : "";
     this.previewText.setPosition(x + span / 2, y + span + 2).setText(error ?? (freeNote || this.clearHint(tile)));
   }
