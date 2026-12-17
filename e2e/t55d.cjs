@@ -75,6 +75,49 @@ async function open(browser, name, url) {
     const atTitle = await waitFor(async () => (await C.evaluate(() => document.body.classList.contains('at-title'))) && (await B.evaluate(() => document.body.classList.contains('at-title'))), 6000);
     check('[타이틀로] → 모두 타이틀', !!atTitle);
 
+    // ══ ⑦ 강퇴 ══
+    const H = await open(browser, '왕관', URL);
+    const code2 = await H.evaluate(() => window.__game.room.roomId);
+    const gCtx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    await gCtx.addInitScript(() => { localStorage.setItem('coop-survival.tutorialDone', '1'); localStorage.setItem('coop-survival.name', '손님'); localStorage.setItem('coop-survival.pid', 'kickme_12345'); });
+    const G = await gCtx.newPage();
+    G.on('pageerror', e => errors.push(`G: ${e.message}`));
+    await G.goto(`${URL}&room=${code2}`);
+    await G.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
+    await send(G, 'chooseClass', { cls: 'warrior' }); await sleep(300);
+    const J = await open(browser, '셋', `${URL}&room=${code2}`);
+    const gId = await G.evaluate(() => window.__game.room.sessionId);
+    const jId = await J.evaluate(() => window.__game.room.sessionId);
+    await sleep(600);
+    const hk = await H.evaluate(() => [...document.querySelectorAll('#party-list .pr-kick')].map((b) => b.dataset.kick));
+    const gk = await G.evaluate(() => document.querySelectorAll('#party-list .pr-kick').length);
+    check('방장 목록에만 [내보내기] (나 빼고)', hk.length === 2 && hk.includes(gId) && hk.includes(jId) && gk === 0, JSON.stringify({ hk, gk }));
+    // 방장이 아닌 사람은 강퇴 못 함 (서버가 다시 확인)
+    await send(G, 'kick', { id: jId }); await sleep(800);
+    check('방장이 아닌 사람의 강퇴는 무시', await H.evaluate((id) => window.__game.room.state.players.has(id), jId));
+    await H.click(`#party-list .pr-kick[data-kick="${gId}"]`); await sleep(300);
+    check('확인 창: 이름 · "다시 들어올 수 없어요"', (await vis(H, '#kick-confirm')) && (await txt(H, '#kick-confirm .kick-q')).includes('손님') && (await txt(H, '#kick-confirm')).includes('다시 들어올 수 없어요'));
+    await H.screenshot({ path: `${OUT}/kick_confirm.png` });
+    await H.click('#kick-confirm .kick-no'); await sleep(300);
+    check('취소하면 그대로', !(await vis(H, '#kick-confirm')) && await H.evaluate((id) => window.__game.room.state.players.has(id), gId));
+    await H.click(`#party-list .pr-kick[data-kick="${gId}"]`); await sleep(200);
+    await H.click('#kick-confirm .kick-yes');
+    const gone = await waitFor(() => H.evaluate((id) => !window.__game.room.state.players.has(id), gId), 5000);
+    const gTitle = await waitFor(() => G.evaluate(() => document.body.classList.contains('at-title')), 5000);
+    check('내보내기 → 방에서 빠지고 그 사람은 타이틀로', !!gone && !!gTitle);
+    // 다시 들어오기 → 막힘
+    const G2 = await gCtx.newPage();
+    G2.on('pageerror', e => errors.push(`G2: ${e.message}`));
+    await G2.goto(`${URL}&room=${code2}`);
+    const blocked = await waitFor(() => G2.evaluate(() => /강퇴/.test(document.body.innerText)), 10000);
+    const rejoined = await H.evaluate(() => { let n = 0; window.__game.room.state.players.forEach((p) => p.name === '손님' && n++); return n; });
+    check('강퇴된 사람은 그 판에 다시 못 들어옴 (이유 안내)', !!blocked && rejoined === 0);
+    await G2.screenshot({ path: `${OUT}/kick_blocked.png` });
+    // 방장이 나가면 다음 사람이 강퇴 권한
+    await H.context().close();
+    await waitFor(() => J.evaluate((id) => window.__game.room.state.run.host === id, jId), 5000);
+    check('방장이 나가면 다음 사람이 방장', await J.evaluate((id) => window.__game.room.state.run.host === id, jId));
+
     check('오류 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   } catch (e) {
     fails++; console.log('❌ 예외', e.stack);
