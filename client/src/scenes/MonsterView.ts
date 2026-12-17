@@ -439,7 +439,22 @@ export class MonsterView {
     return this.detail;
   }
 
+  /** 56단계: 히든 보스 몸 — 그림은 SkyDragonView 가 따로 그림 (여기선 자리만 따라감: 피해 숫자 · 효과 위치) */
+  private secret = false;
+  setSecret() {
+    this.secret = true;
+    this.container.setVisible(false);
+    this.eyes?.setVisible(false);
+    this.halo?.setVisible(false);
+    if (this.floatBar) this.bar.setCulled(true);
+  }
+
   update(now: number, darkness = 0) {
+    if (this.secret) {
+      const pos = this.interp.sample(now);
+      this.container.setPosition(pos.x, pos.y).setVisible(false);
+      return;
+    }
     // 25단계: AI 요새 건물은 움직이지 않음 → 효과가 없으면 화면 안/밖만 보고 끝 (벽·탑이 수백 개여도 가볍게)
     if (this.settled && this.flashUntil === 0 && !this.squashing && this.lungeT0 === 0 && Math.abs(darkness - this.darkness) <= 0.02 && !(darkness === 0 && this.darkness !== 0)) {
       const v = this.scene.cameras.main.worldView;

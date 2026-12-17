@@ -6,6 +6,8 @@ export class Player extends Schema {
   /** 0~3: 플레이어 색상 슬롯 */
   @type("uint8") color = 0;
   @type("string") name = "";
+  /** 56단계: 칭호 (이름 위, 서버가 기록을 보고 붙임) */
+  @type("string") title = "";
   /** 서버가 마지막으로 처리한 입력 번호 (클라이언트 예측 보정용) */
   @type("uint32") lastSeq = 0;
   @type("uint16") hp = 100;
@@ -166,6 +168,27 @@ export class MoonState extends Schema {
   @type("boolean") down = false;
   /** 몸 (몬스터 id, 깨어 있을 때만) */
   @type("string") body = "";
+}
+
+/** 56단계: 무한 생존 히든 보스 (진짜 체력은 float64 — 몸 몬스터 schema 의 hp 는 비율만) */
+export class SkyState extends Schema {
+  /** 0 = 없음 · 1 = 등장 연출 중 · 2 = 싸우는 중 */
+  @type("uint8") stage = 0;
+  @type("uint16") cycle = 0;
+  @type("number") hp = 0;
+  @type("number") max = 0;
+  @type("uint8") phase = 0;
+  /** 몸 (몬스터 id) */
+  @type("string") head = "";
+  @type("string") pawL = "";
+  @type("string") pawR = "";
+  /** 앞발 체력 비율 (0~1, 0 = 쓰러짐) · 땅에 있음 (내려친 뒤) */
+  @type("number") pawLHp = 1;
+  @type("number") pawRHp = 1;
+  @type("boolean") pawLDown = false;
+  @type("boolean") pawRDown = false;
+  /** 두 앞발이 쓰러져 머리가 내려와 약해짐 */
+  @type("boolean") weak = false;
 }
 
 /** 17단계 모험 모드: 몬스터 진지 · 순간이동 돌 (자리는 세계 씨앗으로 정해짐) */
@@ -339,6 +362,8 @@ export class RunInfo extends Schema {
   @type("string") lost = "";
   /** 55단계: 방장 (세션 id) — 끝난 뒤 [다시 시작]/[타이틀로] 고르기 · 강퇴. 방장이 나가면 다음 사람 */
   @type("string") host = "";
+  /** 56단계: 무한 생존 히든 보스 */
+  @type(SkyState) sky = new SkyState();
 }
 
 export class GameState extends Schema {

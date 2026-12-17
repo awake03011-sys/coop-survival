@@ -60,6 +60,7 @@ import {
   PETS,
   type PetKind,
   isGameDifficulty,
+  difficultyOf,
   type GameDifficulty,
   ADV,
   isGameMode,
@@ -229,6 +230,8 @@ import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
+import { SkyDragon } from "../game/SkyDragon";
+import { FOX_TAUNT, SKY, skyCycle, skyReward, type FoxTauntKind, type SkyPattern } from "../../../shared/src/data/skyDragon";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -375,6 +378,10 @@ export class GameRoom extends Room<GameState> {
   private lootSeq = 1;
   /** 25단계: 모험 모드 최종 보스 잠꾸러기 달님 */
   private moon?: MoonBoss;
+  /** 56단계: 무한 생존 히든 보스 (생존 모드만) · 마지막으로 나온 등장 번호 · 여우가 도발한 등장 번호 */
+  private sky!: SkyDragon;
+  private skyDone = 0;
+  private skyFox = 0;
   /** 22단계: AI 라이벌 마을 (모험 모드 6곳 · 생존 악몽 1곳) */
   private rivals?: RivalSystem;
   /** 맵 한 변 (px / 타일). 모험 모드는 훨씬 큼 */
@@ -718,6 +725,7 @@ export class GameRoom extends Room<GameState> {
 
   async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown; rebirth?: unknown }) {
     GameRoom.live.add(this);
+    this.sky = new SkyDragon(this.skyContext());
     this.state.mapWidth = MAP_SIZE;
     // 26단계: 정예 특성 개수 (모험: 마을에서 멀수록 · 생존: 날이 갈수록)
     this.monsters.affixCount = (x, y) => (this.adv ? affixCountAdv(dangerAt(this.adv.geo, x, y)) : affixCountSurvival(this.state.day));
@@ -1022,6 +1030,7 @@ export class GameRoom extends Room<GameState> {
     if (this.masterDrops.length) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.sendMasterDrops(client), 1000);
     // 54단계: 지난 판에서 못 받은 무한 점수 (창을 닫았거나 끊겼던 판) + 지금 판의 쌓인 점수 표시
     void this.endlessOnJoin(client, rt.pid);
+    void this.skyTitleOnJoin(client, rt.pid);
     if (ach) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("achInfo", { stats: ach }), 600);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
@@ -1182,6 +1191,11 @@ export class GameRoom extends Room<GameState> {
     prof.stop("world");
     prof.start("monsters");
     this.monsters.update(TICK_MS, now);
+    // 56단계: 무한 생존 히든 보스 (등장 시각 확인 · 몸 · 공격 판정)
+    if (!this.adv) {
+      this.updateSkyTrigger();
+      this.sky.update(TICK_MS);
+    }
     prof.stop("monsters");
     prof.start("events+pets");
     this.fieldEvents.update(TICK_MS);
@@ -1333,6 +1347,9 @@ export class GameRoom extends Room<GameState> {
   /** 새 판: 맵/건물/자원/몬스터 초기화 */
   private newGame() {
     this.state.adminUsed = false; // 55-12단계: 새 판은 깨끗하게
+    this.sky.reset();
+    this.skyDone = 0;
+    this.skyFox = 0;
     this.monsters.clearAll();
     this.fieldEvents.reset();
     this.combos.clear();
@@ -1775,6 +1792,11 @@ export class GameRoom extends Room<GameState> {
   /** 패배 (모두 쓰러짐 · 55단계: 제단이 부서짐) */
   private gameOverNow(why: "dead" | "altar") {
     if (this.adv || this.state.gameOver) return;
+    // 56단계: 히든 보스와 싸우다 짐 → 여우신사 한마디 (보스는 조용히 사라짐)
+    if (this.sky.active) {
+      this.foxTaunt("lose");
+      this.sky.reset();
+    }
     this.state.gameOver = true;
     this.state.run.lost = why;
     this.flushAllAch();
@@ -1866,6 +1888,119 @@ export class GameRoom extends Room<GameState> {
       const earned = me?.earned ?? 0;
       client.send("endlessBank", { days: earned, points: endlessPoints(earned, diffMul), paid: me ? endlessPoints(me.paid, diffMul) : 0, closed: !!me?.closed, humans });
     }
+  }
+
+  // ───────────────────────── 56단계: 무한 생존 히든 보스 ─────────────────────────
+
+  /** 이어하기로 다시 나올 히든 보스 (처음 틱에서 몸을 만듦 — 사람이 들어온 뒤) */
+  private skyResume?: { cycle: number; frac: number };
+
+  private skyContext() {
+    return {
+      state: this.state,
+      monsters: this.monsters,
+      now: () => this.gameTime,
+      broadcast: (type: string, message: unknown) => this.broadcast(type, message),
+      damagePlayer: (id: string, amount: number) => this.damagePlayer(id, amount),
+      damageBuilding: (id: string, amount: number) => this.damageBuilding(id, amount),
+      anyBuildingIdAt: (tx: number, ty: number) => this.occupancy.get(`${tx},${ty}`)?.id,
+      forEachBuilding: (cb: (id: string, tx: number, ty: number) => void) => this.state.buildings.forEach((b, id) => cb(id, b.tx, b.ty)),
+      botTargets: () => this.bots.targets(),
+      altar: () => (!this.adv && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
+      difficulty: () => {
+        const d = difficultyOf(this.state.difficulty);
+        return { hpMul: d.hpMul, damageMul: d.damageMul };
+      },
+      onWin: (cycle: number) => this.onSkyWin(cycle),
+    };
+  }
+
+  private skyNowSave(): [number, number] | undefined {
+    const s = this.sky?.toSave();
+    return s ? [s.cycle, s.frac] : undefined;
+  }
+
+  /** 무한 n일째(30일마다) 밤 한가운데: 10초 전 여우신사 도발 → 등장 */
+  private updateSkyTrigger() {
+    if (this.skyResume && this.state.players.size > 0 && !this.state.gameOver) {
+      const r = this.skyResume;
+      this.skyResume = undefined;
+      if (!this.sky.active) this.sky.spawn(r.cycle, { frac: r.frac, quick: true });
+      return;
+    }
+    if (this.state.gameOver || this.state.endlessFrom <= 0 || this.state.phase !== "night" || this.sky.active) return;
+    const cycle = skyCycle(endlessDay(this.state.day, this.state.endlessFrom));
+    if (cycle <= 0 || cycle <= this.skyDone) return;
+    const at = this.state.phaseDuration * (1 - SKY.atNightFrac);
+    if (this.skyFox < cycle && this.state.phaseLeft <= at + SKY.foxLeadMs) {
+      this.skyFox = cycle;
+      this.foxTaunt("intro");
+    }
+    if (this.state.phaseLeft <= at) {
+      this.skyDone = cycle;
+      this.sky.spawn(cycle);
+      console.log(`[room ${this.roomId}] day ${this.state.day}: hidden boss #${cycle} arrives (hp ${Math.round(this.sky.max)})`);
+    }
+  }
+
+  /** 여우신사 대사 (모두 같은 줄) */
+  private foxTaunt(kind: FoxTauntKind) {
+    const pick = (a: readonly string[]) => Math.floor(Math.random() * a.length);
+    const line = pick(FOX_TAUNT[kind]);
+    this.broadcast("skyFox", { kind, line, cheer: kind === "lose" ? pick(FOX_TAUNT.cheer) : undefined });
+  }
+
+  /** 이김 → 그 자리 모두에게 환생 포인트 · 기록 · 칭호 (54단계 규칙: 판 번호 · 장부 · 운영자 판은 없음) */
+  private onSkyWin(cycle: number) {
+    const n = endlessDay(this.state.day, this.state.endlessFrom);
+    console.log(`[room ${this.roomId}] hidden boss #${cycle} defeated on endless day ${n}`);
+    this.foxTaunt("win");
+    this.broadcast("skyWin", { cycle, day: n });
+    void this.saveGame("dawn").catch(() => undefined);
+    if (this.state.adminUsed) {
+      this.broadcast("notice", { text: "🛠 운영자 기능을 쓴 판이라 환생 점수·업적·기록이 없어요" });
+      return;
+    }
+    const runId = this.runId;
+    const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
+    const base = skyReward(diffMul, cycle);
+    const clients = [...this.clients];
+    void (async () => {
+      const done = new Set<string>();
+      for (const client of clients) {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt || !isPlayerId(rt.pid) || done.has(rt.pid)) continue;
+        done.add(rt.pid);
+        const got = await endlessLedger.skyWin(runId, cycle, rt.pid, n).catch(() => null);
+        if (!got) {
+          client.send("notice", { text: `${SKY.title} 보상은 이미 받았어요` });
+          continue;
+        }
+        p.title = SKY.title;
+        const r: RebirthReward = {
+          rewardId: `sky-${runId}-${cycle}-${rt.pid}`,
+          survivedDays: 0, kills: 0, base, catchUp: 0, total: base, myLevel: p.level, teamAverage: p.level,
+          bonus: `${SKY.name} 처치 (${cycle}번째)`,
+        };
+        if (classOf(p.cls).hidden) {
+          r.hiddenBonus = hiddenBonusOf(r.total);
+          r.total += r.hiddenBonus;
+        }
+        this.sendRebirth(client, r);
+        client.send("skyRecord", { ...got.record, first: got.first, title: SKY.title, points: r.total });
+      }
+    })();
+  }
+
+  /** 들어올 때: 히든 보스를 이긴 적이 있으면 칭호 */
+  private async skyTitleOnJoin(client: Client, pid: string) {
+    if (!isPlayerId(pid)) return;
+    const rec = await endlessLedger.getSky(pid).catch(() => null);
+    const p = this.state.players.get(client.sessionId);
+    if (!rec || !p) return;
+    p.title = SKY.title;
+    client.send("skyRecord", { ...rec, first: false, title: SKY.title });
   }
 
   /** 54단계: 들어올 때 — 다른 판에서 못 받은 점수를 주고, 지금 무한 판이면 쌓인 점수를 보여 줌 */
@@ -3642,7 +3777,7 @@ export class GameRoom extends Room<GameState> {
           if (r === "stop" && waved.length < 80) waved.push(id);
           if (r === "final" && !this.foxSaid.has(id)) {
             this.foxSaid.add(id);
-            this.broadcast("moonSay", { x: Math.round(m.x), y: Math.round(m.y), text: FOX_WAVE.finalLine, who: this.state.monsters.get(id)?.kind === "overlord" ? "overlord" : "moon" });
+            this.broadcast("moonSay", { x: Math.round(m.x), y: Math.round(m.y), text: FOX_WAVE.finalLine, who: this.state.monsters.get(id)?.kind === "overlord" ? "overlord" : this.state.monsters.get(id)?.kind?.startsWith("sky_") ? "sky" : "moon" });
           }
         });
         // 43-2단계: 멈춘 몬스터 중 1마리(보스 제외)가 "팬"이 되어 잠깐 우리 편으로
@@ -4779,6 +4914,19 @@ export class GameRoom extends Room<GameState> {
         const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
         void endlessLedger.debugSetDay(this.runId, n, pids, diffMul, this.state.players.size).then((run) => run && this.sendEndlessBanks(run.people, run.diffMul, run.humans));
       }
+    } else if (action === "sky") {
+      // 56단계 히든 보스 테스트: { action: "sky", spawn: 1 } · { cast: "sweep" } · { hold: true } · { frac: 0.4 } · { ground: "L", x, y } · { reset: true }
+      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown };
+      if (o.reset === true) this.sky.reset();
+      if (typeof o.spawn === "number" && o.spawn >= 1 && o.spawn < 100 && !this.adv) {
+        this.skyDone = Math.max(this.skyDone, Math.floor(o.spawn));
+        this.sky.spawn(Math.floor(o.spawn), { quick: o.quick === true });
+      }
+      if (typeof o.hold === "boolean") this.sky.hold = o.hold;
+      if (typeof o.frac === "number" && Number.isFinite(o.frac)) this.sky.setFrac(o.frac);
+      if (typeof o.cast === "string" && ["sweep", "fan", "paws", "meteor"].includes(o.cast)) this.sky.forceCast(o.cast as SkyPattern);
+      if ((o.ground === "L" || o.ground === "R") && typeof o.x === "number" && typeof o.y === "number") this.sky.debugGround(o.ground, o.x, o.y);
+      client.send("skyInfo", this.sky.info());
     } else if (action === "setDay") {
       // { action: "setDay", day: 5 } — 보스 테스트 (다음 밤이 그날 밤)
       const day = Number((msg as { day?: unknown }).day);
@@ -6976,7 +7124,7 @@ export class GameRoom extends Room<GameState> {
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
       // 53단계: 무한 생존 상태
-      endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts) } : undefined,
+      endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts), sky: this.skyDone || undefined, skyNow: this.skyNowSave() } : undefined,
       adminUsed: this.state.adminUsed || undefined,
       runId: this.runId,
       nextBuildingId: this.nextBuildingId,
@@ -7164,8 +7312,14 @@ export class GameRoom extends Room<GameState> {
     if (this.state.endlessFrom > 0 && data.endless?.pts && typeof data.endless.pts === "object") {
       for (const [pid, v] of Object.entries(data.endless.pts)) if (isPlayerId(pid) && Number.isFinite(v)) this.clearPts.set(pid, Math.max(0, Math.floor(v)));
     }
+    // 56단계: 히든 보스 — 나온 등장 번호 · 싸우던 중이면 남은 체력으로 다시
+    this.sky.reset();
+    this.skyDone = this.state.endlessFrom > 0 ? Math.max(0, Math.floor(Number(data.endless?.sky) || 0)) : 0;
+    this.skyFox = this.skyDone;
+    const skyNow = this.state.endlessFrom > 0 && Array.isArray(data.endless?.skyNow) ? data.endless.skyNow : null;
     this.updateStorageCap();
     this.startDay(Math.max(1, data.day | 0));
+    if (skyNow && Number(skyNow[0]) > 0) this.skyResume = { cycle: Math.floor(Number(skyNow[0])), frac: Math.max(0.01, Math.min(1, Number(skyNow[1]) || 1)) };
     if (!this.adv) this.setupSurvivalRival(data.survivalRival);
     // 29단계: 생존 별사탕 코인 · 봇 · 배치도
     if (!this.adv) this.state.coins = Math.max(0, Math.floor(Number(data.coins) || 0));

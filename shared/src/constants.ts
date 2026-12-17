@@ -94,3 +94,4 @@ export * from "./data/blueprints";
 export * from "./data/hotkeys";
 export * from "./data/endless";
 export * from "./data/altar";
+export * from "./data/skyDragon";
