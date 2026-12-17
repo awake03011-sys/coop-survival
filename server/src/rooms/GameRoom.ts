@@ -450,7 +450,7 @@ export class GameRoom extends Room<GameState> {
     // 29단계: 도우미 봇도 몬스터가 노림
     extraTargets: () => this.bots.targets(),
     // 55단계: 생존 모드 제단 (살아 있을 때)
-    altarTarget: () => (!this.adv && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
+    altarTarget: () => (!this.adv && !this.altarNoAggro && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
     // 43-2단계 깜짝 상자: 상자 속이면 대상으로 못 삼음
     untargetable: (id) => {
       const rt = this.runtime.get(id);
@@ -1733,6 +1733,8 @@ export class GameRoom extends Room<GameState> {
   /** 55단계: 제단이 맞음 — 체력이 0 이 되면 패배. 맞는 동안 화면 가장자리 알림 (ALTAR_HP.alertEveryMs 마다 한 번) */
   private altarAlertAt = -Infinity;
   altarGod = false;
+  /** 55단계 테스트용: 몹이 제단을 노리지 않게 (사람만 쫓는 예전 동작을 보는 옛 테스트) */
+  altarNoAggro = false;
   private damageAltar(amount: number) {
     const run = this.state.run;
     if (this.adv || this.state.gameOver || run.altarHp <= 0 || amount <= 0) return;
@@ -4433,9 +4435,10 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     if (action === "altar") {
-      // { action: "altar", hp?, god?, hit? } — 55단계: 제단 체력 · 무적 · 때리기 (테스트용)
-      const m = msg as { hp?: unknown; god?: unknown; hit?: unknown };
+      // { action: "altar", hp?, god?, hit?, aggro? } — 55단계: 제단 체력 · 무적 · 때리기 · 몹이 노리기 끄기 (테스트용)
+      const m = msg as { hp?: unknown; god?: unknown; hit?: unknown; aggro?: unknown };
       if (typeof m.god === "boolean") this.altarGod = m.god;
+      if (typeof m.aggro === "boolean") this.altarNoAggro = !m.aggro;
       if (Number.isFinite(Number(m.hp))) this.state.run.altarHp = Math.max(0, Math.min(this.state.run.altarMax, Math.floor(Number(m.hp))));
       if (Number.isFinite(Number(m.hit))) this.damageAltar(Number(m.hit));
       return;

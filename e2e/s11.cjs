@@ -122,7 +122,9 @@ const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1
   await dbg(A, { action: 'spawn', kind: 'golem', dx: 60, dy: 0 }); await sleep(1500);
   ms = await mons(A);
   const golem = ms.find((m) => m.kind === 'golem');
-  check('골렘 → 보스 그림 + 걷기 애니메이션', golem?.key === 'golem_walk' && golem.anim === 'golem_walk', JSON.stringify(golem));
+  // 55-4단계부터 보스가 빨라져 1.5초 안에 붙어서 때리기도 함 → 걷기 또는 공격 자세 + 걷기 애니메이션이 있는지
+  const hasWalk = await A.evaluate(() => window.__game.game.anims.exists('golem_walk'));
+  check('골렘 → 보스 그림 + 걷기 애니메이션', hasWalk && ['golem_walk', 'golem_attack'].includes(golem?.anim) && golem?.key === golem?.anim, JSON.stringify(golem));
   // 보스 시트는 112px 칸 (일반 56px) → 화면 크기 = 배율 × 칸
   check('보스는 크게 (좀비의 2배 이상) + 붉은 후광', golem.scale * 112 >= zombieScale * 56 * 2 && golem.halo > 0.1, `scale ${golem.scale} (좀비 ${zombieScale}) halo ${golem.halo}`);
   const dayHalo = golem.halo;

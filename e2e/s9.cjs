@@ -364,11 +364,14 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await B.screenshot({ path: SHOT + 's9_overlord_phone.png' });
   const pats = new Set((await ev(A, 'bossCast')).filter(e => e.id === ov.id).map(e => e.pattern));
   console.log(`   끝판왕 패턴: ${[...pats].join(',')}`);
+  // 3페이즈 무적이 풀릴 때까지 (느린 기계에서도) 기다린 뒤 처치
+  for (let i = 0; i < 40 && (await ovNow())?.invuln; i++) await sleep(250);
   await clearEv(A);
   await dbg(A, { action: 'nuke' }); await sleep(1200);
   s = await S(A);
   const gc = await ev(A, 'gameClear');
   check('끝판왕 처치 → 게임 클리어', s.victory && s.gameOver && gc.length === 1);
+  if (!(s.victory && s.gameOver)) console.log('   diag', JSON.stringify({ s, gc, ov: await ovNow(), run: await A.evaluate(() => { const r = window.__game.room.state; return { altarHp: r.run?.altarHp, endlessFrom: r.endlessFrom, asking: r.run?.asking }; }) }));
   check('클리어 화면: 제목 · 걸린 날 · 팀원 이름 · 처치 수', await vis(A, '#gameover') && (await txt(A, '#gameover-title')).includes('게임 클리어') && (await txt(A, '#gameover-big')).includes('걸린 날') && (await txt(A, '#clear-stats')).includes(nameA) && (await txt(A, '#clear-stats')).includes(nameB) && (await txt(A, '#clear-stats')).includes('처치'), await txt(A, '#clear-stats'));
   const rw = await waitFor(async () => (await ev(A, 'rebirthReward'))[0], 3000);
   check('큰 환생 포인트 보상 (클리어 +80)', rw && rw.clearBonus === 80 && rw.total >= 80, rw ? `+${rw.total}` : '');

@@ -42,6 +42,7 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
     return p;
   };
   const A = await open({ viewport: { width: 1200, height: 760 } }, BASE + '?debug=1&quick=1', 'warrior');
+  await dbg(A, { action: 'altar', aggro: false, god: true }); // 55단계: 이 테스트는 몹이 사람을 쫓는 동작을 봄 (제단 노리기는 t55a)
   const code = await A.evaluate(() => window.__game.room.roomId);
   const B = await open({ ...devices['Galaxy S24'] }, `${BASE}?room=${code}&debug=1&quick=1`, 'builder');
   const C = await open({ viewport: { width: 900, height: 650 } }, `${BASE}?room=${code}&debug=1&quick=1`, 'hunter');

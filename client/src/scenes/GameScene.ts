@@ -2665,7 +2665,7 @@ export class GameScene extends Phaser.Scene {
       sfx.warning();
       this.time.delayedCall(500, () => sfx.warning(0.9));
       this.time.delayedCall(Math.max(0, e.inMs - 600), () => sfx.bossRoar());
-      if (e.auto) showAnnounce("⛈️ 15일째 밤: 천둥 먹구름 왕이 와요!", `${Math.ceil(e.inMs / 1000)}초 뒤 제단에 등장 · 피해량 3배! 잡으면 클리어`);
+      if (e.auto) showAnnounce("⛈️ 15일째 밤: 천둥 먹구름 왕이 와요!", `${Math.ceil(e.inMs / 1000)}초 뒤 맵 위쪽(12시)에서 등장 · 피해량 3배! 잡으면 클리어`);
       else showAnnounce("💠 제단이 깨어납니다!", `${who} 님이 끝판왕을 소환했어요 · ${Math.ceil(e.inMs / 1000)}초 뒤 등장!`);
       this.effects.warnCircle(ALTAR.x, ALTAR.y + 40, 140, e.inMs, BOSS_WARN.volley);
       for (let i = 0; i < 5; i++) {
