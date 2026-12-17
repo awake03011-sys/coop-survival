@@ -51,8 +51,6 @@ import {
   Stock,
   TICK_MS,
   TILE_SIZE,
-  TURRET_SPACING,
-  turretTooClose,
   CLASS_LEVEL_BONUS,
   personalCostMul,
   type ClassId,
@@ -3789,10 +3787,6 @@ export class GameScene extends Phaser.Scene {
         const t = this.tileBuildings.get(`${x},${y}`);
         return !!t && t.id !== moveId;
       },
-      kindAt: (x, y) => {
-        const t = this.tileBuildings.get(`${x},${y}`);
-        return t && t.id !== moveId ? t.kind : undefined;
-      },
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: this.stock(),
@@ -4314,8 +4308,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     const error = this.validate(tile);
-    // 55-9단계: 포탑끼리 붙여 짓기는 회색 X (빨강 대신)
-    const turretX = error === TURRET_SPACING.reason;
+    // 58단계: 포탑끼리 붙여 짓기 금지(회색 X)는 없앰
+    const turretX = false;
     const color = turretX ? 0x9a9a9a : error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
     // 19단계: 옮기는 중이면 그 건물 모양
     const kind = this.moving?.kind ?? this.selectedKind;
