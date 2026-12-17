@@ -363,7 +363,7 @@ export class GameScene extends Phaser.Scene {
   private pendingDemolish?: { tile: Tile; until: number };
   private preview!: Phaser.GameObjects.Rectangle;
   private previewGhost!: Phaser.GameObjects.Image;
-  /** 55-9단계: 포탑끼리 붙여 지으려 할 때 미리보기 위 회색 X */
+  /** 58단계: 놓을 수 없는 자리일 때 미리보기 위 회색 X (55-9단계 포탑 간격 표시에서 넓힘) */
   private previewX!: Phaser.GameObjects.Graphics;
   private previewText!: Phaser.GameObjects.Text;
   private rangeCircle!: Phaser.GameObjects.Arc;
@@ -540,6 +540,11 @@ export class GameScene extends Phaser.Scene {
     showToast(`🤖 도우미 봇 ${n}명이 함께해요! 역할·배치도는 K 창에서`, 3500);
   }
 
+  /** 58단계: 건물을 놓으려고 미리보기를 들고 있음 (짓기 모드 · 배치도 놓기 · 옮기기) — 이때는 건물·봇·자원 정보 창을 띄우지 않음 */
+  isPlacing(): boolean {
+    return this.buildMode || !!this.bpPlace || !!this.moving;
+  }
+
   /** 33단계: 광석 이름 (마우스를 올리거나 가까이 가면 작게) */
   private oreLabel?: Phaser.GameObjects.Text;
   private oreLabelAt = 0;
@@ -549,7 +554,9 @@ export class GameScene extends Phaser.Scene {
     this.oreLabelAt = time + 100;
     let pick: ResourceView | undefined;
     const p = this.input.activePointer;
-    if (p && !p.wasTouch && (p.x || p.y)) {
+    // 58단계: 짓기 모드·배치도 놓기·옮기기 중에는 자원 이름도 띄우지 않음
+    const placing = this.isPlacing();
+    if (!placing && p && !p.wasTouch && (p.x || p.y)) {
       const w = this.cameras.main.getWorldPoint(p.x, p.y);
       let best = 26 * 26;
       this.resources.forEach((r) => {
@@ -564,7 +571,7 @@ export class GameScene extends Phaser.Scene {
       });
     }
     const me = this.prediction?.position;
-    if (!pick && me && this.localPlayer && !this.localPlayer.dead) {
+    if (!placing && !pick && me && this.localPlayer && !this.localPlayer.dead) {
       let best = 72 * 72;
       this.resources.forEach((r) => {
         if (!r.oreName || !r.alive) return;
@@ -1418,6 +1425,8 @@ export class GameScene extends Phaser.Scene {
         this.mouseTile = this.worldToTile(p.worldX, p.worldY);
         // 28단계: 건물을 누르면 그 건물 창에 고정 · 빈칸을 누르면 고정 풀기
         this.pinnedTile = !this.moving && this.tileBuildings.has(`${this.mouseTile.tx},${this.mouseTile.ty}`) ? this.mouseTile : undefined;
+        // 58단계: 가리키기만 해서는 창이 안 뜨므로, 누른 건물 창은 조금 멀어도 그대로 (빈칸을 누르면 풀림)
+        this.pinSelected = this.pinnedTile;
         this.tryPlace();
       } else if (this.bowlInReach(this.worldToTile(p.worldX, p.worldY)) && this.tryFillBowl(this.worldToTile(p.worldX, p.worldY))) {
         // 54단계: 가까이 있는 밥그릇은 고르기보다 쿠키 넣기 먼저 (38단계 건물 고르기에 막혀 있던 19단계 기능)
@@ -3758,6 +3767,9 @@ export class GameScene extends Phaser.Scene {
 
   private selectKind(kind: BuildingKind, fromHotkey = false) {
     this.selectedKind = kind;
+    // 58단계: 지을 건물을 집으면 (미리보기를 들면) 고정해 둔 건물 창은 닫음
+    this.pinnedTile = undefined;
+    this.pinSelected = undefined;
     // 33단계: 단축키로 잡은 건물은 한 번 짓고 손에서 놓음 (Shift 를 누른 채 놓으면 계속)
     this.hotkeyHand = fromHotkey;
     this.controls.closeHotkeyMenu();
@@ -4297,7 +4309,11 @@ export class GameScene extends Phaser.Scene {
       const dy = demolishTile.ty * TILE_SIZE;
       const err = this.demolishError(demolishTile);
       this.previewGhost.setVisible(false);
-      this.preview.setPosition(dx, dy).setSize(TILE_SIZE, TILE_SIZE).setFillStyle(0xff8800, 0.25).setStrokeStyle(2, 0xff8800, 0.9);
+      // 58단계: 건물 위를 가리키기만 하면 놓을 수 없는 자리(회색 X) — 폰에서 철거를 기다릴 때만 주황
+      const col = pending ? 0xff8800 : 0x9a9a9a;
+      this.preview.setPosition(dx, dy).setSize(TILE_SIZE, TILE_SIZE).setFillStyle(col, 0.25).setStrokeStyle(2, col, 0.9);
+      if (!pending) this.drawPreviewX(dx, dy, TILE_SIZE);
+      (window as unknown as { __previewX?: boolean }).__previewX = !pending;
       const up = this.upgradeTarget(demolishTile);
       const canUp = !!up && canUpgrade(up.kind) && (up.b.level || 1) < UPGRADE_MAX_LEVEL;
       const hint = pending ? "한 번 더 탭: 철거" : canUp ? "U: 업그레이드 · 우클릭: 철거" : "우클릭: 철거";
@@ -4308,9 +4324,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     const error = this.validate(tile);
-    // 58단계: 포탑끼리 붙여 짓기 금지(회색 X)는 없앰
-    const turretX = false;
-    const color = turretX ? 0x9a9a9a : error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
+    // 58단계: 짓기 모드에서는 놓을 자리의 가능(초록)/불가(회색 X)만 보여 줌 (빨간색 없음)
+    const blockedX = !!error;
+    const color = blockedX ? 0x9a9a9a : this.moving ? 0x6cc8ff : 0x5cff5c;
     // 19단계: 옮기는 중이면 그 건물 모양
     const kind = this.moving?.kind ?? this.selectedKind;
     // 18단계: 2x2 건물 (상점)
@@ -4333,17 +4349,20 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.previewGhost.setTexture(texture).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
     }
-    this.previewGhost.setTint(turretX ? 0x9a9a9a : error ? 0xff8080 : 0xffffff);
-    if (turretX) {
-      const pad = 5;
-      this.previewX.clear().lineStyle(4, 0x8a8a8a, 0.95)
-        .lineBetween(x + pad, y + pad, x + span - pad, y + span - pad)
-        .lineBetween(x + span - pad, y + pad, x + pad, y + span - pad)
-        .setVisible(true);
-    }
-    (window as unknown as { __previewX?: boolean }).__previewX = turretX;
+    this.previewGhost.setTint(blockedX ? 0x9a9a9a : 0xffffff);
+    if (blockedX) this.drawPreviewX(x, y, span);
+    (window as unknown as { __previewX?: boolean }).__previewX = blockedX;
     const freeNote = this.moving ? "✥ 여기로 옮기기 (Esc 취소)" : !error && this.hasFreeTicket(this.selectedKind) ? "🎟️ 설치권으로 공짜" : "";
     this.previewText.setPosition(x + span / 2, y + span + 2).setText(error ?? (freeNote || this.clearHint(tile)));
+  }
+
+  /** 58단계: 놓을 수 없는 자리 표시 (회색 X) */
+  private drawPreviewX(x: number, y: number, span: number) {
+    const pad = 5;
+    this.previewX.clear().lineStyle(4, 0x8a8a8a, 0.95)
+      .lineBetween(x + pad, y + pad, x + span - pad, y + span - pad)
+      .lineBetween(x + span - pad, y + pad, x + pad, y + span - pad)
+      .setVisible(true);
   }
 
   /** 그 칸에 지으면 치워지는 자원 안내 (예: "⛏️ 나무 치우고 짓기") */
@@ -4390,7 +4409,8 @@ export class GameScene extends Phaser.Scene {
       if (v && this.pinSelected && this.pinSelected.tx === pin.tx && this.pinSelected.ty === pin.ty) return pin;
       this.pinnedTile = undefined;
     }
-    return this.getTargetTile();
+    // 58단계: 짓기 모드에서는 커서·앞 칸을 가리키기만 해서는 건물 창을 띄우지 않음 (누르거나 E·탭으로 고른 건물만)
+    return undefined;
   }
   private upgradeKey = "";
   /** 50단계: 제단 영원의 불꽃 그림 (생존 모드만, 테스트용) */
@@ -4768,9 +4788,10 @@ export class GameScene extends Phaser.Scene {
     const y = p.worldY;
     const tile = this.worldToTile(x, y);
     const onBuilding = !!tile && this.tileBuildings.has(`${tile.tx},${tile.ty}`);
-    if (this.buildMode || this.moving) {
-      if (onBuilding && !this.moving) return "hand";
-      return tile && this.validate(tile) ? "no" : "hammer";
+    if (this.buildMode || this.moving || this.bpPlace) {
+      // 58단계: 짓기 모드에서는 놓을 수 있나(망치)/없나(X)만
+      if (this.bpPlace) return "hammer";
+      return !tile || onBuilding || this.validate(tile) ? "no" : "hammer";
     }
     for (const m of this.monsters.values()) if (Math.hypot(m.x - x, m.y - y) < 26) return "sword";
     for (const r of this.resources.values()) if (r.alive && Math.abs(r.x - x) < 20 && Math.abs(r.y - y) < 20) return "pick";

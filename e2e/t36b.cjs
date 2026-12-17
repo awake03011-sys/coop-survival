@@ -137,7 +137,8 @@ const angry = (p) => p.evaluate(() => { const g = window.__game.game.scene.getSc
     const wtx = Math.floor(P.x / T) + 3, wty = Math.floor(P.y / T);
     await dbg(A, { action: 'putBuilding', kind: 'wood_wall', tx: wtx, ty: wty }); await sleep(300);
     await A.keyboard.press('b'); await sleep(300);
-    await A.evaluate(([tx, ty]) => { const s = window.__game.game.scene.getScene('game'); s.getTargetTile = () => ({ tx, ty }); }, [wtx, wty]); await sleep(500);
+    // 58단계: 가리키기만 해서는 창이 안 뜸 → 그 건물을 고름 (E·클릭과 같음)
+    await A.evaluate(([tx, ty]) => { const s = window.__game.game.scene.getScene('game'); s.inspectBuilding(tx, ty); }, [wtx, wty]); await sleep(500);
     const info = await txt(A, '#upgrade-info');
     const bar = await A.evaluate(() => !!document.querySelector('#upgrade-info .bhp-bar span'));
     check('건물 정보: ❤️ 체력 현재/최대 + 막대', /체력 \d+\/\d+/.test(info) && bar, info.slice(0, 120));
