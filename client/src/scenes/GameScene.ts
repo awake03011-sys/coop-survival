@@ -207,6 +207,7 @@ import { PetView } from "./PetView";
 import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
 import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
+import { placeHint } from "../ui/placeHint";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type Tile = { tx: number; ty: number };
@@ -4239,11 +4240,17 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateBuildPreview() {
+    this.updateBuildPreviewInner();
+    placeHint(this.preview.visible ? this.previewText.text : "");
+  }
+
+  private updateBuildPreviewInner() {
     const tile = this.buildMode ? this.getTargetTile() : undefined;
     const visible = !!tile;
     this.preview.setVisible(visible);
     this.previewGhost.setVisible(visible);
-    this.previewText.setVisible(visible);
+    // 55-10단계: 안내 글자는 커서·짓는 자리를 가리지 않게 화면 위쪽 가장자리 한 줄로 (previewText 는 글만 보관)
+    this.previewText.setVisible(false);
     this.rangeCircle.setVisible(visible);
     this.previewX.setVisible(false);
     if (!tile || !this.localView) return;
