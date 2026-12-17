@@ -2086,9 +2086,9 @@ export class MonsterSystem {
   /** 43단계 테스트: 👉 · 멈춤 남은 시간 */
   foxInfo() {
     const now = this.ctx.now();
-    const out: { id: string; kind: string; hp: number; maxHp: number; stun: number; mark: number; by: string }[] = [];
+    const out: { id: string; kind: string; hp: number; maxHp: number; stun: number; mark: number; by: string; x: number; y: number }[] = [];
     for (const m of this.monsters.values()) out.push({
-      id: m.id, kind: m.kind, hp: m.schema.hp, maxHp: m.schema.maxHp,
+      id: m.id, kind: m.kind, hp: m.schema.hp, maxHp: m.schema.maxHp, x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10,
       stun: Math.max(0, Math.round(m.stunUntil - now)),
       mark: m.mark ? Math.max(0, Math.round(m.mark.until - now)) : 0, by: m.mark?.by ?? "",
     });

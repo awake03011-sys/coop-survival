@@ -1,5 +1,5 @@
 // 39단계 4: 히든 직업 아기 달토끼
-//   해금 전엔 직업 선택에 없음 · 서버도 거절 · 해금하면 칸이 생기고 설명 "유니콘의 모든 능력 + 달토끼 능력"
+//   해금 전엔 잠긴 "?" 칸 · 서버도 거절 · 해금하면 칸이 생기고 설명 "유니콘의 모든 능력 + 달토끼 능력"
 //   떡 던지기(원거리 · 몬스터 2초 느려짐 · 아군은 체력 조금) · 보름달 점프(순간이동 + 주변 몬스터 재우기, 쿨타임 12초)
 //   두 번째 스킬 = 유니콘 스킬(별똥별 비 · 모든 자원 +30) · 유니콘 능력 보유(오라 치유 · 개인 봇 · 밤빛 · 별 지팡이)
 const E2E = require('./lib.cjs');
@@ -37,8 +37,9 @@ const progress = (bots) => JSON.stringify({ version: 1, points: 0, levels: {}, t
     await B.goto(`http://localhost:${PORT}/?debug=1&quick=1`);
     await B.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
     const code = await B.evaluate(() => window.__game.room.roomId);
-    const cardsB = await B.evaluate(() => [...document.querySelectorAll('#class-cards .class-card')].map(c => c.dataset.cls));
-    check('해금 전: 직업 선택 화면에 아기 달토끼 없음', !cardsB.includes('moonbunny') && cardsB.length === 5, cardsB.join(','));
+    const cardsB = await B.evaluate(() => [...document.querySelectorAll('#class-cards .class-card:not(.locked)')].map(c => c.dataset.cls));
+    const lockedB = await B.evaluate(() => !!document.querySelector('#class-cards .class-card.locked[data-cls="moonbunny"]'));
+    check('해금 전: 아기 달토끼는 잠긴 "?" 칸', !cardsB.includes('moonbunny') && cardsB.length === 5 && lockedB, cardsB.join(','));
     await B.screenshot({ path: OUT + 'picker_locked.png' });
     await send(B, 'chooseClass', { cls: 'moonbunny' }); await sleep(500);
     const clsB = await B.evaluate(() => { const r = window.__game.room; const p = r.state.players.get(r.sessionId); return { cls: p.cls, picking: p.picking }; });
@@ -52,11 +53,11 @@ const progress = (bots) => JSON.stringify({ version: 1, points: 0, levels: {}, t
     await A.addInitScript(([k, v]) => { localStorage.setItem('coop-survival.tutorialDone', '1'); localStorage.setItem(k, v); }, [KEY, progress(3)]);
     await A.goto(`http://localhost:${PORT}/?room=${code}&debug=1&quick=1`);
     await A.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
-    // 39-4단계: 해금은 방(판)마다 — 테스트 명령으로 이 방을 해금 (해금 방법 자체는 t39h)
+    // 39-4단계: 해금은 방(판)마다 — 테스트 명령으로 이 방을 해금 (업적 해금은 t55e)
     await A.evaluate(() => window.__game.room.send('debug', { action: 'hiddenOpen' }));
-    await A.waitForFunction(() => !!document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'), null, { timeout: 5000 }).catch(() => {});
+    await A.waitForFunction(() => !!document.querySelector('#class-cards .class-card:not(.locked)[data-cls="moonbunny"]'), null, { timeout: 5000 }).catch(() => {});
     // 41단계: 자세한 설명은 접힌 칸(.c-more)에 있어 textContent 로 읽음
-    const card = await A.evaluate(() => { const c = document.querySelector('#class-cards .class-card[data-cls="moonbunny"]'); return c ? c.textContent : ''; });
+    const card = await A.evaluate(() => { const c = document.querySelector('#class-cards .class-card:not(.locked)[data-cls="moonbunny"]'); return c ? c.textContent : ''; });
     check('해금 후: 직업 선택에 아기 달토끼 칸 · "유니콘의 모든 능력 + 달토끼 능력"', /아기 달토끼/.test(card) && /유니콘의 모든 능력 \+ 달토끼 능력/.test(card), card.replace(/\n/g, ' ').slice(0, 120));
     await A.screenshot({ path: OUT + 'picker_unlocked.png' });
     await A.click('#class-cards .class-card[data-cls="moonbunny"]'); await sleep(700);

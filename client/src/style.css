@@ -5827,16 +5827,6 @@ body:not(.touch) #help { max-width: max(300px, calc(100vw - 690px)); white-space
   pointer-events: none;
 }
 
-/* 로고 그림의 달님 자리 (보이지 않음) */
-#class-moon {
-  position: absolute;
-  left: 52%;
-  top: 2%;
-  width: 30%;
-  height: 68%;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
 
 .class-cards {
   grid-template-columns: repeat(var(--cols, 5), minmax(0, 150px));
@@ -6377,16 +6367,6 @@ body.touch.menu-open #minimap.big {
 #class-modal .rebirth-note { font-size: 11px; margin: 2px 0 6px; }
 .class-logo { width: 150px; margin: 0 auto -2px; }
 
-/* 로고 그림의 "Critters" 글자 자리 (보이지 않음) */
-#class-critters {
-  position: absolute;
-  left: 2%;
-  top: 43%;
-  width: 49%;
-  height: 25%;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
 
 .class-cards,
 body.touch .class-cards {
@@ -6837,14 +6817,14 @@ body.soft-screen #class-fox .cf-art { animation: none; }
   0%, 100% { transform: translateY(0) rotate(0deg); }
   50% { transform: translateY(-2px) rotate(-2deg); }
 }
-/* 나비넥타이 자리 (보이지 않음) */
+/* 나비넥타이 자리 (보이지 않음 · 55-8단계부터 누르는 자리 아님) */
 #fox-tie {
   position: absolute;
   left: 21px;
   top: 35px;
   width: 22px;
   height: 18px;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   cursor: default;
@@ -7323,3 +7303,30 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
   transition: opacity 0.6s ease;
 }
 #altar-arrow.show { opacity: 1; }
+
+/* 55-8단계: 잠긴 숨은 친구 "?" 칸 (누르면 해금 조건 · 진행도) */
+.class-card.locked {
+  background: linear-gradient(160deg, rgba(50, 50, 80, 0.7), rgba(70, 60, 100, 0.65));
+  border-color: rgba(255, 233, 160, 0.45);
+  box-shadow: none;
+  opacity: 0.85;
+}
+.class-card.locked .c-q {
+  font-size: 30px;
+  font-weight: 800;
+  color: #ffe9a0;
+}
+.class-card.locked.open { opacity: 1; box-shadow: 0 0 10px rgba(255, 233, 160, 0.5); }
+#class-detail .cd-bar {
+  display: block;
+  height: 8px;
+  margin: 6px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#class-detail .cd-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #9fe3a0, #ffe08a);
+}

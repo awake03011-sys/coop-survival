@@ -78,8 +78,8 @@ const cardShown = (p) => p.evaluate(() => { const e = document.getElementById('c
         }
         return out;
       });
-      const okAll = res.length === 6 && res.every(x => x.ok);
-      check(`${name}: 직업 칸 6개 모두 가려지지 않음`, okAll, res.filter(x => !x.ok).map(x => `${x.cls}←${x.cover}`).join(' ') || res.map(x => `${x.w}×${x.h}`).join(' '));
+      const okAll = res.length === 9 && res.every(x => x.ok);
+      check(`${name}: 직업 칸 9개(잠긴 "?" 포함) 모두 가려지지 않음`, okAll, res.filter(x => !x.ok).map(x => `${x.cls}←${x.cover}`).join(' ') || res.map(x => `${x.w}×${x.h}`).join(' '));
       const safe = name.replace(/[^\w가-힣]+/g, '_');
       await p.evaluate(() => document.querySelector('#class-modal')?.scrollTo?.(0, 0));
       await p.screenshot({ path: OUT + `cards_${safe}.png` });

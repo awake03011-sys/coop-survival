@@ -75,6 +75,8 @@ export class Player extends Schema {
   @type("boolean") safe = false;
   /** 28단계: 생존 밤에 빛(모닥불·조명탑) 밖 → 능력치 하락 */
   @type("boolean") dark = false;
+  /** 55-8단계: 이 사람이 업적으로 해금한 숨은 친구 (HIDDEN_BIT 비트 · 서버 영구 기록에서) */
+  @type("uint8") unlocked = 0;
 }
 
 export class ResourceNode extends Schema {
@@ -353,11 +355,8 @@ export class GameState extends Schema {
   @type("string") nextDifficulty = "";
   /** 21단계: 이 방은 환생 능력 없이 (방 만들 때 고름, 이어하기는 그대로) */
   @type("boolean") noRebirth = false;
-  /**
-   * 39-4단계: 이 방(판)에서 찾은 숨은 친구 — 방마다 새로 숨겨짐, 이어하기 저장에 들어감.
-   * 41단계: 둘이 되어 비트로 (1: 아기 달토끼 · 2: 상자 고양이). GameState 는 필드가 64개 한도라 하나로 묶음
-   */
-  @type("uint8") hidden = 0;
+  /** 55-12단계: 운영자 모드를 쓴 판 (환생 점수·업적·기록 없음, "운영자 사용" 표시) */
+  @type("boolean") adminUsed = false;
   @type("uint32") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;
