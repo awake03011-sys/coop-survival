@@ -959,6 +959,13 @@ img.bfly {
   align-items: center;
   gap: 4px;
   margin-top: 8px;
+  /* 55단계: 긴 결과 화면에서도 [다시 시작] [타이틀로] 가 늘 보이게 아래에 붙임 */
+  position: sticky;
+  bottom: -12px;
+  padding: 8px 14px 10px;
+  border-radius: 12px 12px 0 0;
+  background: rgba(20, 16, 30, 0.88);
+  z-index: 2;
 }
 
 #btn-ready,
@@ -975,6 +982,37 @@ img.bfly {
 
 #btn-ready:disabled {
   background: rgba(255, 255, 255, 0.2);
+}
+
+/* 55단계: 끝난 뒤 방장이 고름 — [다시 시작] [타이틀로] (누르기 쉬운 크기) */
+#over-btns {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#over-btns[hidden],
+#over-wait[hidden] {
+  display: none;
+}
+#over-btns button {
+  min-width: 120px;
+  min-height: 44px;
+}
+#btn-over-title {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 22px;
+  font: inherit;
+  font-weight: 700;
+  background: #5a6f9a;
+  color: #fff;
+  cursor: pointer;
+}
+#over-wait {
+  margin: 4px 0 0;
+  color: #ffe9a8;
+  font-weight: 700;
 }
 
 #rebirth-modal {

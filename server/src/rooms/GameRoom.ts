@@ -96,7 +96,6 @@ import {
   refundFor,
   resourceDensityAt,
   ResourceKind,
-  RESTART_DELAY_MS,
   Stock,
   TICK_DT,
   TICK_MS,
@@ -381,7 +380,6 @@ export class GameRoom extends Room<GameState> {
   private autosaveAt = 0;
   private nextBuildingId = 1;
   private nextResourceId = 1;
-  private restartTimer = 0;
   /** 판 번호 (환생 보상 중복 방지용 id) */
   private gameNumber = 0;
   /** 53단계: 최종 보스를 이겼을 때 받은 환생 점수 (플레이어 id → 점수) — 무한 생존 결과 화면에 함께 보여 줌 */
@@ -794,6 +792,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
+    this.onMessage("overChoice", act((client, msg) => this.handleOverChoice(client, msg)));
     // 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" — 방장만
     this.onMessage("endlessChoice", (client, msg: unknown) => this.handleEndlessChoice(client, msg));
     // 54단계: 무한 생존 "여기서 마치기" (방장: 모두 끝 · 손님: 그 사람만 받고 나감)
@@ -971,6 +970,7 @@ export class GameRoom extends Room<GameState> {
     if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", levels.pet_cookie * SPECIAL.petCookiePerLv);
 
     this.state.players.set(client.sessionId, player);
+    this.syncHost();
     this.runtime.set(client.sessionId, rt);
     this.grantSafe(client.sessionId);
     // 27단계: 장비 — 이어하기면 저장한 것, 생존 모드면 브라우저에 저장된 것 (환생 끄고 시작한 방은 장비도 끔)
@@ -1016,6 +1016,7 @@ export class GameRoom extends Room<GameState> {
     this.closePortal(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
+    this.syncHost();
     // 53단계: 고르던 방장이 나가면 다음 사람이 방장
     if (this.endlessAsk && this.endlessHost === client.sessionId) this.endlessHost = this.hostSid();
     this.monsters.markDirty();
@@ -1100,13 +1101,8 @@ export class GameRoom extends Room<GameState> {
     });
 
     prof.stop("players");
-    // 2) 전멸 → 잠시 뒤 새 판
-    if (this.state.gameOver) {
-      this.restartTimer -= TICK_MS;
-      this.state.run.restartIn = Math.max(0, Math.ceil(this.restartTimer / 1000));
-      if (this.restartTimer <= 0) this.newGame();
-      return;
-    }
+    // 2) 끝남 → 55단계: 자동 새 판 없음 (방장이 [다시 시작] / [타이틀로])
+    if (this.state.gameOver) return;
 
     // 2.5) 13-B 유니콘 반짝이 오라: 1초마다 주변 동료(본인 포함) 체력 3~5 회복
     if (now - this.lastAuraAt >= 1000) {
@@ -1609,8 +1605,6 @@ export class GameRoom extends Room<GameState> {
     this.state.finalState = 0;
     this.state.dawnVote = false;
     this.state.survivedDays = this.state.day;
-    this.restartTimer = FINAL.restartMs;
-    this.state.run.restartIn = Math.ceil(FINAL.restartMs / 1000);
     this.monsters.clearAll();
     const team = [...this.state.players.values()].map((p) => ({ name: p.name, kills: p.kills, cls: p.cls }));
     const e: GameClearEvent = { days: this.state.day, team, totalKills: team.reduce((s, t) => s + t.kills, 0) };
@@ -1624,10 +1618,24 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
-  /** 53단계: 방장 = 지금 방에 있는 사람 중 가장 먼저 들어온 사람 */
+  /** 53단계: 방장 = 지금 방에 있는 사람 중 가장 먼저 들어온 사람 (55단계: state.run.host 로 모두에게 알림) */
   private hostSid(): string {
+    const h = this.state.run.host;
+    if (h && this.state.players.has(h)) return h;
     for (const id of this.state.players.keys()) return id;
     return "";
+  }
+
+  /** 55단계: 방장이 나가면 다음 사람 (들어온 순서) */
+  private syncHost() {
+    const h = this.state.run.host;
+    if (h && this.state.players.has(h)) return;
+    let next = "";
+    for (const id of this.state.players.keys()) {
+      next = id;
+      break;
+    }
+    if (this.state.run.host !== next) this.state.run.host = next;
   }
 
   /** 53단계: 방장이 "계속하기" / "마을로 돌아가기" */
@@ -1647,7 +1655,6 @@ export class GameRoom extends Room<GameState> {
     this.state.gameOver = false;
     this.state.victory = false;
     this.state.run.restartIn = 0;
-    this.restartTimer = 0;
     this.state.players.forEach((p, id) => {
       p.ready = false;
       if (!p.dead) return;
@@ -1739,8 +1746,6 @@ export class GameRoom extends Room<GameState> {
     this.state.victory = false;
     this.state.dawnVote = false;
     this.state.survivedDays = this.state.day - 1;
-    this.restartTimer = RESTART_DELAY_MS;
-    this.state.run.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
     console.log(`[room ${this.roomId}] game over on day ${this.state.day}${this.state.endlessFrom ? ` (endless ${endlessDay(this.state.day, this.state.endlessFrom)})` : ""}`);
     if (this.state.endlessFrom > 0) this.sendEndlessRewards();
     else this.sendRewards();
@@ -1857,8 +1862,6 @@ export class GameRoom extends Room<GameState> {
       this.state.dawnVote = false;
       this.state.paused = false;
       this.state.survivedDays = this.state.day;
-      this.restartTimer = RESTART_DELAY_MS;
-      this.state.run.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
       this.monsters.clearAll();
       this.broadcast("endlessFinished", { by: p.name, all: true, days: endlessDay(this.state.day, this.state.endlessFrom) });
       console.log(`[room ${this.roomId}] endless finished by host on day ${this.state.day} (endless ${endlessDay(this.state.day, this.state.endlessFrom)})`);
@@ -4916,16 +4919,26 @@ export class GameRoom extends Room<GameState> {
     this.state.nextDifficulty = d;
   }
 
-  /** 게임 오버 화면 "바로 시작": 모두 누르면 기다리지 않고 새 판 */
+  /** 끝난 화면 [다시 시작] (예전 "바로 시작" 메시지) — 55단계: 방장만, 누르면 바로 새 판 */
   private handleReady(client: Client) {
-    const player = this.state.players.get(client.sessionId);
-    if (!player || !this.state.gameOver || this.endlessAsk) return;
-    player.ready = true;
-    let all = true;
-    this.state.players.forEach((p) => {
-      if (!p.ready) all = false;
-    });
-    if (all) this.restartTimer = 0;
+    this.handleOverChoice(client, { go: "restart" });
+  }
+
+  /** 55단계: 끝난 뒤 방장이 고름 — [다시 시작] 새 판 · [타이틀로] 모두 타이틀로 */
+  private handleOverChoice(client: Client, msg: unknown) {
+    if (!this.state.gameOver || this.endlessAsk || this.adv) return;
+    if (client.sessionId !== this.hostSid()) return;
+    const go = (msg as { go?: unknown } | null)?.go;
+    if (go === "restart") {
+      this.newGame();
+      return;
+    }
+    if (go !== "title") return;
+    const by = this.state.players.get(client.sessionId)?.name ?? "";
+    this.broadcast("toTitle", { by });
+    console.log(`[room ${this.roomId}] host chose title after game over`);
+    // 화면이 타이틀로 가며 저절로 나가지만, 남은 연결도 정리
+    this.clock.setTimeout(() => this.clients.forEach((c) => c.leave()), 4000);
   }
 
   private handleBuild(client: Client, msg: unknown) {
