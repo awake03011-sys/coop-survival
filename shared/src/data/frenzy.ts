@@ -149,29 +149,32 @@ export const METEOR = {
   lifeMs: 5 * 60_000,
 } as const;
 
-export const CURSED = {
-  /** 들판에서 이 간격마다 근처에 하나 (최대 maxOpen 개 동시) */
+/**
+ * 55단계: 미스터리 상자 (저주받은 상자 대신) — 가까이 가면 열림.
+ * mobChance 확률로 몬스터 무리, 아니면 자원 조금 (LOOT.kinds.mystery) · jackpotChance 확률로 모든 자원이 창고 한도까지 가득 (큰 축하)
+ */
+export const MYSTERY = {
+  /** 모험: 들판에서 이 간격마다 근처에 하나 (최대 maxAlive 개 동시) */
   everyMs: 5 * 60_000,
   firstMs: 3 * 60_000,
   distMin: 500,
   distMax: 900,
   maxAlive: 2,
-  /** 열면: 무리 수 · 무리마다 마리 수 (+지역) · 다음 무리 간격 · 정예 확률 */
-  waves: 3,
-  perWave: 6,
-  perWaveRegion: 2,
-  waveGapMs: 6000,
-  eliteChance: 0.3,
-  /** 다 잡기 전에 모두 이만큼 멀어지면 실패 (상자는 다시 잠김) */
-  failDist: 1500,
   lifeMs: 6 * 60_000,
   /** 생존: 이 날부터 낮에 하루 한 번 (맵 가운데에서 25~45칸) */
-  survivalFromDay: 3,
+  survivalFromDay: 2,
   survivalMinTiles: 25,
   survivalMaxTiles: 45,
+  /** 몬스터가 나올 확률 (30~40%) · 마리 수 (+지역) · 정예 확률 */
+  mobChance: 0.35,
+  mobs: 6,
+  mobsPerRegion: 2,
+  eliteChance: 0.15,
+  /** 대박: 모든 자원 창고 한도까지 (1%) */
+  jackpotChance: 0.01,
 } as const;
 
-/** 보물상자 (몰이 · 별똥별 · 저주받은 상자) 보상 */
+/** 보물상자 (몰이 · 별똥별 · 미스터리 상자) 보상 */
 export const LOOT = {
   /** 이만큼 가까이 가면 열림 */
   openRadius: 46,
@@ -181,7 +184,7 @@ export const LOOT = {
   kinds: {
     swarm:  { name: "몰이 보물상자", coins: 40,  coinsPerRegion: 50,  xp: 60,  xpPerRegion: 40,  items: 1, rebirth: 0, res: 40 },
     meteor: { name: "별똥별 조각",   coins: 30,  coinsPerRegion: 45,  xp: 50,  xpPerRegion: 35,  items: 1, rebirth: 0, res: 30 },
-    cursed: { name: "저주 풀린 상자", coins: 100, coinsPerRegion: 110, xp: 150, xpPerRegion: 90, items: 3, rebirth: 1, res: 100 },
+    mystery: { name: "미스터리 상자", coins: 35, coinsPerRegion: 40, xp: 40, xpPerRegion: 30, items: 1, rebirth: 0, res: 45 },
   },
   /** 보상 물건 (랜덤) */
   items: ["potion_heal", "potion_speed", "potion_power", "pet_cookie", "pet_jelly", "teleport_scroll", "deco_box"] as readonly string[],

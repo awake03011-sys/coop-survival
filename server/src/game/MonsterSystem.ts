@@ -292,7 +292,7 @@ interface MonsterRuntime {
   ai?: AiRuntime;
   /** 26단계: 정예 특성 */
   affix?: AffixRuntime;
-  /** 26단계: 필드 이벤트 몬스터 (몰이 · 별똥별 · 저주받은 상자) — 남은 수를 셈 */
+  /** 26단계: 필드 이벤트 몬스터 (몰이 · 별똥별 · 미스터리 상자) — 남은 수를 셈 */
   tag?: string;
   /** 36단계: 보스가 도발에 걸렸는지 (도발 id · 다시 정하는 시각 · 걸림) */
   tauntRoll?: { key: string; until: number; ok: boolean };
@@ -768,7 +768,7 @@ export class MonsterSystem {
     return { kind, hp: this.scaledHp(kind, elite), elite };
   }
 
-  /** 26단계: 생존 몰이 · 저주받은 상자 — 오늘 밤 비중표로 몬스터 하나 고르기 */
+  /** 26단계: 생존 몰이 · 미스터리 상자 — 오늘 밤 비중표로 몬스터 하나 고르기 */
   rollSurvival(): { kind: MonsterKind; elite: boolean } {
     const s = this.rollSpec();
     return { kind: s.kind, elite: !!s.elite };
