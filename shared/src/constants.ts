@@ -95,3 +95,4 @@ export * from "./data/bots";
 export * from "./data/blueprints";
 export * from "./data/hotkeys";
 export * from "./data/endless";
+export * from "./data/altar";

@@ -37,6 +37,8 @@ import {
   MonsterKind,
   PLAYER_RADIUS,
   TILE_SIZE,
+  ALTAR_HP,
+  ALTAR_TARGET_ID,
   pickFeatured,
   rollKind,
   rosterFor,
@@ -111,6 +113,8 @@ export interface MonsterContext {
   untargetable?(sessionId: string): boolean;
   /** 43-2단계 "3D라서": 투사체가 이 플레이어를 옆으로 비껴 지나감 (true 면 맞지 않음, 표시는 쪽에서) */
   deflectShot?(sessionId: string): boolean;
+  /** 55단계: 몬스터가 1순위로 노리는 제단 자리 (생존 모드 · 살아 있을 때만, 아니면 null). 맞으면 damagePlayer(ALTAR_TARGET_ID) */
+  altarTarget?(): { x: number; y: number } | null;
 }
 
 /** 24단계: AI 플레이어 (RivalSystem 이 정한 직업·능력치) */
@@ -2442,7 +2446,14 @@ export class MonsterSystem {
       if (!p.dead && !this.ctx.untargetable?.(id)) targets.push({ id, p });
     });
     if (this.ctx.extraTargets) for (const t of this.ctx.extraTargets()) targets.push(t as { id: string; p: Player });
-    if (targets.length === 0) {
+    // 55단계: 제단 (targets 에는 넣지 않고 nearestTarget 이 우선순위로 고름)
+    const altarAt = this.ctx.altarTarget?.() ?? null;
+    if (altarAt) {
+      this.altar.p.x = altarAt.x;
+      this.altar.p.y = altarAt.y;
+    }
+    this.altarOn = !!altarAt;
+    if (targets.length === 0 && !this.altarOn) {
       // 43-2단계: 모두 깜짝 상자 속이어도 근처 찾기(짠! · 스킬)는 되게 공간 분할은 갱신
       this.grid.clear();
       this.monsters.forEach((m) => this.grid.insert(m));
@@ -2472,7 +2483,8 @@ export class MonsterSystem {
       });
       this.flow.setCells(this.ctx.blockedCells(), buildings);
       // 46단계: 한 틱에 다 하지 않고 여러 틱에 나눠 (다 될 때까지 몬스터는 지난 길을 씀)
-      this.flow.begin(targets.map((t) => t.p));
+      // 55단계: 제단이 있으면 길찾기 지도는 제단을 향함 (사람은 가까이 오면 곧장 쫓아감)
+      this.flow.begin(this.altarOn ? [this.altar.p] : targets.map((t) => t.p));
       this.flowTimer = FLOW_INTERVAL_MS;
       this.flowDirty = false;
       this.flowHpDirty = false;
@@ -2523,6 +2535,8 @@ export class MonsterSystem {
         }
         if (m.lurk !== undefined) return;
       }
+      // 55단계: 사람이 아무도 없고 제단만 있을 때 제단을 노리지 않는 몬스터는 가만히
+      if (targets.length === 0 && !this.usesAltar(m)) return void this.move(m, 0, 0, dt, now, targets, false);
       if (m.wild && !this.wildAwake(m, targets)) {
         // 33단계: 플레이어는 멀어도 바로 둘레에 건물이 있으면 부수러 감
         const b = this.nearbyBuilding(m, now);
@@ -2851,18 +2865,43 @@ export class MonsterSystem {
         target = t;
       }
     }
+    // 55단계: 생존 모드 밤 몬스터는 제단이 1순위 — 가까이(가는 길 바로 앞)에 사람·봇이 있을 때만 그쪽 먼저.
+    // 거리는 "제단 가장자리까지"를 사람 크기로 바꾼 값 (그래야 사람용 공격 거리 계산이 그대로 맞음)
+    if (this.altarOn && this.usesAltar(m) && dist > ALTAR_HP.personNear) {
+      target = this.altar;
+      dist = Math.max(0, Math.hypot(this.altar.p.x - m.x, this.altar.p.y - m.y) - ALTAR_HP.radius + PLAYER_RADIUS);
+    }
     // 46단계: 결과 객체를 재사용 (부르는 쪽은 바로 꺼내 씀 — 몬스터마다 틱마다 새 객체를 만들지 않게)
     this.nearOut.target = target;
     this.nearOut.dist = dist;
     return this.nearOut;
   }
   private nearOut: { target: { id: string; p: Player }; dist: number } = { target: undefined as unknown as { id: string; p: Player }, dist: 0 };
+  /** 55단계: 제단 (대상 하나를 재사용) */
+  private altar: { id: string; p: Player } = { id: ALTAR_TARGET_ID, p: { x: 0, y: 0 } as unknown as Player };
+  private altarOn = false;
+  /** 55단계: 제단을 노리는 몬스터 (야생·둥지·AI 마을·사냥꾼·바깥 조종 몬스터·팬은 예전처럼 사람만) */
+  private usesAltar(m: MonsterRuntime): boolean {
+    return !m.wild && !m.home && !m.rival && !m.ai && !m.external && !m.hunter && !m.ally && !m.def.structure;
+  }
+  /** 55단계: 확인용 — 몬스터가 지금 노리는 대상 id */
+  targetOf(id: string): string | null {
+    const m = this.monsters.get(id);
+    if (!m) return null;
+    const targets: { id: string; p: Player }[] = [];
+    this.ctx.state.players.forEach((p, pid) => {
+      if (!p.dead && !this.ctx.untargetable?.(pid)) targets.push({ id: pid, p });
+    });
+    if (this.ctx.extraTargets) for (const t of this.ctx.extraTargets()) targets.push(t as { id: string; p: Player });
+    if (targets.length === 0 && !this.altarOn) return null;
+    return this.nearestTarget(m, targets).target?.id ?? null;
+  }
 
   private think(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const { def } = m;
     const { target, dist: targetDist } = this.nearestTarget(m, targets);
     // 33단계: 가까이 플레이어가 없고 둘레에 건물이 있으면 그 건물부터 (모든 종류 · 낮밤 상관없이)
-    if (targetDist > BUILDING_AGGRO.playerNear && !m.rival && !m.ai) {
+    if (targetDist > BUILDING_AGGRO.playerNear && !m.rival && !m.ai && target.id !== ALTAR_TARGET_ID) {
       const b = this.nearbyBuilding(m, now);
       if (b) return this.goHitBuilding(m, b, targets, dt, now);
     }
@@ -2921,7 +2960,8 @@ export class MonsterSystem {
     let step: ReturnType<FlowField["nextStep"]> = null;
     // 날아다니는 몹은 벽 위로 곧장
     // 36단계: 길찾기 지도는 사람을 향함 → 대상이 봇(도발한 호위봇 등)이고 가까우면 곧장 감
-    const botNear = targetDist < BOT_DIRECT_CHASE && !this.ctx.state.players.has(target.id);
+    // 55단계: 제단이 지도의 목적지일 때는 사람도 가까우면 곧장
+    const botNear = targetDist < BOT_DIRECT_CHASE && (!this.ctx.state.players.has(target.id) || this.altarOn) && target.id !== ALTAR_TARGET_ID;
     if (targetDist > DIRECT_CHASE_DIST && !def.flying && !m.home && !botNear) {
       step = this.flow.nextStep(Math.floor(m.x / TILE_SIZE), Math.floor(m.y / TILE_SIZE));
       if (step) {
@@ -3156,6 +3196,12 @@ export class MonsterSystem {
             this.endProjectile(pr);
             return false;
           }
+        }
+        // 55단계: 제단에도 맞음
+        if (this.altarOn && Math.abs(this.altar.p.x - pr.x) <= ALTAR_HP.radius + 5 && Math.abs(this.altar.p.y - pr.y) <= ALTAR_HP.radius + 5) {
+          this.ctx.damagePlayer(ALTAR_TARGET_ID, pr.damage);
+          this.endProjectile(pr);
+          return false;
         }
         if (!pr.pass && this.ctx.world.isSolidTile(Math.floor(pr.x / TILE_SIZE), Math.floor(pr.y / TILE_SIZE), "monster")) {
           this.endProjectile(pr);
@@ -3448,6 +3494,11 @@ export class MonsterSystem {
       if (d > radius + PLAYER_RADIUS * 0.5 || (inner > 0 && d < inner - PLAYER_RADIUS * 0.5)) continue;
       this.ctx.damagePlayer(t.id, damage);
       if (chillMs > 0) this.ctx.chillPlayer(t.id, chillMs);
+    }
+    // 55단계: 몬스터 폭발은 제단에도
+    if (this.altarOn) {
+      const d = Math.hypot(this.altar.p.x - x, this.altar.p.y - y);
+      if (d <= radius + ALTAR_HP.radius && !(inner > 0 && d < inner - ALTAR_HP.radius)) this.ctx.damagePlayer(ALTAR_TARGET_ID, damage);
     }
     if (buildingDamage > 0) {
       const r = Math.ceil(radius / TILE_SIZE);

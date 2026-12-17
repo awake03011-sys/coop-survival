@@ -326,6 +326,17 @@ export class BotTeam extends Schema {
   @type("uint16") rebuildN = 0;
 }
 
+/** 55단계: 판 정보 (GameState 가 칸 한도 64개라 새 값은 여기에) */
+export class RunInfo extends Schema {
+  /** 끝난 뒤 새 판까지 남은 초 (예전 GameState.restartIn) */
+  @type("uint8") restartIn = 0;
+  /** 55단계: 제단 체력 (생존 모드만, 0 = 모험 모드) */
+  @type("uint32") altarHp = 0;
+  @type("uint32") altarMax = 0;
+  /** 55단계: 진 까닭 ("dead" 모두 쓰러짐 · "altar" 제단이 부서짐 · "" 아직/이김) */
+  @type("string") lost = "";
+}
+
 export class GameState extends Schema {
   /** 16단계: 게임 모드 (survival / adventure) — 방 만들 때 정함 */
   @type("string") mode = "survival";
@@ -399,7 +410,8 @@ export class GameState extends Schema {
   /** 9단계: 끝판왕 처치로 끝남 (gameOver 와 함께 켜짐) */
   @type("boolean") victory = false;
   @type("uint16") survivedDays = 0;
-  @type("uint8") restartIn = 0; // s
+  /** 55단계: 판 정보 (GameState 칸이 64개로 가득 차서 따로 묶음 — 끝난 뒤 남은 시간 · 제단 체력 등) */
+  @type(RunInfo) run = new RunInfo();
   /** 53단계: 무한 생존 — 최종 보스를 이긴 날 (0 = 무한 모드 아님). 무한 n일째 = day - endlessFrom */
   @type("uint16") endlessFrom = 0;
 
