@@ -145,6 +145,7 @@ import {
   FREE_PREFIX,
   buildingCenter,
   buildingsIn,
+  skyBuildMuls,
   HAT_IDS,
   regionIndex,
   dangerAt,
@@ -199,6 +200,7 @@ import type {
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { isAltarTile } from "../../../shared/src/data/guardians";
 import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
 import { MoonBoss, MoonEndingEvent } from "../adventure/MoonBoss";
 import {
@@ -1063,6 +1065,8 @@ export class GameRoom extends Room<GameState> {
     void this.endlessOnJoin(client, rt.pid);
     void this.skyTitleOnJoin(client, rt.pid);
     if (ach) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("achInfo", { stats: ach }), 600);
+    // 60단계: 30일 히든 보스가 와 있으면 지금 별가루 자리
+    if (this.sky.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("skyDust", { list: this.sky.dustList() }), 800);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
@@ -1229,6 +1233,9 @@ export class GameRoom extends Room<GameState> {
       this.updateSkyTrigger();
       this.sky.update(TICK_MS);
     }
+    // 60단계: 히든 보스가 없으면 든 별가루도 없음 · 별 사냥 노포도 사라짐
+    if (!this.sky.active) this.state.players.forEach((p) => p.starDust > 0 && (p.starDust = 0));
+    this.updateBallistas(now);
     prof.stop("monsters");
     prof.start("events+pets");
     this.fieldEvents.update(TICK_MS);
@@ -2598,6 +2605,9 @@ export class GameRoom extends Room<GameState> {
     const swing: SwingEvent = { id: client.sessionId, ax: aim.x, ay: aim.y };
     this.broadcast("swing", swing, { except: client });
 
+    // 60단계: 30일 히든 보스 — 별가루 던지기 (머리 아래 원 · 땅의 앞발) · 별가루 캐기 (모든 직업)
+    if (this.sky.stage === 2 && this.skyDustAttack(client.sessionId, player)) return;
+
     // 42단계 숨은 화가: 공격 없음 — 붓 휘두르기 시늉만 (몬스터 피해 0). 나무·돌 채집은 그대로
     if (cls.noAttack) {
       const res = this.findHarvestTarget(player, hasAim ? aim : null);
@@ -2690,6 +2700,96 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     if (resource) this.harvest(client.sessionId, rt, resource.entry, cls, now);
+  }
+
+  /** 60단계: 별가루를 들고 있으면 던지기, 아니면 (또는 못 던지는 자리면) 가까운 별가루 캐기. 했으면 true */
+  /** 60단계 별 사냥 노포: 넣은 별가루 · 다음에 쏠 수 있는 때 (건물 id 별) */
+  private ballistas = new Map<string, { load: number; readyAt: number }>();
+
+  /** 60단계: 별 사냥 노포 — 용이 있으면 머리를 자동으로 쏨 · 용이 사라지면 노포도 사라짐 */
+  private updateBallistas(now: number) {
+    const B = SKY.ballista;
+    const gone: string[] = [];
+    this.state.buildings.forEach((b, id) => {
+      if (!BUILDINGS[b.kind as BuildingKind]?.skyOnly) return;
+      if (!this.sky.active) {
+        gone.push(id);
+        return;
+      }
+      if (b.progress < 100) return;
+      let st = this.ballistas.get(id);
+      if (!st) this.ballistas.set(id, (st = { load: 0, readyAt: now + 600 }));
+      if (now < st.readyAt) return;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      const n = st.load;
+      const r = this.sky.ballistaHit(c.x, c.y, n);
+      if (!r) return;
+      st.load = 0;
+      st.readyAt = now + B.cooldownMs;
+      this.broadcast("skyBolt", { b: id, x: Math.round(c.x), y: Math.round(c.y), n, ...r });
+    });
+    for (const id of gone) {
+      this.removeBuilding(id);
+      this.broadcast("skyBallistaGone", { b: id });
+    }
+    if (this.ballistas.size > 0) for (const id of this.ballistas.keys()) if (!this.state.buildings.has(id)) this.ballistas.delete(id);
+  }
+
+  /** 60단계: 별가루를 든 채 다 지은 별 사냥 노포 가까이 → 넣기 */
+  private loadBallista(by: string, player: Player): boolean {
+    const B = SKY.ballista;
+    let best: string | null = null;
+    let bd = Infinity;
+    this.state.buildings.forEach((b, id) => {
+      if (!BUILDINGS[b.kind as BuildingKind]?.skyOnly || b.progress < 100) return;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      const d = Math.hypot(c.x - player.x, c.y - player.y);
+      if (d <= B.loadReach && d < bd) {
+        best = id;
+        bd = d;
+      }
+    });
+    if (!best) return false;
+    const id: string = best;
+    let st = this.ballistas.get(id);
+    if (!st) this.ballistas.set(id, (st = { load: 0, readyAt: this.gameTime }));
+    const put = Math.min(player.starDust, B.maxLoad - st.load);
+    if (put <= 0) return false;
+    st.load += put;
+    player.starDust -= put;
+    // 넣으면 곧 쏨 (기본 화살 쿨타임을 기다리지 않음)
+    st.readyAt = Math.min(st.readyAt, this.gameTime + 300);
+    const b = this.state.buildings.get(id)!;
+    const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+    this.broadcast("skyLoad", { id: by, b: id, x: Math.round(c.x), y: Math.round(c.y), n: put, load: st.load });
+    return true;
+  }
+
+  private skyDustAttack(by: string, player: Player): boolean {
+    if (player.starDust > 0 && this.loadBallista(by, player)) return true;
+    if (player.starDust > 0) {
+      const n = player.starDust;
+      const r = this.sky.throwDust(player.x, player.y, n);
+      if (r) {
+        player.starDust = 0;
+        this.broadcast("skyThrow", { id: by, x: Math.round(player.x), y: Math.round(player.y), n, ...r });
+        return true;
+      }
+    }
+    if (player.starDust >= SKY.dust.carryMax) return false;
+    const d = this.sky.dustNear(player.x, player.y);
+    if (!d) return false;
+    const got = this.sky.mineDust(d, player.cls === "gatherer");
+    const x = d.x;
+    const y = d.y;
+    if (got > 0) {
+      const before = player.starDust;
+      player.starDust = Math.min(SKY.dust.carryMax, before + got);
+      this.broadcast("skyDustGot", { id: by, x, y, n: player.starDust - before, total: player.starDust });
+    } else {
+      this.broadcast("skyDustHit", { id: by, x, y });
+    }
+    return true;
   }
 
   /**
@@ -2916,6 +3016,8 @@ export class GameRoom extends Room<GameState> {
     const info = this.monsters.info(id);
     if (info?.boss) mul *= 1 + rt.levels.boss_slayer * SPECIAL.bossDamagePerLv;
     if (info && info.hpFrac <= SPECIAL.execute.threshold) mul *= 1 + rt.levels.execute * SPECIAL.execute.perLv;
+    // 60단계: 30일 히든 보스 — 공격이 약한 직업(채집가 · 건설가)은 용에게 주는 피해 ×2
+    if (info && (info.kind === "sky_head" || info.kind === "sky_paw")) mul *= SKY.classDamageMul[this.state.players.get(sessionId)?.cls ?? ""] ?? 1;
     // 27단계: 장비 공격력
     mul *= 1 + rt.gear.atk / 100;
     // 28단계: 생존 밤 빛 밖
@@ -4972,7 +5074,7 @@ export class GameRoom extends Room<GameState> {
       }
     } else if (action === "sky") {
       // 56단계 히든 보스 테스트: { action: "sky", spawn: 1 } · { cast: "sweep" } · { hold: true } · { frac: 0.4 } · { ground: "L", x, y } · { reset: true }
-      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown };
+      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown; dust?: unknown; carry?: unknown };
       if (o.reset === true) this.sky.reset();
       if (typeof o.spawn === "number" && o.spawn >= 1 && o.spawn < 100 && !this.adv) {
         this.skyDone = Math.max(this.skyDone, Math.floor(o.spawn));
@@ -4982,6 +5084,12 @@ export class GameRoom extends Room<GameState> {
       if (typeof o.frac === "number" && Number.isFinite(o.frac)) this.sky.setFrac(o.frac);
       if (typeof o.cast === "string" && ["paws", "breath", "x", "meteor", "roar"].includes(o.cast)) this.sky.forceCast(o.cast as SkyPattern | "x");
       if ((o.ground === "L" || o.ground === "R") && typeof o.x === "number" && typeof o.y === "number") this.sky.debugGround(o.ground, o.x, o.y);
+      // 60단계 테스트: 별가루 놓기 (dust: [x, y]) · 든 별가루 (carry)
+      if (Array.isArray(o.dust) && typeof o.dust[0] === "number" && typeof o.dust[1] === "number") this.sky.addDust(o.dust[0], o.dust[1]);
+      if (typeof o.carry === "number") {
+        const me = this.state.players.get(client.sessionId);
+        if (me) me.starDust = Math.max(0, Math.min(SKY.dust.carryMax, Math.floor(o.carry)));
+      }
       client.send("skyInfo", this.sky.info());
     } else if (action === "setDay") {
       // { action: "setDay", day: 5 } — 보스 테스트 (다음 밤이 그날 밤)
@@ -5453,6 +5561,59 @@ export class GameRoom extends Room<GameState> {
         this.adminTouch();
         return this.sky.forceCast(p as SkyPattern | "x") ? done(`히든 보스 기술: ${ADMIN_SKY_CAST_NAMES[p as (typeof ADMIN_SKY_CASTS)[number]]}`) : fail("지금은 그 기술을 못 써요 (앞발이 쓰는 중)");
       }
+      case "skyDust": {
+        // 60단계: 내 둘레에 별가루 3덩어리 (시험)
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        this.adminTouch();
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+          this.sky.addDust(me.x + Math.cos(a) * 50, me.y + Math.sin(a) * 50);
+        }
+        return done("✨ 별가루 3덩어리를 놓았어요 (공격 키로 캐기)");
+      }
+      case "skyBallista": {
+        // 60단계: 내 옆 빈칸에 다 지은 별 사냥 노포 (시험)
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
+        const me = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!me || !rt || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        const cx = Math.floor(me.x / TILE_SIZE);
+        const cy = Math.floor(me.y / TILE_SIZE);
+        let spot: { tx: number; ty: number } | null = null;
+        for (let r = 1; r <= 4 && !spot; r++) {
+          for (let dy = -r; dy <= r && !spot; dy++) {
+            for (let dx = -r; dx <= r && !spot; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+              const tx = cx + dx;
+              const ty = cy + dy;
+              if (tx < 0 || ty < 0 || tx >= this.mapTiles || ty >= this.mapTiles) continue;
+              if (this.occupancy.has(`${tx},${ty}`) || isAltarTile(tx, ty)) continue;
+              if ([...this.state.players.values()].some((p) => !p.dead && circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty))) continue;
+              spot = { tx, ty };
+            }
+          }
+        }
+        if (!spot) return fail("옆에 빈칸이 없어요");
+        this.adminTouch();
+        this.clearResourcesAt(spot.tx, spot.ty, client.sessionId, rt, 1);
+        const building = new Building();
+        building.kind = "sky_ballista";
+        building.tx = spot.tx;
+        building.ty = spot.ty;
+        building.maxHp = BUILDINGS.sky_ballista.maxHp;
+        building.hp = building.maxHp;
+        building.owner = client.sessionId;
+        const id = `b${this.nextBuildingId++}`;
+        this.structures.add(id, building, 1, true);
+        this.state.buildings.set(id, building);
+        this.occupancy.set(`${spot.tx},${spot.ty}`, { id, kind: "sky_ballista" });
+        this.monsters.markDirty();
+        return done("🌠 별 사냥 노포를 바로 지었어요", { id });
+      }
       case "bossKill": {
         if (!playing) return fail("지금은 할 수 없어요");
         this.adminTouch();
@@ -5697,13 +5858,15 @@ export class GameRoom extends Room<GameState> {
     const cls = classOf(player.cls);
     // 18단계: 꾸미기 설치권이 있으면 공짜
     const free = this.hasFreeTicket(player, kind);
+    // 60단계: 별 사냥 노포는 건설가 반값 · 2배 빠르게 (다른 직업은 그대로)
+    const mul = skyBuildMuls(kind, player.cls, cls.buildCostMul, cls.buildSpeedMul, this.costMul(player, rt), cls.buildSpeedMul * (1 + rt.perk.buildSpeed + rt.levels.quick_build * SPECIAL.quickBuildPerLv));
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: player,
       stock: this.stock(),
       discountLevel: rt.levels.discount,
-      classCostMul: this.costMul(player, rt),
+      classCostMul: mul.cost,
       completed: this.structures.completed,
       mapTiles: this.mapTiles,
       zoneCheck: this.buildZoneCheck(),
@@ -5711,6 +5874,7 @@ export class GameRoom extends Room<GameState> {
       hasKind: (k) => [...this.state.buildings.values()].some((b) => b.kind === k),
       free,
       builderCls: player.cls,
+      skyActive: this.sky.stage === 2,
     });
     if (error) {
       client.send("buildError", { reason: error });
@@ -5719,7 +5883,7 @@ export class GameRoom extends Room<GameState> {
 
     const def = BUILDINGS[kind];
     if (free) this.useFreeTicket(client, player, kind);
-    else this.pay(buildCost(kind, rt.levels.discount, this.costMul(player, rt)));
+    else this.pay(buildCost(kind, rt.levels.discount, mul.cost));
     // 그 자리의 나무/돌/광석은 남은 만큼 캐서(재료 획득) 치운다
     const tiles = buildingTiles(kind, tx, ty);
     for (const t of tiles) this.clearResourcesAt(t.tx, t.ty, client.sessionId, rt, this.playerGatherMul(rt, cls));
@@ -5734,7 +5898,7 @@ export class GameRoom extends Room<GameState> {
     building.owner = client.sessionId;
     const id = `b${this.nextBuildingId++}`;
     // 환생 "빠른 건설"
-    this.structures.add(id, building, cls.buildSpeedMul * (1 + rt.perk.buildSpeed + rt.levels.quick_build * SPECIAL.quickBuildPerLv));
+    this.structures.add(id, building, mul.speed);
     this.state.buildings.set(id, building);
     for (const t of tiles) this.occupancy.set(`${t.tx},${t.ty}`, { id, kind });
     this.monsters.markDirty();

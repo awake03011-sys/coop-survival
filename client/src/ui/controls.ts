@@ -12,6 +12,8 @@ import {
   BUILD_MENUS,
   BuildMenuId,
   hotkeyOf,
+  skyBuildMuls,
+  classOf,
 } from "../../../shared/src/constants";
 import { canAfford, lockReason } from "../../../shared/src/placement";
 import { resIcon, setRich } from "./resIcons";
@@ -163,7 +165,7 @@ export class Controls {
 
   /** 지금 카테고리의 건물들 (숫자키 1~N 순서) */
   get kindsInCategory(): BuildingKind[] {
-    return buildingsIn(this.category, this.adventure, this.cls);
+    return buildingsIn(this.category, this.adventure, this.cls, this.sky);
   }
 
   setCategory(cat: BuildingCategory, selectFirst = false) {
@@ -212,12 +214,12 @@ export class Controls {
       const locked = !!lockReason(kind, completed);
       const free = tickets[kind] ?? 0;
       btn.classList.toggle("locked", locked);
-      btn.classList.toggle("unaffordable", !locked && free <= 0 && !canAfford(kind, stock, discountLevel, classCostMul));
+      btn.classList.toggle("unaffordable", !locked && free <= 0 && !canAfford(kind, stock, discountLevel, this.kindMul(kind, classCostMul)));
       btn.classList.toggle("free", free > 0);
       const small = btn.querySelector("small")!;
       if (locked) small.textContent = "🔒";
       else if (free > 0) small.textContent = `🎟️ 공짜 ×${free}`;
-      else renderCost(small, buildCost(kind, discountLevel, classCostMul), stock);
+      else renderCost(small, buildCost(kind, discountLevel, this.kindMul(kind, classCostMul)), stock);
     }
     tabsMarkSelected(this.tabs, this.category);
 
@@ -233,7 +235,7 @@ export class Controls {
     else {
       const costEl = document.createElement("span");
       costEl.className = "info-cost";
-      renderCost(costEl, buildCost(this.selected, discountLevel, classCostMul), stock);
+      renderCost(costEl, buildCost(this.selected, discountLevel, this.kindMul(this.selected, classCostMul)), stock);
       this.info.append(costEl);
     }
     this.info.classList.toggle("locked", !!lock);
@@ -377,6 +379,24 @@ export class Controls {
     this.renderItems();
   }
 
+  /** 60단계: 하늘에 용이 나와 있음 — 별 사냥 노포가 짓기 목록에 생김 */
+  private sky = false;
+  setSky(on: boolean) {
+    if (on === this.sky) return;
+    this.sky = on;
+    this.lastCostKey = "";
+    if (!on && BUILDINGS[this.selected]?.skyOnly) this.selected = this.kindsInCategoryAll()[0] ?? this.selected;
+    this.renderItems();
+    if (this.hotkeyMenu) this.openHotkeyMenu(this.hotkeyMenu);
+  }
+  private kindsInCategoryAll(): BuildingKind[] {
+    return buildingsIn(this.category, this.adventure, this.cls, this.sky);
+  }
+  /** 60단계: 건물마다 값 배율 (별 사냥 노포 = 건설가 반값 · 다른 직업 할인 없음) */
+  private kindMul(kind: BuildingKind, classCostMul: number): number {
+    return skyBuildMuls(kind, this.cls || "warrior", classOf(this.cls).buildCostMul, 1, classCostMul, 1).cost;
+  }
+
   /** 18단계: 모험 모드 — 상점 건물 · 가방 버튼 */
   setAdventure(on: boolean) {
     this.adventure = on;
@@ -458,7 +478,7 @@ export class Controls {
     costRow.className = "tip-row";
     costRow.append("비용: ");
     const costEl = document.createElement("span");
-    renderCost(costEl, buildCost(kind, info?.discountLevel ?? 0, info?.classCostMul ?? 1), info?.stock ?? ({} as Stock));
+    renderCost(costEl, buildCost(kind, info?.discountLevel ?? 0, this.kindMul(kind, info?.classCostMul ?? 1)), info?.stock ?? ({} as Stock));
     costRow.append(costEl);
     tip.append(costRow);
     const lock = info ? lockReason(kind, info.completed) : null;
@@ -515,6 +535,7 @@ export class Controls {
       const def = BUILDINGS[kind];
       if (def.adventureOnly && !this.adventure) continue;
       if (def.classOnly && def.classOnly !== this.cls) continue; // 54단계: 직업 전용 건물은 그 직업에게만
+      if (def.skyOnly && !this.sky) continue; // 60단계: 용이 나와 있을 때만
       const b = document.createElement("button");
       b.type = "button";
       b.dataset.kind = kind;
