@@ -69,6 +69,7 @@ export function setupBossBar(room: Room) {
       const ratio = Math.max(0, Math.min(1, (sk?.hp ?? 0) / Math.max(1, sk?.max ?? 1)));
       fill.style.width = `${ratio * 100}%`;
       hpText.textContent = `${Math.round(sk?.hp ?? 0).toLocaleString()} / ${Math.round(sk?.max ?? 0).toLocaleString()}`;
+      bar.dataset.phase = String(sk?.phase ?? 0);
     } else if (boss?.kind === "moon") {
       // 25단계 최종 보스: 진짜 체력(1억)은 state.moon — 남은 % (소수 넷째 자리) · 페이즈 이름 · 66%/33% 눈금
       const mo = state.moon;

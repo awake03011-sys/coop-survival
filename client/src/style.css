@@ -7592,3 +7592,45 @@ body.touch .ftaunt-portrait img {
 body.touch .ftaunt-bubble {
   font-size: 13px;
 }
+
+/* 56단계 히든 보스: 남색·보라·금색 (빨강 없음) · 50% · 25% 눈금 */
+#boss-bar.sky {
+  width: min(640px, 86vw);
+}
+#boss-bar.sky #boss-name {
+  color: #ffe9a0;
+}
+#boss-bar.sky #boss-hp {
+  color: #e8eeff;
+  opacity: 1;
+}
+#boss-bar.sky .boss-track {
+  position: relative;
+  height: 18px;
+  background: rgba(14, 16, 48, 0.85);
+  box-shadow: 0 0 14px rgba(150, 130, 255, 0.55);
+}
+#boss-bar.sky #boss-fill {
+  background: linear-gradient(#b894ff, #5a46a8);
+}
+#boss-bar.sky[data-phase="1"] #boss-fill {
+  background: linear-gradient(#8ec5ff, #4a5fd0);
+}
+#boss-bar.sky[data-phase="2"] #boss-fill {
+  background: linear-gradient(#ffe27a, #c9a030);
+}
+#boss-bar.sky .boss-track::before,
+#boss-bar.sky .boss-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: rgba(255, 233, 160, 0.9);
+}
+#boss-bar.sky .boss-track::before {
+  left: 50%;
+}
+#boss-bar.sky .boss-track::after {
+  left: 25%;
+}
