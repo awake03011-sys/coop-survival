@@ -7,7 +7,7 @@
  * - 31단계: ✏️ 만들기 / 🛒 장터 / 📈 내 장터 탭 · ⬆️ 장터에 올리기 · 🛒 구입함 표시
  * - 32단계: 짓는 순서 바꾸기 (번호 켜고 끄기 · 순서 목록 끌기/▲▼/맨 앞으로 · 순서 다시 찍기) · 건물 200개
  */
-import { BUILDINGS, type BuildingKind, TURRET_SPACING, turretTooClose } from "../../../shared/src/data/buildings";
+import { BUILDINGS, type BuildingKind } from "../../../shared/src/data/buildings";
 import { BLUEPRINTS, BLUEPRINT_IDS } from "../../../shared/src/data/blueprints";
 import {
   CUSTOM_BP_MAX,
@@ -169,11 +169,6 @@ function fits(p: CustomPart, skip = -1): string {
     const i = partAt(c.dx, c.dy);
     if (i >= 0 && i !== skip) return "이미 건물이 있어요";
   }
-  // 55-9단계: 포탑끼리는 한 칸 띄워서 (게임 안 짓기 · 건축봇과 같은 규칙)
-  if (turretTooClose(p.kind, p.dx, p.dy, (x, y) => {
-    const j = partAt(x, y);
-    return j >= 0 && j !== skip ? parts[j].kind : undefined;
-  })) return TURRET_SPACING.reason;
   return "";
 }
 

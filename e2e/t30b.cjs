@@ -73,7 +73,15 @@ const bldAt = (p, tile) => p.evaluate((tile) => { let o = null; window.__game.ro
       await zero(); await sleep(200);
       return bldAt(A, tile);
     };
-    const sayHas = (s, ms = 40000) => waitFor(async () => { const bs = (await info(A)).bots.filter(b => b.role === 'builder'); return bs.find(b => (b.say || '').includes(s)) ?? null; }, ms, 200);
+    // 58단계: 말풍선이 한 번 생각(0.25초)만 보일 때도 놓치지 않게 — 화면에서 30ms마다 말풍선을 모아 둠
+    await A.evaluate(() => {
+      window.__says = [];
+      setInterval(() => window.__game.room.state.bots.list.forEach((b) => { if (b.say && window.__says[window.__says.length - 1] !== b.say) window.__says.push(b.say); }), 30);
+    });
+    const sayHas = async (s, ms = 40000) => {
+      await A.evaluate(() => (window.__says = []));
+      return waitFor(async () => { const hit = await A.evaluate((s) => window.__says.find((x) => x.includes(s)), s); return hit ? { say: hit } : null; }, ms, 200);
+    };
 
     // 1. 나무가 자리를 막음 → 캐서 치움
     await zero();
@@ -100,7 +108,7 @@ const bldAt = (p, tile) => p.evaluate((tile) => { let o = null; window.__game.ro
     await fresh(); await zero();
     await send(A, 'usingBld', { id: b.id }); await sleep(200);
     const s3 = await sayHas('사람이 쓰는 중');
-    check('창이 열린 건물은 건너뜀', !!s3 && !!(await bldAt(A, tile)), s3?.say);
+    check('창이 열린 건물은 건너뜀', !!s3 && !!(await bldAt(A, tile)), s3?.say ?? JSON.stringify({ b: await bldAt(A, tile), bots: (await info(A)).bots.map((x) => [x.role, x.say, x.task, x.claim, Math.round(x.x), Math.round(x.y)]), tile }));
     await send(A, 'usingBld', { id: '' }); await sleep(200);
 
     // 4. 설정에서 철거를 끔 → 예전처럼 "막혀서 나중에"
@@ -108,7 +116,7 @@ const bldAt = (p, tile) => p.evaluate((tile) => { let o = null; window.__game.ro
     await send(A, 'botSet', { allowClear: false }); await sleep(200);
     await fresh(); await dbg(A, { action: 'give', res: { wood: 300, stone: 300 } });
     const s4 = await sayHas('막혀서');
-    check('"막힌 건물 철거 허용" 끄면 철거 안 함', !!s4 && !!(await bldAt(A, tile)), s4?.say);
+    check('"막힌 건물 철거 허용" 끄면 철거 안 함', !!s4 && !!(await bldAt(A, tile)), s4?.say ?? JSON.stringify({ b: await bldAt(A, tile), bots: (await info(A)).bots.map((x) => [x.role, x.say, x.task, x.claim, Math.round(x.x), Math.round(x.y)]), tile }));
     await send(A, 'botSet', { allowClear: true }); await sleep(200);
 
     // 5. 철거: 말풍선 → 철거 → 재료 100% 돌려받음 → 그 자리에 지음

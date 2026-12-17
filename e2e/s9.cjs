@@ -119,8 +119,11 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await collapsePerks(); // 14단계: 건설 경험치로 레벨업 → 능력 창이 가운데를 가림
   await A.keyboard.press('b'); await sleep(200);
   const wpos = await toScreen(A, (tile(2, 0).tx + 0.5) * T, (tile(2, 0).ty + 0.5) * T);
+  // 58단계: 짓기 모드에서 가리키기만 하면 창이 안 뜸 → 눌러서 고르면 뜸
   await A.mouse.move(wpos.x, wpos.y); await sleep(400);
-  check('건설 모드에서 내 벽을 가리키면 업그레이드 창', await vis(A, '#upgrade-panel') && (await txt(A, '#upgrade-info')).includes('Lv1'), await txt(A, '#upgrade-info'));
+  check('건설 모드에서 내 벽을 가리키기만 하면 창 없음 (58단계)', !(await vis(A, '#upgrade-panel')));
+  await A.mouse.click(wpos.x, wpos.y); await sleep(400);
+  check('건설 모드에서 내 벽을 누르면 업그레이드 창', await vis(A, '#upgrade-panel') && (await txt(A, '#upgrade-info')).includes('Lv1'), await txt(A, '#upgrade-info'));
   const prevText = await A.evaluate(() => window.__game.game.scene.getScene('game').previewText.text);
   check('미리보기 글자: "U: 업그레이드"', prevText.includes('U: 업그레이드'), prevText);
   const costs = [{ wood: 5 }, { wood: 10, iron: 4 }, { wood: 20, iron: 6, gold: 3 }, { wood: 40, gold: 6, crystal: 4 }];
@@ -142,6 +145,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   check('U 키: 4번 업그레이드 → Lv5', (await bld(A, wall.id)).level === 5);
   check('업그레이드 비용: 2배씩 + 상위 재료 (철·금·수정)', costOk);
   check('업그레이드 체력: ×1.5 / 2.2 / 3.1 / 4.3', hpOk, `${base} → ${(await bld(A, wall.id)).maxHp}`);
+  await A.mouse.click(wpos.x, wpos.y); await sleep(400);
   check('Lv5: "(최고)" 표시 + 업그레이드 버튼 숨김', (await txt(A, '#upgrade-info')).includes('최고') && !(await vis(A, '#btn-upgrade')));
   check('겉모습: BuildingView 레벨 5', await A.evaluate((id) => window.__game.game.scene.getScene('game').buildings.get(id).level, wall.id) === 5);
   // 레벨별 벽 한 줄 (스크린샷)
@@ -150,7 +154,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await sleep(300);
   check('레벨별 벽 Lv1~5', (await Promise.all(row.map(w => bld(A, w.id)))).map(b => b.level).join(',') === '1,2,3,4,5');
   // 업그레이드 못 하는 건물
-  await A.mouse.move((await toScreen(A, (tile(-2, -2).tx + 0.5) * T, (tile(-2, -2).ty + 0.5) * T)).x, (await toScreen(A, (tile(-2, -2).tx + 0.5) * T, (tile(-2, -2).ty + 0.5) * T)).y); await sleep(300);
+  { const wb = await toScreen(A, (tile(-2, -2).tx + 0.5) * T, (tile(-2, -2).ty + 0.5) * T); await A.mouse.click(wb.x, wb.y); await sleep(300); }
   check('작업대: 업그레이드 불가 안내', (await txt(A, '#upgrade-info')).includes('방어 건물') && !(await vis(A, '#btn-upgrade')));
   await A.mouse.move((await toScreen(A, (tile(0, 2).tx + 0.5) * T, 0)).x, (await toScreen(A, 0, (tile(0, 2).ty + 0.5) * T)).y); await sleep(300);
   await A.screenshot({ path: SHOT + 's9_upgrade_walls.png' });

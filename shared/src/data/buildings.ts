@@ -412,30 +412,12 @@ export function buildingsIn(category: BuildingCategory, adventure = false, cls?:
 }
 
 /** 18단계: 건물이 차지하는 칸들 ((tx, ty) = 왼쪽 위) */
-/**
- * 55-9단계: 포탑(공격 건물)끼리는 붙여 짓지 못함 — 그림이 칸보다 커서 겹쳐 보임.
- * gap 칸 안(8방향)에 다른 포탑이 있으면 못 지음. 사람 · 건축봇 · 배치도 모두 같은 규칙.
- */
-export const TURRET_SPACING = { gap: 1, reason: "포탑끼리는 붙여 지을 수 없어요 (한 칸 띄우기)" } as const;
+// 58단계: 55-9단계의 "포탑끼리 붙여 짓기 금지"는 없앰 — 포탑도 다른 건물처럼 바로 옆에 지을 수 있음
+//   (원래 뜻은 포탑이 ×10·×100 으로 합쳐지지 않게 → 포탑은 합치기에서 뺌: MERGE.kinds)
 
 /** 공격 건물(포탑)인가 */
 export function isTurretKind(kind: string): boolean {
   return !!BUILDINGS[kind as BuildingKind]?.turret;
-}
-
-/** (tx, ty) 에 kind 를 지으면 둘레(gap 칸)에 다른 포탑이 있나 — kindAt: 그 칸의 건물 종류 */
-export function turretTooClose(kind: string, tx: number, ty: number, kindAt: (tx: number, ty: number) => string | undefined): boolean {
-  if (!isTurretKind(kind)) return false;
-  const n = BUILDINGS[kind as BuildingKind]?.size ?? 1;
-  const g = TURRET_SPACING.gap;
-  for (let y = ty - g; y < ty + n + g; y++) {
-    for (let x = tx - g; x < tx + n + g; x++) {
-      if (x >= tx && x < tx + n && y >= ty && y < ty + n) continue;
-      const k = kindAt(x, y);
-      if (k && isTurretKind(k)) return true;
-    }
-  }
-  return false;
 }
 
 export function buildingTiles(kind: string, tx: number, ty: number): { tx: number; ty: number }[] {
@@ -539,8 +521,11 @@ export function missingRequirements(kind: BuildingKind, completed: ReadonlySet<s
 export const MERGE = {
   count: 10,
   maxTier: 3,
-  // 50단계: 생산(농장·자동 채집기) · 포탑도 합침 (벽·함정은 합치면 방어에 구멍이 나서 빼요)
-  kinds: ["storage", "furnace", "farm", "auto_harvester", "arrow_turret", "cannon_turret", "flame_turret", "frost_turret", "magic_turret"] as BuildingKind[],
+  // 50단계: 생산(농장·자동 채집기)도 합침 (벽·함정은 합치면 방어에 구멍이 나서 빼요)
+  // 58단계: 포탑은 합치지 않음 — 업그레이드(U)로만 강해짐
+  kinds: ["storage", "furnace", "farm", "auto_harvester"] as BuildingKind[],
+  /** 58단계: 예전에 합친 단계를 저장에서 그대로 살려 두는 건물 (더 합치지는 않음) — 합칠 수 있는 건물 + 예전에 합치던 포탑 */
+  keepKinds: ["storage", "furnace", "farm", "auto_harvester", "arrow_turret", "cannon_turret", "flame_turret", "frost_turret", "magic_turret"] as BuildingKind[],
   colors: [0xffd84a, 0x8fd8ff, 0xc8a0ff],
   names: ["금빛", "하늘빛", "보랏빛"],
   hpMul: 2,
@@ -563,6 +548,11 @@ export function mergeMul(tier: number): number {
 
 export function canMerge(kind: string): boolean {
   return (MERGE.kinds as string[]).includes(kind);
+}
+
+/** 58단계: 저장된 합친 단계를 살려 둘 건물인가 (예전에 합친 포탑 포함) */
+export function keepsMerged(kind: string): boolean {
+  return (MERGE.keepKinds as string[]).includes(kind);
 }
 
 /** 화로에서 고를 수 있는 광석 ("" = 있는 것 번갈아) */

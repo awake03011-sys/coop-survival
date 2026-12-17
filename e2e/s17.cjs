@@ -155,10 +155,11 @@ const txt = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textContent
   await dbg(A, { action: 'finishBuilds' }); await sleep(300);
   await send(A, 'build', { kind: 'furnace', tx: ftx, ty }); await sleep(300);
   await dbg(A, { action: 'finishBuilds' }); await sleep(400);
-  const aimAt = (tx, ty) => A.evaluate(([tx, ty]) => { const s = window.__game.game.scene.getScene('game'); s.getTargetTile = () => ({ tx, ty }); }, [tx, ty]);
+  // 58단계: 가리키기만 해서는 창이 안 뜸 → 그 건물을 고름 (E·클릭과 같음)
+  const aimAt = (tx, ty) => A.evaluate(([tx, ty]) => { const s = window.__game.game.scene.getScene('game'); s.inspectBuilding(tx, ty); }, [tx, ty]);
   await aimAt(ftx, ty); await sleep(500);
   const panel = await txt(A, '#upgrade-info');
-  check('지어진 화로를 가리키면 정보창에 설명', await vis(A, '#upgrade-panel') && panel.includes('광석을 넣으면 자동으로 철·구리·금·수정으로 녹여요'), panel);
+  check('지어진 화로를 고르면 정보창에 설명', await vis(A, '#upgrade-panel') && panel.includes('광석을 넣으면 자동으로 철·구리·금·수정으로 녹여요'), panel);
   await A.screenshot({ path: OUT + 'info_furnace.png' });
   await send(A, 'build', { kind: 'wood_wall', tx: ftx, ty: ty + 2 }); await sleep(400);
   await aimAt(ftx, ty + 2);

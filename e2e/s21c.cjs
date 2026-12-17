@@ -117,8 +117,9 @@ const screenOf = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await A.keyboard.press('b'); await sleep(200);
   const bench = spots.deco_bench;
   let sc = await screenOf(A, (bench.tx + 0.5) * T, (bench.ty + 0.5) * T);
-  await A.mouse.move(sc.x, sc.y); await sleep(400);
-  check('꾸미기를 가리키면 ↻ 돌리기 · ✥ 옮기기 버튼', await vis(A, '#btn-rotate') && await vis(A, '#btn-move'));
+  // 58단계: 짓기 모드에서는 가리키기만 하면 창이 안 뜸 → 눌러서 고름
+  await A.mouse.click(sc.x, sc.y); await sleep(400);
+  check('꾸미기를 누르면 ↻ 돌리기 · ✥ 옮기기 버튼', await vis(A, '#btn-rotate') && await vis(A, '#btn-move'));
   await A.click('#btn-rotate'); await sleep(500);
   check('돌리기: 좌우 뒤집힘', (await st(A)).buildings.find(b => b.id === ids.deco_bench).rot === 1 && (await bview(A, ids.deco_bench)).flip === true);
   // 울타리: 가로 → 세로
@@ -140,7 +141,7 @@ const screenOf = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   const before = (await st(A)).buildings.find(b => b.id === ids.deco_duck_pond);
   const wood0 = await A.evaluate(() => window.__game.room.state.wood);
   sc = await screenOf(A, (duck.tx + 0.5) * T, (duck.ty + 0.5) * T);
-  await A.mouse.move(sc.x, sc.y); await sleep(400);
+  await A.mouse.click(sc.x, sc.y); await sleep(400);
   await A.click('#btn-move'); await sleep(300);
   const dest = { tx: bx + 1, ty: by + 6 };
   sc = await screenOf(A, (dest.tx + 0.5) * T, (dest.ty + 0.5) * T);
@@ -163,7 +164,7 @@ const screenOf = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   check('멀거나 마을 밖으로는 못 옮김', (await ev(A, 'buildError')).length === 2);
   // Esc 로 옮기기 취소
   sc = await screenOf(A, (spots.deco_rainbow.tx + 0.5) * T, (spots.deco_rainbow.ty + 0.5) * T);
-  await A.mouse.move(sc.x, sc.y); await sleep(300);
+  await A.mouse.click(sc.x, sc.y); await sleep(300);
   await A.click('#btn-move'); await sleep(200);
   await A.keyboard.press('Escape'); await sleep(200);
   check('Esc: 옮기기 취소 (건설 모드는 그대로)', await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return !g.moving && g.buildMode; }));
