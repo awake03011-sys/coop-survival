@@ -98,6 +98,9 @@ const D_SHADOW = 6;
 const D_DIM = 901;
 /** 60단계: 별가루 덩어리 · 머리 아래 던지기 원 (어두워진 화면 위, 예고 아래) */
 const D_DUST = 950;
+/** 60단계: 처음 나올 때 한 번 보이는 작은 안내 */
+export const SKY_HINT = "갈라진 땅에서 별가루를 캐서 던지거나, 별 사냥 노포에 넣어 보세요!";
+const SKY_HINT_MS = 7000;
 const D_WARN = 955;
 const D_FIRE = 956;
 const D_GROUND = 957;
@@ -277,7 +280,32 @@ export class SkyDragonView {
       if (!this.shown) return;
       this.big(1, true);
       sfx.twinkle(1);
+      this.firstHint();
     });
+  }
+
+  /** 60단계: 용이 처음 나오면 화면 아래 작은 안내 한 번 (이 브라우저에서 한 번만 · 천천히 나타났다 사라짐) */
+  private firstHint() {
+    const KEY = "coop-survival.skyHintSeen";
+    try {
+      if (localStorage.getItem(KEY)) return;
+      localStorage.setItem(KEY, "1");
+    } catch {
+      /* 저장소를 못 쓰면 이번 한 번만 */
+    }
+    const el = document.createElement("div");
+    el.id = "sky-hint";
+    el.textContent = SKY_HINT;
+    Object.assign(el.style, {
+      position: "fixed", left: "50%", bottom: "120px", transform: "translateX(-50%)", zIndex: "40",
+      maxWidth: "min(92vw, 560px)", padding: "7px 14px", borderRadius: "12px", pointerEvents: "none",
+      background: "rgba(30, 26, 64, 0.82)", color: "#fff3b0", font: "600 14px/1.4 sans-serif", textAlign: "center",
+      border: "1px solid rgba(216, 207, 255, 0.55)", opacity: "0", transition: "opacity 0.8s ease",
+    } as Partial<CSSStyleDeclaration>);
+    document.body.append(el);
+    requestAnimationFrame(() => (el.style.opacity = "1"));
+    window.setTimeout(() => (el.style.opacity = "0"), SKY_HINT_MS);
+    window.setTimeout(() => el.remove(), SKY_HINT_MS + 1000);
   }
 
   /** 화면 곳곳의 작은 별이 머리 쪽으로 모임 (부드러운 화면이면 안 함) */
@@ -756,7 +784,7 @@ export class SkyDragonView {
     if (headPos) {
       const cx = headPos.x;
       const cy = headPos.y + SKY.headUp;
-      const pulse = 0.5 + 0.5 * Math.sin(now / 700);
+      const pulse = soft ? 0.6 : 0.5 + 0.5 * Math.sin(now / 700); // 한 바퀴 약 4.4초 (부드러운 화면이면 그대로)
       const a = carry > 0 ? 0.45 + 0.25 * pulse : 0.18;
       g.fillStyle(SKY_COLORS.starGold, carry > 0 ? 0.08 + 0.05 * pulse : 0.04);
       g.fillCircle(cx, cy, D.circleR);

@@ -1,6 +1,7 @@
 // 60단계: 30일 히든 보스 직업 균형
 //   ③ 직업별 균형: 채집가 · 건설가는 용에게 주는 피해 ×2 · 혼자일 때 체력 최종 보스의 2배 (여럿은 그대로 5배)
 //      · 운영자 [보스] 탭 [별가루 놓기] [노포 바로 짓기]
+//   ④ 안내: 용이 처음 나오면 화면 아래 작은 안내 한 번 (다음부터는 안 나옴)
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const crypto = require('crypto');
@@ -62,6 +63,11 @@ const balls = (p) => p.evaluate(() => [...window.__game.room.state.buildings.val
     await waitFor(async () => (await A.evaluate(() => window.__game.room.state.run.sky.stage)) === 2, 6000);
     let si = await info(A, { hold: true });
     check('③ 혼자일 때 체력 = 최종 보스의 2배 (보통)', si.max === SD.skyHp(1, 1, 1), `${si.max} = ${SD.skyHp(1, 1, 1)}`);
+    const HINT = '갈라진 땅에서 별가루를 캐서 던지거나, 별 사냥 노포에 넣어 보세요!';
+    const hintOk = await waitFor(async () => (await A.evaluate(() => document.getElementById('sky-hint')?.textContent ?? '')) === HINT, 4000, 100);
+    const hs = await A.evaluate(() => { const e = document.getElementById('sky-hint'); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, h: innerHeight, color: getComputedStyle(e).color }; });
+    check('④ 용이 처음 나오면 화면 아래 작은 안내', hintOk && !!hs && hs.top > hs.h * 0.6 && hs.color === 'rgb(255, 243, 176)', JSON.stringify(hs));
+    await A.screenshot({ path: OUT + 'hint.png' });
     const code = await A.evaluate(() => window.__game.room.roomId);
     const B = await open(browser, '균형채집', `${URL}&room=${code}`, 'gatherer');
     await dbg(A, { action: 'god' }); await dbg(B, { action: 'god' });
@@ -106,6 +112,13 @@ const balls = (p) => p.evaluate(() => [...window.__game.room.state.buildings.val
     ar = await admin({ op: 'skyDust' });
     const ar2 = await admin({ op: 'skyBallista' });
     check('③ 서버가 다시 확인 (보스가 없으면 거절)', ar && ar.ok === false && ar2 && ar2.ok === false, `${ar && ar.reason} · ${ar2 && ar2.reason}`);
+    // ④ 안내는 한 번만: 다시 불러도 안 나옴
+    await waitFor(async () => !(await A.evaluate(() => !!document.getElementById('sky-hint'))), 9000, 300);
+    await info(A, { spawn: 1, quick: true });
+    await waitFor(async () => (await A.evaluate(() => window.__game.room.state.run.sky.stage)) === 2, 6000);
+    await sleep(2500);
+    check('④ 안내는 처음 한 번만 (다시 나와도 안 보임)', !(await A.evaluate(() => !!document.getElementById('sky-hint'))) && (await A.evaluate(() => localStorage.getItem('coop-survival.skyHintSeen'))) === '1');
+    await info(A, { reset: true }); await sleep(300);
     // 운영자가 아니면 거절
     const br = await (async () => { await B.evaluate(() => (window.__m = window.__m.filter(x => x.t !== 'adminResult'))); await send(B, 'admin', { op: 'skyDust' }); await waitFor(async () => (await msgs(B, 'adminResult')).length > 0, 3000, 100); return (await msgs(B, 'adminResult'))[0]; })();
     check('③ 운영자가 아니면 거절', br && br.ok === false, JSON.stringify(br));
