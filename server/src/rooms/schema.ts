@@ -66,6 +66,8 @@ export class Player extends Schema {
   @type("string") gear = "";
   /** 27단계: 장비 이동 속도 + % (클라이언트 이동 예측과 맞춤) */
   @type("uint8") gearSpd = 0;
+  /** 59-2단계: 운영자 [나] 빠른 이동 (화면 예측도 같은 배율) */
+  @type("boolean") fast = false;
   /** 18단계: 번개 물약(빨라짐) / 별 물약(강해짐) 남은 초 */
   @type("uint16") speedSec = 0;
   @type("uint16") powerSec = 0;

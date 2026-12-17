@@ -494,6 +494,9 @@ export class MonsterSystem {
   private bIdx = new Map<number, BTarget[]>();
   private bIdxAt = -Infinity;
 
+  /** 59-2단계: 운영자 한 방 (때린 사람 id → 켜져 있나) */
+  oneHitBy?: (by: string) => boolean;
+
   constructor(private ctx: MonsterContext) {
     this.bossWorld = { isSolidTile: ctx.world.isSolidTile, forEachObstacleNear: () => {} };
   }
@@ -2000,6 +2003,75 @@ export class MonsterSystem {
     return this.spawn({ kind, hp: boss ? this.bossHp(kind as BossKind) : this.scaledHp(kind, elite), elite: elite && !boss }, { x, y });
   }
 
+  // ───────────────────────── 59-2단계: 운영자 도구 ─────────────────────────
+
+  /**
+   * 운영자: 보스를 바로 부름. mul = 세기(체력·공격 배율) · hpFrac = 처음 체력 비율.
+   * final: 최종 보스 자리(12시)에서 · 아니면 (x, y). endless: 무한 모드 다시 나오는 보스 표시
+   */
+  adminBoss(kind: BossKind, at: { x: number; y: number } | null, mul: number, hpFrac: number, o: { endless?: boolean } = {}): string {
+    const base = kind === "overlord" || isGuardianKind(kind) ? this.guardianHp(kind) : this.bossHp(kind);
+    const max = Math.max(1, Math.min(65000, Math.round(base * mul)));
+    const id = this.spawn({ kind, hp: max }, at ?? finalSpawnAt());
+    const m = this.monsters.get(id)!;
+    m.schema.hp = Math.max(1, Math.round(max * Math.max(0.01, Math.min(1, hpFrac))));
+    if (kind === "overlord") m.persistent = true;
+    m.def = { ...m.def };
+    if (mul !== 1 && m.boss) {
+      m.def.damage = Math.round(m.def.damage * mul);
+      m.def.buildingDamage = Math.round(m.def.buildingDamage * mul);
+      m.boss.def = scaleBossDamage(m.boss.def, mul);
+      m.boss.patterns = m.boss.def.patterns;
+    }
+    // 체력을 깎아서 불렀으면 그 체력에 맞는 페이즈로
+    while (m.boss?.def.phases && m.boss.def.phases[m.boss.phase] && m.schema.hp / max <= m.boss.def.phases[m.boss.phase].below) this.checkPhase(m);
+    const e: BossSpawnEvent = { id, kind, endless: o.endless || undefined };
+    this.ctx.broadcast("bossSpawn", e);
+    return id;
+  }
+
+  /** 운영자: 살아 있는 적 보스 id (우리 편 그림 · 히든 보스 몸은 빼고) */
+  adminBossIds(): string[] {
+    const out: string[] = [];
+    this.monsters.forEach((m, id) => {
+      if (m.boss && !m.ally && !m.sink) out.push(id);
+    });
+    return out;
+  }
+
+  /** 운영자: 보스 체력 반으로 (페이즈 넘김 확인 포함) */
+  adminBossHalf(): number {
+    const ids = this.adminBossIds();
+    for (const id of ids) {
+      const m = this.monsters.get(id)!;
+      m.schema.hp = Math.max(1, Math.floor(m.schema.hp / 2));
+      this.checkPhase(m);
+    }
+    return ids.length;
+  }
+
+  /** 운영자: 보스를 다음 페이즈로 (페이즈가 없거나 마지막이면 그대로). 넘긴 수 */
+  adminBossNextPhase(): number {
+    let n = 0;
+    for (const id of this.adminBossIds()) {
+      const m = this.monsters.get(id)!;
+      const next = m.boss!.def.phases?.[m.boss!.phase];
+      if (!next) continue;
+      m.schema.hp = Math.max(1, Math.min(m.schema.hp, Math.floor(m.schema.maxHp * next.below)));
+      this.checkPhase(m);
+      n++;
+    }
+    return n;
+  }
+
+  /** 운영자: 몹 멈추기 (보스 포함 · 같은 시간) / 풀기 */
+  adminFreeze(on: boolean, ms: number, now: number) {
+    this.monsters.forEach((m) => {
+      if (m.ally || m.external) return;
+      m.stunUntil = on ? Math.max(m.stunUntil, now + ms) : 0;
+    });
+  }
+
   /** 테스트용: 웨이브처럼 화면 밖 링에 하나 (최대 수 제한 무시) */
   spawnRandom(kind: MonsterKind, elite = false) {
     this.spawn({ kind, hp: this.scaledHp(kind, elite), elite });
@@ -2234,6 +2306,8 @@ export class MonsterSystem {
     const m = this.monsters.get(id);
     // 42단계: 우리 편 그림은 플레이어·포탑·스킬에 맞지 않음
     if (!m || m.burrow || m.ally) return { dealt: 0, killed: false };
+    // 59-2단계: 운영자 [나] 한 방에 쓰러뜨리기
+    if (this.oneHitBy?.(by)) amount = Math.max(amount, 1e9);
     // 20단계: 길들이는 1초 동안(받아먹는 중)은 맞지 않음 → 펫·포탑·동료가 잡아 버려서 회복식만 날아가는 일 없게
     if (m.taming) return { dealt: 0, killed: false };
     // 41단계 시점 비틀기: 납작해진 동안 받는 피해 증가

@@ -8,15 +8,89 @@
 import { getStateCallbacks, type Room } from "colyseus.js";
 import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
-import { classOf, GAME_DIFFICULTIES } from "../../../shared/src/constants";
+import {
+  ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
+  CLASS_IDS, classOf, GAME_DIFFICULTIES, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
+} from "../../../shared/src/constants";
+import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
 
 const $id = (id: string) => document.getElementById(id)!;
 let room: Room | null = null;
 let ok = false;
 
+/** 59-1단계: 운영자 토큰 (12시간) — 암호가 아니라 서버가 서명한 토큰만 이 기기에 둠 */
+const TOKEN_KEY = "coop-survival.adminToken";
+type Saved = { token: string; exp: number };
+function loadToken(): Saved | null {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(TOKEN_KEY) ?? "null") as Saved | null;
+    if (v && typeof v.token === "string" && typeof v.exp === "number" && v.exp > Date.now()) return v;
+  } catch {
+    /* 깨진 값 */
+  }
+  clearToken();
+  return null;
+}
+function saveToken(v: Saved) {
+  try {
+    window.localStorage.setItem(TOKEN_KEY, JSON.stringify(v));
+  } catch {
+    /* 저장 못 함 */
+  }
+}
+function clearToken() {
+  try {
+    window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* 없음 */
+  }
+}
+let expTimer = 0;
+/** 12시간이 지나면 토큰을 지우고 운영자 끄기 */
+function armExpiry(exp: number) {
+  window.clearTimeout(expTimer);
+  expTimer = window.setTimeout(() => turnOff("운영자 확인 12시간이 지나서 꺼졌어요"), Math.max(0, Math.min(exp - Date.now(), 2 ** 31 - 1)));
+}
+function hoursLeft(exp: number) {
+  const m = Math.max(0, Math.round((exp - Date.now()) / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`;
+}
+function refreshOffBtn() {
+  const b = document.getElementById("set-admin-off");
+  if (b) b.hidden = !ok && !loadToken();
+}
+/** 운영자 끄기: 토큰 지우고 🛠 숨김 · 서버에도 알림 */
+function turnOff(note: string) {
+  window.clearTimeout(expTimer);
+  clearToken();
+  ok = false;
+  room?.send("adminLogout", {});
+  const btn = document.getElementById("admin-btn");
+  if (btn) btn.hidden = true;
+  const panel = document.getElementById("admin-panel");
+  if (panel) panel.hidden = true;
+  (window as unknown as { __admin?: boolean }).__admin = false;
+  const msg = document.getElementById("set-admin-msg");
+  if (msg) msg.textContent = note;
+  refreshOffBtn();
+}
+function becomeAdmin(exp: number, auto: boolean) {
+  ok = true;
+  ensurePanel();
+  $id("admin-btn").hidden = false;
+  (window as unknown as { __admin?: boolean }).__admin = true;
+  $id("set-admin-msg").textContent = `✅ 운영자${auto ? " (자동 확인)" : " 확인됨"} — 화면 구석 🛠 · ${hoursLeft(exp)} 남음`;
+  armExpiry(exp);
+  refreshOffBtn();
+}
+
 type AdminPlayer = { id: string; name: string; cls: string; lv: number; dead: boolean; god: boolean; me: boolean };
 type AdminRoom = { code: string; n: number; max: number; day: number; phase: string; diff: string; mode: string; endless: number; admin: boolean; mons: number; tick: number };
-type AdminResult = { op: string; ok: boolean; text?: string; reason?: string; players?: AdminPlayer[]; rooms?: AdminRoom[]; stats?: Record<string, number> };
+type AdminAch = { k: string; name: string; icon: string; have: boolean; line: string; detail?: string };
+type AdminResult = {
+  op: string; ok: boolean; text?: string; reason?: string; token?: string; exp?: number; players?: AdminPlayer[]; rooms?: AdminRoom[]; stats?: Record<string, number>;
+  ach?: AdminAch[]; flag?: string; on?: boolean; god?: boolean; id?: string; frozen?: boolean;
+};
 
 /** 설정 창의 운영자 칸 (타이틀에서도 보이지만, 확인은 게임에 들어간 뒤) */
 export function setupAdminField() {
@@ -34,6 +108,9 @@ export function setupAdminField() {
     room.send("adminLogin", { key });
   };
   $id("set-admin-go").addEventListener("click", go);
+  // 59-1단계: 운영자 끄기 (토큰 지움)
+  $id("set-admin-off").addEventListener("click", () => turnOff("운영자 모드를 껐어요"));
+  refreshOffBtn();
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Enter") go();
@@ -45,6 +122,160 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
   if (cls) e.className = cls;
   if (text) e.textContent = text;
   return e;
+}
+
+const opt = (v: string, t: string) => `<option value="${v}">${t}</option>`;
+/** 7개 탭 (59-2단계) — 판에 손대지 않는 명령: 목록·상태·공지·업적 보기·코드 확인 */
+const TABS = [
+  ["boss", "👑 보스"],
+  ["mob", "👾 몹"],
+  ["time", "🌗 시간"],
+  ["me", "🙋 나"],
+  ["town", "🏠 마을"],
+  ["rec", "🏅 기록"],
+  ["server", "🖥️ 서버"],
+] as const;
+const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code"];
+/** [나] 탭 켜기/끄기 버튼 (서버 결과로 표시) */
+const flags: Record<string, boolean> = {};
+
+function paneHtml(): string {
+  const bosses = ADMIN_BOSSES.map((b) => opt(b.id, b.name)).join("");
+  const duelKinds = ADMIN_DUEL_KINDS.map((k) => opt(k, MONSTERS[k].name)).join("");
+  const muls = ADMIN_BOSS_MULS.map((m) => opt(String(m), `세기 ×${m}`)).join("");
+  const hps = [...ADMIN_BOSS_HP].reverse().map((h) => opt(String(h), `체력 ${Math.round(h * 100)}%`)).join("");
+  const mobs = ADMIN_MOBS.map((k) => opt(k, MONSTERS[k].name)).join("");
+  const classes = CLASS_IDS.map((c) => opt(c, `${classOf(c).icon} ${classOf(c).name}${hiddenKeyOf(c) ? " (숨은 친구)" : ""}`)).join("");
+  const pets = PET_KINDS.map((k) => opt(k, `${PETS[k].icon ?? "🐾"} ${PETS[k].name}`)).join("");
+  const hidden = HIDDEN_ACH_ORDER.map((k) => opt(k, `${classOf(HIDDEN_OF[k]).icon} ${classOf(HIDDEN_OF[k]).name}`)).join("");
+  return `
+    <section data-pane="boss">
+      <div class="admin-form">
+        <label>보스<select id="admin-boss">${bosses}</select></label>
+        <label>결투 상대<select id="admin-duel-kind">${duelKinds}</select></label>
+        <label>세기<select id="admin-boss-mul">${muls}</select></label>
+        <label>체력<select id="admin-boss-hp">${hps}</select></label>
+      </div>
+      <div class="admin-grid">
+        <button type="button" data-op="bossSpawn">👑 고른 보스 바로 부르기</button>
+        <button type="button" data-op="bossHalf">💔 보스 체력 반으로</button>
+        <button type="button" data-op="bossNext">⏭️ 보스 다음 페이즈로</button>
+        <button type="button" data-op="bossKill">💨 보스 모두 없애기</button>
+        <button type="button" data-op="boss">👑 보스 부르기 (오늘 밤 보스)</button>
+        <button type="button" data-op="winFinal">🏆 최종 보스 이기기</button>
+      </div>
+      <p class="admin-hint">결투는 여우신사일 때만 — [나] 탭에서 직업을 바꿀 수 있어요</p>
+      <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
+      <div class="admin-grid">
+        ${ADMIN_SKY_CASTS.map((p) => `<button type="button" data-op="skyCast" data-p="${p}">${ADMIN_SKY_CAST_NAMES[p]}</button>`).join("")}
+      </div>
+    </section>
+    <section data-pane="mob" hidden>
+      <div class="admin-form">
+        <label>몹<select id="admin-mob">${mobs}</select></label>
+        <label>마리<input id="admin-mob-n" type="number" min="1" max="${ADMIN_MOB_MAX}" value="10" inputmode="numeric" /></label>
+        <label>어디<select id="admin-mob-at">${opt("me", "내 주변")}${opt("altar", "재단 쪽")}</select></label>
+      </div>
+      <div class="admin-grid">
+        <button type="button" data-op="mobs">👾 몹 부르기</button>
+        <button type="button" data-op="raid">📣 대규모 습격 지금 시작</button>
+        <button type="button" data-op="killAll">💨 몬스터 모두 없애기</button>
+        <button type="button" data-op="freeze" data-flag="frozen">❄️ 몹 멈추기/풀기</button>
+      </div>
+    </section>
+    <section data-pane="time" hidden>
+      <div class="admin-grid">
+        <button type="button" data-op="phase">🌗 밤/낮 바꾸기</button>
+        <span class="admin-day"><input id="admin-day" type="number" min="1" max="999" inputmode="numeric" placeholder="n" /><button type="button" data-op="gotoDay">📅 n일째로 가기</button></span>
+        <span class="admin-day"><input id="admin-eday" type="number" min="0" max="900" inputmode="numeric" placeholder="n" /><button type="button" data-op="endlessGoto">♾️ 무한 n일째로 가기</button></span>
+        <button type="button" data-op="endless" data-n="1">♾️ 무한 +1일</button>
+        <button type="button" data-op="endless" data-n="10">♾️ 무한 +10일</button>
+      </div>
+      <h3>시간 빠르기 (낮/밤 시계)</h3>
+      <div class="admin-grid admin-seg">
+        <button type="button" data-op="timeScale" data-x="1">▶️ ×1</button>
+        <button type="button" data-op="timeScale" data-x="2">⏩ ×2</button>
+        <button type="button" data-op="timeScale" data-x="5">⏩ ×5</button>
+        <button type="button" data-op="timeScale" data-x="0">⏸️ 시간 멈추기</button>
+      </div>
+    </section>
+    <section data-pane="me" hidden>
+      <div class="admin-grid">
+        <button type="button" data-op="god" data-flag="god">🛡️ 무적</button>
+        <button type="button" data-op="oneHit" data-flag="oneHit">💥 한 방에 쓰러뜨리기</button>
+        <button type="button" data-op="fast" data-flag="fast">👟 빠른 이동</button>
+        <button type="button" data-op="noCd" data-flag="noCd">⚡ 스킬 쿨타임 없음</button>
+        <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
+        <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
+      </div>
+      <div class="admin-form">
+        <label>직업<select id="admin-cls">${classes}</select></label>
+        <button type="button" data-op="setClass">🔄 직업 바꾸기</button>
+        <label>펫<select id="admin-pet">${pets}</select></label>
+        <button type="button" data-op="pet">🐾 펫 받기</button>
+      </div>
+      <p class="admin-hint">숨은 친구도 해금 없이 시험할 수 있어요 (이 판에서만)</p>
+    </section>
+    <section data-pane="town" hidden>
+      <div class="admin-grid">
+        <button type="button" data-op="fillRes">📦 자원 가득</button>
+        <button type="button" data-op="resZero">📭 자원 0</button>
+        <button type="button" data-op="finishAll">🏗️ 모든 건물 바로 완성</button>
+        <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
+        <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
+        <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
+        <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
+      </div>
+      <div class="admin-form">
+        <label>상자 결과<select id="admin-mystery">${opt("mobs", "몹")}${opt("res", "자원")}${opt("jackpot", "전체 자원")}</select></label>
+        <button type="button" data-op="mystery">🎁 미스터리 상자 놓기</button>
+        <label>봇<input id="admin-bots" type="number" min="1" max="${ADMIN_BOT_MAX}" value="1" inputmode="numeric" /></label>
+        <button type="button" data-op="bots">🤖 봇 n대 추가</button>
+      </div>
+    </section>
+    <section data-pane="rec" hidden>
+      <div class="admin-grid">
+        <button type="button" data-op="ach">🏅 업적 진행도 보기</button>
+      </div>
+      <div id="admin-rec-out"></div>
+      <div class="admin-form">
+        <label>숨은 친구<select id="admin-hidden">${hidden}</select></label>
+        <button type="button" data-op="hidden" data-on="1">🔓 해금 시험</button>
+        <button type="button" data-op="hidden" data-on="0">🔒 잠금 시험</button>
+      </div>
+      <p class="admin-hint">해금·잠금 시험은 이 판에서만 — 진짜 기록에는 저장하지 않아요</p>
+      <div class="admin-notice">
+        <input id="admin-code" type="text" maxlength="20" autocomplete="off" placeholder="코드 (비우면 내 코드가 있는지만)" />
+        <button type="button" data-op="code">🔑 이어받기 코드 확인</button>
+      </div>
+    </section>
+    <section data-pane="server" hidden>
+      <div class="admin-grid">
+        <button type="button" data-op="players">👥 플레이어 목록</button>
+        <button type="button" data-op="rooms">🏠 지금 열린 방 목록</button>
+        <button type="button" data-op="stats">⏱️ 서버 틱·몹 수</button>
+      </div>
+      <div id="admin-players"></div>
+      <div id="admin-out"></div>
+      <div class="admin-notice">
+        <input id="admin-notice-text" type="text" maxlength="120" placeholder="모두에게 보낼 한 줄" />
+        <button type="button" data-op="notice">📢 모두에게 공지 보내기</button>
+      </div>
+    </section>`;
+}
+
+function showTab(panel: HTMLElement, tab: string) {
+  panel.querySelectorAll<HTMLElement>("[data-pane]").forEach((p) => (p.hidden = p.dataset.pane !== tab));
+  panel.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+}
+
+/** 켜기/끄기 버튼 표시 */
+function paintFlags() {
+  document.querySelectorAll<HTMLButtonElement>("#admin-panel [data-flag]").forEach((b) => {
+    const on = !!flags[b.dataset.flag!];
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
 }
 
 function ensurePanel(): HTMLElement {
@@ -63,39 +294,19 @@ function ensurePanel(): HTMLElement {
   panel.hidden = true;
   panel.innerHTML = `
     <div class="modal-card admin-card">
-      <h2>🛠 운영자</h2>
-      <p class="admin-warn">판에 손대는 버튼을 쓰면 이 판은 <b>운영자 사용</b> — 환생 점수·업적·기록이 없어요 (공지·목록은 괜찮아요)</p>
-      <h3>판</h3>
-      <div class="admin-grid">
-        <button type="button" data-op="winFinal">🏆 최종 보스 이기기</button>
-        <button type="button" data-op="endless" data-n="1">♾️ 무한 +1일</button>
-        <button type="button" data-op="endless" data-n="10">♾️ 무한 +10일</button>
-        <span class="admin-day"><input id="admin-day" type="number" min="1" max="999" inputmode="numeric" placeholder="n" /><button type="button" data-op="gotoDay">📅 n일째로 가기</button></span>
-        <button type="button" data-op="phase">🌗 밤/낮 바꾸기</button>
-        <button type="button" data-op="fillRes">📦 자원 가득</button>
-        <button type="button" data-op="killAll">💨 몬스터 모두 없애기</button>
-        <button type="button" data-op="boss">👑 보스 부르기</button>
+      <div class="admin-head">
+        <h2>🛠 운영자</h2>
+        <p class="admin-warn">판에 손대는 버튼을 쓰면 이 판은 <b>운영자 사용</b> — 환생 점수·업적·기록이 없어요 (목록·공지·기록 보기는 괜찮아요)</p>
+        <div class="admin-tabs" role="tablist">${TABS.map(([k, t]) => `<button type="button" role="tab" data-tab="${k}">${t}</button>`).join("")}</div>
       </div>
-      <h3>사람</h3>
-      <div class="admin-grid">
-        <button type="button" data-op="players">👥 플레이어 목록</button>
+      ${paneHtml()}
+      <div class="admin-foot">
+        <p id="admin-msg"></p>
+        <button type="button" class="title-btn primary" data-admin-close>닫기</button>
       </div>
-      <div id="admin-players"></div>
-      <h3>서버</h3>
-      <div class="admin-grid">
-        <button type="button" data-op="rooms">🏠 지금 열린 방 목록</button>
-        <button type="button" data-op="stats">⏱️ 서버 틱·몹 수</button>
-      </div>
-      <div id="admin-out"></div>
-      <h3>공지</h3>
-      <div class="admin-notice">
-        <input id="admin-notice-text" type="text" maxlength="120" placeholder="모두에게 보낼 한 줄" />
-        <button type="button" data-op="notice">📢 모두에게 공지 보내기</button>
-      </div>
-      <p id="admin-msg"></p>
-      <button type="button" class="title-btn primary" data-admin-close>닫기</button>
     </div>`;
   document.body.append(panel);
+  showTab(panel, "boss");
 
   btn.addEventListener("click", () => {
     panel!.hidden = !panel!.hidden;
@@ -107,25 +318,63 @@ function ensurePanel(): HTMLElement {
   // 키를 눌러도 게임 조작으로 새지 않게
   panel.addEventListener("keydown", (e) => e.stopPropagation());
   panel.addEventListener("click", (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-tab]");
+    if (t) showTab(panel!, t.dataset.tab!);
+  });
+  const val = (id: string) => ($id(id) as HTMLInputElement | HTMLSelectElement).value;
+  panel.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-op]");
     if (!b || !room) return;
     const op = b.dataset.op!;
     const msg: Record<string, unknown> = { op };
     if (op === "endless") msg.n = Number(b.dataset.n);
-    if (op === "gotoDay") msg.n = Number(($id("admin-day") as HTMLInputElement).value);
+    if (op === "gotoDay") msg.n = Number(val("admin-day"));
+    if (op === "endlessGoto") msg.n = Number(val("admin-eday"));
     if (op === "notice") {
       const t = $id("admin-notice-text") as HTMLInputElement;
       msg.text = t.value;
       t.value = "";
     }
     if (op === "kick" || op === "god") msg.id = b.dataset.id;
-    if (op === "god") msg.on = b.dataset.on === "1";
-    const touches = !["players", "rooms", "stats", "notice"].includes(op);
+    if (op === "god" && b.dataset.on !== undefined) msg.on = b.dataset.on === "1";
+    if (op === "bossSpawn") Object.assign(msg, { which: val("admin-boss"), kind: val("admin-duel-kind"), mul: Number(val("admin-boss-mul")), hp: Number(val("admin-boss-hp")) });
+    if (op === "mobs") Object.assign(msg, { kind: val("admin-mob"), n: Number(val("admin-mob-n")), at: val("admin-mob-at") });
+    if (op === "timeScale") msg.x = Number(b.dataset.x);
+    if (op === "skyCast") msg.p = b.dataset.p;
+    if (op === "setClass") msg.cls = val("admin-cls");
+    if (op === "pet") msg.kind = val("admin-pet");
+    if (op === "altar") msg.to = b.dataset.to;
+    if (op === "mystery") msg.roll = val("admin-mystery");
+    if (op === "bots") msg.n = Number(val("admin-bots"));
+    if (op === "hidden") Object.assign(msg, { k: val("admin-hidden"), on: b.dataset.on === "1" });
+    if (op === "code") {
+      const t = $id("admin-code") as HTMLInputElement;
+      if (t.value.trim()) msg.code = t.value;
+      t.value = ""; // 코드는 화면에 남기지 않음
+    }
+    const touches = !READ_ONLY.includes(op);
     if (touches && !room.state.adminUsed && !window.confirm("이 판은 운영자 사용으로 표시돼요 (환생 점수·업적·기록 없음). 할까요?")) return;
     if (op === "kick" && !window.confirm(`${b.dataset.name ?? ""} 님을 내보낼까요?`)) return;
+    if (op === "tpArm") {
+      // 큰 지도를 열고 누른 곳으로 (화면이 서버에 tp 를 보냄 → 서버가 다시 확인)
+      panel!.hidden = true;
+      showToast("📍 큰 지도에서 갈 곳을 눌러 주세요", 2500);
+      window.dispatchEvent(new CustomEvent("admin-tp-arm"));
+      return;
+    }
     room.send("admin", msg);
   });
   return panel;
+}
+
+function renderAch(list: AdminAch[]) {
+  const box = $id("admin-rec-out");
+  box.textContent = "";
+  for (const a of list) {
+    const row = el("div", "admin-row-p");
+    row.append(el("span", "", `${a.icon} ${a.name} ${a.have ? "✅ 해금" : "🔒"} · ${a.line}${a.detail ? ` (${a.detail})` : ""}`));
+    box.append(row);
+  }
 }
 
 function renderPlayers(list: AdminPlayer[]) {
@@ -173,6 +422,7 @@ function renderOut(r: AdminResult) {
 export function setupAdmin(r: Room) {
   room = r;
   ok = false;
+  for (const k of Object.keys(flags)) delete flags[k];
   const badge = () => {
     const used = !!r.state.adminUsed;
     $id("admin-used-badge").hidden = !used;
@@ -184,19 +434,43 @@ export function setupAdmin(r: Room) {
   r.onMessage("adminNotice", (e: { text: string }) => showSoftNotice("📢 운영자 공지", e.text, 6000));
   r.onMessage("adminResult", (e: AdminResult) => {
     if (e.op === "login") {
-      $id("set-admin-msg").textContent = e.ok ? "✅ 운영자 확인됨 — 화면 구석 🛠" : (e.reason ?? "안 돼요");
-      if (!e.ok) return;
-      ok = true;
-      ensurePanel();
-      $id("admin-btn").hidden = false;
-      (window as unknown as { __admin?: boolean }).__admin = true;
+      if (!e.ok) {
+        $id("set-admin-msg").textContent = e.reason ?? "안 돼요";
+        return;
+      }
+      // 59-1단계: 12시간 토큰 저장 → 새 판·이어하기·다른 방에서 자동 확인
+      if (e.token && e.exp) saveToken({ token: e.token, exp: e.exp });
+      becomeAdmin(e.exp ?? Date.now() + 12 * 3600_000, false);
       return;
     }
+    if (e.op === "token") {
+      if (e.ok) becomeAdmin(e.exp ?? loadToken()?.exp ?? Date.now(), true);
+      else {
+        // 시간이 지났거나 ADMIN_KEY 가 바뀜 → 토큰을 지움
+        clearToken();
+        $id("set-admin-msg").textContent = e.reason ?? "";
+        refreshOffBtn();
+      }
+      return;
+    }
+    if (e.op === "logout") return;
     if (!ok) return;
     $id("admin-msg").textContent = e.ok ? `✅ ${e.text ?? ""}` : `🙅 ${e.reason ?? ""}`;
+    if (e.ok && e.flag) flags[e.flag] = !!e.on;
+    if (e.ok && e.op === "god" && (!e.id || e.id === r.sessionId)) flags.god = !!e.god;
+    if (e.ok && e.op === "freeze") flags.frozen = !!e.frozen;
+    paintFlags();
+    if (e.ach) renderAch(e.ach);
     if (e.players) renderPlayers(e.players);
     if (e.rooms || e.stats) renderOut(e);
     if (e.ok && (e.op === "god" || e.op === "kick")) r.send("admin", { op: "players" });
     if (!e.ok && e.op === "denied") showToast(e.reason ?? "운영자 확인이 필요해요", 2000);
   });
+  // 59-1단계: 저장해 둔 토큰이 있으면 서버에 다시 확인 (서버가 서명·12시간을 확인)
+  const saved = loadToken();
+  if (saved) r.send("adminToken", { token: saved.token });
+  else {
+    $id("admin-btn")?.toggleAttribute("hidden", true);
+    refreshOffBtn();
+  }
 }

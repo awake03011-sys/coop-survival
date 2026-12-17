@@ -2,12 +2,13 @@
 //
 // - 무한 n일째가 everyDays 의 배수인 밤, 한밤중(밤의 atNightFrac 지점)에 나타남. 나올 때마다 growth 만큼 더 셈
 // - 머리 + 두 앞발만 화면 위쪽 1/3 에 (몸은 화면 밖). 머리와 앞발은 따로 맞음
-// - 앞발: 내려친 뒤 stayMs 동안 땅에 남음 (그때만 맞음). 둘 다 쓰러지면 머리가 내려와 weakMs 동안 약해짐
-// - 공격은 모두 warnMs 전에 노란 점선으로 예고, 늘 피할 빈틈이 있음
+// - 앞발: 연속 내려찍기가 끝나면 stayMs 동안 땅에 남음 (그때만 맞음). 둘 다 쓰러지면 머리가 내려와 weakMs 동안 약해짐
+// - 59단계: 처음 보면 절망할 만큼 압도적. 그래도 모든 공격은 노란 예고가 있고, 대시 타이밍(대시 무적)이면 피함.
+//   가만히 있으면 반드시 맞음. 대시 쿨타임 안에 두 번 대시가 꼭 필요한 순간은 만들지 않음
 // - 서버는 몸 3개(머리 · 앞발 둘)와 공격 판정만. 불꽃 입자는 화면(클라이언트)에서만
 import type { MonsterKind } from "./difficulty";
 
-export type SkyPattern = "sweep" | "fan" | "paws" | "meteor";
+export type SkyPattern = "paws" | "breath" | "meteor" | "roar";
 export type SkyPart = "head" | "pawL" | "pawR";
 
 export const SKY = {
@@ -22,15 +23,20 @@ export const SKY = {
   introMs: 5000,
   softIntroMs: 2000,
 
-  // ── 세기 ──
-  /** 최종 보스(천둥 먹구름 왕) 체력 · 패턴 피해의 몇 배 (함께 / 혼자) — 맵 난이도 배율도 곱함 */
-  hpMul: { team: 3, solo: 2 },
+  // ── 세기 (59단계: 압도적으로) ──
+  /** 최종 보스(천둥 먹구름 왕) 체력의 몇 배 (함께 / 혼자) — 맵 난이도 체력 배율도 곱함 */
+  hpMul: { team: 5, solo: 3 },
+  /** 건물 피해 배율 (함께 / 혼자) — 사람 · 봇은 아래 hit (최대 체력 비율) */
   dmgMul: { team: 3, solo: 2 },
   /** 기준 체력 = 최종 보스 체력 × (1 + 인원 보정 × (사람 수 − 1)) */
   baseHp: 40_000,
   hpPerPlayer: 0.6,
   /** 다시 나올 때마다 (2번째 ×1.25, 3번째 ×1.5 …) 체력 · 피해 */
   growth: 0.25,
+  /** 사람 · 봇이 한 번 맞을 때 최대 체력의 이 비율 (× 맵 난이도 피해 배율 × 다시 나온 배율, 최대 maxHitFrac) */
+  maxHitFrac: 0.9,
+  /** 재단이 한 번 맞을 때 재단 최대 체력의 이 비율 */
+  altarHit: 0.03,
   /** 하늘에 있는 머리는 맞기 어려움 (받는 피해 배율) · 내려와 약해진 머리 */
   skyTakeMul: 0.5,
   weakTakeMul: 2,
@@ -44,56 +50,81 @@ export const SKY = {
   pawRadius: 46,
   /** 앞발 체력 = 머리 최대 체력 × pawHpFrac */
   pawHpFrac: 0.05,
-  /** 내려친 앞발이 땅에 남는 시간 (페이즈마다 × stayMul) */
+  /** 연속 내려찍기가 끝난 뒤 앞발이 땅에 남는 시간 (페이즈마다 × stayMul) — 이때 앞발을 때림 */
   stayMs: 4500,
   /** 두 앞발이 쓰러지면 머리가 내려와 이 시간 동안 약해짐 (공격 안 함). 끝나면 앞발 체력 가득 */
   weakMs: 8000,
   /** 머리가 따라가는 빠르기 (px/초) */
   followSpeed: 220,
 
-  // ── 공격 ──
-  /** 모든 공격 예고 시간 (노란 점선) */
-  warnMs: 1500,
-  /** 공격 간격 (공격 시작부터 다음 공격 시작까지, 무작위) */
-  everyMs: [3600, 4800] as [number, number],
-  /** 페이즈: 체력이 below 아래 → 간격 × everyMul · 남는 시간 × stayMul · 두 패턴 섞기 */
+  // ── 공격 (모두 예고가 있고, 가만히 있으면 맞음 · 대시 타이밍이면 피함) ──
+  /** 대시가 꼭 필요한 공격(브레스)끼리는 대시 쿨타임 + 이만큼 띄움 (대시 쿨타임 안에 두 번 대시가 필요한 순간은 없음) */
+  dashSpareMs: 300,
+  /** 대시로 아슬아슬하게 피하면 (대시 무적 중에 공격이 몸에 닿음) */
+  dodgeText: "✨ 회피!",
+  /** 페이즈: 체력이 below 아래. gap = 공격이 끝나고 다음 공격까지 (ms, 무작위)
+   *  together: 브레스와 추적 앞발을 동시에 · rain: 별똥 비가 계속 · rage: 브레스 2줄 X자 · 앞발 양쪽이 다른 사람을 */
   phases: [
-    { below: 1, name: "", everyMul: 1, stayMul: 1, mix: false },
-    { below: 0.5, name: "💫 별빛이 거세져요!", everyMul: 0.8, stayMul: 0.85, mix: true },
-    { below: 0.25, name: "🌠 마지막 별빛!", everyMul: 0.65, stayMul: 0.75, mix: true },
+    { below: 1, name: "", gap: [1200, 1800] as [number, number], stayMul: 1, together: false, rain: false, rage: false },
+    { below: 0.5, name: "💫 별빛이 거세져요!", gap: [900, 1400] as [number, number], stayMul: 0.85, together: true, rain: true, rage: false },
+    { below: 0.25, name: "🌠 별빛 용이 분노했어요!", gap: [700, 1100] as [number, number], stayMul: 0.75, together: true, rain: true, rage: true },
   ],
-  /** 섞어 쓰는 짝 (늘 빈틈이 남는 것만) */
-  mixPairs: [["sweep", "meteor"], ["fan", "meteor"], ["paws", "meteor"], ["paws", "fan"]] as [SkyPattern, SkyPattern][],
-  /** 기본 피해 (× dmgMul × 맵 난이도 피해 배율 × 다시 나온 배율). 건물 · 재단은 build */
-  sweep: {
-    name: "별불꽃 쓸기", damage: 55, build: 160,
-    /** 쓸고 가는 넓이 (가운데 기준 좌우) · 위아래 (사람들 가운데 기준) */
-    halfW: 560, top: -230, bottom: 330,
-    /** 불벽 두께 · 지나가는 시간 */
-    thick: 70, sweepMs: 1400,
-    /** 빈틈 (가로 줄) 1~2개 · 높이 */
-    gaps: [1, 2] as [number, number], gapH: 100,
-  },
-  fan: {
-    name: "부채 불꽃", damage: 45, build: 120,
-    /** 줄기 수 (화나면 +1) · 벌어진 각도 · 길이 · 굵기 · 타는 시간 */
-    count: 5, spreadDeg: 80, length: 760, width: 44, burnMs: 900,
-  },
+  /** 추적 앞발: 그림자가 trackMs 동안 따라오다 멈춤 → lockMs 노란 원 → 내려찍기. 양발 번갈아 count 번 (페이즈별) */
   paws: {
-    name: "앞발 내려치기", damage: 65, build: 400,
-    /** 내려친 자리 · 둥근 충격파 (고리가 퍼짐, 피해 waveMul) */
-    radius: 120, waveR: 280, waveMs: 600, waveW: 36, waveMul: 0.5,
-    /** 왼발 다음 오른발까지 */
-    gapMs: 900,
-    /** 재단을 노릴 확률 (재단이 살아 있을 때) */
-    altarChance: 0.25,
+    name: "추적 앞발", hit: 0.35, build: 400,
+    trackMs: 1000, lockMs: 500,
+    /** 그림자가 따라오는 빠르기 (px/초, 걷는 사람보다 빠름 — 조금 늦게 따라옴) */
+    followSpeed: 360,
+    /** 페이즈별 [최소, 최대] 횟수 · 다음 발까지 간격 (ms) */
+    count: [[4, 5], [5, 6], [6, 6]] as [number, number][],
+    gapMs: [800, 700, 550],
+    /** 내려찍는 자리 (걸어서 lockMs 안에 빠져나올 수 있는 크기) */
+    radius: 58,
+    /** 두 겹 충격파: 걷는 사람보다 느리게 퍼짐 (계속 움직이면 안 맞음) */
+    rings: [{ r1: 150, ms: 750 }, { r1: 190, ms: 1050 }] as { r1: number; ms: number }[],
+    /** 고리 두께 · 피해 · 고리가 내려찍은 자리에서 떨어져 나와 맞기 시작하는 때 (ms) */
+    ringW: 18, ringHit: 0.3, ringHitDelayMs: 200,
+    /** 땅 갈라짐 자국: 남는 시간 · 크기 · 밟으면 느려짐 (ms 씩 이어서) */
+    crackMs: 4000, crackR: 74, crackSlowMs: 350,
+    /** 재단을 노릴 확률 (재단이 살아 있을 때, 그 발만 따라오지 않고 재단에) */
+    altarChance: 0.15,
   },
+  /** 별빛 브레스: 화면 위 가장자리를 따라 움직이는 용이 굵은 세로 광선으로 바닥을 쓸고 감 (틈 없음 → 대시로 뚫기) */
+  breath: {
+    name: "별빛 브레스", hit: 0.38, build: 300,
+    warnMs: 800,
+    /** 광선 굵기 (화면 폭 약 1/3 — 판정은 가운데 width) · 그림 굵기 */
+    width: 240, drawWidth: 420,
+    /** 쓸고 가는 범위 (사람들 가운데에서 좌우 · 위아래) · 빠르기 (px/초) */
+    halfW: 900, halfH: 560, speed: 1500,
+    /** 분노: 두 줄이 X자 (세로에서 기운 각도) */
+    xDeg: 15,
+    /** 쓸고 간 자리 별빛 자국 (화면만) */
+    trailMs: 1400,
+  },
+  /** 별똥 비: 떨어질 자리 동그라미 warnMs 예고 */
   meteor: {
-    name: "별똥 비", damage: 50, build: 220,
-    /** 떨어질 원 수 (화나면 +extra) · 반지름 · 퍼짐 */
-    count: 6, extra: 3, radius: 72, spread: 260,
-    /** 건물 · 재단 · 봇을 노리는 원 수 */
-    onBuildings: 2,
+    name: "별똥 비", hit: 0.3, build: 220,
+    warnMs: 700, radius: 64,
+    /** 한 번에 쏟아지는 수 · 퍼짐 · 건물 · 재단 · 봇을 노리는 수 */
+    count: 7, spread: 340, onBuildings: 2,
+    /** 페이즈 2부터 계속 깔리는 비: 간격 (ms) · 한 번에 */
+    rainEveryMs: [1000, 1500] as [number, number], rainCount: 3,
+  },
+  /** 별의 포효 (큰 기술): 체력 at 마다 한 번. 고개를 들고 chargeMs 모았다가 화면 전체를 덮는 별빛 파도 (위→아래)
+   *  안전한 곳은 작은 원 몇 개뿐 (걸어서 닿는 원 + 대시로만 닿는 원). 파도도 대시 타이밍이면 뚫을 수 있음 */
+  roar: {
+    name: "별의 포효", hit: 0.4, build: 500,
+    at: [0.7, 0.4, 0.1],
+    chargeMs: 2000,
+    safeR: 72,
+    /** at 순서대로 안전한 원 수 */
+    safe: [3, 3, 2],
+    /** 걸어서 닿는 원 (사람에게서) · 대시로만 닿는 원 (걸어서 chargeMs 로는 안 닿고 대시 하나 더하면 닿음) */
+    walkDist: [150, 250] as [number, number],
+    dashDist: [470, 520] as [number, number],
+    /** 파도: 위아래 범위 · 지나가는 시간 · 띠 높이 */
+    halfW: 1000, halfH: 600, waveMs: 900, waveH: 150,
   },
 
   // ── 보상 ──
@@ -128,6 +159,11 @@ export function skyHp(players: number, diffHpMul: number, cycle: number): number
 /** 피해 배율 (사람 수 · 맵 난이도 피해 배율 · 몇 번째) */
 export function skyDamageMul(players: number, diffDmgMul: number, cycle: number): number {
   return (players > 1 ? SKY.dmgMul.team : SKY.dmgMul.solo) * diffDmgMul * skyGrowth(cycle);
+}
+
+/** 사람 · 봇이 한 번 맞을 때 최대 체력의 비율 (맵 난이도 피해 배율 · 몇 번째) */
+export function skyHitFrac(base: number, diffDmgMul: number, cycle: number): number {
+  return Math.min(SKY.maxHitFrac, base * diffDmgMul * skyGrowth(cycle));
 }
 
 /** 체력 비율 → 페이즈 (0, 1, 2) */

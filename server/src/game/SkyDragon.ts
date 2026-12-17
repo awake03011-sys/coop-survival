@@ -1,13 +1,16 @@
 // 56단계: 무한 생존 히든 보스 "별빛 용" (내부 이름 sky).
 // - 진짜 체력은 여기서 가짐. 몸 3개(머리 · 왼발 · 오른발)는 MonsterSystem.spawnExternal 로 맞는 판정만
-// - 서버는 몸 위치 · 공격 판정(띠 · 줄기 · 원 · 고리)만 계산. 불꽃 입자 · 그림은 화면(클라이언트)에서
+// - 서버는 몸 위치 · 공격 판정(광선 · 원 · 고리 · 파도 · 갈라진 땅)만 계산. 입자 · 흔들림 · 그림은 화면(클라이언트)에서
+// - 59단계: 추적 앞발 · 별빛 브레스(X자) · 별똥 비 · 별의 포효. 대시 무적이면 안 맞고 "✨ 회피!"
 // - 숫자 · 대사는 shared/src/data/skyDragon.ts
 import {
   ALTAR_HP,
   ALTAR_TARGET_ID,
+  DASH,
   PLAYER_RADIUS,
   SKY,
   skyDamageMul,
+  skyHitFrac,
   skyHp,
   skyPhase,
   TILE_SIZE,
@@ -32,6 +35,12 @@ export interface SkyContext {
   /** 맵 난이도 배율 */
   difficulty(): { hpMul: number; damageMul: number };
   onWin(cycle: number): void;
+  /** 59단계: 최대 체력 (사람 · 봇 "bot:…" · 제단) — 피해는 최대 체력 비율 */
+  maxHpOf(id: string): number;
+  /** 대시 무적 중인가 (대시 타이밍이면 모든 공격을 피함) */
+  dashInvuln(id: string): boolean;
+  /** 갈라진 땅: 잠깐 느려짐 */
+  slowPlayer(id: string, ms: number): void;
 }
 
 type Side = "L" | "R";
@@ -54,34 +63,35 @@ interface Timer {
   run: () => void;
 }
 
-interface Sweep {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-  dir: number;
-  gaps: [number, number][];
-  start: number;
-  ms: number;
-  thick: number;
-  dmg: number;
-  build: number;
-  hit: Set<string>;
-}
-
-interface Fan {
+interface Track {
+  side: Side;
+  /** 따라가는 사람 (없으면 제단 · 가운데 자리 그대로) */
+  target: string | null;
   x: number;
   y: number;
-  angles: number[];
-  length: number;
-  width: number;
-  until: number;
-  dmg: number;
-  build: number;
-  hit: Set<string>;
+  lockAt: number;
+  slamAt: number;
+  locked: boolean;
+  /** 연속 내려찍기의 마지막 두 발 (땅에 남음) */
+  last: boolean;
 }
 
-interface Wave {
+interface Beam {
+  x0: number;
+  cy: number;
+  dir: number;
+  start: number;
+  ms: number;
+  /** 줄마다 기울기 (tan, 0 = 세로) — 분노면 두 줄 X자 */
+  tilts: number[];
+  prevX: number;
+  frac: number;
+  build: number;
+  hit: Set<string>;
+  dodged: Set<string>;
+}
+
+interface Ring {
   x: number;
   y: number;
   start: number;
@@ -89,8 +99,29 @@ interface Wave {
   r0: number;
   r1: number;
   w: number;
-  dmg: number;
+  frac: number;
   hit: Set<string>;
+  dodged: Set<string>;
+}
+
+interface RoarWave {
+  cx: number;
+  y0: number;
+  y1: number;
+  start: number;
+  ms: number;
+  prevY: number;
+  safe: [number, number][];
+  frac: number;
+  build: number;
+  hit: Set<string>;
+  dodged: Set<string>;
+}
+
+interface Crack {
+  x: number;
+  y: number;
+  until: number;
 }
 
 type Shape = (x: number, y: number, pad: number) => boolean;
@@ -121,13 +152,27 @@ export class SkyDragon {
   private introUntil = 0;
   private nextCastAt = 0;
   private timers: Timer[] = [];
-  private sweeps: Sweep[] = [];
-  private fans: Fan[] = [];
-  private waves: Wave[] = [];
-  /** 테스트: 저절로 공격 멈춤 · 공격마다 센 수 · 맞힌 피해 합 */
+  private tracks: Track[] = [];
+  private beams: Beam[] = [];
+  private rings: Ring[] = [];
+  private waves: RoarWave[] = [];
+  private cracks: Crack[] = [];
+  /** 사람 · 봇 피해 배율 (운영자가 부를 때 세기) */
+  private hitMul = 1;
+  /** 브레스(대시가 꼭 필요한 공격)가 끝난 시각 */
+  private lastBreathEnd = -Infinity;
+  private lastKind: SkyPattern | "" = "";
+  /** 포효: 지난 문턱 수 · 다음 공격이 포효 · 포효 중(비 멈춤) · 안전한 원 */
+  private roarsDone = 0;
+  private pendingRoar = false;
+  private roarUntil = 0;
+  private roarSafe: [number, number][] = [];
+  private nextRainAt = 0;
+  /** 테스트: 저절로 공격 멈춤 · 공격마다 센 수 · 맞힌 피해 합 · 대시로 피한 수 */
   hold = false;
   casts: Record<string, number> = {};
   hits = 0;
+  dodges = 0;
 
   constructor(private ctx: SkyContext) {}
 
@@ -142,16 +187,24 @@ export class SkyDragon {
   // ───────────────────────── 등장 · 끝 ─────────────────────────
 
   /** 등장 (cycle 번째). frac: 이어하기로 남은 체력 비율 · quick: 연출 짧게 */
-  spawn(cycle: number, opts: { frac?: number; quick?: boolean } = {}) {
+  spawn(cycle: number, opts: { frac?: number; quick?: boolean; mul?: number } = {}) {
     if (this.stage > 0) return;
     const now = this.ctx.now();
     const n = Math.max(1, this.ctx.state.players.size);
     const diff = this.ctx.difficulty();
     this.cycle = Math.max(1, cycle);
-    this.max = skyHp(n, diff.hpMul, this.cycle);
+    // 59-2단계: 운영자가 부를 때 세기 (체력·공격 배율)
+    const mul = Math.max(0.1, opts.mul ?? 1);
+    this.max = Math.min(1e9, skyHp(n, diff.hpMul, this.cycle) * mul);
     this.hp = Math.max(1, Math.round(this.max * Math.min(1, Math.max(0.01, opts.frac ?? 1))));
-    this.dmgMul = skyDamageMul(n, diff.damageMul, this.cycle);
+    this.dmgMul = skyDamageMul(n, diff.damageMul, this.cycle) * mul;
+    this.hitMul = Math.min(3, mul);
     this.phase = skyPhase(this.hp / this.max);
+    // 이어하기 · 운영자 체력: 이미 지난 포효 문턱은 건너뜀
+    this.roarsDone = SKY.roar.at.filter((a) => this.hp / this.max < a).length;
+    this.pendingRoar = false;
+    this.lastBreathEnd = -Infinity;
+    this.lastKind = "";
     const c = this.center();
     this.hx = c.x;
     this.hy = c.y - SKY.headUp;
@@ -159,12 +212,10 @@ export class SkyDragon {
     const pawMax = Math.max(1, Math.round(this.max * SKY.pawHpFrac));
     for (const s of ["L", "R"] as Side[]) this.paws[s] = { ...this.newPaw(), hp: pawMax, max: pawMax };
     this.weakUntil = 0;
-    this.timers = [];
-    this.sweeps = [];
-    this.fans = [];
-    this.waves = [];
+    this.clearAttacks();
     this.casts = {};
     this.hits = 0;
+    this.dodges = 0;
     const intro = opts.quick ? 1500 : SKY.introMs;
     this.introUntil = now + intro;
     this.nextCastAt = this.introUntil + 800;
@@ -181,12 +232,20 @@ export class SkyDragon {
     this.head = "";
     this.paws = { L: this.newPaw(), R: this.newPaw() };
     this.stage = 0;
-    this.timers = [];
-    this.sweeps = [];
-    this.fans = [];
-    this.waves = [];
+    this.clearAttacks();
     this.weakUntil = 0;
     this.sync();
+  }
+
+  private clearAttacks() {
+    this.timers = [];
+    this.tracks = [];
+    this.beams = [];
+    this.rings = [];
+    this.waves = [];
+    this.cracks = [];
+    this.roarUntil = 0;
+    this.roarSafe = [];
   }
 
   toSave(): SkySave | undefined {
@@ -235,8 +294,9 @@ export class SkyDragon {
       if (ph > this.phase) {
         this.phase = ph;
         this.ctx.monsters.setExternal(this.head, { phase: ph });
-        this.ctx.broadcast("skyPhase", { phase: ph, name: SKY.phases[ph].name });
+        this.ctx.broadcast("skyPhase", { phase: ph, name: SKY.phases[ph].name, rage: SKY.phases[ph].rage });
       }
+      this.checkRoar();
       this.ctx.state.run.sky.hp = Math.round(this.hp);
       this.ctx.state.run.sky.phase = this.phase;
       return { frac: this.hp / this.max, dead: false, dealt };
@@ -309,8 +369,17 @@ export class SkyDragon {
         for (const t of due) t.run();
       }
     }
+    this.updateTracks(now, dtMs);
     this.updateHazards(now);
-    if (this.stage === 2 && !this.hold && this.weakUntil === 0 && now >= this.nextCastAt && alive.length > 0) this.cast(now);
+    this.updateCracks(now);
+    const fighting = this.stage === 2 && !this.hold && this.weakUntil === 0 && alive.length > 0;
+    if (fighting && now >= this.nextCastAt) this.cast(now);
+    // 페이즈 2부터: 별똥 비가 계속 깔림 (포효 중엔 멈춤)
+    if (fighting && SKY.phases[this.phase].rain && now >= this.roarUntil && now >= this.nextRainAt) {
+      const [lo, hi] = SKY.meteor.rainEveryMs;
+      this.nextRainAt = now + lo + Math.random() * (hi - lo);
+      this.castMeteor(now, true);
+    }
     if (this.dirtySync) {
       this.dirtySync = false;
       this.sync();
@@ -373,256 +442,375 @@ export class SkyDragon {
     return { x: x / alive.length, y: y / alive.length };
   }
 
-  // ───────────────────────── 공격 ─────────────────────────
+  // ───────────────────────── 공격 (59단계) ─────────────────────────
 
-  private ready(): SkyPattern[] {
-    const out: SkyPattern[] = ["sweep", "fan", "meteor"];
-    if (!this.paws.L.ground && !this.paws.R.ground && this.weakUntil === 0) out.push("paws");
-    return out;
+  /** 대시가 꼭 필요한 공격(브레스)이 끝나고 다음 브레스가 닿기 시작해도 되는 시각 */
+  private breathOkAt(): number {
+    return this.lastBreathEnd + DASH.cooldownMs + SKY.dashSpareMs;
   }
 
-  private cast(now: number, force?: SkyPattern) {
+  private pawsReady() {
+    return this.tracks.length === 0 && !this.paws.L.ground && !this.paws.R.ground && this.weakUntil === 0;
+  }
+
+  /** 다음 공격 고르기 · 페이즈 1: 앞발 ↔ 브레스 번갈아 · 페이즈 2+: 브레스 + 앞발 동시에 */
+  private cast(now: number, force?: SkyPattern | "x") {
     const ph = SKY.phases[this.phase];
-    const ready = this.ready();
-    let list: SkyPattern[];
+    let list: (SkyPattern | "x")[];
     if (force) list = [force];
-    else {
-      const pairs = ph.mix ? SKY.mixPairs.filter(([a, b]) => ready.includes(a) && ready.includes(b)) : [];
-      if (pairs.length > 0 && Math.random() < 0.6) list = [...pairs[Math.floor(Math.random() * pairs.length)]];
-      else list = [ready[Math.floor(Math.random() * ready.length)]];
+    else if (this.pendingRoar) {
+      this.pendingRoar = false;
+      list = ["roar"];
+    } else {
+      const breath = now + SKY.breath.warnMs >= this.breathOkAt();
+      const paws = this.pawsReady();
+      if (ph.together && breath && paws) list = ["breath", "paws"];
+      else if (!ph.together && breath && paws) list = [this.lastKind === "paws" ? "breath" : "paws"];
+      else if (paws) list = ["paws"];
+      else if (breath) list = ["breath"];
+      else list = ["meteor"];
     }
-    const [lo, hi] = SKY.everyMs;
-    this.nextCastAt = now + (lo + Math.random() * (hi - lo)) * ph.everyMul;
+    let end = now;
     for (const p of list) {
       this.casts[p] = (this.casts[p] ?? 0) + 1;
       if (list.length > 1) this.casts.mix = (this.casts.mix ?? 0) + 1;
-      if (p === "sweep") this.castSweep(now);
-      else if (p === "fan") this.castFan(now);
-      else if (p === "paws") this.castPaws(now);
-      else this.castMeteor(now);
+      if (p === "breath" || p === "x") end = Math.max(end, this.castBreath(now, p === "x" || ph.rage));
+      else if (p === "paws") end = Math.max(end, this.castPaws(now));
+      else if (p === "roar") end = Math.max(end, this.castRoar(now));
+      else end = Math.max(end, this.castMeteor(now, false));
+      if (p !== "meteor") this.lastKind = p === "x" ? "breath" : p;
     }
+    const [lo, hi] = ph.gap;
+    this.nextCastAt = end + lo + Math.random() * (hi - lo);
   }
 
-  /** 테스트: 지금 이 공격 (stage 2 일 때만) */
-  forceCast(p: SkyPattern) {
+  /** 테스트 · 운영자: 지금 이 공격 (stage 2 일 때만). "x" = 분노 X자 브레스 */
+  forceCast(p: SkyPattern | "x") {
     if (this.stage !== 2) return false;
-    if (p === "paws" && !this.ready().includes("paws")) return false;
+    if (p === "paws" && this.tracks.length > 0) return false;
+    if (p === "paws") for (const s of ["L", "R"] as Side[]) if (this.paws[s].ground && !this.paws[s].down) this.liftPaw(s);
     this.cast(this.ctx.now(), p);
     return true;
   }
 
-  private dmg(base: number) {
-    return Math.max(1, Math.round(base * this.dmgMul));
+  /** 사람 · 봇이 맞는 최대 체력 비율 */
+  private hitFrac(base: number) {
+    return skyHitFrac(base, this.ctx.difficulty().damageMul, this.cycle) * this.hitMul;
   }
 
   private bdmg(base: number) {
     return Math.max(1, Math.round(base * this.dmgMul));
   }
 
-  /** 별불꽃 쓸기: 왼쪽→오른쪽(또는 반대)으로 불벽이 지나감. 가로 빈틈 1~2줄 */
-  private castSweep(now: number) {
-    const S = SKY.sweep;
+  // ── 별빛 브레스 ──
+
+  /** 굵은 세로 광선이 한쪽 끝에서 반대쪽 끝까지 바닥을 쓸고 감 (틈 없음). x: 두 줄이 X자로. 끝나는 시각 */
+  private castBreath(now: number, x: boolean): number {
+    const B = SKY.breath;
     const c = this.center();
-    const x0 = c.x - S.halfW;
-    const x1 = c.x + S.halfW;
-    const y0 = c.y + S.top;
-    const y1 = c.y + S.bottom;
     const dir = Math.random() < 0.5 ? 1 : -1;
-    const n = S.gaps[0] + Math.floor(Math.random() * (S.gaps[1] - S.gaps[0] + 1));
-    const gaps: [number, number][] = [];
-    // 첫 빈틈은 누군가 가까이 (닿을 수 있게)
-    const alive = this.alivePlayers();
-    const t = alive[Math.floor(Math.random() * alive.length)];
-    const lo = y0 + 20;
-    const hi = y1 - 20 - S.gapH;
-    const first = Math.max(lo, Math.min(hi, (t ? t.y : c.y) - S.gapH / 2 + (Math.random() - 0.5) * 160));
-    gaps.push([first, first + S.gapH]);
-    for (let tries = 0; gaps.length < n && tries < 20; tries++) {
-      const a = lo + Math.random() * (hi - lo);
-      if (gaps.every(([g0, g1]) => a + S.gapH < g0 - S.gapH * 0.6 || a > g1 + S.gapH * 0.6)) gaps.push([a, a + S.gapH]);
-    }
-    const g = gaps.map(([a, b]) => [r2(a), r2(b)] as [number, number]);
-    this.ctx.broadcast("skyCast", { p: "sweep", x0: r2(x0), x1: r2(x1), y0: r2(y0), y1: r2(y1), dir, gaps: g, warnMs: SKY.warnMs, ms: S.sweepMs, thick: S.thick });
+    const x0 = c.x - dir * B.halfW;
+    const ms = Math.round(((B.halfW * 2) / B.speed) * 1000);
+    const t = Math.tan((B.xDeg * Math.PI) / 180);
+    const tilts = x ? [r3(t), r3(-t)] : [0];
+    this.ctx.broadcast("skyCast", { p: "breath", x0: r2(x0), cy: r2(c.y), dir, halfH: B.halfH, speed: B.speed, ms, width: B.width, drawWidth: B.drawWidth, tilts, warnMs: B.warnMs, trailMs: B.trailMs });
+    const start = now + B.warnMs;
     this.timers.push({
-      at: now + SKY.warnMs,
-      run: () => this.sweeps.push({ x0, x1, y0, y1, dir, gaps: g, start: this.ctx.now(), ms: S.sweepMs, thick: S.thick, dmg: this.dmg(S.damage), build: this.bdmg(S.build), hit: new Set() }),
+      at: start,
+      run: () => {
+        if (this.stage !== 2) return;
+        this.beams.push({ x0, cy: c.y, dir, start: this.ctx.now(), ms, tilts, prevX: x0, frac: this.hitFrac(B.hit), build: this.bdmg(B.build), hit: new Set(), dodged: new Set() });
+      },
     });
+    this.lastBreathEnd = start + ms;
+    return start + ms;
   }
 
-  /** 부채 불꽃: 머리에서 여러 줄기 (줄기 사이로 빠져나감) */
-  private castFan(now: number) {
-    const F = SKY.fan;
-    const alive = this.alivePlayers();
-    const t = alive[Math.floor(Math.random() * alive.length)] ?? this.center();
-    const x = this.hx;
-    const y = this.hy;
-    const base = Math.atan2(t.y - y, t.x - x);
-    const count = F.count + (this.phase >= 2 ? 1 : 0);
-    const spread = (F.spreadDeg * Math.PI) / 180;
-    const angles: number[] = [];
-    for (let i = 0; i < count; i++) angles.push(r3(base - spread / 2 + (spread * i) / (count - 1)));
-    this.ctx.broadcast("skyCast", { p: "fan", x: r2(x), y: r2(y), angles, length: F.length, width: F.width, warnMs: SKY.warnMs, ms: F.burnMs });
-    this.timers.push({
-      at: now + SKY.warnMs,
-      run: () => this.fans.push({ x, y, angles, length: F.length, width: F.width, until: this.ctx.now() + F.burnMs, dmg: this.dmg(F.damage), build: this.bdmg(F.build), hit: new Set() }),
-    });
-  }
+  // ── 추적 앞발 ──
 
-  /** 앞발 내려치기: 왼발 → (gapMs 뒤) 오른발. 각각 둥근 충격파. 땅에 stayMs 남음 */
-  private castPaws(now: number) {
+  /** 양발 번갈아 n 번: 그림자가 trackMs 따라오다 멈춤 → lockMs 노란 원 → 내려찍기. 끝나는 시각 */
+  private castPaws(now: number): number {
     const P = SKY.paws;
+    const [lo, hi] = P.count[Math.min(this.phase, P.count.length - 1)];
+    const n = lo + Math.floor(Math.random() * (hi - lo + 1));
+    const gap = P.gapMs[Math.min(this.phase, P.gapMs.length - 1)];
     const alive = this.alivePlayers();
     const altar = this.ctx.altar();
-    const pick = (avoid?: { x: number; y: number }) => {
-      if (altar && Math.random() < P.altarChance) return { x: altar.x + (Math.random() - 0.5) * 60, y: altar.y + (Math.random() - 0.5) * 60 };
-      const list = avoid && alive.length > 1 ? alive.filter((p) => Math.hypot(p.x - avoid.x, p.y - avoid.y) > P.radius) : alive;
-      const t = list[Math.floor(Math.random() * list.length)] ?? this.center();
-      return { x: t.x, y: t.y };
-    };
-    const a = pick();
-    let b = pick(a);
-    // 같은 자리면 옆으로 비켜 (두 발이 겹치지 않게)
-    if (Math.hypot(a.x - b.x, a.y - b.y) < P.radius * 1.6) b = { x: a.x + (Math.random() < 0.5 ? -1 : 1) * P.radius * 2, y: a.y + (Math.random() - 0.5) * 80 };
-    const sides: [Side, { x: number; y: number }, number][] = [["L", a, 0], ["R", b, P.gapMs]];
-    for (const [side, spot, delay] of sides) {
-      this.timers.push({
-        at: now + delay,
-        run: () => {
-          if (this.stage !== 2) return;
-          this.ctx.broadcast("skyCast", { p: "paw", side, x: r2(spot.x), y: r2(spot.y), r: P.radius, waveR: P.waveR, warnMs: SKY.warnMs, waveMs: P.waveMs });
-          this.timers.push({ at: this.ctx.now() + SKY.warnMs, run: () => this.slam(side, spot.x, spot.y) });
-        },
-      });
+    const rage = SKY.phases[this.phase].rage;
+    // 분노: 두 발이 서로 다른 사람을 (둘 이상일 때)
+    const first = alive[Math.floor(Math.random() * alive.length)]?.id ?? null;
+    const second = rage && alive.length > 1 ? alive.filter((p) => p.id !== first)[Math.floor(Math.random() * (alive.length - 1))].id : first;
+    let end = now;
+    for (let i = 0; i < n; i++) {
+      const side: Side = i % 2 === 0 ? "L" : "R";
+      const at = now + i * gap;
+      const useAltar = !!altar && Math.random() < P.altarChance;
+      const target = useAltar ? null : side === "L" ? first : second;
+      this.timers.push({ at, run: () => this.startTrack(side, target, i === n - 1 || i === n - 2) });
+      end = at + P.trackMs + P.lockMs;
     }
+    return end;
   }
 
-  private slam(side: Side, x: number, y: number) {
+  private startTrack(side: Side, target: string | null, last: boolean) {
+    if (this.stage !== 2 || this.weakUntil > 0) return;
+    const P = SKY.paws;
+    const now = this.ctx.now();
+    // 땅에 있던 그 발은 다시 하늘로 (쓰러진 발은 그대로 둠)
+    const paw = this.paws[side];
+    if (paw.ground && !paw.down) this.liftPaw(side);
+    const tp = target ? this.ctx.state.players.get(target) : undefined;
+    const start = tp && !tp.dead ? { x: tp.x, y: tp.y } : (this.ctx.altar() ?? this.center());
+    const tr: Track = { side, target: tp && !tp.dead ? target : null, x: start.x, y: start.y, lockAt: now + P.trackMs, slamAt: now + P.trackMs + P.lockMs, locked: false, last };
+    // 재단을 노리는 발은 따라가지 않고 바로 재단 자리
+    this.tracks.push(tr);
+    this.ctx.broadcast("skyCast", { p: "track", side, target: tr.target ?? "", x: r2(tr.x), y: r2(tr.y), ms: P.trackMs });
+  }
+
+  /** 그림자: 노리는 사람을 따라감 (사람보다 빠르게, 약간 늦게) → 멈춤 → 내려찍기 */
+  private updateTracks(now: number, dtMs: number) {
+    const P = SKY.paws;
+    for (const t of this.tracks) {
+      if (!t.locked) {
+        const p = t.target ? this.ctx.state.players.get(t.target) : undefined;
+        if (p && !p.dead) {
+          const d = Math.hypot(p.x - t.x, p.y - t.y);
+          const step = Math.min(d, (P.followSpeed * dtMs) / 1000);
+          if (d > 0.5) {
+            t.x += ((p.x - t.x) / d) * step;
+            t.y += ((p.y - t.y) / d) * step;
+          }
+        }
+        if (now >= t.lockAt) {
+          t.locked = true;
+          this.ctx.broadcast("skyCast", { p: "paw", side: t.side, x: r2(t.x), y: r2(t.y), r: P.radius, rings: P.rings, ringW: P.ringW, warnMs: P.lockMs });
+        }
+      }
+      if (t.locked && now >= t.slamAt) this.slam(t);
+    }
+    this.tracks = this.tracks.filter((t) => !(t.locked && now >= t.slamAt));
+  }
+
+  private slam(t: Track) {
     if (this.stage !== 2) return;
     const P = SKY.paws;
     const now = this.ctx.now();
-    const dmg = this.dmg(P.damage);
-    this.areaHit((px, py, pad) => Math.hypot(px - x, py - y) <= P.radius + pad, dmg, this.bdmg(P.build), new Set(), x - P.radius, y - P.radius, x + P.radius, y + P.radius);
-    this.waves.push({ x, y, start: now, ms: P.waveMs, r0: P.radius, r1: P.waveR, w: P.waveW, dmg: Math.max(1, Math.round(dmg * P.waveMul)), hit: new Set() });
+    const { x, y, side } = t;
+    // 내려찍은 자리 + 두 겹 충격파는 같은 공격 (한 번만 맞음)
+    const hit = new Set<string>();
+    const dodged = new Set<string>();
+    const frac = this.hitFrac(P.hit);
+    this.areaHit((px, py, pad) => Math.hypot(px - x, py - y) <= P.radius + pad, frac, this.bdmg(P.build), hit, dodged, x - P.radius, y - P.radius, x + P.radius, y + P.radius);
+    for (const r of P.rings) this.rings.push({ x, y, start: now, ms: r.ms, r0: P.radius, r1: r.r1, w: P.ringW, frac: this.hitFrac(P.ringHit), hit, dodged });
+    this.cracks.push({ x, y, until: now + P.crackMs });
     const p = this.paws[side];
     if (p.id) this.ctx.monsters.removeOne(p.id);
     p.x = x;
     p.y = y;
     p.ground = true;
     p.down = p.hp <= 0;
-    p.until = now + SKY.stayMs * SKY.phases[this.phase].stayMul;
+    // 연속 내려찍기 중엔 다음 추적 때 다시 들림 · 마지막 두 발은 stayMs 동안 땅에 남음 (그때 앞발을 때림)
+    p.until = now + (t.last ? SKY.stayMs * SKY.phases[this.phase].stayMul : 60_000);
     p.id = this.ctx.monsters.spawnExternal("sky_paw", x, y, Math.max(0.001, p.hp / p.max), (a, by) => this.onHit(side, a, by));
     if (p.down) this.ctx.monsters.setExternal(p.id, { invuln: true });
     this.sync();
-    this.ctx.broadcast("skyPaw", { side, x: r2(x), y: r2(y), id: p.id, stayMs: Math.round(p.until - now), r: P.radius, waveR: P.waveR, waveMs: P.waveMs });
+    this.ctx.broadcast("skyPaw", { side, x: r2(x), y: r2(y), id: p.id, stayMs: Math.round(p.until - now), r: P.radius, rings: P.rings, ringW: P.ringW, crackMs: P.crackMs, crackR: P.crackR });
   }
 
-  /** 별똥 비: 떨어질 자리를 원으로 미리 표시 */
-  private castMeteor(now: number) {
+  // ── 별똥 비 ──
+
+  /** 떨어질 자리를 동그라미로 warnMs 예고. rain: 페이즈 2부터 계속 깔리는 몇 개. 끝나는 시각 */
+  private castMeteor(now: number, rain: boolean): number {
     const M = SKY.meteor;
     const alive = this.alivePlayers();
-    const count = M.count + (this.phase >= 1 ? M.extra : 0);
+    const count = rain ? M.rainCount : M.count;
     const spots: [number, number][] = [];
     for (let i = 0; i < count; i++) {
       const t = alive[i % Math.max(1, alive.length)] ?? this.center();
       const a = Math.random() * Math.PI * 2;
-      const d = (i < alive.length ? 0.15 + Math.random() * 0.35 : 0.3 + Math.random() * 0.7) * M.spread;
+      // 사람마다 하나는 바로 발밑 (가만히 있으면 맞음) · 나머지는 둘레에
+      const d = i < alive.length ? Math.random() * 30 : (0.25 + Math.random() * 0.75) * M.spread;
       spots.push([r2(t.x + Math.cos(a) * d), r2(t.y + Math.sin(a) * d)]);
     }
-    // 건물 · 재단 · 봇에도 몇 개
-    const extra: { x: number; y: number }[] = [];
-    const altar = this.ctx.altar();
-    if (altar) extra.push(altar);
-    for (const b of this.ctx.botTargets()) extra.push(b.p);
-    const c = this.center();
-    this.ctx.forEachBuilding((_id, tx, ty) => {
-      const bx = (tx + 0.5) * TILE_SIZE;
-      const by = (ty + 0.5) * TILE_SIZE;
-      if (Math.hypot(bx - c.x, by - c.y) < 900) extra.push({ x: bx, y: by });
-    });
-    for (let i = 0; i < M.onBuildings && extra.length > 0; i++) {
-      const k = Math.floor(Math.random() * extra.length);
-      const e = extra.splice(k, 1)[0];
-      spots.push([r2(e.x), r2(e.y)]);
+    if (!rain) {
+      const extra: { x: number; y: number }[] = [];
+      const altar = this.ctx.altar();
+      if (altar) extra.push(altar);
+      for (const b of this.ctx.botTargets()) extra.push(b.p);
+      const c = this.center();
+      this.ctx.forEachBuilding((_id, tx, ty) => {
+        const bx = (tx + 0.5) * TILE_SIZE;
+        const by = (ty + 0.5) * TILE_SIZE;
+        if (Math.hypot(bx - c.x, by - c.y) < 900) extra.push({ x: bx, y: by });
+      });
+      for (let i = 0; i < M.onBuildings && extra.length > 0; i++) {
+        const e = extra.splice(Math.floor(Math.random() * extra.length), 1)[0];
+        spots.push([r2(e.x), r2(e.y)]);
+      }
     }
-    this.ctx.broadcast("skyCast", { p: "meteor", spots, r: M.radius, warnMs: SKY.warnMs });
+    if (rain) this.casts.rain = (this.casts.rain ?? 0) + 1;
+    this.ctx.broadcast("skyCast", { p: "meteor", spots, r: M.radius, warnMs: M.warnMs, rain });
     this.timers.push({
-      at: now + SKY.warnMs,
+      at: now + M.warnMs,
       run: () => {
         if (this.stage !== 2) return;
-        const dmg = this.dmg(M.damage);
+        const frac = this.hitFrac(M.hit);
         const build = this.bdmg(M.build);
         // 원이 겹쳐도 한 번만
         const hit = new Set<string>();
-        for (const [x, y] of spots) this.areaHit((px, py, pad) => Math.hypot(px - x, py - y) <= M.radius + pad, dmg, build, hit, x - M.radius, y - M.radius, x + M.radius, y + M.radius);
+        const dodged = new Set<string>();
+        for (const [x, y] of spots) this.areaHit((px, py, pad) => Math.hypot(px - x, py - y) <= M.radius + pad, frac, build, hit, dodged, x - M.radius, y - M.radius, x + M.radius, y + M.radius);
         this.ctx.broadcast("skyMeteor", { spots, r: M.radius });
       },
     });
+    return now + M.warnMs;
+  }
+
+  // ── 별의 포효 ──
+
+  /** 고개를 들고 chargeMs 모음 → 화면 전체를 덮는 별빛 파도 (위→아래). 안전한 원 몇 개만. 끝나는 시각 */
+  private castRoar(now: number): number {
+    const R = SKY.roar;
+    const c = this.center();
+    const alive = this.alivePlayers();
+    const count = R.safe[Math.min(R.safe.length - 1, Math.max(0, this.roarsDone - 1))];
+    const safe: [number, number][] = [];
+    const place = (from: { x: number; y: number }, [lo, hi]: [number, number]) => {
+      for (let k = 0; k < 12; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = lo + Math.random() * (hi - lo);
+        const x = from.x + Math.cos(a) * d;
+        const y = from.y + Math.sin(a) * d * 0.75;
+        // 다른 사람이 서 있는 자리(걸어 닿는 원)와 겹치지 않게
+        if (safe.every(([sx, sy]) => Math.hypot(sx - x, sy - y) > R.safeR * 2.4)) return void safe.push([r2(x), r2(y)]);
+      }
+    };
+    for (let i = 0; i < count - 1; i++) place(alive[i % Math.max(1, alive.length)] ?? c, R.walkDist);
+    // 마지막 하나는 대시로만 닿는 거리
+    place(alive[0] ?? c, R.dashDist);
+    this.roarSafe = safe;
+    this.roarUntil = now + R.chargeMs + R.waveMs;
+    const y0 = c.y - R.halfH;
+    const y1 = c.y + R.halfH;
+    this.ctx.broadcast("skyCast", { p: "roar", safe, r: R.safeR, warnMs: R.chargeMs, ms: R.waveMs, x0: r2(c.x - R.halfW), x1: r2(c.x + R.halfW), y0: r2(y0), y1: r2(y1), waveH: R.waveH });
+    this.timers.push({
+      at: now + R.chargeMs,
+      run: () => {
+        if (this.stage !== 2) return;
+        this.waves.push({ cx: c.x, y0, y1, start: this.ctx.now(), ms: R.waveMs, prevY: y0, safe, frac: this.hitFrac(R.hit), build: this.bdmg(R.build), hit: new Set(), dodged: new Set() });
+        this.ctx.broadcast("skyRoar", {});
+      },
+    });
+    return now + R.chargeMs + R.waveMs;
+  }
+
+  /** 체력이 포효 문턱(70% · 40% · 10%)을 넘으면 다음 공격을 포효로 */
+  private checkRoar() {
+    const f = this.hp / Math.max(1, this.max);
+    let k = 0;
+    SKY.roar.at.forEach((a, i) => {
+      if (f < a) k = i + 1;
+    });
+    if (k > this.roarsDone) {
+      this.roarsDone = k;
+      this.pendingRoar = true;
+      // 곧바로 (지금 공격 간격이 길어도)
+      this.nextCastAt = Math.min(this.nextCastAt, this.ctx.now() + 600);
+    }
   }
 
   // ───────────────────────── 판정 ─────────────────────────
 
   private updateHazards(now: number) {
-    if (this.sweeps.length) {
-      for (const s of this.sweeps) {
-        const t = Math.min(1, (now - s.start) / s.ms);
-        const wx = s.dir > 0 ? s.x0 + (s.x1 - s.x0) * t : s.x1 - (s.x1 - s.x0) * t;
-        const half = s.thick / 2;
-        const inGap = (y: number) => s.gaps.some(([a, b]) => y >= a && y <= b);
-        this.areaHit((px, py, pad) => Math.abs(px - wx) <= half + pad && py >= s.y0 - pad && py <= s.y1 + pad && !inGap(py), s.dmg, s.build, s.hit, wx - half, s.y0, wx + half, s.y1);
-      }
-      this.sweeps = this.sweeps.filter((s) => now < s.start + s.ms);
-    }
-    if (this.fans.length) {
-      for (const f of this.fans) {
-        const segs = f.angles.map((a) => ({ bx: f.x + Math.cos(a) * f.length, by: f.y + Math.sin(a) * f.length }));
-        const shape: Shape = (px, py, pad) => segs.some((s) => segDist(px, py, f.x, f.y, s.bx, s.by) <= f.width / 2 + pad);
-        // 건물은 처음 한 번만 (넓은 사각형을 매 틱 훑지 않게)
-        const build = f.hit.has("#b") ? 0 : f.build;
-        f.hit.add("#b");
-        let minX = f.x;
-        let minY = f.y;
-        let maxX = f.x;
-        let maxY = f.y;
-        for (const s of segs) {
-          minX = Math.min(minX, s.bx);
-          minY = Math.min(minY, s.by);
-          maxX = Math.max(maxX, s.bx);
-          maxY = Math.max(maxY, s.by);
+    if (this.beams.length) {
+      const B = SKY.breath;
+      for (const b of this.beams) {
+        const t = Math.min(1, (now - b.start) / b.ms);
+        const cx = b.x0 + b.dir * B.halfW * 2 * t;
+        const from = b.prevX;
+        b.prevX = cx;
+        for (const tilt of b.tilts) {
+          const hw = B.width / 2 / Math.cos(Math.atan(tilt));
+          // 지난 틱 자리에서 지금 자리까지 쓸고 지나간 곳 (빠른 광선이 사람을 건너뛰지 않게)
+          const inside: Shape = (px, py, pad) => {
+            if (Math.abs(py - b.cy) > B.halfH + pad) return false;
+            const off = (py - b.cy) * tilt;
+            const a = px - (from + off);
+            const c = px - (cx + off);
+            return (a > 0) !== (c > 0) || Math.min(Math.abs(a), Math.abs(c)) <= hw + pad;
+          };
+          const lo = Math.min(from, cx) - hw - Math.abs(tilt) * B.halfH;
+          const hi = Math.max(from, cx) + hw + Math.abs(tilt) * B.halfH;
+          this.areaHit(inside, b.frac, b.build, b.hit, b.dodged, lo, b.cy - B.halfH, hi, b.cy + B.halfH);
         }
-        this.areaHit(shape, f.dmg, build, f.hit, minX, minY, maxX, maxY);
       }
-      this.fans = this.fans.filter((f) => now < f.until);
+      this.beams = this.beams.filter((b) => now < b.start + b.ms);
     }
-    if (this.waves.length) {
-      for (const w of this.waves) {
+    if (this.rings.length) {
+      for (const w of this.rings) {
         const t = Math.min(1, (now - w.start) / w.ms);
         const r = w.r0 + (w.r1 - w.r0) * t;
-        this.areaHit((px, py, pad) => Math.abs(Math.hypot(px - w.x, py - w.y) - r) <= w.w / 2 + pad, w.dmg, 0, w.hit, 0, 0, -1, -1);
+        if (now - w.start < SKY.paws.ringHitDelayMs) continue;
+        this.areaHit((px, py, pad) => Math.abs(Math.hypot(px - w.x, py - w.y) - r) <= w.w / 2 + pad, w.frac, 0, w.hit, w.dodged, 0, 0, -1, -1);
+      }
+      this.rings = this.rings.filter((w) => now < w.start + w.ms);
+    }
+    if (this.waves.length) {
+      const R = SKY.roar;
+      for (const w of this.waves) {
+        const t = Math.min(1, (now - w.start) / w.ms);
+        const y = w.y0 + (w.y1 - w.y0) * t;
+        const from = w.prevY;
+        w.prevY = y;
+        const safe = (px: number, py: number) => w.safe.some(([sx, sy]) => Math.hypot(px - sx, py - sy) <= R.safeR);
+        const inside: Shape = (px, py, pad) => Math.abs(px - w.cx) <= R.halfW + pad && py >= from - R.waveH / 2 - pad && py <= y + R.waveH / 2 + pad && !safe(px, py);
+        this.areaHit(inside, w.frac, w.build, w.hit, w.dodged, w.cx - R.halfW, from - R.waveH / 2, w.cx + R.halfW, y + R.waveH / 2);
       }
       this.waves = this.waves.filter((w) => now < w.start + w.ms);
     }
   }
 
+  /** 땅 갈라짐 자국을 밟으면 잠깐 느려짐 */
+  private updateCracks(now: number) {
+    if (this.cracks.length === 0) return;
+    this.cracks = this.cracks.filter((c) => now < c.until);
+    const R = SKY.paws.crackR;
+    this.ctx.state.players.forEach((p, id) => {
+      if (p.dead || p.picking) return;
+      if (this.cracks.some((c) => Math.hypot(p.x - c.x, p.y - c.y) <= R)) this.ctx.slowPlayer(id, SKY.paws.crackSlowMs);
+    });
+  }
+
   /**
    * 모양 안에 든 사람 · 봇 · 제단 · 건물에 피해 (hit 에 든 것은 건너뜀 — 공격 하나에 한 번).
+   * 사람 · 봇은 최대 체력 × frac. 대시 무적 중이면 안 맞고 "✨ 회피!" (공격 하나에 한 번 알림)
    * 건물은 (x0, y0)–(x1, y1) 사각형 안의 칸만 봄 (x1 < x0 이면 건물 없음)
    */
-  private areaHit(inside: Shape, dmg: number, build: number, hit: Set<string>, x0: number, y0: number, x1: number, y1: number) {
+  private areaHit(inside: Shape, frac: number, build: number, hit: Set<string>, dodged: Set<string>, x0: number, y0: number, x1: number, y1: number) {
     this.ctx.state.players.forEach((p, id) => {
       if (p.dead || p.picking || hit.has(id) || !inside(p.x, p.y, PLAYER_RADIUS * 0.5)) return;
+      if (this.ctx.dashInvuln(id)) {
+        if (!dodged.has(id)) {
+          dodged.add(id);
+          this.dodges++;
+          this.ctx.broadcast("skyDodge", { id, x: r2(p.x), y: r2(p.y) });
+        }
+        return;
+      }
       hit.add(id);
+      const dmg = Math.max(1, Math.round(this.ctx.maxHpOf(id) * frac));
       this.hits += dmg;
       this.ctx.damagePlayer(id, dmg);
     });
     for (const b of this.ctx.botTargets()) {
       if (hit.has(b.id) || !inside(b.p.x, b.p.y, 8)) continue;
       hit.add(b.id);
-      this.ctx.damagePlayer(b.id, dmg);
+      this.ctx.damagePlayer(b.id, Math.max(1, Math.round(this.ctx.maxHpOf(b.id) * frac)));
     }
     const altar = this.ctx.altar();
     if (altar && !hit.has(ALTAR_TARGET_ID) && inside(altar.x, altar.y, ALTAR_HP.radius)) {
       hit.add(ALTAR_TARGET_ID);
-      this.ctx.damagePlayer(ALTAR_TARGET_ID, dmg);
+      this.ctx.damagePlayer(ALTAR_TARGET_ID, Math.max(1, Math.round(this.ctx.maxHpOf(ALTAR_TARGET_ID) * SKY.altarHit * this.ctx.difficulty().damageMul)));
     }
     if (build <= 0 || x1 < x0) return;
     const tx0 = Math.floor(x0 / TILE_SIZE);
@@ -639,7 +827,19 @@ export class SkyDragon {
     }
   }
 
-  // ───────────────────────── 테스트 ─────────────────────────
+// ───────────────────────── 테스트 · 59-2단계 운영자 ─────────────────────────
+
+  get frac() {
+    return this.stage > 0 ? this.hp / Math.max(1, this.max) : 0;
+  }
+
+  /** 운영자: 다음 페이즈 문턱 바로 아래로. 넘겼으면 true */
+  nextPhase(): boolean {
+    const next = SKY.phases[this.phase + 1];
+    if (this.stage === 0 || !next) return false;
+    this.setFrac(Math.min(this.frac, next.below - 0.001));
+    return true;
+  }
 
   setFrac(f: number) {
     if (this.stage === 0) return;
@@ -647,9 +847,10 @@ export class SkyDragon {
     const ph = skyPhase(this.hp / this.max);
     if (ph !== this.phase) {
       this.phase = ph;
-      this.ctx.broadcast("skyPhase", { phase: ph, name: SKY.phases[ph].name });
+      this.ctx.broadcast("skyPhase", { phase: ph, name: SKY.phases[ph].name, rage: SKY.phases[ph].rage });
     }
     if (this.head) this.ctx.monsters.setExternal(this.head, { frac: this.hp / this.max, phase: ph });
+    this.checkRoar();
     this.sync();
   }
 
@@ -665,7 +866,7 @@ export class SkyDragon {
     p.id = this.ctx.monsters.spawnExternal("sky_paw", x, y, Math.max(0.001, p.hp / p.max), (a, by) => this.onHit(side, a, by));
     if (p.down) this.ctx.monsters.setExternal(p.id, { invuln: true });
     this.sync();
-    this.ctx.broadcast("skyPaw", { side, x: r2(x), y: r2(y), id: p.id, stayMs: 60_000, r: SKY.paws.radius, waveR: SKY.paws.waveR, waveMs: 0 });
+    this.ctx.broadcast("skyPaw", { side, x: r2(x), y: r2(y), id: p.id, stayMs: 60_000, r: SKY.paws.radius, rings: [], ringW: 0, crackMs: 0, crackR: 0 });
   }
 
   info() {
@@ -673,7 +874,9 @@ export class SkyDragon {
       stage: this.stage, cycle: this.cycle, hp: Math.round(this.hp), max: Math.round(this.max), phase: this.phase, dmgMul: Math.round(this.dmgMul * 1000) / 1000,
       head: { id: this.head, x: r2(this.hx), y: r2(this.hy) },
       paws: Object.fromEntries((["L", "R"] as Side[]).map((s) => [s, { id: this.paws[s].id, hp: Math.round(this.paws[s].hp), max: this.paws[s].max, ground: this.paws[s].ground, down: this.paws[s].down, x: r2(this.paws[s].x), y: r2(this.paws[s].y) }])),
-      weak: this.weakUntil > 0, casts: this.casts, hits: this.hits, nextCastIn: Math.round(this.nextCastAt - this.ctx.now()),
+      weak: this.weakUntil > 0, casts: this.casts, hits: this.hits, dodges: this.dodges, nextCastIn: Math.round(this.nextCastAt - this.ctx.now()),
+      roarsDone: this.roarsDone, pendingRoar: this.pendingRoar, roarSafe: this.roarSafe, cracks: this.cracks.length, tracks: this.tracks.map((t) => ({ side: t.side, target: t.target, x: r2(t.x), y: r2(t.y), locked: t.locked })),
+      beams: this.beams.length, hitMul: r3(this.hitMul), breathOkIn: Math.round(this.breathOkAt() - this.ctx.now()),
     };
   }
 }

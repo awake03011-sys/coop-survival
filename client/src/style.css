@@ -7384,7 +7384,31 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
   position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
   background: rgba(20, 18, 30, 0.45);
 }
-#admin-panel .admin-card { width: min(94vw, 560px); max-height: 88vh; overflow-y: auto; text-align: left; }
+#admin-panel .admin-card {
+  width: min(96vw, 600px); max-height: 90vh; max-height: 90dvh; overflow-y: auto; text-align: left;
+  align-items: stretch; padding-top: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+}
+/* 59-2단계: 탭 7개 — 위에 붙어 있고, 좁은 화면에서는 옆으로 밀어서 */
+#admin-panel .admin-head { position: sticky; top: 0; z-index: 1; background: #1f2a1f; padding-top: 10px; }
+#admin-panel .admin-tabs { display: flex; gap: 4px; overflow-x: auto; touch-action: pan-x; padding-bottom: 4px; scrollbar-width: thin; }
+#admin-panel .admin-tabs button {
+  flex: 0 0 auto; min-height: 44px; min-width: 64px; padding: 6px 10px; border-radius: 10px 10px 4px 4px; border: 1px solid #5c6b4f;
+  background: #2c3a2a; color: #e8e2cc; font: inherit; font-size: 14px; cursor: pointer; touch-action: manipulation;
+}
+#admin-panel .admin-tabs button[aria-selected="true"] { background: #fff2c9; color: #3c3020; border-color: #e8d7a8; font-weight: 700; }
+#admin-panel section[data-pane] { display: flex; flex-direction: column; gap: 8px; }
+#admin-panel section[data-pane][hidden] { display: none; }
+#admin-panel .admin-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
+#admin-panel .admin-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #d9d2bb; flex: 1 1 130px; }
+#admin-panel .admin-form select, #admin-panel .admin-form input {
+  min-height: 44px; border-radius: 10px; border: 1px solid #c9b88f; font: inherit; font-size: 14px; padding: 0 8px; background: #fffdf5; color: #3c3020;
+}
+#admin-panel .admin-form > button { flex: 1 1 150px; }
+#admin-panel button[data-flag].on { background: #d9f2c4; border-color: #7fb26a; font-weight: 700; }
+#admin-panel button[data-flag].on::after { content: " · 켜짐"; }
+#admin-panel .admin-hint { margin: 0; font-size: 12px; opacity: 0.75; }
+#admin-panel .admin-foot { position: sticky; bottom: 0; background: #1f2a1f; padding: 6px 0 2px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#admin-panel #admin-rec-out .admin-row-p span { font-size: 13px; }
 #admin-panel h2 { margin: 0 0 4px; }
 #admin-panel h3 { margin: 10px 0 4px; font-size: 14px; opacity: 0.8; }
 #admin-panel .admin-warn { font-size: 12px; margin: 0 0 6px; padding: 4px 8px; border-radius: 8px; background: #fff2c9; color: #5b4310; }

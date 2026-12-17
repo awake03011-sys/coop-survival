@@ -47,6 +47,15 @@ export class TransferCodes implements IdLinkProvider {
     });
   }
 
+  /** 59-2단계 운영자: 이 사람 id 에 코드가 있나 (만들지 않음 · 코드 글자는 해시라서 볼 수 없음) */
+  has(pid: string): Promise<boolean> {
+    if (!isPlayerId(pid)) return Promise.resolve(false);
+    return this.serial(async () => {
+      const cur = (await this.kv.get(`pid:${pid}`)) as { h?: unknown } | null;
+      return !!cur && typeof cur.h === "string";
+    });
+  }
+
   resolve(raw: unknown): Promise<string | null> {
     const code = normalizeXferCode(raw);
     if (!code) return Promise.resolve(null);

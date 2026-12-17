@@ -82,6 +82,17 @@ export class DuelSystem {
     return null;
   }
 
+  /** 59-2단계 운영자: 이 보스와 round(1·2)번째 결투를 바로 (기다림·횟수를 맞춤) */
+  adminStart(foxId: string, bossId: string, round: 1 | 2): string | null {
+    const m = this.ctx.state.monsters.get(bossId);
+    if (!m) return "결투할 보스가 없어요";
+    const u = this.useOf(this.keyOf(bossId, m.kind));
+    u.used = round - 1;
+    u.lastEnd = -Infinity;
+    this.daze.delete(foxId);
+    return this.start(foxId, bossId);
+  }
+
   /** 🧤 결투 신청 */
   start(foxId: string, bossId: string, opts: { dry?: boolean } = {}): string | null {
     const err = this.canStart(foxId, bossId);

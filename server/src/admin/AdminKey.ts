@@ -5,7 +5,7 @@
  * - 틀리든 맞든 시도는 1분에 5번까지 (사람 id · 접속 주소 각각).
  * - 암호나 입력한 글자는 로그에 남기지 않는다.
  */
-import { createHash, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 
 export const ADMIN_TRY = { max: 5, windowMs: 60_000 } as const;
 
@@ -58,4 +58,30 @@ export function adminKeyMatches(input: unknown): boolean {
 export function cleanNotice(s: unknown): string {
   if (typeof s !== "string") return "";
   return s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+/**
+ * 59-1단계: 운영자 토큰 (12시간). 암호가 맞으면 서버가 서명한 토큰을 주고, 화면은 이것만 브라우저에 둔다 (암호는 저장 안 함).
+ * 서명 열쇠는 ADMIN_KEY 의 해시라서, ADMIN_KEY 를 바꾸면 옛 토큰은 모두 무효가 된다.
+ */
+export const ADMIN_TOKEN_MS = 12 * 60 * 60 * 1000;
+const sign = (payload: string) => createHmac("sha256", keyHash!).update("admin-token:" + payload).digest("base64url");
+
+export function makeAdminToken(now = Date.now()): { token: string; exp: number } {
+  if (!keyHash) throw new Error("admin off");
+  const exp = now + ADMIN_TOKEN_MS;
+  const payload = `${exp}.${randomBytes(9).toString("base64url")}`;
+  return { token: `${payload}.${sign(payload)}`, exp };
+}
+
+/** 토큰이 맞고 아직 12시간이 안 지났나 — 맞으면 끝나는 시각, 아니면 0 */
+export function adminTokenExp(token: unknown, now = Date.now()): number {
+  if (!keyHash || typeof token !== "string" || token.length > 200) return 0;
+  const parts = token.split(".");
+  if (parts.length !== 3) return 0;
+  const exp = Number(parts[0]);
+  if (!Number.isFinite(exp) || exp <= now || exp > now + ADMIN_TOKEN_MS + 60_000) return 0;
+  const want = Buffer.from(sign(`${parts[0]}.${parts[1]}`));
+  const got = Buffer.from(parts[2]);
+  return want.length === got.length && timingSafeEqual(want, got) ? exp : 0;
 }

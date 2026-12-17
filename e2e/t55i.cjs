@@ -95,7 +95,13 @@ const login = async (p, key) => {
 
     // 🛠 → 버튼판 (손가락 크기)
     await A.click('#admin-btn'); await sleep(300);
-    const btns = await S(A, () => [...document.querySelectorAll('#admin-panel button[data-op]')].map(b => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height })));
+    // 59-2단계: 탭마다 눌러서 보이는 버튼을 모음
+    const btns = [];
+    for (const tab of await S(A, () => [...document.querySelectorAll('#admin-panel [data-tab]')].map(b => b.dataset.tab))) {
+      await A.click(`#admin-panel [data-tab="${tab}"]`); await sleep(100);
+      btns.push(...await S(A, () => [...document.querySelectorAll('#admin-panel button[data-op]')].filter(b => b.offsetParent).map(b => ({ t: b.textContent.trim(), h: b.getBoundingClientRect().height }))));
+    }
+    await A.click('#admin-panel [data-tab="server"]'); await sleep(100);
     const need = ['최종 보스 이기기', '무한 +1일', '무한 +10일', 'n일째로 가기', '밤/낮 바꾸기', '자원 가득', '몬스터 모두 없애기', '보스 부르기', '플레이어 목록', '지금 열린 방 목록', '서버 틱·몹 수', '모두에게 공지 보내기'];
     check('버튼판: 모든 버튼 · 44px 이상', need.every(n => btns.some(b => b.t.includes(n))) && btns.every(b => b.h >= 44), JSON.stringify(btns.filter(b => b.h < 44)));
     await A.click('#admin-panel button[data-op="players"]'); await sleep(600);
