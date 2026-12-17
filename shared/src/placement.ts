@@ -12,6 +12,8 @@ import {
   ResourceKind,
   Stock,
   TILE_SIZE,
+  TURRET_SPACING,
+  turretTooClose,
 } from "./constants";
 import { circleIntersectsTile } from "./movement";
 import { buildCost } from "./rebirth";
@@ -39,6 +41,8 @@ export interface PlacementContext {
   builderCls?: string;
   /** 18단계: 꾸미기 설치권으로 공짜로 지음 (재료 검사 안 함) */
   free?: boolean;
+  /** 55-9단계: 그 칸의 건물 종류 (포탑끼리 붙여 짓기 금지) — 없으면 검사 안 함 */
+  kindAt?: (tx: number, ty: number) => string | undefined;
 }
 
 export function canAfford(kind: BuildingKind, stock: Stock, discountLevel = 0, classCostMul = 1): boolean {
@@ -88,6 +92,9 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
     if (ctx.isOccupied(t.tx, t.ty)) return "이미 건물이 있어요";
     if (isAltarTile(t.tx, t.ty)) return "제단 위에는 지을 수 없어요";
   }
+
+  // 55-9단계: 포탑끼리는 한 칸 띄워서
+  if (ctx.kindAt && turretTooClose(kind, tx, ty, ctx.kindAt)) return TURRET_SPACING.reason;
 
   // 자원(나무/돌/광석)이 있는 칸은 막지 않는다: 지으면 서버가 그 자원을 캐서 치운다 (resourcesOnTile)
 
