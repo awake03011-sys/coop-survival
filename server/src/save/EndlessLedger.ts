@@ -57,7 +57,7 @@ export interface EndlessPayout {
   ended: boolean;
 }
 
-interface JsonKv {
+export interface JsonKv {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown, ttlDays: number): Promise<void>;
 }
@@ -68,7 +68,7 @@ const PROFILE_TTL_DAYS = 365;
 const ACH_TTL_DAYS = 730;
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-class FileJsonKv implements JsonKv {
+export class FileJsonKv implements JsonKv {
   constructor(private dir: string) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -92,8 +92,9 @@ class FileJsonKv implements JsonKv {
   }
 }
 
-class UpstashJsonKv implements JsonKv {
-  constructor(private url: string, private token: string, private prefix: string) {}
+export class UpstashJsonKv implements JsonKv {
+  /** ns: 키 묶음 이름 (무한 장부 = endless · 55-15단계 이어받기 = link) */
+  constructor(private url: string, private token: string, private prefix: string, private ns = "endless") {}
   private async cmd(args: (string | number)[]): Promise<unknown> {
     const res = await fetch(this.url.replace(/\/$/, ""), {
       method: "POST",
@@ -105,11 +106,11 @@ class UpstashJsonKv implements JsonKv {
     return body.result;
   }
   async get(key: string) {
-    const v = await this.cmd(["GET", `${this.prefix}:endless:${key}`]);
+    const v = await this.cmd(["GET", `${this.prefix}:${this.ns}:${key}`]);
     return typeof v === "string" ? JSON.parse(v) : null;
   }
   async set(key: string, value: unknown, ttlDays: number) {
-    await this.cmd(["SET", `${this.prefix}:endless:${key}`, JSON.stringify(value), "EX", ttlDays * 86_400]);
+    await this.cmd(["SET", `${this.prefix}:${this.ns}:${key}`, JSON.stringify(value), "EX", ttlDays * 86_400]);
   }
 }
 
@@ -359,3 +360,11 @@ export function createEndlessLedger(): EndlessLedger {
 }
 
 export const endlessLedger = createEndlessLedger();
+
+/** 55-15단계: 다른 저장 묶음 (같은 저장소 · 다른 이름) */
+export function createJsonKv(ns: string): JsonKv {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) return new UpstashJsonKv(url, token, process.env.SAVE_PREFIX || "coop", ns);
+  return new FileJsonKv(path.join(path.resolve(process.env.SAVE_DIR || "saves"), ns));
+}
