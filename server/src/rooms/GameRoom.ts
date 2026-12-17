@@ -2080,6 +2080,8 @@ export class GameRoom extends Room<GameState> {
         const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
         lights.push({ x: c.x, y: c.y, r });
       });
+      // 55단계: 제단 영원의 불꽃도 (예전에는 litAt 에만 있고 여기서 빠져 불빛 안인데도 패널티가 걸렸음)
+      if (!this.adv) lights.push({ x: ALTAR.x, y: ALTAR.y, r: altarFlameRadius(this.state.day) * DARKNESS.lightMul });
       // 39단계: 유니콘 능력 보유 직업은 스스로 빛남 → 본인과 빛 안 아군은 패널티 없음
       lights.push(...this.unicornLights());
     }
