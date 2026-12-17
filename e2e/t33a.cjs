@@ -28,6 +28,8 @@ async function start(browser, q) {
   await A.goto(BASE + '?debug=1&quick=1' + q); await inGame(A);
   await send(A, 'chooseClass', { cls: 'hunter' }); await sleep(500);
   await dbg(A, { action: 'god' }); await dbg(A, { action: 'bots', on: false });
+  // 55단계: 밤 몹은 제단이 1순위 — 이 테스트는 "제단 말고 가까운 건물" 규칙을 보므로 제단 노리기를 끔 (제단 순서는 t55a)
+  await dbg(A, { action: 'altar', aggro: false, god: true });
   await A.evaluate(() => { window.__put = null; window.__game.room.onMessage('putBuilding', (e) => (window.__put = e)); window.__shots = []; window.__game.room.onMessage('shot', (e) => window.__shots.push(e)); });
   return A;
 }

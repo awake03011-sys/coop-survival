@@ -52,8 +52,8 @@ const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$(
       return ev;
     };
 
-    // 놓인 상자 (지도 · 그림)
-    await dbg(A, { action: 'eventNow', type: 'mystery', dx: 200, dy: 0 });
+    // 놓인 상자 (지도 · 그림) — 첫 상자는 열 때 몬스터가 나오지 않게 결과를 정해 둠 (아래 몬스터 상자 검사와 섞이지 않게)
+    await dbg(A, { action: 'eventNow', type: 'mystery', dx: 200, dy: 0, roll: 'res' });
     await sleep(600);
     const ev0 = (await evs()).find(e => e.type === 'mystery');
     check('미스터리 상자가 놓임 (알림)', !!ev0 && await g(() => window.__m.placed) >= 1, JSON.stringify(ev0));
@@ -61,6 +61,7 @@ const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$(
     await dbg(A, { action: 'tp', x: ev0.x, y: ev0.y }); await sleep(800);
 
     // 몬스터
+    await g(() => { window.__m.mobs = []; });
     const m0 = await monN();
     await openBox('mobs'); await sleep(500);
     const mobs = await g(() => window.__m.mobs);
@@ -69,6 +70,7 @@ const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$(
     await dbg(A, { action: 'nuke' }); await sleep(300);
 
     // 자원 조금
+    await g(() => { window.__m.loot = []; });
     const s0 = await stock();
     await openBox('res'); await sleep(500);
     const loot = await g(() => window.__m.loot.find((e) => e.kind === 'mystery'));

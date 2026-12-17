@@ -3589,6 +3589,7 @@ VITE_SERVER_URL=wss://my-game-server.onrender.com npm run build -w client
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | (없음) | 있으면 판 저장을 Upstash Redis 에 |
 | `ADMIN_KEY` | (없음) | 55단계 운영자 암호. 없으면 운영자 모드가 완전히 꺼짐 (값은 배포 화면에서만 넣고 어디에도 적지 않음) |
 | `NO_NESTS` | (꺼짐) | `1` 이면 수호자 둥지를 만들지 않음 (예전 단계 테스트용) |
+| `ALTAR_GOD` | (꺼짐) | 55단계 테스트용. `DEBUG_COMMANDS=1` 과 함께 `1` 이면 제단이 부서지지 않음 (`e2e/run.sh` 가 켬 · 제단 테스트 t55a·t55b 는 끔) |
 | `ADV_MAP_TILES` | `1998` | 16단계 모험 모드 세계 크기 (칸, 128~2034 · 18의 배수로 맞춤) |
 | `PAUSE_SECONDS` | 300 | 여럿일 때 일시정지 최대 시간(초) |
 | `START_RESOURCES` | 0 | 시작할 때 창고의 자원 (회복식과 구리·금·수정 빼고) |

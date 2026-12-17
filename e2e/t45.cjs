@@ -361,6 +361,8 @@ const fxOf = (s, e) => s.fx.filter(f => f.e === e);
     check('두 번째 결투는 30초 뒤부터 (🧤×1 · 남은 초 표시)', !(await info(F)).active && b1b.gloves === 1 && b1b.wait > 25 && /초/.test(tag2), JSON.stringify({ b1b, tag2, err: await lastErr(F) }));
     // 기다림 건너뛰기 → 두 번째: 짐 (시간 끝)
     await dbg(F, { action: 'duel', op: 'cool' }); await sleep(1200);
+    // 55단계: 수호자가 돌진(불 = 돌진형)으로 자리를 옮길 수 있어 다시 옆으로 감
+    { const m = await monster(F, boss); await dbg(F, { action: 'tp', x: m.x - 150, y: m.y }); await sleep(300); }
     await F.keyboard.press('KeyJ');
     await F.waitForFunction(() => window.__duel.store.active, null, { timeout: 4000 }).catch(() => {});
     const i2 = await info(F);

@@ -67,9 +67,10 @@ function pngSize(file) {
   // ④ 직업 선택 카드
   const cards = await p.evaluate(() => [...document.querySelectorAll('.class-card')].map(c => {
     const a = c.querySelector('.c-art'); const cs = a ? getComputedStyle(a) : null;
-    return { cls: c.dataset.cls, portrait: !!a?.classList.contains('c-portrait'), bg: cs?.backgroundImage || '', w: a?.getBoundingClientRect().width || 0 };
+    return { cls: c.dataset.cls, locked: c.classList.contains('locked'), portrait: !!a?.classList.contains('c-portrait'), bg: cs?.backgroundImage || '', w: a?.getBoundingClientRect().width || 0 };
   }));
-  const shown6 = cards.filter(c => NEW6.includes(c.cls));
+  // 55단계: 업적으로 아직 안 열린 숨은 친구(달토끼)는 "?" 카드라 그림이 없음 → 열린 카드만
+  const shown6 = cards.filter(c => NEW6.includes(c.cls) && !c.locked);
   check('직업 선택 카드: 기본 6명은 큰 그림', shown6.length >= 4 && shown6.every(c => c.portrait && c.bg.includes(`${c.cls}_portrait.png`) && c.w >= 28), JSON.stringify(shown6.map(c => [c.cls, c.portrait, c.w])));
   await p.screenshot({ path: OUT + 'cards.png' });
   await p.click('.class-card[data-cls="warrior"]'); await E2E.confirmPick(p); await sleep(600);
