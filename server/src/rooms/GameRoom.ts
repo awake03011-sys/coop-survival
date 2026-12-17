@@ -1,5 +1,6 @@
 import { prof } from "../game/Prof";
-import { Client, Room, matchMaker } from "@colyseus/core";
+import { ADMIN_TRY, adminEnabled, adminKeyMatches, adminTryOk, adminWaitSec, cleanNotice } from "../admin/AdminKey";
+import { Client, Room, ServerError, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
   BOT_SHOP_MAX,
@@ -96,7 +97,6 @@ import {
   refundFor,
   resourceDensityAt,
   ResourceKind,
-  RESTART_DELAY_MS,
   Stock,
   TICK_DT,
   TICK_MS,
@@ -221,12 +221,13 @@ import { lastPack, packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SavedRival, SaveMeta } from "../../../shared/src/save";
 import type { StatId } from "../../../shared/src/rebirth";
-import { whisper, whisper2, whisper3, whisper4 } from "../../../shared/src/data/whisper";
+import { type AchStats, emptyAchStats } from "../../../shared/src/data/achievements";
 import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_POO, FOX_TEA, FOX_WAVE, foxPrice } from "../../../shared/src/data/gentfox";
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
-import { endlessLedger, type EndlessPayout } from "../save/EndlessLedger";
+import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
+import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
@@ -274,6 +275,8 @@ type PlayerRuntime = {
   /** 39-4단계: 게임 중에 숨은 친구가 나타났을 때 한 번만 아기 달토끼로 바꿀 수 있음 */
   /** 41단계: 게임 중에 숨은 친구가 나타나서 한 번만 바꿀 수 있는 히든 직업 */
   hiddenSwap?: string;
+  /** 55-8단계: 아직 서버 기록에 안 쓴 업적 수 (모아서 가끔 씀) */
+  achD?: AchDelta;
   roarSince?: number;
   roarUntil?: number;
   /** 디버그: 피해 안 받음 */
@@ -347,7 +350,7 @@ export class GameRoom extends Room<GameState> {
   private resourceById = new Map<string, ResourceEntry>();
   /** 16단계 모험 모드 세계 (생존 모드면 없음) */
   private adv?: AdventureWorld;
-  /** 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자) — 처음 쓸 때 만듦 */
+  /** 26단계: 필드 이벤트 (몰이 · 별똥별 · 미스터리 상자 · 보물상자) — 처음 쓸 때 만듦 */
   private fieldEventsRt?: FieldEvents;
   /** 27단계: 장비 (사람마다 장착 · 가방 · 개인 드롭) */
   private gearRt?: GearSystem;
@@ -380,7 +383,6 @@ export class GameRoom extends Room<GameState> {
   private autosaveAt = 0;
   private nextBuildingId = 1;
   private nextResourceId = 1;
-  private restartTimer = 0;
   /** 판 번호 (환생 보상 중복 방지용 id) */
   private gameNumber = 0;
   /** 53단계: 최종 보스를 이겼을 때 받은 환생 점수 (플레이어 id → 점수) — 무한 생존 결과 화면에 함께 보여 줌 */
@@ -410,6 +412,10 @@ export class GameRoom extends Room<GameState> {
   private saving: Promise<unknown> = Promise.resolve();
   /** 이어하기로 여는 중인 방 코드 (같은 코드를 동시에 두 번 열지 않게) */
   private static opening = new Set<string>();
+  /** 55-12단계: 이 서버에 열린 방 (운영자: 방 목록 · 모두에게 공지) */
+  static live = new Set<GameRoom>();
+  /** 55-12단계: 운영자로 들어온 창 (sessionId) — 명령마다 서버가 다시 확인 */
+  private adminSids = new Set<string>();
   /** 20단계: 지금 몬스터에게 먹이는 중인 사람 */
   private tamingBy = new Set<string>();
 
@@ -443,6 +449,8 @@ export class GameRoom extends Room<GameState> {
     damagePlayer: (id, amount) => this.damagePlayer(id, amount),
     // 29단계: 도우미 봇도 몬스터가 노림
     extraTargets: () => this.bots.targets(),
+    // 55단계: 생존 모드 제단 (살아 있을 때)
+    altarTarget: () => (!this.adv && !this.altarNoAggro && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
     // 43-2단계 깜짝 상자: 상자 속이면 대상으로 못 삼음
     untargetable: (id) => {
       const rt = this.runtime.get(id);
@@ -709,6 +717,7 @@ export class GameRoom extends Room<GameState> {
   });
 
   async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown; rebirth?: unknown }) {
+    GameRoom.live.add(this);
     this.state.mapWidth = MAP_SIZE;
     // 26단계: 정예 특성 개수 (모험: 마을에서 멀수록 · 생존: 날이 갈수록)
     this.monsters.affixCount = (x, y) => (this.adv ? affixCountAdv(dangerAt(this.adv.geo, x, y)) : affixCountSurvival(this.state.day));
@@ -764,6 +773,8 @@ export class GameRoom extends Room<GameState> {
       if (this.tickTimes.length > 200) this.tickTimes.shift();
       prof.endTick(ms);
     }, TICK_MS);
+    // 55-8단계: 업적 수는 20초마다 서버 기록에
+    this.clock.setInterval(() => this.flushAllAch(), 20_000);
 
     // 일시정지 동안에는 게임 행동을 받지 않음 (설정·환생·능력 선택 등은 됨)
     const act = (fn: (client: Client, msg: unknown) => void) => (client: Client, msg: unknown) => {
@@ -791,6 +802,11 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
+    this.onMessage("overChoice", act((client, msg) => this.handleOverChoice(client, msg)));
+    this.onMessage("kick", act((client, msg) => this.handleKick(client, msg)));
+    // 55-12단계: 운영자 모드 (ADMIN_KEY 가 없으면 완전히 꺼짐)
+    this.onMessage("adminLogin", (client, msg: unknown) => this.handleAdminLogin(client, msg));
+    this.onMessage("admin", (client, msg: unknown) => this.handleAdmin(client, msg));
     // 53단계: 최종 보스 뒤 "계속 살아남아 볼까요?" — 방장만
     this.onMessage("endlessChoice", (client, msg: unknown) => this.handleEndlessChoice(client, msg));
     // 54단계: 무한 생존 "여기서 마치기" (방장: 모두 끝 · 손님: 그 사람만 받고 나감)
@@ -817,7 +833,6 @@ export class GameRoom extends Room<GameState> {
       this.pets.setHidden(client.sessionId, msg?.on === true);
     });
     // 39단계: 히든 친구 (직업 선택 화면에서 터치 기기 + 키보드 기기 합동)
-    this.onMessage("secret", (client, msg) => this.handleSecret(client, msg));
     this.onMessage("scratch", act((client, msg) => this.handleScratch(client, msg)));
     this.onMessage("cook", act((client, msg) => this.handleCook(client, msg)));
     this.onMessage("takeMail", act((client) => this.handleTakeMail(client)));
@@ -912,6 +927,17 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] created`);
   }
 
+  /** 55단계: 강퇴된 사람 (플레이어 id) — 이 방(판)에는 다시 못 들어옴 */
+  private kicked = new Set<string>();
+
+  /** 55단계: 강퇴된 사람은 들어오기 전에 막음 */
+  async onAuth(_client: Client, options?: { pid?: unknown }, context?: { ip?: unknown }) {
+    if (isPlayerId(options?.pid) && this.kicked.has(options.pid)) throw new ServerError(4403, "강퇴되어 이 판에는 다시 들어갈 수 없어요");
+    // 55-8단계: 업적(숨은 친구 해금) 기록을 미리 읽어 둠 — 들어오자마자 직업을 고를 수 있게
+    const ach = isPlayerId(options?.pid) ? await endlessLedger.getAch(options.pid).catch(() => emptyAchStats()) : emptyAchStats();
+    return { ach, ip: typeof context?.ip === "string" ? context.ip : "" };
+  }
+
   onJoin(client: Client, options?: { levels?: unknown; cls?: unknown; name?: unknown; pid?: unknown; hat?: unknown; nameColor?: unknown; petDeco?: unknown; pets?: unknown; gear?: unknown; bots?: unknown }) {
     const player = new Player();
     player.color = this.nextFreeColor();
@@ -944,8 +970,11 @@ export class GameRoom extends Room<GameState> {
       gear: emptyTotals(),
       bots: this.state.noRebirth ? 0 : Math.max(0, Math.min(BOT_SHOP_MAX, Math.floor(Number(options?.bots) || 0))),
     };
-    // 39-4단계: 이 방에서 아직 숨은 친구를 못 찾았으면 히든 직업으로는 시작 못 함
-    if (!this.classOpen(player.cls)) player.cls = DEFAULT_CLASS;
+    // 55-8단계: 업적으로 해금한 숨은 친구만 (서버 영구 기록 · 디버그로 연 것)
+    const ach = (client.auth as { ach?: AchStats } | undefined)?.ach;
+    player.unlocked = this.debugBits;
+    for (const k of ach?.unlocked ?? []) player.unlocked |= HIDDEN_BIT[k];
+    if (!this.classOpen(player.cls, player)) player.cls = DEFAULT_CLASS;
     this.resetPerks(player, rt);
     this.applyLevels(player, rt, levels);
     player.hp = player.maxHp;
@@ -968,6 +997,7 @@ export class GameRoom extends Room<GameState> {
     if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", levels.pet_cookie * SPECIAL.petCookiePerLv);
 
     this.state.players.set(client.sessionId, player);
+    this.syncHost();
     this.runtime.set(client.sessionId, rt);
     this.grantSafe(client.sessionId);
     // 27단계: 장비 — 이어하기면 저장한 것, 생존 모드면 브라우저에 저장된 것 (환생 끄고 시작한 방은 장비도 끔)
@@ -992,14 +1022,16 @@ export class GameRoom extends Room<GameState> {
     if (this.masterDrops.length) this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.sendMasterDrops(client), 1000);
     // 54단계: 지난 판에서 못 받은 무한 점수 (창을 닫았거나 끊겼던 판) + 지금 판의 쌓인 점수 표시
     void this.endlessOnJoin(client, rt.pid);
+    if (ach) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("achInfo", { stats: ach }), 600);
     console.log(`[room ${this.roomId}] ${client.sessionId} joined (${this.clients.length}/${this.maxClients})`);
   }
 
   onLeave(client: Client) {
-    this.whisperAt.delete(client.sessionId);
+    this.adminSids.delete(client.sessionId);
     // 나간 사람의 진행은 기억해 두고 (다시 들어오면 이어서), 건물 주인도 플레이어 id 로
     const leaving = this.state.players.get(client.sessionId);
     const lrt = this.runtime.get(client.sessionId);
+    if (lrt) void this.flushAch(client.sessionId, lrt);
     if (leaving && lrt && !this.state.gameOver) {
       this.absent.set(lrt.pid, this.snapshotPlayer(leaving, lrt, client.sessionId));
       this.state.buildings.forEach((b) => {
@@ -1013,6 +1045,7 @@ export class GameRoom extends Room<GameState> {
     this.closePortal(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.runtime.delete(client.sessionId);
+    this.syncHost();
     // 53단계: 고르던 방장이 나가면 다음 사람이 방장
     if (this.endlessAsk && this.endlessHost === client.sessionId) this.endlessHost = this.hostSid();
     this.monsters.markDirty();
@@ -1027,6 +1060,7 @@ export class GameRoom extends Room<GameState> {
   private runClosed = false;
 
   async onDispose() {
+    GameRoom.live.delete(this);
     // 모두 나가면 마지막 상태를 저장 (게임 오버면 저장 안 함)
     if (!this.state.gameOver && this.absent.size > 0) await this.saveGame("leave").catch(() => undefined);
     await this.saving.catch(() => undefined);
@@ -1097,13 +1131,8 @@ export class GameRoom extends Room<GameState> {
     });
 
     prof.stop("players");
-    // 2) 전멸 → 잠시 뒤 새 판
-    if (this.state.gameOver) {
-      this.restartTimer -= TICK_MS;
-      this.state.restartIn = Math.max(0, Math.ceil(this.restartTimer / 1000));
-      if (this.restartTimer <= 0) this.newGame();
-      return;
-    }
+    // 2) 끝남 → 55단계: 자동 새 판 없음 (방장이 [다시 시작] / [타이틀로])
+    if (this.state.gameOver) return;
 
     // 2.5) 13-B 유니콘 반짝이 오라: 1초마다 주변 동료(본인 포함) 체력 3~5 회복
     if (now - this.lastAuraAt >= 1000) {
@@ -1262,6 +1291,8 @@ export class GameRoom extends Room<GameState> {
     this.state.phase = "day";
     this.state.phaseDuration = config.dayMs;
     this.state.phaseLeft = config.dayMs;
+    // 55단계: 아침마다 제단 체력 가득 (날이 갈수록 최대 체력이 늘어남)
+    this.resetAltar();
     // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
     this.state.dawnVote = false;
     if (!this.adv) {
@@ -1301,6 +1332,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 새 판: 맵/건물/자원/몬스터 초기화 */
   private newGame() {
+    this.state.adminUsed = false; // 55-12단계: 새 판은 깨끗하게
     this.monsters.clearAll();
     this.fieldEvents.reset();
     this.combos.clear();
@@ -1347,7 +1379,9 @@ export class GameRoom extends Room<GameState> {
     });
     this.updateStorageCap();
     this.state.gameOver = false;
-    this.state.restartIn = 0;
+    this.state.run.restartIn = 0;
+    this.state.run.lost = "";
+    this.state.run.altarHp = 0;
     this.startDay(config.startDay);
     this.setupSurvivalRival();
     this.bots.reset();
@@ -1599,11 +1633,10 @@ export class GameRoom extends Room<GameState> {
     this.floatAt(x, y - 60, "🏆 천둥 먹구름 왕 처치!", "#ffd84a");
     this.state.victory = true;
     this.state.gameOver = true;
+    this.flushAllAch();
     this.state.finalState = 0;
     this.state.dawnVote = false;
     this.state.survivedDays = this.state.day;
-    this.restartTimer = FINAL.restartMs;
-    this.state.restartIn = Math.ceil(FINAL.restartMs / 1000);
     this.monsters.clearAll();
     const team = [...this.state.players.values()].map((p) => ({ name: p.name, kills: p.kills, cls: p.cls }));
     const e: GameClearEvent = { days: this.state.day, team, totalKills: team.reduce((s, t) => s + t.kills, 0) };
@@ -1617,10 +1650,24 @@ export class GameRoom extends Room<GameState> {
     }
   }
 
-  /** 53단계: 방장 = 지금 방에 있는 사람 중 가장 먼저 들어온 사람 */
+  /** 53단계: 방장 = 지금 방에 있는 사람 중 가장 먼저 들어온 사람 (55단계: state.run.host 로 모두에게 알림) */
   private hostSid(): string {
+    const h = this.state.run.host;
+    if (h && this.state.players.has(h)) return h;
     for (const id of this.state.players.keys()) return id;
     return "";
+  }
+
+  /** 55단계: 방장이 나가면 다음 사람 (들어온 순서) */
+  private syncHost() {
+    const h = this.state.run.host;
+    if (h && this.state.players.has(h)) return;
+    let next = "";
+    for (const id of this.state.players.keys()) {
+      next = id;
+      break;
+    }
+    if (this.state.run.host !== next) this.state.run.host = next;
   }
 
   /** 53단계: 방장이 "계속하기" / "마을로 돌아가기" */
@@ -1639,8 +1686,7 @@ export class GameRoom extends Room<GameState> {
     this.state.endlessFrom = this.state.day;
     this.state.gameOver = false;
     this.state.victory = false;
-    this.state.restartIn = 0;
-    this.restartTimer = 0;
+    this.state.run.restartIn = 0;
     this.state.players.forEach((p, id) => {
       p.ready = false;
       if (!p.dead) return;
@@ -1684,6 +1730,38 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] boss ${kind} defeated on day ${this.state.day}`);
   }
 
+  /** 55단계: 제단이 맞음 — 체력이 0 이 되면 패배. 맞는 동안 화면 가장자리 알림 (ALTAR_HP.alertEveryMs 마다 한 번) */
+  private altarAlertAt = -Infinity;
+  altarGod = config.altarGod;
+  /** 55단계 테스트용: 몹이 제단을 노리지 않게 (사람만 쫓는 예전 동작을 보는 옛 테스트) */
+  altarNoAggro = false;
+  private damageAltar(amount: number) {
+    const run = this.state.run;
+    if (this.adv || this.state.gameOver || run.altarHp <= 0 || amount <= 0) return;
+    if (!this.altarGod) run.altarHp = Math.max(0, run.altarHp - Math.max(1, Math.round(amount)));
+    if (this.gameTime - this.altarAlertAt >= ALTAR_HP.alertEveryMs) {
+      this.altarAlertAt = this.gameTime;
+      this.broadcast("altarHit", { hp: run.altarHp, max: run.altarMax });
+    }
+    if (run.altarHp <= 0) {
+      console.log(`[room ${this.roomId}] altar destroyed on day ${this.state.day}`);
+      this.gameOverNow("altar");
+    }
+  }
+
+  /** 55단계: 그 날 제단 체력 (아침마다 가득) */
+  private resetAltar() {
+    const run = this.state.run;
+    if (this.adv) {
+      run.altarMax = 0;
+      run.altarHp = 0;
+      return;
+    }
+    run.altarMax = altarMaxHp(this.state.day, this.state.difficulty);
+    if (ALTAR_HP.healAtDawn || run.altarHp <= 0) run.altarHp = run.altarMax;
+    else run.altarHp = Math.min(run.altarHp, run.altarMax);
+  }
+
   private checkGameOver() {
     if (this.adv || this.state.gameOver || this.state.players.size === 0) return;
     let anyAlive = false;
@@ -1691,13 +1769,18 @@ export class GameRoom extends Room<GameState> {
       if (!p.dead) anyAlive = true;
     });
     if (anyAlive) return;
+    this.gameOverNow("dead");
+  }
 
+  /** 패배 (모두 쓰러짐 · 55단계: 제단이 부서짐) */
+  private gameOverNow(why: "dead" | "altar") {
+    if (this.adv || this.state.gameOver) return;
     this.state.gameOver = true;
+    this.state.run.lost = why;
+    this.flushAllAch();
     this.state.victory = false;
     this.state.dawnVote = false;
     this.state.survivedDays = this.state.day - 1;
-    this.restartTimer = RESTART_DELAY_MS;
-    this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
     console.log(`[room ${this.roomId}] game over on day ${this.state.day}${this.state.endlessFrom ? ` (endless ${endlessDay(this.state.day, this.state.endlessFrom)})` : ""}`);
     if (this.state.endlessFrom > 0) this.sendEndlessRewards();
     else this.sendRewards();
@@ -1725,7 +1808,7 @@ export class GameRoom extends Room<GameState> {
           continue;
         }
         paid.add(rt.pid);
-        const pay = await endlessLedger.payout(runId, rt.pid, { hidden: !!classOf(p.cls).hidden }).catch(() => null);
+        const pay = this.state.adminUsed ? null : await endlessLedger.payout(runId, rt.pid, { hidden: !!classOf(p.cls).hidden }).catch(() => null);
         const best = await endlessLedger.getBest(rt.pid).catch(() => undefined);
         this.sendEndlessReward(client, pay, rt.pid, how, best, endlessDay(this.state.day, this.state.endlessFrom));
       }
@@ -1752,17 +1835,20 @@ export class GameRoom extends Room<GameState> {
       reward.hiddenBonus = hiddenBonusOf(reward.total);
       reward.total += reward.hiddenBonus;
     }
-    client.send("rebirthReward", reward);
+    this.sendRebirth(client, reward);
   }
 
   /** 54단계: 아침 — 지금 있는 사람마다 쌓인 날 +1 (장부), 각자 화면에 쌓인 점수 */
   private async bankEndlessDay() {
+    if (this.state.adminUsed) return; // 55-12단계: 운영자 사용 판은 기록 없음
     const n = endlessDay(this.state.day, this.state.endlessFrom);
     if (n <= 0 || this.adv) return;
     const pids: { pid: string; hidden: boolean }[] = [];
     this.state.players.forEach((p, sid) => {
       const rt = this.runtime.get(sid);
       if (rt && isPlayerId(rt.pid)) pids.push({ pid: rt.pid, hidden: !!classOf(p.cls).hidden });
+      // 55-8단계: 업적 — 무한 생존 하루 버팀 (그 자리에 있던 사람)
+      if (rt) this.achAdd(rt, "endlessDays", 1);
     });
     const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
     const run = await endlessLedger.dawn(this.runId, n, pids, diffMul, this.state.players.size).catch((err) => {
@@ -1814,8 +1900,6 @@ export class GameRoom extends Room<GameState> {
       this.state.dawnVote = false;
       this.state.paused = false;
       this.state.survivedDays = this.state.day;
-      this.restartTimer = RESTART_DELAY_MS;
-      this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
       this.monsters.clearAll();
       this.broadcast("endlessFinished", { by: p.name, all: true, days: endlessDay(this.state.day, this.state.endlessFrom) });
       console.log(`[room ${this.roomId}] endless finished by host on day ${this.state.day} (endless ${endlessDay(this.state.day, this.state.endlessFrom)})`);
@@ -1823,7 +1907,7 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     // 손님: 그 사람(사람 id)만 지금까지 쌓인 점수를 받고, 이 판에서는 더 쌓이지 않음 → 나감
-    const pay = await endlessLedger.payout(this.runId, rt.pid, { close: true, hidden: !!classOf(p.cls).hidden }).catch(() => null);
+    const pay = this.state.adminUsed ? null : await endlessLedger.payout(this.runId, rt.pid, { close: true, hidden: !!classOf(p.cls).hidden }).catch(() => null);
     const best = await endlessLedger.getBest(rt.pid).catch(() => undefined);
     const mine = this.clients.filter((c) => this.runtime.get(c.sessionId)?.pid === rt.pid);
     // 점수는 누른 창에만 (같은 사람의 다른 창은 함께 나감)
@@ -1842,8 +1926,10 @@ export class GameRoom extends Room<GameState> {
   /** 36단계: 우리 팀이 잡은 몬스터 한 마리 (사람이면 그 사람 직접 처치, 아니면 포탑·봇·함정·펫) */
   private countScoreKill(by: string) {
     const rt = this.state.players.has(by) ? this.runtime.get(by) : undefined;
-    if (rt) rt.directKills = (rt.directKills ?? 0) + 1;
-    else if (by && !/^m\d/.test(by)) this.scoreHelper++; // 몬스터(AI 마을 포탑 등)가 잡은 건 빼고
+    if (rt) {
+      rt.directKills = (rt.directKills ?? 0) + 1;
+      this.achAdd(rt, "kills", 1);
+    } else if (by && !/^m\d/.test(by)) this.scoreHelper++; // 몬스터(AI 마을 포탑 등)가 잡은 건 빼고
   }
 
   /** 게임 오버: 생존 일수 · 팀 처치 · 보스 · 난이도 · 인원 보정으로 환생 포인트 (36단계, 저장은 각 클라이언트가) */
@@ -1874,7 +1960,7 @@ export class GameRoom extends Room<GameState> {
       // 53단계: 최종 보스 점수 기억 (무한 생존 결과 화면)
       const rtp = this.runtime.get(client.sessionId);
       if (clearBonus > 0 && rtp) this.clearPts.set(rtp.pid, reward.total);
-      client.send("rebirthReward", reward);
+      this.sendRebirth(client, reward);
     }
   }
 
@@ -2011,6 +2097,7 @@ export class GameRoom extends Room<GameState> {
     if (Object.keys(missing).length) return { wait: missing };
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
+      kindAt: (x, y) => this.occupancy.get(`${x},${y}`)?.kind,
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: bot,
       stock,
@@ -2080,6 +2167,8 @@ export class GameRoom extends Room<GameState> {
         const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
         lights.push({ x: c.x, y: c.y, r });
       });
+      // 55단계: 제단 영원의 불꽃도 (예전에는 litAt 에만 있고 여기서 빠져 불빛 안인데도 패널티가 걸렸음)
+      if (!this.adv) lights.push({ x: ALTAR.x, y: ALTAR.y, r: altarFlameRadius(this.state.day) * DARKNESS.lightMul });
       // 39단계: 유니콘 능력 보유 직업은 스스로 빛남 → 본인과 빛 안 아군은 패널티 없음
       lights.push(...this.unicornLights());
     }
@@ -2090,6 +2179,8 @@ export class GameRoom extends Room<GameState> {
   }
 
   private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
+    // 55단계: 제단
+    if (sessionId === ALTAR_TARGET_ID) return this.damageAltar(amount);
     // 29단계: 도우미 봇
     if (this.bots.isBot(sessionId)) return this.bots.damage(sessionId, amount);
     const dbgKill = !!opts.debug;
@@ -2848,6 +2939,12 @@ export class GameRoom extends Room<GameState> {
     amount += flat; // 14단계 채집가 레벨업 보너스: 한 번 칠 때마다 +
     const got = this.gain({ [def.gives]: amount })[def.gives] ?? 0;
 
+    // 55-8단계: 업적 — 사람이 캔 것 (내 봇이 캔 것도 주인 몫으로)
+    if (amount > 0) {
+      const who = this.state.players.has(by) ? by : this.state.bots.list.get(by)?.owner ?? "";
+      const wrt = who ? this.runtime.get(who) : undefined;
+      if (wrt) this.achAdd(wrt, def.gives, amount);
+    }
     const event: HarvestEvent = { nodeId: id, by, resource: def.gives, amount: got, full: got < amount };
     this.broadcast("harvest", event);
 
@@ -2888,7 +2985,7 @@ export class GameRoom extends Room<GameState> {
     const rt = this.runtime.get(client.sessionId);
     const cls = (msg as { cls?: unknown } | null)?.cls;
     if (!player || !rt || !isClassId(cls)) return;
-    if (!this.classOpen(cls)) return client.send("classError", { reason: "아직 만나지 못한 친구예요" });
+    if (!this.classOpen(cls, player)) return client.send("classError", { reason: "아직 만나지 못한 친구예요" });
     // 39-4단계: 게임 중에 숨은 친구가 나타났으면 그때 한 번만 그 친구로 바꿀 수 있음
     const swap = !player.picking && !this.state.gameOver && cls === rt.hiddenSwap;
     if (!player.picking && !this.state.gameOver && !swap) {
@@ -2921,66 +3018,55 @@ export class GameRoom extends Room<GameState> {
     this.clients.find((c) => c.sessionId === who)?.send("zoneBlocked", { text: "💫 너무 멀어서 닿지 않아요 — 보스 구역 안으로 들어가세요" });
   }
 
-  /**
-   * 39-2단계: 숨은 친구 해금 — 한 사람 · 한 기기로, 직업 선택 화면에서 두 단계 (규칙은 shared/src/data/whisper.ts)
-   * 1단계 신호(s=1) 뒤 정해진 시간 안에 2단계 신호(s=2)가 같은 사람에게서 오면,
-   * 방 전체에 해금 연출을 보여 주고 그 방(판)에서 해금 — 나중에 들어온 사람도 고를 수 있고, 이어하기 저장에 남음.
-   * 39-4단계: 플레이어별 영구 해금은 없앰 (새 방을 만들면 다시 숨겨짐).
-   */
-  private whisperAt = new Map<string, number>();
-  /** 41단계: 비밀(k)마다 따로 — moon: 아기 달토끼(39단계) · box: 상자 고양이 */
-  private handleSecret(client: Client, msg: unknown) {
-    const p = this.state.players.get(client.sessionId);
-    const m = (typeof msg === "object" && msg !== null ? msg : {}) as { s?: unknown; k?: unknown };
-    const key: HiddenKey = m.k === "box" ? "box" : m.k === "admin" ? "admin" : m.k === "fox" ? "fox" : "moon";
-    if (!p || !p.picking || this.hiddenOpen(key)) return;
-    const now = Date.now();
-    const slot = `${client.sessionId}:${key}`;
-    // 42단계: 둘째 단계가 없는 비밀은 첫 단계로 바로 열림
-    if (m.s === 1 && key === "admin" && whisper3().steps.length === 0) return this.openHidden(key, client.sessionId);
-    if (m.s === 1 && key === "fox" && whisper4().steps.length === 0) return this.openHidden(key, client.sessionId);
-    if (m.s === 1) {
-      this.whisperAt.set(slot, now);
-      return;
-    }
-    if (m.s !== 2) return;
-    const at = this.whisperAt.get(slot);
-    const rule = key === "box" ? whisper2() : key === "admin" ? whisper3() : key === "fox" ? whisper4() : whisper();
-    if (at === undefined || now - at > rule.nextMs + 1000) return; // 1초는 네트워크 여유
-    this.whisperAt.delete(slot);
-    this.openHidden(key, client.sessionId);
-  }
+  /** 55-8단계: 테스트(디버그)로 이 방에서 연 숨은 친구 비트 — 지금·나중에 들어오는 모두에게 */
+  private debugBits = 0;
 
-  /** 41단계: 이 방(판)에서 그 비밀이 열렸나 */
-  private hiddenOpen(key: HiddenKey): boolean {
-    return (this.state.hidden & HIDDEN_BIT[key]) !== 0;
-  }
-
-  /** 이 방에서 고를 수 있는 직업인가 (히든은 그 비밀이 열린 뒤에만) */
-  private classOpen(cls: string | undefined): boolean {
+  /** 고를 수 있는 직업인가 (55-8단계: 숨은 친구는 그 사람이 업적으로 해금한 뒤에만) */
+  private classOpen(cls: string | undefined, p: Player): boolean {
     const key = hiddenKeyOf(cls);
-    return !key || this.hiddenOpen(key);
+    return !key || (p.unlocked & HIDDEN_BIT[key]) !== 0;
   }
 
-  /** 숨은 친구 해금: 방 전체에 연출 · 그 방(판)에서 해금 (나중에 들어온 사람도, 이어하기 저장에도) */
-  private openHidden(key: HiddenKey, by?: string) {
-    if (this.hiddenOpen(key)) return;
-    this.state.hidden |= HIDDEN_BIT[key];
-    const cls = HIDDEN_OF[key];
-    const finder = by ? this.state.players.get(by) : undefined;
-    const names: string[] = finder?.name ? [finder.name] : [];
-    this.state.players.forEach((q, sid) => {
-      const rt = this.runtime.get(sid);
-      if (!rt) return;
-      // 이미 게임 중인 사람은 직업을 못 바꾸니, 이번에 한 번만 그 친구로 바꿀 수 있게
-      if (!q.picking && !this.state.gameOver) rt.hiddenSwap = cls;
-      if (sid !== by && q.name) names.push(q.name);
+  /** 55-8단계: 업적 수 더하기 (모아 두었다가 flushAch 로 서버 기록에) — 운영자 모드를 쓴 판은 세지 않음 */
+  private achAdd(rt: PlayerRuntime, stat: "skills" | "kills" | "endlessDays" | string, n: number) {
+    if (this.state.adminUsed || !isPlayerId(rt.pid) || !(n > 0)) return;
+    const d = (rt.achD ??= {});
+    if (stat === "skills" || stat === "kills" || stat === "endlessDays") d[stat] = (d[stat] ?? 0) + n;
+    else if (stat === "wood" || stat === "stone" || stat === "ore" || stat === "food") (d.gather ??= {})[stat] = (d.gather[stat] ?? 0) + n;
+  }
+
+  /** 55-8단계: 모아 둔 업적 수를 서버 기록에 · 새로 해금되면 그 사람에게 연출 */
+  private async flushAch(sid: string, rt: PlayerRuntime) {
+    const d = rt.achD;
+    if (!d) return;
+    rt.achD = undefined;
+    if (this.state.adminUsed) return;
+    const res = await endlessLedger.addAch(rt.pid, d).catch((err) => {
+      console.error(`[room ${this.roomId}] ach save failed`, err);
+      return null;
     });
-    if (by) {
-      this.broadcast("hiddenReveal", { cls, by: names });
-      console.log(`[room ${this.roomId}] hidden class ${cls} unlocked by ${by} (${this.clients.length} in room)`);
+    if (!res) return;
+    // 같은 사람(같은 pid)의 창마다
+    for (const c of this.clients) {
+      const crt = this.runtime.get(c.sessionId);
+      if (crt?.pid !== rt.pid) continue;
+      const p = this.state.players.get(c.sessionId);
+      if (p) for (const k of res.stats.unlocked) p.unlocked |= HIDDEN_BIT[k];
+      for (const k of res.newly) {
+        const cls = HIDDEN_OF[k];
+        // 이미 게임 중이면 이번에 한 번만 그 친구로 바꿀 수 있게
+        if (p && !p.picking && !this.state.gameOver) crt.hiddenSwap = cls;
+        c.send("achUnlock", { key: k, cls });
+      }
+      c.send("achInfo", { stats: res.stats });
     }
-    void this.saveGame("auto").catch(() => undefined);
+    for (const k of res.newly) console.log(`[room ${this.roomId}] ${rt.pid} unlocked ${HIDDEN_OF[k]} by achievement`);
+    void sid;
+  }
+
+  /** 55-8단계: 모두의 업적 수를 서버 기록에 (가끔 · 판 끝 · 나갈 때) */
+  private flushAllAch() {
+    this.runtime.forEach((rt, sid) => void this.flushAch(sid, rt));
   }
 
   /** 36단계: 두 번째 스킬 (X) — 전사 "가시 함성": 주변 몬스터를 끌어오고 받는 피해 감소 */
@@ -3010,6 +3096,7 @@ export class GameRoom extends Room<GameState> {
     }
     const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
     rt.skill2ReadyAt = now + cooldownMs;
+    this.achAdd(rt, "skills", 1);
     const event: SkillEvent = { id: client.sessionId, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 2, ...extra };
     this.broadcast("skill", event);
   }
@@ -3044,6 +3131,7 @@ export class GameRoom extends Room<GameState> {
     } else if (skill.id === "tea_time") extra = this.castTeaTime(sid, player);
     const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
     rt.skill3ReadyAt = now + cooldownMs;
+    this.achAdd(rt, "skills", 1);
     if (skill.nightOnce && night) rt.skill3NightDay = this.state.day;
     const event: SkillEvent = { id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 3, night: skill.nightOnce && night ? this.state.day : undefined, ...extra };
     this.broadcast("skill", event);
@@ -3081,6 +3169,7 @@ export class GameRoom extends Room<GameState> {
     for (const id of M.ores) this.state[id] -= M.cost;
     rt.skill4Used = (rt.skill4Used ?? 0) + 1;
     rt.skill4ReadyAt = now + M.cooldownMs;
+    this.achAdd(rt, "skills", 1);
     const tx = Math.round(Math.max(0, Math.min(this.state.mapWidth, x)));
     const ty = Math.round(Math.max(0, Math.min(this.state.mapHeight || this.state.mapWidth, y)));
     const id = this.masterDropId++;
@@ -3689,6 +3778,7 @@ export class GameRoom extends Room<GameState> {
     // + 환생 "숙련"
     const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
     rt.skillReadyAt = now + cooldownMs;
+    this.achAdd(rt, "skills", 1);
     const event: SkillEvent = {
       id: client.sessionId,
       skill: skill.id,
@@ -4089,6 +4179,7 @@ export class GameRoom extends Room<GameState> {
     const mine = new Set(oldTiles.map((c) => `${c.tx},${c.ty}`));
     const error = validatePlacement(kind, m.tx, m.ty, {
       isOccupied: (x, y) => !mine.has(`${x},${y}`) && this.occupancy.has(`${x},${y}`),
+      kindAt: (x, y) => (mine.has(`${x},${y}`) ? undefined : this.occupancy.get(`${x},${y}`)?.kind),
       players: [...this.state.players.values()].filter((q) => !q.dead),
       builder: p,
       stock: this.stock(),
@@ -4205,7 +4296,20 @@ export class GameRoom extends Room<GameState> {
     if (action === "hiddenOpen") {
       // { action: "hiddenOpen", k? } — 39-4단계 테스트: 이 방(판)에서 숨은 친구 해금 (연출 없이) · 41단계 k: "box" = 상자 고양이
       const hk = (msg as { k?: unknown }).k;
-      this.state.hidden |= HIDDEN_BIT[hk === "box" ? "box" : hk === "admin" ? "admin" : hk === "fox" ? "fox" : "moon"];
+      this.debugBits |= HIDDEN_BIT[hk === "box" ? "box" : hk === "admin" ? "admin" : hk === "fox" ? "fox" : "moon"];
+      this.state.players.forEach((q) => (q.unlocked |= this.debugBits));
+      return;
+    }
+    if (action === "achAdd") {
+      const rt = this.runtime.get(client.sessionId);
+      if (!rt) return;
+      // { action: "achAdd", stat: "skills"|"kills"|"endlessDays"|"wood"|"stone"|"ore"|"food"|"gatherAll", n } — 55-8단계 테스트: 내 업적 수 더하고 바로 저장
+      const m = msg as { stat?: unknown; n?: unknown };
+      const n = Math.max(0, Math.min(1e6, Math.floor(Number(m.n) || 0)));
+      const st = String(m.stat ?? "");
+      if (st === "gatherAll") for (const r of ["wood", "stone", "ore", "food"]) this.achAdd(rt, r, n);
+      else this.achAdd(rt, st, n);
+      void this.flushAch(client.sessionId, rt);
       return;
     }
     if (action === "stunAll") {
@@ -4328,6 +4432,33 @@ export class GameRoom extends Room<GameState> {
     if (action === "zoneInfo") {
       // { action: "zoneInfo", id } — 39-3단계: 보스 구역 · 봇이 때려도 되는지
       client.send("zoneInfo", this.monsters.zoneInfo(String((msg as { id?: unknown }).id ?? "")));
+      return;
+    }
+    if (action === "altar") {
+      // { action: "altar", hp?, god?, hit?, aggro? } — 55단계: 제단 체력 · 무적 · 때리기 · 몹이 노리기 끄기 (테스트용)
+      const m = msg as { hp?: unknown; god?: unknown; hit?: unknown; aggro?: unknown };
+      if (typeof m.god === "boolean") this.altarGod = m.god;
+      if (typeof m.aggro === "boolean") this.altarNoAggro = !m.aggro;
+      if (Number.isFinite(Number(m.hp))) this.state.run.altarHp = Math.max(0, Math.min(this.state.run.altarMax, Math.floor(Number(m.hp))));
+      if (Number.isFinite(Number(m.hit))) this.damageAltar(Number(m.hit));
+      return;
+    }
+    if (action === "bossCast") {
+      // { action: "bossCast", id, name } — 55단계: 보스에게 기술을 지금 쓰게 함
+      const m = msg as { id?: unknown; name?: unknown };
+      client.send("bossCastOk", { ok: this.monsters.debugCast(String(m.id ?? ""), String(m.name ?? "")) });
+      return;
+    }
+    if (action === "bossState") {
+      // { action: "bossState", id } — 55단계: 보스 상태 (기술 · 보호막 · 기절)
+      client.send("bossState", this.monsters.debugBossInfo(String((msg as { id?: unknown }).id ?? "")));
+      return;
+    }
+    if (action === "targetOf") {
+      // { action: "targetOf", ids: [...] } — 55단계: 몬스터가 노리는 대상 id
+      const m = msg as { ids?: unknown };
+      const ids = Array.isArray(m.ids) ? (m.ids as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 200) : [];
+      client.send("targetOf", Object.fromEntries(ids.map((id) => [id, this.monsters.targetOf(id)])));
       return;
     }
     if (action === "lit") {
@@ -4735,7 +4866,8 @@ export class GameRoom extends Room<GameState> {
       // { action: "eventInfo" } — 26단계: 필드 이벤트 상태 (테스트)
       client.send("eventInfo", { ...this.fieldEvents.info(), combo: this.combos.get(client.sessionId) ?? null });
     } else if (action === "eventNow") {
-      // { action: "eventNow", type: "swarm"|"meteor"|"cursed"|"loot", loot?, dx?, dy? } — 이 자리(+dx,dy)에서 바로
+      // { action: "eventNow", type: "swarm"|"meteor"|"mystery"|"loot", loot?, dx?, dy?, roll? } — 이 자리(+dx,dy)에서 바로
+      //   55단계: mystery 의 roll = "mobs"|"res"|"jackpot" 이면 다음 상자 결과를 정함
       const p = this.state.players.get(client.sessionId);
       const m = msg as { type?: unknown; loot?: unknown; dx?: unknown; dy?: unknown };
       if (p) {
@@ -4743,7 +4875,11 @@ export class GameRoom extends Room<GameState> {
         const y = p.y + (Number(m.dy) || 0);
         if (m.type === "swarm") this.fieldEvents.startSwarm({ x, y });
         else if (m.type === "meteor") this.fieldEvents.startMeteor({ x: p.x, y: p.y });
-        else if (m.type === "cursed") this.fieldEvents.addCursed(x, y);
+        else if (m.type === "mystery") {
+          const roll = (msg as { roll?: unknown }).roll;
+          if (roll === "mobs" || roll === "res" || roll === "jackpot") this.fieldEvents.forceRoll = roll;
+          this.fieldEvents.addMystery(x, y);
+        }
         else if (m.type === "loot") this.fieldEvents.debugLoot((typeof m.loot === "string" && m.loot in LOOT.kinds ? m.loot : "swarm") as LootKind, x, y);
       }
     } else if (action === "eventHurry") {
@@ -4838,16 +4974,196 @@ export class GameRoom extends Room<GameState> {
     this.state.nextDifficulty = d;
   }
 
-  /** 게임 오버 화면 "바로 시작": 모두 누르면 기다리지 않고 새 판 */
+  /** 끝난 화면 [다시 시작] (예전 "바로 시작" 메시지) — 55단계: 방장만, 누르면 바로 새 판 */
   private handleReady(client: Client) {
-    const player = this.state.players.get(client.sessionId);
-    if (!player || !this.state.gameOver || this.endlessAsk) return;
-    player.ready = true;
-    let all = true;
-    this.state.players.forEach((p) => {
-      if (!p.ready) all = false;
-    });
-    if (all) this.restartTimer = 0;
+    this.handleOverChoice(client, { go: "restart" });
+  }
+
+  /** 55단계: 방장은 언제든 강퇴 — 그 사람은 이 판에 다시 못 들어옴 */
+  private handleKick(client: Client, msg: unknown) {
+    if (client.sessionId !== this.hostSid()) return;
+    const id = (msg as { id?: unknown } | null)?.id;
+    if (typeof id !== "string" || id === client.sessionId) return;
+    this.kickPlayer(id, this.state.players.get(client.sessionId)?.name ?? "", "host");
+  }
+
+  /** 강퇴 (방장 · 55-12단계 운영자) — 같은 사람 id 는 이 판에 다시 못 들어옴 */
+  private kickPlayer(id: string, by: string, who: "host" | "admin"): boolean {
+    const target = this.clients.find((c) => c.sessionId === id);
+    const p = this.state.players.get(id);
+    const rt = this.runtime.get(id);
+    if (!target || !p) return false;
+    if (rt && isPlayerId(rt.pid)) this.kicked.add(rt.pid);
+    target.send("kicked", { by, admin: who === "admin" || undefined });
+    this.broadcast("playerKicked", { name: p.name, by, admin: who === "admin" || undefined }, { except: target });
+    console.log(`[room ${this.roomId}] ${id} kicked by ${who}`);
+    // 알림을 받을 틈을 조금 두고 끊음
+    this.clock.setTimeout(() => target.leave(4403), 300);
+    return true;
+  }
+
+  // ───────────────────────── 55-12단계: 운영자 모드 ─────────────────────────
+
+  private adminTryKeys(client: Client): string[] {
+    const rt = this.runtime.get(client.sessionId);
+    const ip = (client.auth as { ip?: string } | undefined)?.ip ?? "";
+    return [`sid:${client.sessionId}`, ...(rt && isPlayerId(rt.pid) ? [`pid:${rt.pid}`] : []), ...(ip ? [`ip:${ip}`] : [])];
+  }
+
+  private handleAdminLogin(client: Client, msg: unknown) {
+    if (!adminEnabled()) return client.send("adminResult", { op: "login", ok: false, reason: "운영자 모드가 꺼져 있어요" });
+    const keys = this.adminTryKeys(client);
+    if (!adminTryOk(keys)) {
+      return client.send("adminResult", { op: "login", ok: false, reason: `잠시 뒤에 다시 해 주세요 (1분에 ${ADMIN_TRY.max}번까지 · ${adminWaitSec(keys)}초)` });
+    }
+    // 암호·입력한 글자는 절대 로그에 남기지 않음
+    if (!adminKeyMatches((msg as { key?: unknown } | null)?.key)) {
+      console.log(`[room ${this.roomId}] admin login failed (${client.sessionId})`);
+      return client.send("adminResult", { op: "login", ok: false, reason: "암호가 맞지 않아요" });
+    }
+    this.adminSids.add(client.sessionId);
+    console.log(`[room ${this.roomId}] admin login ok (${client.sessionId})`);
+    client.send("adminResult", { op: "login", ok: true });
+  }
+
+  /** 운영자 기능을 쓴 판: 환생 점수·업적·기록 없음 (공지·방 목록·플레이어 목록·서버 상태는 예외) */
+  private adminTouch() {
+    if (this.state.adminUsed) return;
+    this.state.adminUsed = true;
+    this.flushAllAch();
+    console.log(`[room ${this.roomId}] admin used — no rebirth points / achievements / records for this run`);
+  }
+
+  private handleAdmin(client: Client, msg: unknown) {
+    // 명령마다 서버가 다시 확인
+    if (!adminEnabled() || !this.adminSids.has(client.sessionId)) return client.send("adminResult", { op: "denied", ok: false, reason: "운영자 확인이 필요해요" });
+    const m = (msg ?? {}) as Record<string, unknown>;
+    const op = typeof m.op === "string" ? m.op : "";
+    const done = (text: string, extra: Record<string, unknown> = {}) => client.send("adminResult", { op, ok: true, text, ...extra });
+    const fail = (reason: string) => client.send("adminResult", { op, ok: false, reason });
+    const playing = !this.state.gameOver;
+    switch (op) {
+      // ── 읽기만 (판에 손대지 않음) ──
+      case "players":
+        return done("플레이어 목록", {
+          players: [...this.state.players.entries()].map(([id, p]) => ({ id, name: p.name, cls: p.cls, lv: p.lv, dead: p.dead, god: !!this.runtime.get(id)?.god, me: id === client.sessionId })),
+        });
+      case "rooms":
+        return done("지금 열린 방", {
+          rooms: [...GameRoom.live].map((r) => ({
+            code: r.roomId, n: r.clients.length, max: r.maxClients, day: r.state.day, phase: r.state.phase, diff: r.state.difficulty,
+            mode: r.adv ? "adventure" : "survival", endless: r.state.endlessFrom > 0 ? endlessDay(r.state.day, r.state.endlessFrom) : 0,
+            admin: r.state.adminUsed, mons: r.monsters.count, tick: r.avgTickMs(),
+          })),
+        });
+      case "stats": {
+        const t = this.tickTimes;
+        return done("서버 상태", {
+          stats: {
+            tickAvg: this.avgTickMs(), tickMax: t.length ? Math.round(Math.max(...t) * 10) / 10 : 0, mons: this.monsters.count,
+            rooms: GameRoom.live.size, people: [...GameRoom.live].reduce((a, r) => a + r.clients.length, 0), mem: Math.round(process.memoryUsage().heapUsed / 1048576),
+          },
+        });
+      }
+      case "notice": {
+        const text = cleanNotice(m.text);
+        if (!text) return fail("공지 글을 써 주세요");
+        for (const r of GameRoom.live) r.broadcast("adminNotice", { text });
+        console.log(`[room ${this.roomId}] admin notice sent to ${GameRoom.live.size} room(s)`);
+        return done(`공지를 ${GameRoom.live.size}개 방에 보냈어요`);
+      }
+    }
+    // ── 판에 손대는 명령 (운영자 사용 표시) ──
+    switch (op) {
+      case "winFinal":
+        if (this.adv) return fail("생존 모드에서만 돼요");
+        if (!playing || this.state.victory) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.onFinalKilled(ALTAR.x, ALTAR.y);
+        return done("최종 보스를 이긴 것으로 했어요");
+      case "endless": {
+        const n = Number(m.n) === 10 ? 10 : 1;
+        if (this.state.endlessFrom <= 0 || !playing) return fail("무한 생존 중에만 돼요");
+        this.adminTouch();
+        this.state.day = Math.min(999, this.state.day + n);
+        return done(`무한 +${n}일 (무한 ${endlessDay(this.state.day, this.state.endlessFrom)}일째)`);
+      }
+      case "gotoDay": {
+        const n = Number(m.n);
+        if (!Number.isInteger(n) || n < 1 || n > 999) return fail("1~999 사이 날짜를 써 주세요");
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (this.state.endlessFrom > 0 && n < this.state.endlessFrom) return fail(`무한 생존 중에는 ${this.state.endlessFrom}일보다 앞으로 못 가요`);
+        this.adminTouch();
+        this.state.day = n;
+        return done(`${n}일째로 갔어요 (다음 밤이 그날 밤)`);
+      }
+      case "phase":
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.state.phaseLeft = TICK_MS;
+        return done(this.state.phase === "day" ? "곧 밤이 돼요" : "곧 낮이 돼요");
+      case "fillRes":
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        for (const id of RESOURCE_TYPE_IDS) this.state[id] = Math.max(this.state[id], this.state.storageCap);
+        return done("자원을 가득 채웠어요");
+      case "killAll": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        const ids: string[] = [];
+        this.monsters.forEachNear(this.mapPx / 2, this.mapPx / 2, this.mapPx * 2, (id) => ids.push(id));
+        this.monsters.zoneBypass = true;
+        for (const id of ids) this.monsters.damage(id, 1e9, client.sessionId, 0, 0);
+        this.monsters.zoneBypass = false;
+        return done(`몬스터 ${ids.length}마리를 없앴어요`);
+      }
+      case "boss": {
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        this.adminTouch();
+        const kind = (this.state.day >= 10 ? "lich" : "golem") as MonsterKind;
+        const id = this.monsters.spawnAt(kind, ALTAR.x, ALTAR.y + 360);
+        if (id) this.broadcast("bossSpawn", { id, kind });
+        return done(`${MONSTERS[kind].name}를 불렀어요`);
+      }
+      case "kick": {
+        const id = typeof m.id === "string" ? m.id : "";
+        if (!id || id === client.sessionId) return fail("내보낼 사람을 골라 주세요");
+        this.adminTouch();
+        return this.kickPlayer(id, "운영자", "admin") ? done("내보냈어요") : fail("그 사람이 없어요");
+      }
+      case "god": {
+        const id = typeof m.id === "string" ? m.id : client.sessionId;
+        const rt = this.runtime.get(id);
+        if (!rt) return fail("그 사람이 없어요");
+        this.adminTouch();
+        rt.god = m.on === undefined ? !rt.god : m.on === true;
+        return done(`${this.state.players.get(id)?.name ?? ""} 무적 ${rt.god ? "켜짐" : "꺼짐"}`, { god: rt.god, id });
+      }
+    }
+    return fail("모르는 명령이에요");
+  }
+
+  /** 최근 틱 평균 (ms) */
+  avgTickMs(): number {
+    const t = this.tickTimes;
+    return t.length ? Math.round((t.reduce((a, b) => a + b, 0) / t.length) * 10) / 10 : 0;
+  }
+
+  /** 55단계: 끝난 뒤 방장이 고름 — [다시 시작] 새 판 · [타이틀로] 모두 타이틀로 */
+  private handleOverChoice(client: Client, msg: unknown) {
+    if (!this.state.gameOver || this.endlessAsk || this.adv) return;
+    if (client.sessionId !== this.hostSid()) return;
+    const go = (msg as { go?: unknown } | null)?.go;
+    if (go === "restart") {
+      this.newGame();
+      return;
+    }
+    if (go !== "title") return;
+    const by = this.state.players.get(client.sessionId)?.name ?? "";
+    this.broadcast("toTitle", { by });
+    console.log(`[room ${this.roomId}] host chose title after game over`);
+    // 화면이 타이틀로 가며 저절로 나가지만, 남은 연결도 정리
+    this.clock.setTimeout(() => this.clients.forEach((c) => c.leave()), 4000);
   }
 
   private handleBuild(client: Client, msg: unknown) {
@@ -4862,6 +5178,7 @@ export class GameRoom extends Room<GameState> {
     const free = this.hasFreeTicket(player, kind);
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
+      kindAt: (x, y) => this.occupancy.get(`${x},${y}`)?.kind,
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: player,
       stock: this.stock(),
@@ -5865,6 +6182,7 @@ export class GameRoom extends Room<GameState> {
       }),
       hurtPlayer: (id, amount) => this.damagePlayer(id, amount, { raw: true }),
       openLoot: (by, kind, region, x, y) => this.openLoot(by, kind, region, x, y),
+      mysteryJackpot: (by, x, y) => this.mysteryJackpot(by, x, y),
     };
   }
 
@@ -5885,7 +6203,7 @@ export class GameRoom extends Room<GameState> {
     return ok;
   }
 
-  /** 보물상자: 모험은 코인 + 물건 (연 사람 가방), 생존은 자원 · 모두 경험치 · 저주 상자는 환생 포인트도 */
+  /** 보물상자: 모험은 코인 + 물건 (연 사람 가방), 생존은 자원 · 모두 경험치 */
   private openLoot(by: string, kind: LootKind, region: number, x: number, y: number) {
     const K = LOOT.kinds[kind];
     const p = this.state.players.get(by);
@@ -5912,8 +6230,16 @@ export class GameRoom extends Room<GameState> {
       this.grantRebirth(`loot-${kind}-${this.lootSeq++}`, points, K.name);
     }
     this.broadcast("lootOpened", { kind, name: K.name, by: p?.name ?? "", x: Math.round(x), y: Math.round(y), xp, coins, items, res, points });
-    // 27단계: 저주가 풀린 상자는 가끔 장비
-    if (kind === "cursed") this.dropGearAll(x, y + 24, this.gearPowerAt(x, y) + 1, 1, GEAR_DROP.cursed);
+  }
+
+  /** 55단계 미스터리 상자 대박 (1%): 모든 자원을 창고 한도까지 + 가끔 장비 · 큰 축하 */
+  private mysteryJackpot(by: string, x: number, y: number) {
+    const want: Partial<Stock> = {};
+    for (const id of RESOURCE_TYPE_IDS) if (id !== "meal") want[id] = Math.max(0, this.state.storageCap - this.state[id]);
+    const res = this.gain(want);
+    const p = this.state.players.get(by);
+    this.broadcast("mysteryJackpot", { by: p?.name ?? "", x: Math.round(x), y: Math.round(y), res, cap: this.state.storageCap });
+    this.dropGearAll(x, y + 24, this.gearPowerAt(x, y) + 1, 1, GEAR_DROP.mystery);
   }
 
   /** 연속 처치 콤보: 빠르게 이어 잡으면 경험치 보너스, 큰 콤보는 코인(모험)·자원(생존) + 화면 연출 */
@@ -6045,6 +6371,15 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] outpost ${v.key}#${op.n} destroyed by ${name || "?"}`);
   }
 
+  /** 55-12단계: 운영자 기능을 쓴 판은 환생 점수 없음 (알림만 한 번) */
+  private sendRebirth(client: Client, r: RebirthReward) {
+    if (this.state.adminUsed) {
+      client.send("notice", { text: "🛠 운영자 기능을 쓴 판이라 환생 점수·업적·기록이 없어요" });
+      return;
+    }
+    client.send("rebirthReward", r);
+  }
+
   /** 26단계: 환생 포인트 주기 (게임 오버 창 없이 · 같은 보상 두 번 X) */
   private grantRebirth(tag: string, points: number, label: string) {
     if (points <= 0) return;
@@ -6056,7 +6391,7 @@ export class GameRoom extends Room<GameState> {
         survivedDays: 0, kills: 0, base: points, catchUp: 0, total: points, myLevel: p.level, teamAverage: p.level,
         bonus: label,
       };
-      client.send("rebirthReward", r);
+      this.sendRebirth(client, r);
     }
   }
 
@@ -6303,7 +6638,7 @@ export class GameRoom extends Room<GameState> {
         survivedDays: 0, kills: 0, base: points, catchUp: 0, total: points, myLevel: p.level, teamAverage: p.level,
         bonus: `${RIVALS[v.key].name} 항복`,
       };
-      client.send("rebirthReward", r);
+      this.sendRebirth(client, r);
     }
     this.floatAt(v.cx, v.cy - 60, `🏳️ ${RIVALS[v.key].name} 항복!`, "#ffe9a0");
     console.log(`[room ${this.roomId}] rival ${v.key} surrendered`);
@@ -6637,15 +6972,12 @@ export class GameRoom extends Room<GameState> {
       weaponLevel: this.state.weaponLevel,
       difficulty: this.state.difficulty,
       noRebirth: this.state.noRebirth || undefined,
-      hidden: (this.state.hidden & HIDDEN_BIT.moon) !== 0 || undefined,
-      hidden2: (this.state.hidden & HIDDEN_BIT.box) !== 0 || undefined,
-      hidden3: (this.state.hidden & HIDDEN_BIT.admin) !== 0 || undefined,
-      hidden4: (this.state.hidden & HIDDEN_BIT.fox) !== 0 || undefined,
       mapTiles: this.adv ? undefined : MAP_TILES,
       guardiansDown: this.state.guardiansDown,
       cores: this.state.cores,
       // 53단계: 무한 생존 상태
       endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts) } : undefined,
+      adminUsed: this.state.adminUsed || undefined,
       runId: this.runId,
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
@@ -6811,8 +7143,6 @@ export class GameRoom extends Room<GameState> {
     this.state.weaponLevel = Math.max(0, Math.min(WEAPON_UPGRADES.length, data.weaponLevel | 0));
     this.state.difficulty = isGameDifficulty(data.difficulty) ? data.difficulty : "normal";
     this.state.noRebirth = data.noRebirth === true;
-    // 39-4단계: 숨은 친구는 판마다 — 같은 판을 이어 하면 그대로 (옛 플레이어별 해금 기록은 쓰지 않음)
-    this.state.hidden = (data.hidden === true ? HIDDEN_BIT.moon : 0) | (data.hidden2 === true ? HIDDEN_BIT.box : 0) | (data.hidden3 === true ? HIDDEN_BIT.admin : 0) | (data.hidden4 === true ? HIDDEN_BIT.fox : 0);
     this.state.guardiansDown = data.guardiansDown & 0x0f;
     this.scoreHelper = Math.max(0, Number(data.score?.helper) || 0);
     this.scoreBosses = Math.max(0, Number(data.score?.bosses) || 0);
@@ -6822,11 +7152,12 @@ export class GameRoom extends Room<GameState> {
     this.state.victory = false;
     this.state.gameOver = false;
     this.state.paused = false;
-    this.state.restartIn = 0;
+    this.state.run.restartIn = 0;
     // 53단계: 무한 생존 이어하기 (모험 모드 저장에는 없음)
     this.runId = typeof data.runId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(data.runId) ? data.runId : GameRoom.newRunId();
     const ef = Math.floor(Number(data.endless?.from) || 0);
     this.state.endlessFrom = !this.adv && ef > 0 && ef <= data.day ? ef : 0;
+    this.state.adminUsed = data.adminUsed === true;
     this.endlessAsk = false;
     this.endlessHost = "";
     this.clearPts.clear();
@@ -6865,7 +7196,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 다시 들어온 팀원 되살리기 */
   private restorePlayer(sessionId: string, p: Player, rt: PlayerRuntime, saved: SavedPlayer) {
-    if (isClassId(saved.cls) && this.classOpen(saved.cls)) p.cls = saved.cls;
+    if (isClassId(saved.cls) && this.classOpen(saved.cls, p)) p.cls = saved.cls;
     p.picking = false;
     p.perks.clear();
     // 17단계: 능력을 정리해서 순서가 바뀜 → 옛 저장(perkVer 없음)은 옛 순서에서 옮김

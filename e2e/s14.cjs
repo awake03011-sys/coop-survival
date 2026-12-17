@@ -53,7 +53,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   // ───────── 2. 직업 선택 화면: 레벨업 보너스 표시 ─────────
   const P = await open('picker', '구경');
   await P.waitForSelector('.class-card .c-level', { state: 'attached', timeout: 10000 }); // 41단계: 자세한 설명은 접힌 칸에 (화면엔 설명 칸으로)
-  const lvTexts = await P.evaluate(() => [...document.querySelectorAll('.class-card')].map(c => c.dataset.cls + ':' + c.querySelector('.c-level')?.textContent));
+  const lvTexts = await P.evaluate(() => [...document.querySelectorAll('.class-card:not(.locked)')].map(c => c.dataset.cls + ':' + c.querySelector('.c-level')?.textContent));
   check('직업 카드에 레벨업 보너스', lvTexts.length === 5 && ['공격력 +1', '방어력 +1', '채집량 +1', '건설 비용 1%', '오라 회복량 +1'].every(t => lvTexts.some(x => x.includes(t))), lvTexts.join(' | '));
   await P.screenshot({ path: OUT + 'class_picker.png' });
   await P.context().close();
@@ -205,6 +205,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   await U.context().close();
 
   // ───────── 7. 15일 엔딩 ─────────
+  await dbg(A, { action: 'altar', god: true }); // 55단계: 끝판왕을 기다리는 동안 몹이 제단을 부수지 않게 (제단 체력은 t55a)
   await dbg(A, { action: 'setDay', day: 14 }); await sleep(300);
   check('14일차: 끝판왕까지 1일', (await txt(A, '#final-days')).includes('끝판왕까지 1일'), await txt(A, '#final-days'));
   await dbg(A, { action: 'setDay', day: 15 }); await sleep(300);
@@ -231,9 +232,11 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   for (let i = 0; i < 12; i++) { a = await me(A); if (!a.opts.length) break; await send(A, 'choosePerk', { id: a.opts[0] }); await sleep(150); }
   await dbg(A, { action: 'tp', x: ovPos.x, y: ovPos.y + 200 }); await sleep(1800);
   await A.screenshot({ path: OUT + 'day15_final.png' });
-  await dbg(A, { action: 'nuke' });
+  // 페이즈가 바뀔 때 잠깐 무적이라, 클리어될 때까지 몇 번 더 (55단계: 끝판왕이 더 튼튼)
+  for (let i = 0; i < 30 && (await st(A, 'victory')) !== true; i++) { await dbg(A, { action: 'nuke' }); await sleep(800); }
   await A.waitForFunction(() => window.__game.room.state.victory === true, null, { timeout: 8000 }).catch(() => {});
   check('끝판왕을 잡으면 클리어', (await st(A, 'victory')) === true && (await ev(A, 'gameClear')).length === 1);
+  if ((await st(A, 'victory')) !== true) console.log('   diag', JSON.stringify(await A.evaluate(() => { const s = window.__game.room.state; const ov = []; s.monsters.forEach(m => { if (m.kind === 'overlord') ov.push({ x: m.x, y: m.y, hp: m.hp, invuln: m.invuln, phase: m.phase }); }); return { gameOver: s.gameOver, victory: s.victory, altarHp: s.run?.altarHp, endlessFrom: s.endlessFrom, ov, players: [...s.players.values()].map(p => ({ hp: p.hp, dead: p.dead })) }; })));
 
   // ───────── 8. 핵 4개로 먼저 부르면 기존 세기 ─────────
   const E = await open('warrior', '제단');
@@ -254,6 +257,8 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   const r0 = await me(R);
   await dbg(R, { action: 'suicide' });
   await R.waitForFunction(() => window.__game.room.state.gameOver === true);
+  await sleep(500);
+  await send(R, 'overChoice', { go: 'restart' }); // 55-6단계: 저절로 새 판 없음 → 방장이 [다시 시작]
   await R.waitForFunction(() => window.__game.room.state.gameOver === false, null, { timeout: 40000 });
   await sleep(500);
   const r1 = await me(R);

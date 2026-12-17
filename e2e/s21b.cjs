@@ -176,7 +176,7 @@ const tameOne = async (p, kind) => {
   await P.goto(BASE + `?room=${code}&debug=1&quick=1`); await inGame(P); await sleep(1500);
   const ps2 = await pets(P);
   const sig = (arr) => arr.map(p => `${p.kind}:${p.xp}:${p.name}:${p.resting}`).sort().join('|');
-  check('이어하기: 펫 6마리 그대로', sig(ps2) === sig(ps), sig(ps2));
+  check('이어하기: 펫 6마리 그대로', sig(ps2) === sig(ps), `${sig(ps2)} (전: ${sig(ps)})`);
 
   check('페이지 에러 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log(fails ? `\n❌ ${fails}개 실패` : '\n✅ 모두 통과');

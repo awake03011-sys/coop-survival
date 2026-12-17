@@ -111,13 +111,21 @@ export const FINAL = {
   phaseInvulnMs: 2000,
   /** 클리어 보너스 환생 포인트 (생존·처치 포인트에 더함) */
   clearBonus: 80,
-  /** 클리어 후 새 판까지 (ms) */
-  restartMs: 60_000,
   /** 14단계 15일 엔딩: 이 날 밤이 되면 끝판왕이 저절로 등장 (핵 4개로 먼저 부르는 방식도 그대로) */
   autoDay: 15,
   /** 저절로 등장한 끝판왕의 피해량 배율 (제단 소환은 1) */
   autoDamageMul: 3,
+  /**
+   * 55단계: 끝판왕이 나오는 자리 — 맵 위쪽(12시) AI 컴퓨터 마을 바로 아래 (맵 위에서 이 칸).
+   * AI 마을 가운데가 위에서 13칸 · 성벽·함정 띠가 그 둘레 15칸 → 그 바로 밑. 나와서 제단 쪽으로 내려옴
+   */
+  spawnTyFromTop: 30,
 };
+
+/** 55단계: 끝판왕이 나오는 자리 (px) */
+export function finalSpawnAt(): { x: number; y: number } {
+  return { x: (MAP_TILES / 2) * T, y: (FINAL.spawnTyFromTop + 0.5) * T };
+}
 
 /** 끝판왕까지 남은 날 (0 = 오늘 밤) */
 export function daysUntilFinal(day: number): number {

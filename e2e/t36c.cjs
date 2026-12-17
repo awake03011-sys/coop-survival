@@ -115,27 +115,25 @@ async function mode(browser, label, url, key) {
   // 우리 건물: AI 바로 근처(옆 1칸 밖)에 벽 → 맞아서 체력이 줄어듦
   await dbg(A, { action: 'tp', x: v.cx, y: v.cy + 1600 }); await sleep(300);
   let wallHit = '';
-  {
+  // AI 가 일(채집 등)하러 벽에서 멀어질 때가 있어, 못 맞히면 지금 자리 옆에 다시 놓고 한 번 더 봄 (최대 2번)
+  for (let attempt = 0; attempt < 2 && !wallHit; attempt++) {
     const cur = (await teamMonsters(A, v.team)).find(m => m.kind === 'rv_ai' && m.look === 'warrior') ?? (await teamMonsters(A, v.team)).find(m => m.kind === 'rv_ai');
-    if (cur) {
-      const ids0 = new Set((await blds(A)).map(b => b.id));
-      for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 0], [-3, 0]]) {
-        const tx = Math.floor(cur.x / T) + dx, ty = Math.floor(cur.y / T) + dy;
-        if (near(tx, ty, 1)) continue;
-        await dbg(A, { action: 'putBuilding', kind: 'wood_wall', tx, ty }); await sleep(200);
-      }
-      const mine = (await blds(A)).filter(b => !ids0.has(b.id));
-      const end = Date.now() + 15000;
-      while (Date.now() < end && mine.length) {
-        await sleep(700);
-        const now = await blds(A);
-        const h = mine.map(b => now.find(x => x.id === b.id)).filter(Boolean);
-        const dmg = mine.find(b => { const n = now.find(x => x.id === b.id); return !n || n.hp < b.maxHp; });
-        if (dmg) { const n = now.find(x => x.id === dmg.id); wallHit = n ? `${dmg.maxHp}→${n.hp}` : '부서짐'; break; }
-        void h;
-      }
-      if (!mine.length) wallHit = '';
+    if (!cur) break;
+    const ids0 = new Set((await blds(A)).map(b => b.id));
+    for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 0], [-3, 0]]) {
+      const tx = Math.floor(cur.x / T) + dx, ty = Math.floor(cur.y / T) + dy;
+      if (near(tx, ty, 1)) continue;
+      await dbg(A, { action: 'putBuilding', kind: 'wood_wall', tx, ty }); await sleep(200);
     }
+    const mine = (await blds(A)).filter(b => !ids0.has(b.id));
+    const end = Date.now() + 15000;
+    while (Date.now() < end && mine.length) {
+      await sleep(700);
+      const now = await blds(A);
+      const dmg = mine.find(b => { const n = now.find(x => x.id === b.id); return !n || n.hp < b.maxHp; });
+      if (dmg) { const n = now.find(x => x.id === dmg.id); wallHit = n ? `${dmg.maxHp}→${n.hp}` : '부서짐'; break; }
+    }
+    if (!wallHit) console.log(`  (진단 ${attempt + 1}) 놓은 벽`, mine.length, 'AI', JSON.stringify(cur), '지금', JSON.stringify((await teamMonsters(A, v.team)).find(m => m.id === cur.id)));
   }
   check(`${label}: AI 가 사정거리 안 우리 건물을 공격`, !!wallHit, wallHit);
   await A.screenshot({ path: `${OUT}/ai_${label}.png` });

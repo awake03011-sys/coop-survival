@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { endlessPoints } from "../../../shared/src/data/endless";
+import { ACH_GATHER, type AchGatherRes, type AchStats, achProgress, emptyAchStats } from "../../../shared/src/data/achievements";
+import { HIDDEN_KEYS, type HiddenKey } from "../../../shared/src/data/classes";
 
 /**
  * 54단계: 무한 생존 점수 장부 (서버에서만 읽고 씀).
@@ -55,16 +57,18 @@ export interface EndlessPayout {
   ended: boolean;
 }
 
-interface JsonKv {
+export interface JsonKv {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown, ttlDays: number): Promise<void>;
 }
 
 const RUN_TTL_DAYS = 90;
 const PROFILE_TTL_DAYS = 365;
+/** 업적은 영구 — 오래 안 들어와도 2년은 남김 (들어올 때마다 다시 늘어남) */
+const ACH_TTL_DAYS = 730;
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-class FileJsonKv implements JsonKv {
+export class FileJsonKv implements JsonKv {
   constructor(private dir: string) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -88,8 +92,9 @@ class FileJsonKv implements JsonKv {
   }
 }
 
-class UpstashJsonKv implements JsonKv {
-  constructor(private url: string, private token: string, private prefix: string) {}
+export class UpstashJsonKv implements JsonKv {
+  /** ns: 키 묶음 이름 (무한 장부 = endless · 55-15단계 이어받기 = link) */
+  constructor(private url: string, private token: string, private prefix: string, private ns = "endless") {}
   private async cmd(args: (string | number)[]): Promise<unknown> {
     const res = await fetch(this.url.replace(/\/$/, ""), {
       method: "POST",
@@ -101,11 +106,11 @@ class UpstashJsonKv implements JsonKv {
     return body.result;
   }
   async get(key: string) {
-    const v = await this.cmd(["GET", `${this.prefix}:endless:${key}`]);
+    const v = await this.cmd(["GET", `${this.prefix}:${this.ns}:${key}`]);
     return typeof v === "string" ? JSON.parse(v) : null;
   }
   async set(key: string, value: unknown, ttlDays: number) {
-    await this.cmd(["SET", `${this.prefix}:endless:${key}`, JSON.stringify(value), "EX", ttlDays * 86_400]);
+    await this.cmd(["SET", `${this.prefix}:${this.ns}:${key}`, JSON.stringify(value), "EX", ttlDays * 86_400]);
   }
 }
 
@@ -133,6 +138,19 @@ function cleanProfile(raw: unknown): EndlessProfile {
   };
 }
 
+/** 55-8단계: 업적 기록 (숨은 친구 해금) — 여러 판에 걸쳐 쌓임 */
+function cleanAch(raw: unknown): AchStats {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<AchStats>;
+  const out = emptyAchStats();
+  out.skills = num(r.skills);
+  out.kills = num(r.kills);
+  out.endlessDays = num(r.endlessDays);
+  for (const k of ACH_GATHER) out.gather[k] = num((r.gather as Record<string, unknown> | undefined)?.[k]);
+  out.unlocked = Array.isArray(r.unlocked) ? HIDDEN_KEYS.filter((k) => (r.unlocked as unknown[]).includes(k)) : [];
+  return out;
+}
+export type AchDelta = { skills?: number; kills?: number; endlessDays?: number; gather?: Partial<Record<AchGatherRes, number>> };
+
 export class EndlessLedger {
   /** 한 서버 안에서 같은 기록을 동시에 고치지 않게 순서대로 */
   private chain: Promise<unknown> = Promise.resolve();
@@ -147,6 +165,35 @@ export class EndlessLedger {
   private async run(runId: string) {
     return cleanRun(runId, await this.kv.get(`run:${runId}`));
   }
+  /** 55-8단계: 업적 기록 읽기 */
+  getAch(pid: string): Promise<AchStats> {
+    if (!KEY_RE.test(pid)) return Promise.resolve(emptyAchStats());
+    return this.serial(async () => cleanAch(await this.kv.get(`ach:${pid}`)));
+  }
+
+  /** 55-8단계: 업적 기록 더하기 → 새로 해금된 숨은 친구 */
+  addAch(pid: string, d: AchDelta): Promise<{ stats: AchStats; newly: HiddenKey[] }> {
+    if (!KEY_RE.test(pid)) return Promise.resolve({ stats: emptyAchStats(), newly: [] });
+    return this.serial(async () => {
+      const s = cleanAch(await this.kv.get(`ach:${pid}`));
+      const add = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(1e7, Math.floor(v)) : 0);
+      s.skills += add(d.skills);
+      s.kills += add(d.kills);
+      s.endlessDays += add(d.endlessDays);
+      for (const k of ACH_GATHER) s.gather[k] += add(d.gather?.[k]);
+      const newly = HIDDEN_KEYS.filter((k) => !s.unlocked.includes(k) && achProgress(k, s).done);
+      s.unlocked.push(...newly);
+      await this.kv.set(`ach:${pid}`, s, ACH_TTL_DAYS);
+      return { stats: s, newly };
+    });
+  }
+
+  /** 55-15단계: 업적 기록 통째로 쓰기 (이어받기 합치기) */
+  putAch(pid: string, s: AchStats): Promise<void> {
+    if (!KEY_RE.test(pid)) return Promise.resolve();
+    return this.serial(async () => this.kv.set(`ach:${pid}`, cleanAch(s), ACH_TTL_DAYS));
+  }
+
   private async profile(pid: string) {
     return cleanProfile(await this.kv.get(`pid:${pid}`));
   }
@@ -313,3 +360,11 @@ export function createEndlessLedger(): EndlessLedger {
 }
 
 export const endlessLedger = createEndlessLedger();
+
+/** 55-15단계: 다른 저장 묶음 (같은 저장소 · 다른 이름) */
+export function createJsonKv(ns: string): JsonKv {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) return new UpstashJsonKv(url, token, process.env.SAVE_PREFIX || "coop", ns);
+  return new FileJsonKv(path.join(path.resolve(process.env.SAVE_DIR || "saves"), ns));
+}

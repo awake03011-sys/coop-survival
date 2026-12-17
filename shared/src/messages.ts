@@ -141,6 +141,12 @@ export interface BossCastEvent {
   rings?: number[];
   width?: number;
   stepMs?: number;
+  /** 55단계: 장판 안전지대 반경 (spots = 안전지대) · 부채꼴 각도(도) · 탄 수 · 원형 탄막의 틈(탄 수)과 그 방향(라디안) */
+  safeRadius?: number;
+  spread?: number;
+  count?: number;
+  gap?: number;
+  angle?: number;
 }
 /** 폭발/충격 (보스 내려찍기, 바위, 폭발 함정, 대포) */
 export interface BlastEvent {

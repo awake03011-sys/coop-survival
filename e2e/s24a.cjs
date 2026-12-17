@@ -27,6 +27,8 @@ const openSpot = (p, len = 260) => p.evaluate((len) => {
   }
   return null;
 }, len);
+// 55단계: 헤드리스 화면은 프레임이 느려 대시 입력 3틱이 0.3~0.8초에 걸쳐 서버에 감 → 고정 대기 대신 내 대시가 끝나고 서버가 마지막 입력까지 처리할 때까지 기다림
+const settle = async (p, min = 300) => { await sleep(min); await p.waitForFunction(() => { const sc = window.__game.game.scene.getScene('game'); const r = window.__game.room; const q = r.state.players.get(r.sessionId); return sc.prediction && !sc.prediction.dashing && q.lastSeq >= sc.prediction.seq; }, null, { timeout: 4000, polling: 50 }).catch(() => {}); await sleep(150); return me(p); };
 const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(key); await sleep(120); await p.keyboard.up(key); await sleep(250); };
 
 (async () => {
@@ -57,14 +59,14 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
       if (await A.evaluate(() => window.__game.game.scene.getScene('game').localView.facing.x > 0.9)) break;
     }
     s0 = await me(A);
-    await A.keyboard.press('Shift'); await sleep(500);
-    let s1 = await me(A);
+    await A.keyboard.press('Shift');
+    let s1 = await settle(A);
     const dx = s1.x - s0.x;
     check('Shift: 바라보는 방향(오른쪽)으로 휙 (~110px)', dx > 90 && dx < 130 && Math.abs(s1.y - s0.y) < 4, `dx=${dx.toFixed(1)} dy=${(s1.y - s0.y).toFixed(1)}`);
     check('충전 하나 씀 (0/1)', s1.c === 0, JSON.stringify(s1));
     await A.screenshot({ path: OUT + 'dash_dots_empty.png' });
-    await A.keyboard.press('Shift'); await sleep(400);
-    const s2 = await me(A);
+    await A.keyboard.press('Shift');
+    const s2 = await settle(A);
     check('충전 없으면 대시 안 됨', Math.abs(s2.x - s1.x) < 2, `${s2.x - s1.x}`);
     await sleep(1000); // 전사 대시 쿨타임 3초 — 테스트 지연을 감안해 중간쯤(약 2초)에 확인
     const mid = await me(A);
@@ -111,8 +113,8 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await sleep(300); await dbg(A, { action: 'finishBuilds' }); await sleep(500);
     await face(A, 'd');
     const w0 = await me(A);
-    await A.keyboard.press('Shift'); await sleep(500);
-    const w1 = await me(A);
+    await A.keyboard.press('Shift');
+    const w1 = await settle(A);
     check('대시로 벽 통과 못 함', w1.x < wtx * 32, `x ${w0.x.toFixed(0)}→${w1.x.toFixed(0)}, 벽 x=${wtx * 32}`);
     await sleep(3000);
 
@@ -163,8 +165,8 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     check('고급 단축키 + "Space 로 공격": Space = 공격', sw2 >= 1, `swings=${sw2}`);
     await face(A2, 'd');
     const r1 = await me(A2);
-    await A2.keyboard.press('Shift'); await sleep(450);
-    const r2 = await me(A2);
+    await A2.keyboard.press('Shift');
+    const r2 = await settle(A2);
     check('이때 대시는 Shift', Math.hypot(r2.x - r1.x, r2.y - r1.y) > 60, JSON.stringify([r1, r2]));
     // 설정 창에 선택지 보임
     const rowShown = await A2.evaluate(() => !document.getElementById('set-spaceattack-row').hidden);
@@ -181,17 +183,14 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
       await dbg(P, { action: 'tp', x: sp.x, y: sp.y }); await sleep(400);
       await face(P, 'd');
       const a0 = await me(P);
-      await P.keyboard.press('Shift'); await sleep(450);
-      await P.waitForFunction((x0) => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return Math.hypot(q.x - x0.x, q.y - x0.y) > 100; }, a0, { timeout: 1500 }).catch(() => {});
-      await sleep(150);
-      const a1 = await me(P);
+      await P.keyboard.press('Shift');
+      const a1 = await settle(P);
       const dist = Math.hypot(a1.x - a0.x, a1.y - a0.y); // 35단계: 바라보는 방향이 가끔 안 바뀌어도 거리만 확인
       check(`${cls}: 충전 ${n}, 대시 거리 ×${mul}`, q.max === n && q.c === n && dist > 110 * mul * 0.82 && dist < 110 * mul * 1.2, `max=${q.max} c=${q.c} dist=${dist.toFixed(1)} ${JSON.stringify([sp, a0, a1])}`);
       if (cls === 'unicorn') {
         await P.keyboard.press('Shift'); await sleep(120);
         await P.screenshot({ path: OUT + 'unicorn_rainbow.png' });
-        await sleep(400);
-        const a2 = await me(P);
+        const a2 = await settle(P, 200);
         check('유니콘: 2번 연속 대시', a2.c === 0 && Math.hypot(a2.x - a1.x, a2.y - a1.y) > 80, JSON.stringify([a1, a2]));
       }
       await c.close();
@@ -209,8 +208,8 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     const msp = await openSpot(M, 300);
     await dbg(M, { action: 'tp', x: msp.x, y: msp.y }); await sleep(500);
     const b0 = await me(M);
-    await M.tap('#btn-dash'); await sleep(450);
-    const b1 = await me(M);
+    await M.tap('#btn-dash');
+    const b1 = await settle(M);
     // 폰은 처음에 아래를 보고 있어 아래로 대시함 (빈자리는 가로로만 찾으므로 아래쪽 장애물에 조금 막힐 수 있음) → 충전을 쓰고 움직였는지만 확인
     check('폰: 대시 버튼으로 대시', Math.hypot(b1.x - b0.x, b1.y - b0.y) > 40 && b1.c === 1, JSON.stringify([b0, b1]));
     await M.screenshot({ path: OUT + 'phone_dash.png' });

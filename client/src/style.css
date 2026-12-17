@@ -959,6 +959,13 @@ img.bfly {
   align-items: center;
   gap: 4px;
   margin-top: 8px;
+  /* 55단계: 긴 결과 화면에서도 [다시 시작] [타이틀로] 가 늘 보이게 아래에 붙임 */
+  position: sticky;
+  bottom: -12px;
+  padding: 8px 14px 10px;
+  border-radius: 12px 12px 0 0;
+  background: rgba(20, 16, 30, 0.88);
+  z-index: 2;
 }
 
 #btn-ready,
@@ -975,6 +982,37 @@ img.bfly {
 
 #btn-ready:disabled {
   background: rgba(255, 255, 255, 0.2);
+}
+
+/* 55단계: 끝난 뒤 방장이 고름 — [다시 시작] [타이틀로] (누르기 쉬운 크기) */
+#over-btns {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#over-btns[hidden],
+#over-wait[hidden] {
+  display: none;
+}
+#over-btns button {
+  min-width: 120px;
+  min-height: 44px;
+}
+#btn-over-title {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 22px;
+  font: inherit;
+  font-weight: 700;
+  background: #5a6f9a;
+  color: #fff;
+  cursor: pointer;
+}
+#over-wait {
+  margin: 4px 0 0;
+  color: #ffe9a8;
+  font-weight: 700;
 }
 
 #rebirth-modal {
@@ -4975,6 +5013,18 @@ body.at-title > *:not(#title):not(#settings-modal):not(#controls-guide):not(#col
 .party-row.me { background: rgba(255, 134, 180, 0.35); }
 .party-row.bot { background: rgba(120, 130, 140, 0.45); }
 .party-row.dead { opacity: 0.55; }
+/* 55단계: 방장의 내보내기 버튼 · 확인 창 */
+.party-row .pr-kick { border: 0; border-radius: 5px; padding: 0 6px; margin-left: 4px; font: inherit; font-size: 11px; background: rgba(120, 110, 150, 0.85); color: #fff; cursor: pointer; }
+#bp-panel .party-row .pr-kick { min-height: 30px; padding: 2px 10px; font-size: 12px; }
+#kick-confirm { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.5); }
+#kick-confirm[hidden] { display: none; }
+#kick-confirm .kick-card { background: #2a2338; color: #fff; border-radius: 14px; padding: 18px 22px; text-align: center; max-width: 86vw; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+#kick-confirm .kick-q { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
+#kick-confirm .kick-sub { margin: 0 0 12px; font-size: 13px; color: #ffe9a8; }
+#kick-confirm .kick-btns { display: flex; gap: 10px; justify-content: center; }
+#kick-confirm button { min-width: 110px; min-height: 44px; border: 0; border-radius: 9px; font: inherit; font-weight: 700; cursor: pointer; }
+#kick-confirm .kick-yes { background: #7a68b0; color: #fff; }
+#kick-confirm .kick-no { background: rgba(255, 255, 255, 0.18); color: #fff; }
 .party-row .pr-task { color: #e3ecf5; opacity: 0.9; }
 #bp-panel .party-row { font-size: 12px; white-space: normal; }
 #bp-panel .party-row .pr-task::before { content: "— "; }
@@ -5777,16 +5827,6 @@ body:not(.touch) #help { max-width: max(300px, calc(100vw - 690px)); white-space
   pointer-events: none;
 }
 
-/* 로고 그림의 달님 자리 (보이지 않음) */
-#class-moon {
-  position: absolute;
-  left: 52%;
-  top: 2%;
-  width: 30%;
-  height: 68%;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
 
 .class-cards {
   grid-template-columns: repeat(var(--cols, 5), minmax(0, 150px));
@@ -6327,16 +6367,6 @@ body.touch.menu-open #minimap.big {
 #class-modal .rebirth-note { font-size: 11px; margin: 2px 0 6px; }
 .class-logo { width: 150px; margin: 0 auto -2px; }
 
-/* 로고 그림의 "Critters" 글자 자리 (보이지 않음) */
-#class-critters {
-  position: absolute;
-  left: 2%;
-  top: 43%;
-  width: 49%;
-  height: 25%;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
 
 .class-cards,
 body.touch .class-cards {
@@ -6787,14 +6817,14 @@ body.soft-screen #class-fox .cf-art { animation: none; }
   0%, 100% { transform: translateY(0) rotate(0deg); }
   50% { transform: translateY(-2px) rotate(-2deg); }
 }
-/* 나비넥타이 자리 (보이지 않음) */
+/* 나비넥타이 자리 (보이지 않음 · 55-8단계부터 누르는 자리 아님) */
 #fox-tie {
   position: absolute;
   left: 21px;
   top: 35px;
   width: 22px;
   height: 18px;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   cursor: default;
@@ -7241,3 +7271,149 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 #gameover.endless-over h1 {
   color: #c9a8ff;
 }
+
+/* 55단계: 제단 공격 알림 (노랑 · 깜빡임 없음 · 천천히 흐려짐) */
+#altar-alert {
+  position: fixed;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(40, 32, 0, 0.78);
+  border: 2px solid #ffd34a;
+  color: #ffe78a;
+  font-weight: bold;
+  font-size: 14px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+#altar-alert.show { opacity: 1; }
+#altar-arrow {
+  position: fixed;
+  z-index: 40;
+  color: #ffd34a;
+  font-size: 30px;
+  line-height: 1;
+  text-shadow: 0 0 4px #000, 0 0 2px #000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+#altar-arrow.show { opacity: 1; }
+
+/* 55-8단계: 잠긴 숨은 친구 "?" 칸 (누르면 해금 조건 · 진행도) */
+.class-card.locked {
+  background: linear-gradient(160deg, rgba(50, 50, 80, 0.7), rgba(70, 60, 100, 0.65));
+  border-color: rgba(255, 233, 160, 0.45);
+  box-shadow: none;
+  opacity: 0.85;
+}
+.class-card.locked .c-q {
+  font-size: 30px;
+  font-weight: 800;
+  color: #ffe9a0;
+}
+.class-card.locked.open { opacity: 1; box-shadow: 0 0 10px rgba(255, 233, 160, 0.5); }
+#class-detail .cd-bar {
+  display: block;
+  height: 8px;
+  margin: 6px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+#class-detail .cd-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #9fe3a0, #ffe08a);
+}
+
+/* 55-10단계: 짓기 안내 — 화면 위쪽 가장자리 작은 한 줄 (몇 초 뒤 흐려짐) */
+#place-hint {
+  position: fixed;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 560px);
+  padding: 2px 10px;
+  border-radius: 0 0 8px 8px;
+  background: rgba(20, 24, 36, 0.55);
+  color: #f4f1e6;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 1;
+  transition: opacity 0.8s ease;
+}
+#place-hint[hidden] { display: none; }
+#place-hint.dim { opacity: 0.35; }
+
+/* 55-13단계: 최종 보스 뒤 "계속 살아남아 볼까요?" 묻는 동안 — 그 창과 환생 포인트만 */
+#gameover.asking #gameover-day,
+#gameover.asking #gameover-big,
+#gameover.asking #clear-stats,
+#gameover.asking #gameover-diff,
+#gameover.asking #gameover-class,
+#gameover.asking #gameover-rebirth,
+#gameover.asking .gameover-actions { display: none !important; }
+
+/* 55-12단계: 운영자 */
+.admin-row { flex-wrap: wrap; gap: 6px; opacity: 0.75; font-size: 12px; }
+.admin-row input { width: 120px; padding: 4px 6px; border-radius: 6px; border: 1px solid #b9a98a; font: inherit; }
+#set-admin-msg { flex-basis: 100%; opacity: 0.9; min-height: 0; }
+#set-admin-msg:empty { display: none; }
+#admin-used-badge { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #ffe6a8; color: #5b4310; font-size: 12px; font-weight: 700; }
+#admin-used-badge[hidden] { display: none; }
+#admin-used-note { margin: 4px 0; padding: 4px 10px; border-radius: 8px; background: #fff2c9; color: #5b4310; font-size: 13px; }
+#admin-used-note[hidden] { display: none; }
+#admin-btn {
+  position: fixed; left: 8px; top: 44%; z-index: 60;
+  width: 48px; height: 48px; border-radius: 14px; border: 2px solid #e8d7a8;
+  background: rgba(40, 36, 52, 0.85); color: #fff; font-size: 24px; cursor: pointer;
+}
+#admin-btn[hidden], #admin-panel[hidden] { display: none; }
+#admin-panel {
+  position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 18, 30, 0.45);
+}
+#admin-panel .admin-card { width: min(94vw, 560px); max-height: 88vh; overflow-y: auto; text-align: left; }
+#admin-panel h2 { margin: 0 0 4px; }
+#admin-panel h3 { margin: 10px 0 4px; font-size: 14px; opacity: 0.8; }
+#admin-panel .admin-warn { font-size: 12px; margin: 0 0 6px; padding: 4px 8px; border-radius: 8px; background: #fff2c9; color: #5b4310; }
+#admin-panel .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+#admin-panel button[data-op] {
+  min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1px solid #c9b88f;
+  background: #fff8e6; color: #3c3020; font: inherit; font-size: 14px; cursor: pointer; touch-action: manipulation;
+}
+#admin-panel .admin-day { display: flex; gap: 4px; }
+#admin-panel .admin-day input { width: 64px; min-height: 44px; border-radius: 10px; border: 1px solid #c9b88f; font: inherit; text-align: center; }
+#admin-panel .admin-day button { flex: 1; }
+#admin-panel .admin-notice { display: flex; gap: 6px; }
+#admin-panel .admin-notice input { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid #c9b88f; padding: 0 8px; font: inherit; }
+#admin-panel .admin-row-p { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px dashed #e3d6b5; }
+#admin-panel .admin-row-p span { flex: 1; }
+#admin-panel .admin-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+#admin-panel .admin-table th, #admin-panel .admin-table td { padding: 3px 4px; border-bottom: 1px solid #eadfc4; text-align: left; }
+#admin-panel #admin-out p { font-size: 13px; margin: 6px 0; }
+#admin-panel #admin-msg { min-height: 1.2em; font-size: 13px; }
+#admin-panel .admin-grid, #admin-panel .admin-notice, #admin-panel #admin-players, #admin-panel #admin-out, #admin-panel .admin-warn { align-self: stretch; width: 100%; box-sizing: border-box; }
+
+/* 55-15단계: 이어받기 코드 */
+#settings-modal #set-xfer.xfer-row { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+#settings-modal .xfer-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.xfer-line .set-auto { margin-left: 0; min-height: 32px; padding: 4px 10px; }
+#xfer-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 16px; letter-spacing: 1px; background: #fff8e6; color: #4a3423; border: 1px dashed #c98a5a; border-radius: 6px; padding: 2px 8px; user-select: all; }
+#xfer-input { width: 150px; padding: 4px 6px; border-radius: 6px; border: 1px solid #b9a98a; font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; }
+#xfer-msg:empty { display: none; }
+#xfer-confirm { margin: 6px 0; padding: 8px 10px; border: 1px solid #c98a5a; border-radius: 8px; background: #fff3dd; color: #4a3423; }
+#xfer-confirm p { margin: 4px 0; }
+#xfer-compare small { display: block; margin-top: 4px; opacity: 0.85; }
+#title-xfer-tip { margin: 8px 0 0; font-size: 13px; }
+#title-xfer-tip .title-btn { margin-left: 6px; padding: 2px 10px; font-size: 12px; }

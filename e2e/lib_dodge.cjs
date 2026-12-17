@@ -9,7 +9,7 @@ function installAutopilot(opts) {
   const now = () => performance.now();
   const ap = (window.__ap = {
     on: false, target: null, home: null, homeR: 400, want: 250, dir: { x: 0, y: 0 },
-    circles: [], rings: [], lines: [], beams: [], storms: [], projs: new Map(),
+    circles: [], rings: [], lines: [], beams: [], storms: [], zones: [], projs: new Map(),
     deaths: 0, taken: 0, lastHp: null, hurt: [], lastCast: '', warns: 0, attacks: 0, skills: 0, react: o.react,
   });
   // 사람의 반응 시간: 예고를 보고 react ms 뒤부터 알아챔
@@ -26,6 +26,8 @@ function installAutopilot(opts) {
       case 'boulders': for (const p of e.spots ?? []) addCircle(p.x, p.y, e.radius ?? 50, s, t + d + 200); break;
       case 'puddles': for (const p of e.spots ?? []) addCircle(p.x, p.y, e.radius ?? 60, s, t + d + 6000); break;
       case 'nova': (e.rings ?? []).forEach((rr, i) => { const at = t + d + i * (e.stepMs ?? 400); ap.rings.push({ x: e.x, y: e.y, in: rr - (e.width ?? 40) / 2, out: rr + (e.width ?? 40) / 2, from: Math.max(s, at - 500), until: at + 150 }); }); break;
+      // 55단계 장판: 둘레 전체가 위험 — 노란 원 안의 연두 안전지대 몇 곳만 무사 (밖으로 나가도 됨)
+      case 'zones': ap.zones.push({ x: e.x, y: e.y, r: e.radius ?? 300, safe: e.spots ?? [], sr: e.safeRadius ?? 60, from: s, until: t + d + 200 }); break;
       case 'charge': ap.lines.push({ x: e.x, y: e.y, a: Math.atan2(e.dy ?? 0, e.dx ?? 1), len: (e.length ?? 400) + (e.radius ?? 30), w: (e.radius ?? 30) * 2 + 10, from: s, until: t + d + 1300 }); break;
     }
   });
@@ -74,6 +76,7 @@ function installAutopilot(opts) {
         if (!inGap) d += 100;
       }
     }
+    for (const z of ap.zones) if (t >= z.from && t <= z.until && Math.hypot(x - z.x, y - z.y) < z.r + m && !z.safe.some((sp) => Math.hypot(x - sp.x, y - sp.y) < z.sr - m)) d += 100;
     for (const b of ap.beams) if (t >= b.from && t <= b.until && Math.hypot(x - b.x, y - b.y) < b.r) d += 25;
     for (const p of ap.projs.values()) {
       if (t < p.from || t > p.t0 + p.life) continue;
@@ -96,6 +99,7 @@ function installAutopilot(opts) {
     ap.lines = ap.lines.filter((c) => c.until > t);
     ap.beams = ap.beams.filter((c) => c.until > t);
     ap.storms = ap.storms.filter((c) => c.until > t);
+    ap.zones = ap.zones.filter((c) => c.until > t);
     for (const [id, p] of ap.projs) if (t > p.t0 + p.life) ap.projs.delete(id);
     const me = sc.localPlayer;
     if (!me) return;
@@ -138,6 +142,14 @@ function installAutopilot(opts) {
         if (dd < (ap.bodyR || 90)) score += 40; // 보스 몸에 닿지 않게
       }
       for (const mb of mobs) { const dm = Math.hypot(x - mb.x, y - mb.y); if (dm < 70) score += (70 - dm) / 2; }
+      // 장판: 앞을 내다보는 거리보다 멀 수 있어 가장 가까운 탈출구(안전지대 안쪽 · 원 밖)로 당김
+      for (const z of ap.zones) {
+        if (t < z.from) continue;
+        const out = z.r + o.margin + 6 - Math.hypot(x - z.x, y - z.y);
+        let need = Math.max(0, out);
+        for (const sp of z.safe) need = Math.min(need, Math.max(0, Math.hypot(x - sp.x, y - sp.y) - (z.sr - o.margin - 8)));
+        score += need / 3;
+      }
       if (ap.home) {
         const hd = Math.hypot(x - ap.home.x, y - ap.home.y);
         if (hd > ap.homeR) score += (hd - ap.homeR) / 5;

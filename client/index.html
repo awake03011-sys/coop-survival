@@ -16,6 +16,7 @@
         <span><small class="hud-lbl">방 코드</small> <b id="room-code">----</b></span>
         <span id="player-count">1/4</span>
         <span id="diff-badge" title="난이도 (방 만들 때 정함)"></span>
+        <span id="admin-used-badge" title="운영자 기능을 쓴 판 — 환생 점수·업적·기록 없음" hidden>🛠 운영자 사용</span>
         <span id="village-badge" hidden title="우리 마을 (마을 가운데 표지판을 누르면 이름을 바꿀 수 있어요)"></span>
         <span id="region-badge" hidden title="지금 있는 지역 (마을에서 11시 방향으로 멀어질수록 위험)"></span>
         <span id="danger-badge" hidden title="위험도: 마을에서 멀수록 몬스터 피해가 커지고 안개가 짙어져요 (쓰러지면 코인 절반을 떨어뜨림)"></span>
@@ -81,12 +82,16 @@
     <div id="hurt-vignette"></div>
     <div id="soft-notice" hidden></div>
 
+    <!-- 55단계: 제단이 맞을 때 화면 위쪽 노란 알림 + 제단 쪽 화살표 -->
+    <div id="altar-alert">⚠️ 제단이 공격받고 있어요!</div>
+    <div id="altar-arrow">➤</div>
     <div id="gameover" hidden>
       <h1 id="gameover-title">전멸했어요</h1>
       <p id="gameover-day"></p>
       <p class="big" id="gameover-big">생존한 날 <b id="gameover-survived">0</b>일</p>
       <div id="clear-stats" hidden></div>
       <div id="reward" hidden></div>
+      <p id="admin-used-note" hidden>🛠 운영자 사용 — 이 판은 환생 점수·업적·기록이 없어요</p>
       <div id="endless-ask" hidden>
         <p class="endless-q">♾️ 계속 살아남아 볼까요?</p>
         <p class="endless-sub">날짜가 이어지고 하루마다 몬스터가 조금씩 세져요 · 쓰러질 때까지 버틴 날만큼 환생 점수를 더 받아요</p>
@@ -103,8 +108,11 @@
       <div id="gameover-class" class="class-row"></div>
       <div id="gameover-rebirth" class="rebirth-panel"></div>
       <div class="gameover-actions">
-        <button id="btn-ready" type="button">바로 시작</button>
-        <p id="gameover-restart">곧 새 판이 시작돼요</p>
+        <div id="over-btns">
+          <button id="btn-ready" type="button">다시 시작</button>
+          <button id="btn-over-title" type="button">타이틀로</button>
+        </div>
+        <p id="over-wait" hidden>👑 방장이 고르는 중…</p>
       </div>
     </div>
 
@@ -160,7 +168,7 @@
     <div id="class-modal" hidden>
       <div class="modal-card">
         <button id="class-settings" class="icon-btn" type="button" title="설정" aria-label="설정" data-open-settings>⚙️</button>
-        <div class="class-logo"><img src="assets/logo/logo_kr_x2.png" alt="" draggable="false" /><span id="class-moon" aria-hidden="true"></span><span id="class-critters" aria-hidden="true"></span></div>
+        <div class="class-logo"><img src="assets/logo/logo_kr_x2.png" alt="" draggable="false" /></div>
         <h2>직업을 고르세요</h2>
         <p class="rebirth-note">판마다 바꿀 수 있어요 · 같은 직업도 OK · 환생 능력치는 직업과 별개로 적용</p>
         <div id="class-cards" class="class-cards"></div>
@@ -255,6 +263,8 @@
           <button class="title-btn ghost" type="button" data-open-collection="achv">👒 업적·꾸미기</button>
           <button class="title-btn ghost" type="button" data-open-settings>⚙️ 설정</button>
         </div>
+        <!-- 55-15단계: 처음 한 번만 -->
+        <p id="title-xfer-tip" hidden>🔑 기록을 잃지 않으려면 이어받기 코드를 적어 두세요 <button type="button" class="title-btn ghost" data-xfer-open>코드 보기</button></p>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
       </div>
     </div>
@@ -358,6 +368,37 @@
         <button id="set-exit" class="title-btn ghost" type="button" data-exit-title hidden>🏠 타이틀로 나가기</button>
         <button id="settings-close" class="title-btn primary" type="button">닫기</button>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
+        <!-- 55-15단계: 이어받기 코드 (다른 기기에서 같은 기록으로) -->
+        <div class="set-row xfer-row" id="set-xfer">
+          <span>🔑 내 이어받기 코드 <small>(다른 기기에서 같은 기록으로 이어서 해요 · 비밀번호처럼 지켜 주세요)</small></span>
+          <div class="xfer-line">
+            <b id="xfer-code" hidden></b>
+            <button id="xfer-show" type="button" class="set-auto">코드 보기</button>
+            <button id="xfer-copy" type="button" class="set-auto" hidden>복사</button>
+            <button id="xfer-renew" type="button" class="set-auto">코드 새로 만들기</button>
+          </div>
+          <div class="xfer-line">
+            <input id="xfer-input" type="text" maxlength="16" placeholder="ABCD-EFGH-JKLM" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="이어받기 코드" />
+            <button id="xfer-go" type="button" class="set-auto">코드 넣기</button>
+          </div>
+          <small id="xfer-msg"></small>
+        </div>
+        <div id="xfer-confirm" hidden>
+          <p class="xfer-q"><b>이 기기의 지금 기록은 바뀝니다</b></p>
+          <p id="xfer-compare"></p>
+          <div class="xfer-line">
+            <button id="xfer-yes" type="button" class="set-auto">이어받기</button>
+            <button id="xfer-merge" type="button" class="set-auto" hidden>합치기 (큰 값)</button>
+            <button id="xfer-no" type="button" class="set-auto">취소</button>
+          </div>
+        </div>
+        <!-- 55-12단계: 운영자 (서버에 ADMIN_KEY 가 있을 때만 동작) -->
+        <div class="set-row admin-row" id="set-admin">
+          <span>🛠 운영자</span>
+          <input id="set-admin-key" type="password" autocomplete="off" maxlength="200" placeholder="암호" aria-label="운영자 암호" />
+          <button id="set-admin-go" type="button" class="set-auto">확인</button>
+          <small id="set-admin-msg"></small>
+        </div>
         <p id="set-version" class="set-version">v1.0</p>
       </div>
     </div>

@@ -520,8 +520,8 @@ export class Minimap {
     events.forEach((e: any) => {
       const x = e.x * sx;
       const y = e.y * sy;
-      const icon = e.type === "swarm" ? "⚠️" : e.type === "meteor" ? "🌠" : e.type === "cursed" ? "☠️" : e.loot === "meteor" ? "🌟" : "🎁";
-      const col = e.type === "swarm" || e.type === "meteor" ? "255,80,60" : e.type === "cursed" ? "170,90,255" : "255,214,74";
+      const icon = e.type === "swarm" ? "⚠️" : e.type === "meteor" ? "🌠" : e.type === "mystery" ? "❓" : e.loot === "meteor" ? "🌟" : "🎁";
+      const col = e.type === "swarm" || e.type === "meteor" ? "255,80,60" : e.type === "mystery" ? "120,190,255" : "255,214,74";
       g.fillStyle = `rgba(${col},${0.3 + 0.25 * Math.sin(t / 200)})`;
       g.beginPath();
       g.arc(x, y, (big ? 12 : 7) * dpr, 0, Math.PI * 2);

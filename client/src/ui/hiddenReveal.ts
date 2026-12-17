@@ -41,7 +41,7 @@ export function playHiddenReveal(opts: { cls?: string; names?: string[]; onSlot?
   sub.className = "hr-sub";
   const names = (opts.names ?? []).filter(Boolean);
   sub.textContent =
-    names.length >= 2 ? `${names[0]} 님 덕분에 모두 숨은 친구를 만났어요!` : names.length === 1 ? `${names[0]} 님이 숨은 친구를 찾았어요!` : "숨은 친구를 찾았어요!";
+    names.length >= 2 ? `${names[0]} 님 덕분에 모두 숨은 친구를 만났어요!` : names.length === 1 ? `🏆 업적 달성! ${names[0]} 님이 숨은 친구를 만났어요` : "숨은 친구를 찾았어요!";
   root.append(flash, art, title, sub);
   document.body.append(root);
 
@@ -132,7 +132,7 @@ function sparkles(root: HTMLElement, n: number) {
 /** 누가 찾았는지 한 줄 */
 function finderLine(names?: string[]): string {
   const n = (names ?? []).filter(Boolean);
-  return n.length >= 2 ? `${n[0]} 님 덕분에 모두 숨은 친구를 만났어요!` : n.length === 1 ? `${n[0]} 님이 숨은 친구를 찾았어요!` : "숨은 친구를 찾았어요!";
+  return n.length >= 2 ? `${n[0]} 님 덕분에 모두 숨은 친구를 만났어요!` : n.length === 1 ? `🏆 업적 달성! ${n[0]} 님이 숨은 친구를 만났어요` : "숨은 친구를 찾았어요!";
 }
 
 /**

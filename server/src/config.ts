@@ -22,5 +22,7 @@ export const config = {
   nests: process.env.NO_NESTS !== "1",
   /** 35단계: 28단계 입장·부활 10초 무적을 끔 (그 전 단계 자동 테스트용 NO_SPAWN_SAFE=1, DEBUG_COMMANDS 와 함께만) */
   noSpawnSafe: process.env.NO_SPAWN_SAFE === "1" && process.env.DEBUG_COMMANDS === "1",
+  /** 55단계: 제단이 부서지지 않게 (제단과 상관없는 옛 자동 테스트용 ALTAR_GOD=1, DEBUG_COMMANDS 와 함께만 · e2e/run.sh 가 기본으로 켬) */
+  altarGod: process.env.ALTAR_GOD === "1" && process.env.DEBUG_COMMANDS === "1",
   /** 일시정지 최대 시간 (여럿이 할 때, ms) */
 };

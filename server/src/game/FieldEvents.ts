@@ -1,4 +1,4 @@
-import { CURSED, LOOT, METEOR, SWARM, TILE_SIZE, type LootKind, type MonsterKind } from "../../../shared/src/constants";
+import { MYSTERY, LOOT, METEOR, SWARM, TILE_SIZE, type LootKind, type MonsterKind } from "../../../shared/src/constants";
 import { FieldEvent, GameState } from "../rooms/schema";
 import { MonsterSystem } from "./MonsterSystem";
 
@@ -6,7 +6,7 @@ import { MonsterSystem } from "./MonsterSystem";
  * 26단계: 더 몰아치게 — 필드 이벤트.
  * - 몰이 (swarm): "⚠️ 무리가 몰려와요!" 경고 뒤 30초 동안 사방에서 몬스터. 끝까지 버티면 보물상자 (모험·생존)
  * - 별똥별 (meteor): 예고 뒤 떨어진 곳에 별똥별 조각(보물) + 몬스터가 몰려 있음 (모험)
- * - 저주받은 상자 (cursed): 열면 몬스터 무리가 쏟아지고, 다 잡으면 큰 보상 상자 (모험 · 생존은 낮에 하루 한 번)
+ * - 미스터리 상자 (mystery, 55단계): 열면 몬스터 무리 또는 자원 조금 · 아주 가끔 자원 가득 (모험 · 생존은 낮에 하루 한 번)
  * - 보물상자 (loot): 가까이 가면 열림 → GameRoom 이 보상
  * 몬스터 수는 이벤트마다 태그로 세고, 몰이는 한꺼번에 살아 있는 수에 상한 (렉 방지).
  */
@@ -33,11 +33,13 @@ export interface FieldEventContext {
   hurtPlayer(id: string, amount: number): void;
   /** 보물상자를 엶 → 보상 (GameRoom) */
   openLoot(by: string, kind: LootKind, region: number, x: number, y: number): void;
+  /** 55단계 미스터리 상자 대박: 모든 자원 창고 한도까지 (GameRoom) */
+  mysteryJackpot(by: string, x: number, y: number): void;
 }
 
 interface Runtime {
   id: string;
-  type: "swarm" | "meteor" | "cursed" | "loot";
+  type: "swarm" | "meteor" | "mystery" | "loot";
   phase: "warn" | "on" | "idle" | "";
   x: number;
   y: number;
@@ -47,8 +49,6 @@ interface Runtime {
   endAt: number;
   nextAt: number;
   expireAt: number;
-  /** 저주받은 상자: 남은 무리 · 무리마다 마리 수 */
-  wavesLeft: number;
   /** 보물상자 종류 */
   loot?: LootKind;
 }
@@ -57,15 +57,19 @@ export class FieldEvents {
   private events = new Map<string, Runtime>();
   private seq = 1;
   private timer = 0;
-  /** 다음 몰이 · 별똥별 · 저주받은 상자 (모험) */
+  /** 다음 몰이 · 별똥별 · 미스터리 상자 (모험) */
   private swarmAt = 0;
   private meteorAt = 0;
-  private cursedAt = 0;
-  /** 생존: 오늘 몰이 횟수 · 저주받은 상자를 둔 날 */
+  private mysteryAt = 0;
+  /** 생존: 오늘 몰이 횟수 · 미스터리 상자를 둔 날 */
   private survSwarmDay = 0;
   private survSwarmN = 0;
   private survSwarmNextFrac = 0;
-  private survCursedDay = 0;
+  private survMysteryDay = 0;
+  /** 테스트: 다음 상자 결과를 정함 */
+  forceRoll: "mobs" | "res" | "jackpot" | null = null;
+  /** 테스트: 지금까지 결과 수 */
+  rolls = { mobs: 0, res: 0, jackpot: 0 };
   /** 성능 측정: 지금까지 몰이로 나온 몬스터 · 상한 때문에 건너뛴 수 */
   stats = { swarmSpawned: 0, swarmSkipped: 0 };
 
@@ -78,7 +82,7 @@ export class FieldEvents {
     const div = this.diffMul();
     this.swarmAt = now + SWARM.advFirstMs / div;
     this.meteorAt = now + METEOR.firstMs / div;
-    this.cursedAt = now + CURSED.firstMs / div;
+    this.mysteryAt = now + MYSTERY.firstMs / div;
   }
 
   get count() {
@@ -92,21 +96,13 @@ export class FieldEvents {
     this.ctx.state.events.clear();
     this.survSwarmDay = 0;
     this.survSwarmN = 0;
-    this.survCursedDay = 0;
+    this.survMysteryDay = 0;
     this.resetTimers();
   }
 
-  /** 생존 아침: 몬스터가 모두 사라짐 → 진행 중이던 몰이·별똥별은 끝, 열린 저주받은 상자는 다시 잠김 */
+  /** 생존 아침: 몬스터가 모두 사라짐 → 진행 중이던 몰이·별똥별은 끝 */
   monstersCleared() {
-    const now = this.ctx.now();
-    for (const e of [...this.events.values()]) {
-      if (e.type === "swarm" || e.type === "meteor") this.end(e);
-      else if (e.type === "cursed" && e.phase === "on") {
-        e.phase = "idle";
-        e.expireAt = now + CURSED.lifeMs;
-        this.sync(e, now);
-      }
-    }
+    for (const e of [...this.events.values()]) if (e.type === "swarm" || e.type === "meteor") this.end(e);
   }
 
   /** 디버그: 보물상자 바로 */
@@ -129,15 +125,14 @@ export class FieldEvents {
   update(dtMs: number) {
     const now = this.ctx.now();
     this.timer -= dtMs;
-    // 보물상자 열기 · 저주받은 상자 건드리기는 매 틱 (가까이 가면 바로)
+    // 보물상자 · 미스터리 상자 열기는 매 틱 (가까이 가면 바로)
     this.touch(now);
     if (this.timer > 0) return;
     this.timer = 250;
     for (const e of [...this.events.values()]) {
       if (e.type === "swarm") this.tickSwarm(e, now);
       else if (e.type === "meteor") this.tickMeteor(e, now);
-      else if (e.type === "cursed") this.tickCursed(e, now);
-      else if (e.type === "loot" && now >= e.expireAt) this.end(e);
+      else if ((e.type === "loot" || e.type === "mystery") && now >= e.expireAt) this.end(e);
       this.sync(e, now);
     }
     this.schedule(now);
@@ -165,11 +160,11 @@ export class FieldEvents {
         this.meteorAt = now + (METEOR.everyMs / this.diffMul()) * (0.8 + Math.random() * 0.4);
         this.startMeteor(pick());
       }
-      if (now >= this.cursedAt) {
-        this.cursedAt = now + (CURSED.everyMs / this.diffMul()) * (0.8 + Math.random() * 0.4);
+      if (now >= this.mysteryAt) {
+        this.mysteryAt = now + (MYSTERY.everyMs / this.diffMul()) * (0.8 + Math.random() * 0.4);
         let n = 0;
-        for (const e of this.events.values()) if (e.type === "cursed") n++;
-        if (n < CURSED.maxAlive) this.placeCursed(pick());
+        for (const e of this.events.values()) if (e.type === "mystery") n++;
+        if (n < MYSTERY.maxAlive) this.placeMystery(pick());
       }
       return;
     }
@@ -188,9 +183,9 @@ export class FieldEvents {
       this.survSwarmNextFrac = d.frac + 0.3;
       this.startSwarm(players[Math.floor(Math.random() * players.length)]);
     }
-    if (d.dayNum >= CURSED.survivalFromDay && this.survCursedDay !== d.dayNum && d.frac >= 0.1 && !this.has("cursed")) {
-      this.survCursedDay = d.dayNum;
-      this.placeCursedSurvival();
+    if (d.dayNum >= MYSTERY.survivalFromDay && this.survMysteryDay !== d.dayNum && d.frac >= 0.1 && !this.has("mystery")) {
+      this.survMysteryDay = d.dayNum;
+      this.placeMysterySurvival();
     }
   }
 
@@ -299,80 +294,53 @@ export class FieldEvents {
     this.ctx.broadcast("meteorFall", { x: Math.round(e.x), y: Math.round(e.y), r: METEOR.radius, region: e.region, guards: n });
   }
 
-  // ───────────────────────── 저주받은 상자 ─────────────────────────
+  // ───────────────────────── 미스터리 상자 (55단계) ─────────────────────────
 
-  placeCursed(near: { x: number; y: number }): string | null {
-    const spot = this.ringSpot(near.x, near.y, CURSED.distMin, CURSED.distMax, 30);
+  placeMystery(near: { x: number; y: number }): string | null {
+    const spot = this.ringSpot(near.x, near.y, MYSTERY.distMin, MYSTERY.distMax, 30);
     if (!spot) return null;
-    return this.addCursed(spot.x, spot.y);
+    return this.addMystery(spot.x, spot.y);
   }
 
-  private placeCursedSurvival(): string | null {
+  private placeMysterySurvival(): string | null {
     const mid = (this.ctx.state.mapWidth || 0) / 2;
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * Math.PI * 2;
-      const r = (CURSED.survivalMinTiles + Math.random() * (CURSED.survivalMaxTiles - CURSED.survivalMinTiles)) * TILE_SIZE;
+      const r = (MYSTERY.survivalMinTiles + Math.random() * (MYSTERY.survivalMaxTiles - MYSTERY.survivalMinTiles)) * TILE_SIZE;
       const x = mid + Math.cos(a) * r;
       const y = mid + Math.sin(a) * r;
       if (!this.ctx.spotOk(x, y) || !this.ctx.standable(x, y)) continue;
-      return this.addCursed(x, y);
+      return this.addMystery(x, y);
     }
     return null;
   }
 
-  addCursed(x: number, y: number): string {
+  addMystery(x: number, y: number): string {
     const now = this.ctx.now();
     const region = this.ctx.regionAt?.(x, y)?.index ?? 0;
-    const e = this.add({ type: "cursed", phase: "idle", x, y, region, expireAt: now + CURSED.lifeMs });
-    this.ctx.broadcast("cursedPlaced", { x: Math.round(x), y: Math.round(y), region });
+    const e = this.add({ type: "mystery", phase: "idle", x, y, region, expireAt: now + MYSTERY.lifeMs });
+    this.ctx.broadcast("mysteryPlaced", { x: Math.round(x), y: Math.round(y), region });
     return e.id;
   }
 
-  private openCursed(e: Runtime, by: string, now: number) {
-    e.phase = "on";
-    e.wavesLeft = CURSED.waves;
-    e.nextAt = now + 600;
+  /** 열기: 대박(1%) → 자원 가득 · 몬스터(30~40%) → 무리 · 나머지 → 자원 조금 */
+  private openMystery(e: Runtime, by: string) {
+    this.end(e, false);
+    const r = Math.random();
+    const roll = this.forceRoll ?? (r < MYSTERY.jackpotChance ? "jackpot" : r < MYSTERY.jackpotChance + MYSTERY.mobChance ? "mobs" : "res");
+    this.forceRoll = null;
+    this.rolls[roll]++;
+    if (roll === "jackpot") return this.ctx.mysteryJackpot(by, e.x, e.y);
+    if (roll === "res") return this.ctx.openLoot(by, "mystery", e.region, e.x, e.y);
+    const n = MYSTERY.mobs + MYSTERY.mobsPerRegion * e.region;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      const d = 60 + Math.random() * 90;
+      const spot = this.freeSpot(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 20);
+      if (spot) this.spawnOne(e.id, spot.x, spot.y, MYSTERY.eliteChance);
+    }
     const name = this.ctx.state.players.get(by)?.name ?? "";
-    this.ctx.broadcast("cursedOpen", { x: Math.round(e.x), y: Math.round(e.y), by: name, waves: CURSED.waves });
-  }
-
-  private perWave(e: Runtime) {
-    return CURSED.perWave + CURSED.perWaveRegion * e.region;
-  }
-
-  private tickCursed(e: Runtime, now: number) {
-    if (e.phase === "idle") {
-      if (now >= e.expireAt) this.end(e);
-      return;
-    }
-    // 모두 멀리 도망가면 실패: 몬스터는 사라지고 상자는 다시 잠김
-    const near = this.alivePlayers().some((p) => Math.hypot(p.x - e.x, p.y - e.y) < CURSED.failDist);
-    if (!near) {
-      this.ctx.monsters.removeTag(e.id);
-      e.phase = "idle";
-      e.expireAt = now + CURSED.lifeMs;
-      this.ctx.broadcast("cursedFail", { x: Math.round(e.x), y: Math.round(e.y) });
-      return;
-    }
-    if (e.wavesLeft > 0 && now >= e.nextAt) {
-      e.wavesLeft--;
-      e.nextAt = now + CURSED.waveGapMs;
-      const n = this.perWave(e);
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
-        const r = 50 + Math.random() * 90;
-        const spot = this.freeSpot(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 20);
-        if (spot) this.spawnOne(e.id, spot.x, spot.y, CURSED.eliteChance);
-      }
-      this.ctx.broadcast("cursedWave", { x: Math.round(e.x), y: Math.round(e.y), wave: CURSED.waves - e.wavesLeft, waves: CURSED.waves });
-      return;
-    }
-    if (e.wavesLeft === 0 && this.ctx.monsters.countTag(e.id) === 0) {
-      // 다 잡음 → 큰 보상 상자
-      this.end(e);
-      this.addLoot("cursed", e.x, e.y, e.region);
-      this.ctx.broadcast("cursedClear", { x: Math.round(e.x), y: Math.round(e.y), region: e.region });
-    }
+    this.ctx.broadcast("mysteryMobs", { x: Math.round(e.x), y: Math.round(e.y), by: name, n });
   }
 
   // ───────────────────────── 상자 · 손대기 ─────────────────────────
@@ -382,21 +350,20 @@ export class FieldEvents {
     return this.add({ type: "loot", phase: "", x, y, region, loot: kind, expireAt: now + LOOT.lifeMs });
   }
 
-  /** 가까이 가면: 보물상자 열림 · 저주받은 상자 깨어남 */
+  /** 가까이 가면: 보물상자 · 미스터리 상자 열림 */
   private touch(now: number) {
     if (this.events.size === 0) return;
     const R = LOOT.openRadius;
     for (const e of [...this.events.values()]) {
-      if (e.type !== "loot" && !(e.type === "cursed" && e.phase === "idle")) continue;
+      if (e.type !== "loot" && e.type !== "mystery") continue;
       let who: string | null = null;
       this.ctx.state.players.forEach((p, id) => {
         if (who || p.dead || p.picking) return;
         if (Math.abs(p.x - e.x) <= R && Math.abs(p.y - e.y) <= R && Math.hypot(p.x - e.x, p.y - e.y) <= R) who = id;
       });
       if (!who) continue;
-      if (e.type === "cursed") {
-        this.openCursed(e, who, now);
-        this.sync(e, now);
+      if (e.type === "mystery") {
+        this.openMystery(e, who);
         continue;
       }
       // 별똥별 조각: 지키는 몬스터는 남아서 계속 싸움 (태그만 정리)
@@ -409,7 +376,7 @@ export class FieldEvents {
 
   private add(o: Partial<Runtime> & Pick<Runtime, "type" | "phase" | "x" | "y">): Runtime {
     const id = `ev${this.seq++}`;
-    const e: Runtime = { id, region: 0, startAt: 0, endAt: 0, nextAt: 0, expireAt: Infinity, wavesLeft: 0, ...o };
+    const e: Runtime = { id, region: 0, startAt: 0, endAt: 0, nextAt: 0, expireAt: Infinity, ...o };
     this.events.set(id, e);
     const s = new FieldEvent();
     s.type = e.type;
@@ -438,12 +405,12 @@ export class FieldEvents {
     if (s.y !== y) s.y = y;
     if (s.phase !== e.phase) s.phase = e.phase;
     if (s.region !== e.region) s.region = e.region;
-    const r = e.type === "swarm" ? SWARM.holdRadius : e.type === "meteor" ? METEOR.radius : e.type === "cursed" ? CURSED.failDist : LOOT.openRadius;
+    const r = e.type === "swarm" ? SWARM.holdRadius : e.type === "meteor" ? METEOR.radius : LOOT.openRadius;
     if (s.r !== r) s.r = r;
     const until = e.type === "swarm" ? (e.phase === "warn" ? e.startAt : e.endAt) : e.type === "meteor" ? e.startAt : 0;
     const left = until ? Math.max(0, Math.min(65535, Math.ceil((until - now) / 1000))) : 0;
     if (s.left !== left) s.left = left;
-    const n = e.type === "cursed" && e.phase === "on" ? Math.min(65535, this.ctx.monsters.countTag(e.id) + e.wavesLeft * this.perWave(e)) : e.type === "swarm" ? Math.min(65535, this.ctx.monsters.countTag(e.id)) : 0;
+    const n = e.type === "swarm" ? Math.min(65535, this.ctx.monsters.countTag(e.id)) : 0;
     if (s.n !== n) s.n = n;
   }
 
@@ -490,10 +457,11 @@ export class FieldEvents {
     return {
       events: [...this.events.values()].map((e) => ({
         id: e.id, type: e.type, phase: e.phase, x: Math.round(e.x), y: Math.round(e.y), region: e.region, loot: e.loot ?? null,
-        alive: this.ctx.monsters.countTag(e.id), wavesLeft: e.wavesLeft, inMs: Math.max(0, Math.round((e.phase === "warn" ? e.startAt : e.endAt) - now)),
+        alive: this.ctx.monsters.countTag(e.id), inMs: Math.max(0, Math.round((e.phase === "warn" ? e.startAt : e.endAt) - now)),
       })),
-      next: { swarm: Math.round(this.swarmAt - now), meteor: Math.round(this.meteorAt - now), cursed: Math.round(this.cursedAt - now) },
+      next: { swarm: Math.round(this.swarmAt - now), meteor: Math.round(this.meteorAt - now), mystery: Math.round(this.mysteryAt - now) },
       stats: this.stats,
+      rolls: this.rolls,
     };
   }
 

@@ -37,14 +37,14 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
   const ONLY = process.env.ONLY_FIGHT === '1';
   // ───────────── 1. 데이터 ─────────────
   if (!ONLY) {
+  // 55단계: 수호자는 성격이 다른 기술 2~3개 (간격은 45단계보다 짧거나 같게) + 체력 50% 아래 기술 하나 더 (GUARDIAN_RAGE_EXTRA)
   for (const k of GUARDS) {
     const b = BOSSES[k], o = OLD[k];
-    const add = b.patterns.length - o.n;
     const cut0 = 1 - b.patternEveryMs[0] / o.every[0], cut1 = 1 - b.patternEveryMs[1] / o.every[1];
-    check(`${MONSTERS[k].name}: 기술 +${add} (2~3개) · 간격 ${Math.round(cut0 * 100)}%/${Math.round(cut1 * 100)}% 짧게 (30~40%)`, add >= 2 && add <= 3 && cut0 >= 0.3 && cut0 <= 0.4 && cut1 >= 0.3 && cut1 <= 0.4, JSON.stringify(b.patternEveryMs));
+    check(`${MONSTERS[k].name}: 기술 ${b.patterns.length}개 (2~3개) · 간격 ${Math.round(cut0 * 100)}%/${Math.round(cut1 * 100)}% 짧게 (45단계보다 길지 않음)`, b.patterns.length >= 2 && b.patterns.length <= 3 && cut0 >= 0.1 && cut1 >= 0.1, JSON.stringify(b.patternEveryMs));
     const ph = b.phases?.[0];
-    check(`${MONSTERS[k].name}: 체력 50% 아래 화남 (더 빠름 · 섞어 씀 · 기술 전부)`, ph && ph.below === 0.5 && ph.rage && ph.everyMul < 1 && ph.speedMul > 1 && ph.mix > 0 && ph.patterns.length === b.patterns.length, JSON.stringify({ below: ph?.below, every: ph?.everyMul, speed: ph?.speedMul, mix: ph?.mix }));
-    check(`${MONSTERS[k].name}: 이름 겹치는 기술 없음 · 모든 공격 패턴에 예고 시간`, new Set(b.patterns.map((p) => p.name)).size === b.patterns.length && b.patterns.every((p) => !('delayMs' in p) || p.delayMs >= 800) && b.patterns.every((p) => p.id !== 'charge' || p.windupMs >= 600));
+    check(`${MONSTERS[k].name}: 체력 50% 아래 화남 (더 빠름 · 기술 하나 더)`, ph && ph.below === 0.5 && ph.rage && ph.everyMul < 1 && ph.speedMul > 1 && ph.patterns.length === b.patterns.length + 1 && ph.patterns[ph.patterns.length - 1] === D.GUARDIAN_RAGE_EXTRA[k], JSON.stringify({ below: ph?.below, every: ph?.everyMul, speed: ph?.speedMul, n: ph?.patterns.length }));
+    check(`${MONSTERS[k].name}: 이름 겹치는 기술 없음 · 모든 공격 패턴에 예고 시간`, new Set(ph.patterns.map((p) => p.name)).size === ph.patterns.length && ph.patterns.every((p) => !('delayMs' in p) || p.delayMs >= 800) && ph.patterns.every((p) => p.id !== 'charge' || p.windupMs >= 600));
   }
   for (const k of ['golem', 'lich']) {
     const b = BOSSES[k], o = OLD[k];
@@ -57,7 +57,7 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
   const same = Object.keys(OLD.hp).every((k) => MONSTERS[k].hp === OLD.hp[k] && MONSTERS[k].damage === OLD.dmg[k]);
   check('몸 체력·피해 그대로 → 숨은 화가 그림 보스 세기 그대로 (패턴은 원래 안 씀)', same && PT.PAINT_SUMMON.power === 0.7 && PT.PAINT_SUMMON.guardianPower === 0.5);
   check('여우신사 결투 보스 세기 그대로 (화난 고추 1100 · 달님 1500 · 생각 380ms)', DU.BOSS_DUEL.fire_guardian.hp === 1100 && DU.BOSS_DUEL.moon.hp === 1500 && DU.BOSS_DUEL.fire_guardian.ai.thinkMs === 380 && DU.BOSS_DUEL.moon.ai.thinkMs === 380);
-  check('예고 색: 노랑 · 보라 (빨강 아님)', !isRedish(BOSS_WARN.ground) && !isRedish(BOSS_WARN.volley) && ((BOSS_WARN.ground >> 8) & 255) > 180 && (BOSS_WARN.volley & 255) > 180, BOSS_WARN.ground.toString(16) + ' / ' + BOSS_WARN.volley.toString(16));
+  check('예고 색: 노랑 (55단계: 모든 예고 노랑 · 빨강 아님)', !isRedish(BOSS_WARN.ground) && !isRedish(BOSS_WARN.volley) && ((BOSS_WARN.ground >> 8) & 255) > 180 && ((BOSS_WARN.volley >> 8) & 255) > 180 && ((BOSS_WARN.volley >> 16) & 255) > 180, BOSS_WARN.ground.toString(16) + ' / ' + BOSS_WARN.volley.toString(16));
   // 달님
   MOON.phases.forEach((ph, i) => {
     const added = ph.skills.filter((s) => !OLD.moonSkills[i].includes(s) && !(i > 0 && MOON.phases[i - 1].skills.includes(s)));
@@ -123,9 +123,12 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     // 난이도: 어려움 방 (체력 × 1.4 · 피해 × 1.35 — 패턴 피해도)
     const H = await open('&diff=hard');
     const fh = await monster(H, 'fire_guardian');
-    check(`난이도 어려움: 체력 × ${GAME_DIFFICULTIES.hard.hpMul}`, fh && fh.maxHp === Math.round(MONSTERS.fire_guardian.hp * GAME_DIFFICULTIES.hard.hpMul), JSON.stringify(fh));
+    // 55단계: 방 난이도 배율 위에 맵 난이도 강화(GUARDIAN_DIFF)를 더 곱함
+    const hardHp = GAME_DIFFICULTIES.hard.hpMul * D.GUARDIAN_DIFF.hard.hpMul;
+    check(`난이도 어려움: 체력 × ${hardHp.toFixed(2)}`, fh && Math.abs(fh.maxHp - MONSTERS.fire_guardian.hp * hardHp) <= 1, JSON.stringify(fh));
     const scaled = D.scaleBossDamage(BOSSES.fire_guardian, GAME_DIFFICULTIES.hard.damageMul);
-    check('난이도: 새 기술 · 화남 기술 피해도 배율 받음', scaled.patterns[5].damage === Math.round(BOSSES.fire_guardian.patterns[5].damage * 1.35) && scaled.phases[0].patterns[4].damage === Math.round(BOSSES.fire_guardian.patterns[4].damage * 1.35));
+    { const m = GAME_DIFFICULTIES.hard.damageMul, bp = BOSSES.fire_guardian.patterns, rp = BOSSES.fire_guardian.phases[0].patterns, sp = scaled.phases[0].patterns;
+    check('난이도: 기술 · 화남 기술 피해도 배율 받음', scaled.patterns.every((p, i) => p.damage === Math.round(bp[i].damage * m)) && sp[sp.length - 1].damage === Math.round(rp[rp.length - 1].damage * m)); }
     await H.context().close();
 
     // ───────────── 3. 화남 · 섞어 쓰기 · 예고 ─────────────
@@ -155,12 +158,13 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     casts = await P.evaluate(() => window.__casts.filter((c) => c.name));
     const ms = await monStats(P);
     const rate = casts.length / 14;
-    check(`화남: 14초에 기술 ${casts.length}번 · 섞어 쓰기 ${ms?.mix}번`, casts.length >= 7 && ms?.mix >= 1, casts.map((c) => c.name).join(','));
+    // 55단계: 섞어 쓰기는 맵 난이도(어려움·악몽)에서만 (GUARDIAN_DIFF.mix) — 보통은 기술 빠르기만 봄
+    check(`화남: 14초에 기술 ${casts.length}번 (섞어 쓰기 ${ms?.mix}번)`, casts.length >= 5, casts.map((c) => c.name).join(','));
     const ids = new Set(casts.map((c) => c.pattern));
     await P.screenshot({ path: OUT + 'rage_warn.png' });
     const wc = await P.evaluate(() => window.__wc);
     const cols = [...new Set(wc.map((w) => w.c === 'default' ? D_GROUND : w.c))];
-    check(`예고를 그림 (${wc.length}개) · 색은 노랑·보라뿐 (빨강 없음)`, wc.length >= 5 && cols.every((c) => c === BOSS_WARN.ground || c === BOSS_WARN.volley), cols.map((c) => Number(c).toString(16)).join(','));
+    check(`예고를 그림 (${wc.length}개) · 색은 노랑·연두(안전지대)뿐 (빨강 없음)`, wc.length >= 5 && cols.every((c) => c === BOSS_WARN.ground || c === BOSS_WARN.volley || c === BOSS_WARN.safe), cols.map((c) => Number(c).toString(16)).join(','));
     await dbg(P, { action: 'god' });
     console.log(`   (화남 기술 속도 ${rate.toFixed(2)}/초 · 종류 ${[...ids].join(',')})`);
 

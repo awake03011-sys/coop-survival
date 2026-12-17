@@ -20,6 +20,8 @@ import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupEndlessScore } from "./ui/endlessScore";
 import { setupSettingsPanel } from "./ui/settingsPanel";
+import { setupTransferCode, startProgressCloud } from "./ui/transferCode";
+import { setupAdmin, setupAdminField } from "./ui/adminPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
 import { setupBpEditor } from "./ui/bpEditor";
 import { claimMarketEarnings } from "./ui/bpMarket";
@@ -68,6 +70,8 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
     try {
       return await client.joinById(code, options);
     } catch (err) {
+      // 55단계: 강퇴된 판에는 다시 못 들어감
+      if (err instanceof Error && err.message.includes("강퇴")) throw new Error(err.message);
       // 열린 방이 없으면: 저장된 판이면 그 코드로 다시 연다 (서버가 재시작되었거나 모두 나갔던 방)
       try {
         return await client.create("game", { ...options, resume: code });
@@ -117,6 +121,9 @@ async function start() {
   setShopHatCheck((hat) => progression.owns(hat));
 
   setupSettingsPanel();
+  setupAdminField(); // 55-12단계
+  setupTransferCode(); // 55-15단계: 이어받기 코드
+  startProgressCloud();
   startUiScale();
   setupCollectionPanel();
   setupBpEditor(progression);
@@ -166,6 +173,7 @@ async function start() {
     rememberSave({ code: room.roomId, day: room.state.day, savedAt: Date.now(), players: [getNickname()], cores: 0, mode: "adventure", villageName: room.state.villageName });
   }
   setupHud(room);
+  setupAdmin(room); // 55-12단계
   setupRebirth(room, progression);
   watchCarriedPets(room);
   watchGear(room);
@@ -177,6 +185,7 @@ async function start() {
   setupEndlessScore(room); // 54단계
 
   room.onLeave((code) => {
+    if (code === 4403) return; // 55단계: 강퇴 — "kicked" 알림에서 타이틀로
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");
   });
 

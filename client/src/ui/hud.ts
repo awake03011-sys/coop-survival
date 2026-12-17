@@ -5,6 +5,7 @@ import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf, HUNGER } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 import { endlessBossMul, endlessDay, endlessScale } from "../../../shared/src/data/endless";
+import { goTitle } from "./saveGame";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -326,12 +327,14 @@ export function setupHud(room: Room) {
     const n = endlessDay(state.day, state.endlessFrom);
     $id("gameover").classList.toggle("victory", win);
     $id("gameover").classList.toggle("endless-over", endlessOver);
-    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : endlessOver ? `♾️ 무한 ${n}일 버팀` : "전멸했어요";
+    // 55단계: 제단이 부서져서 짐
+    const altarLost = !win && state.run?.lost === "altar";
+    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : endlessOver ? `♾️ 무한 ${n}일 버팀` : altarLost ? "제단이 부서졌어요" : "전멸했어요";
     $id("gameover-day").textContent = win
       ? "천둥 먹구름 왕을 쓰러뜨렸어요!"
       : endlessOver
-        ? `최종 보스를 이긴 뒤 무한 ${n}일째 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요 (${state.day}일차)`
-        : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+        ? `최종 보스를 이긴 뒤 무한 ${n}일째 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"} (${state.day}일차)`
+        : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"}`;
     $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : endlessOver ? "버틴 무한 날 " : "생존한 날 ";
     $id("gameover-survived").textContent = String(endlessOver ? n : state.survivedDays);
     if (!win) $id("clear-stats").hidden = true;
@@ -341,11 +344,28 @@ export function setupHud(room: Room) {
     const ask = win && picking;
     const host = !!state.players.get(room.sessionId)?.endlessPick;
     $id("endless-ask").hidden = !ask;
+    // 55-13단계: 묻는 동안엔 그 창과 환생 포인트만 (다음 난이도·직업·환생 상점은 [마을로 돌아가기] 뒤에)
+    $id("gameover").classList.toggle("asking", ask);
     $id("endless-wait").hidden = !ask || host;
     ($id("endless-ask").querySelector(".endless-btns") as HTMLElement).hidden = !ask || !host;
-    $id("btn-ready").hidden = ask;
-    $id("gameover-restart").textContent = ask ? `${state.restartIn}초 안에 고르지 않으면 마을로 돌아가요 (새 판)` : `${state.restartIn}초 뒤 새 판이 시작돼요`;
+    // 55단계: 자동 새 판 없음 — 방장만 [다시 시작] [타이틀로], 다른 사람은 "방장이 고르는 중"
+    const iHost = state.run?.host === room.sessionId;
+    $id("over-btns").hidden = ask || !iHost;
+    $id("over-wait").hidden = ask || iHost;
   };
+  $id("btn-ready").addEventListener("click", () => room.send("overChoice", { go: "restart" }));
+  $id("btn-over-title").addEventListener("click", () => room.send("overChoice", { go: "title" }));
+  // 55단계: 강퇴
+  room.onMessage("kicked", (e: { by: string; admin?: boolean }) => {
+    showToast(`👋 ${e.admin ? "운영자가" : e.by ? `${e.by} 님(방장)이` : "방장이"} 이 판에서 내보냈어요`, 3000);
+    window.setTimeout(() => goTitle(room), 1200);
+  });
+  room.onMessage("playerKicked", (e: { name: string; admin?: boolean }) => showToast(`👋 ${e.name} 님이 나갔어요 (${e.admin ? "운영자가" : "방장이"} 내보냄)`, 2500));
+  room.onMessage("toTitle", (e: { by: string }) => {
+    const me = state.players.get(room.sessionId);
+    if (e.by && me?.name !== e.by) showToast(`👑 ${e.by} 님이 타이틀로 돌아가기를 골랐어요`, 2000);
+    window.setTimeout(() => goTitle(room), 600);
+  });
   $id("btn-endless-go").addEventListener("click", () => room.send("endlessChoice", { go: true }));
   $id("btn-endless-home").addEventListener("click", () => room.send("endlessChoice", { go: false }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -361,7 +381,8 @@ export function setupHud(room: Room) {
       else announce("새 판 시작!", `${state.day}일차 낮`);
     }
   });
-  $(state).listen("restartIn", updateGameOver);
+  $(state.run).listen("host", updateGameOver);
+  $(state.run).listen("lost", updateGameOver);
   $(state).listen("victory", updateGameOver);
 
   // ── 게임 클리어: 팀원 이름과 처치 수 ──

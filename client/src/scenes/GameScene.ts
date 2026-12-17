@@ -4,6 +4,7 @@ import { getStateCallbacks, Room } from "colyseus.js";
 import { drawBossZone } from "./bossZone";
 import {
   ALTAR,
+  ALTAR_HP,
   BOSS_ZONE,
   BOSS_WARN,
   canUpgrade,
@@ -50,6 +51,8 @@ import {
   Stock,
   TICK_MS,
   TILE_SIZE,
+  TURRET_SPACING,
+  turretTooClose,
   CLASS_LEVEL_BONUS,
   personalCostMul,
   type ClassId,
@@ -204,6 +207,7 @@ import { PetView } from "./PetView";
 import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
 import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
+import { placeHint } from "../ui/placeHint";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type Tile = { tx: number; ty: number };
@@ -355,6 +359,8 @@ export class GameScene extends Phaser.Scene {
   private pendingDemolish?: { tile: Tile; until: number };
   private preview!: Phaser.GameObjects.Rectangle;
   private previewGhost!: Phaser.GameObjects.Image;
+  /** 55-9단계: 포탑끼리 붙여 지으려 할 때 미리보기 위 회색 X */
+  private previewX!: Phaser.GameObjects.Graphics;
   private previewText!: Phaser.GameObjects.Text;
   private rangeCircle!: Phaser.GameObjects.Arc;
 
@@ -625,6 +631,7 @@ export class GameScene extends Phaser.Scene {
     this.updateSwings();
     this.updateUpgradeHold(time);
     this.updateCursor(time);
+    this.updateAltarAlert(time);
     // 48단계: 명화 낙하 (자리 고르기 · 표적 원 · 물감 바닥)
     this.drawMasterAim(delta);
     if (this.mdViews.size || this.mdFloors.length) this.updateMasterDrops();
@@ -1129,7 +1136,7 @@ export class GameScene extends Phaser.Scene {
   private onBossCast(e: BossCastEvent) {
     const view = this.monsters.get(e.id);
     const vol = this.hearVolume(e.x, e.y);
-    if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ff6a50");
+    if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ffd84a"); // 55단계: 빨강 대신 노랑
     sfx.warning(vol);
     // 45-2단계: 예고는 노랑(땅) · 보라(탄막·소환) — 빨간색 안 씀. 속성 색은 터질 때 효과에만
     const fxc = BOSS_WARN.ground;
@@ -1154,8 +1161,18 @@ export class GameScene extends Phaser.Scene {
       case "barrage":
       case "spiral":
         view?.windup(e.delayMs ?? 500);
-        // 탄막 예고: 보스 둘레 보라 고리 (쏘기 전까지)
+        // 탄막 예고: 보스 둘레 노란 고리 (쏘기 전까지)
         this.effects.warnRing(e.x, e.y, 40, 110, e.delayMs ?? 500, vol2);
+        // 55단계: 틈이 있는 원형 탄막 — 빠져나갈 쪽을 연두로
+        if (e.gap && e.count && e.angle !== undefined) this.effects.warnGap(e.x, e.y, e.angle, e.gap / e.count / 2, e.delayMs ?? 500);
+        break;
+      case "fan":
+        view?.windup(e.delayMs ?? 500);
+        this.effects.warnFan(e.x, e.y, e.dx ?? 1, e.dy ?? 0, e.spread ?? 60, e.length ?? 400, e.count ?? 5, e.delayMs ?? 500, vol2);
+        break;
+      case "zones":
+        view?.windup(e.delayMs ?? 1500);
+        this.effects.warnZones(e.x, e.y, e.radius ?? 300, e.spots ?? [], e.safeRadius ?? 60, e.delayMs ?? 1500);
         break;
       case "puddles":
         view?.windup(400);
@@ -1970,6 +1987,12 @@ export class GameScene extends Phaser.Scene {
       this.updateMusic();
     });
     $(state).listen("cores", () => this.refreshAltar());
+    // 55단계: 제단 체력 막대 · 맞을 때 화면 가장자리 노란 알림
+    $(state.run).listen("altarHp", () => this.drawAltarBar());
+    $(state.run).listen("altarMax", () => this.drawAltarBar());
+    this.room.onMessage("altarHit", () => {
+      this.altarAlertUntil = this.time.now + 2600;
+    });
     $(state).listen("weaponLevel", (lv: number) => collection.max("bestWeapon", lv ?? 0));
     $(state).listen("guardiansDown", () => this.refreshNests());
 
@@ -2176,6 +2199,14 @@ export class GameScene extends Phaser.Scene {
       else showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "노랑·보라 예고 표시를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
+    // 55단계: 돌진형 보스가 벽에 부딪혀 기절 · 소환형 보스 보호막
+    this.room.onMessage("bossStun", (e: { id: string; ms: number; x: number; y: number }) => {
+      this.floatText(e.x, e.y - 70, "💫 기절! 지금 공격하세요", true, "#ffe27a");
+      this.effects.burst(e.x, e.y - 40, { texture: "spark", tint: [0xffe27a, 0xffffff], count: 10, speed: [30, 90], lifespan: 700, scale: [1, 0] });
+    });
+    this.room.onMessage("bossShield", (e: { id: string; on: boolean; x: number; y: number; n?: number }) => {
+      this.floatText(e.x, e.y - 70, e.on ? `🛡️ 보호막! 부하 ${e.n ?? ""}마리를 먼저 잡아요` : "🛡️ 보호막이 벗겨졌어요!", true, e.on ? "#9ad0ff" : "#ffe27a");
+    });
     this.room.onMessage("blast", (e: BlastEvent) => {
       this.effects.blast(e.x, e.y, e.radius, e.kind, e.inner ?? 0);
       const vol = this.hearVolume(e.x, e.y);
@@ -2634,7 +2665,7 @@ export class GameScene extends Phaser.Scene {
       sfx.warning();
       this.time.delayedCall(500, () => sfx.warning(0.9));
       this.time.delayedCall(Math.max(0, e.inMs - 600), () => sfx.bossRoar());
-      if (e.auto) showAnnounce("⛈️ 15일째 밤: 천둥 먹구름 왕이 와요!", `${Math.ceil(e.inMs / 1000)}초 뒤 제단에 등장 · 피해량 3배! 잡으면 클리어`);
+      if (e.auto) showAnnounce("⛈️ 15일째 밤: 천둥 먹구름 왕이 와요!", `${Math.ceil(e.inMs / 1000)}초 뒤 맵 위쪽(12시)에서 등장 · 피해량 3배! 잡으면 클리어`);
       else showAnnounce("💠 제단이 깨어납니다!", `${who} 님이 끝판왕을 소환했어요 · ${Math.ceil(e.inMs / 1000)}초 뒤 등장!`);
       this.effects.warnCircle(ALTAR.x, ALTAR.y + 40, 140, e.inMs, BOSS_WARN.volley);
       for (let i = 0; i < 5; i++) {
@@ -3722,6 +3753,10 @@ export class GameScene extends Phaser.Scene {
         const t = this.tileBuildings.get(`${x},${y}`);
         return !!t && t.id !== moveId;
       },
+      kindAt: (x, y) => {
+        const t = this.tileBuildings.get(`${x},${y}`);
+        return t && t.id !== moveId ? t.kind : undefined;
+      },
       players: [...state.players.values()].filter((p: any) => !p.dead),
       builder: this.prediction!.position,
       stock: this.stock(),
@@ -4196,6 +4231,7 @@ export class GameScene extends Phaser.Scene {
       .setVisible(false);
     this.preview = this.add.rectangle(0, 0, TILE_SIZE, TILE_SIZE).setOrigin(0).setDepth(9).setVisible(false);
     this.previewGhost = this.add.image(0, 0, "wood_wall").setAlpha(0.55).setDepth(20).setVisible(false);
+    this.previewX = this.add.graphics().setDepth(21).setVisible(false);
     this.previewText = this.add
       .text(0, 0, "", { fontSize: "11px", color: "#ffffff", stroke: "#000000", strokeThickness: 3 })
       .setOrigin(0.5, 0)
@@ -4204,12 +4240,19 @@ export class GameScene extends Phaser.Scene {
   }
 
   private updateBuildPreview() {
+    this.updateBuildPreviewInner();
+    placeHint(this.preview.visible ? this.previewText.text : "");
+  }
+
+  private updateBuildPreviewInner() {
     const tile = this.buildMode ? this.getTargetTile() : undefined;
     const visible = !!tile;
     this.preview.setVisible(visible);
     this.previewGhost.setVisible(visible);
-    this.previewText.setVisible(visible);
+    // 55-10단계: 안내 글자는 커서·짓는 자리를 가리지 않게 화면 위쪽 가장자리 한 줄로 (previewText 는 글만 보관)
+    this.previewText.setVisible(false);
     this.rangeCircle.setVisible(visible);
+    this.previewX.setVisible(false);
     if (!tile || !this.localView) return;
 
     const x = tile.tx * TILE_SIZE;
@@ -4235,7 +4278,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     const error = this.validate(tile);
-    const color = error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
+    // 55-9단계: 포탑끼리 붙여 짓기는 회색 X (빨강 대신)
+    const turretX = error === TURRET_SPACING.reason;
+    const color = turretX ? 0x9a9a9a : error ? 0xff4d4d : this.moving ? 0x6cc8ff : 0x5cff5c;
     // 19단계: 옮기는 중이면 그 건물 모양
     const kind = this.moving?.kind ?? this.selectedKind;
     // 18단계: 2x2 건물 (상점)
@@ -4258,7 +4303,15 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.previewGhost.setTexture(texture).setOrigin(0, 1).setPosition(x, y + TILE_SIZE);
     }
-    this.previewGhost.setTint(error ? 0xff8080 : 0xffffff);
+    this.previewGhost.setTint(turretX ? 0x9a9a9a : error ? 0xff8080 : 0xffffff);
+    if (turretX) {
+      const pad = 5;
+      this.previewX.clear().lineStyle(4, 0x8a8a8a, 0.95)
+        .lineBetween(x + pad, y + pad, x + span - pad, y + span - pad)
+        .lineBetween(x + span - pad, y + pad, x + pad, y + span - pad)
+        .setVisible(true);
+    }
+    (window as unknown as { __previewX?: boolean }).__previewX = turretX;
     const freeNote = this.moving ? "✥ 여기로 옮기기 (Esc 취소)" : !error && this.hasFreeTicket(this.selectedKind) ? "🎟️ 설치권으로 공짜" : "";
     this.previewText.setPosition(x + span / 2, y + span + 2).setText(error ?? (freeNote || this.clearHint(tile)));
   }
@@ -4358,6 +4411,69 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5, 0)
       .setDepth(11);
     this.tweens.add({ targets: this.altarGlow, alpha: { from: 0.5, to: 1 }, scale: { from: 0.9, to: 1.1 }, duration: 1200, yoyo: true, repeat: -1 });
+  }
+
+  /** 55단계: 제단 체력 막대 (제단 위, 초록 → 노랑 · 빨강은 쓰지 않음) */
+  altarBar?: Phaser.GameObjects.Graphics;
+  private altarBarText?: Phaser.GameObjects.Text;
+  private drawAltarBar() {
+    const run = this.room.state.run;
+    if (this.room.state.mode === "adventure" || !run || !(run.altarMax > 0)) {
+      this.altarBar?.setVisible(false);
+      this.altarBarText?.setVisible(false);
+      return;
+    }
+    const W = 84;
+    const H = 8;
+    const x = ALTAR.x - W / 2;
+    const y = ALTAR.y - 66;
+    const g = (this.altarBar ??= this.add.graphics().setDepth(12));
+    const r = Phaser.Math.Clamp(run.altarHp / run.altarMax, 0, 1);
+    const full = Phaser.Display.Color.ValueToColor(ALTAR_HP.barFull);
+    const low = Phaser.Display.Color.ValueToColor(ALTAR_HP.barLow);
+    const c = Phaser.Display.Color.Interpolate.ColorWithColor(low, full, 100, Math.round(r * 100));
+    g.clear().setVisible(true);
+    g.fillStyle(0x000000, 0.6).fillRoundedRect(x - 2, y - 2, W + 4, H + 4, 4);
+    g.fillStyle(Phaser.Display.Color.GetColor(c.r, c.g, c.b), 1).fillRoundedRect(x, y, Math.max(2, W * r), H, 3);
+    this.altarBarText ??= this.add
+      .text(ALTAR.x, y - 3, "", { fontSize: "11px", fontStyle: "bold", color: "#fff6d0", stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5, 1)
+      .setDepth(12);
+    this.altarBarText.setVisible(true).setText(`제단 ${Math.ceil(run.altarHp)} / ${run.altarMax}`);
+    this.altarBarRatio = r;
+  }
+  /** 테스트용: 막대 비율 */
+  altarBarRatio = 1;
+
+  /** 55단계: 제단이 맞는 동안 화면 위쪽 노란 알림 + 제단 쪽 화살표 (깜빡이지 않고 천천히 흐려짐) */
+  private altarAlertUntil = 0;
+  private updateAltarAlert(time: number) {
+    const box = document.getElementById("altar-alert");
+    const arrow = document.getElementById("altar-arrow");
+    if (!box || !arrow) return;
+    const on = time < this.altarAlertUntil && !this.room.state.gameOver;
+    box.classList.toggle("show", on);
+    if (!on) {
+      arrow.classList.remove("show");
+      return;
+    }
+    // 제단이 화면 밖이면 가장자리에 방향 화살표
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const inView = ALTAR.x >= v.x && ALTAR.x <= v.right && ALTAR.y >= v.y && ALTAR.y <= v.bottom;
+    arrow.classList.toggle("show", !inView);
+    if (inView) return;
+    const canvas = this.game.canvas.getBoundingClientRect();
+    const cx = v.centerX;
+    const cy = v.centerY;
+    const ang = Math.atan2(ALTAR.y - cy, ALTAR.x - cx);
+    const m = 46;
+    const hw = canvas.width / 2 - m;
+    const hh = canvas.height / 2 - m;
+    const k = Math.min(hw / Math.max(0.001, Math.abs(Math.cos(ang))), hh / Math.max(0.001, Math.abs(Math.sin(ang))));
+    arrow.style.left = `${canvas.left + canvas.width / 2 + Math.cos(ang) * k}px`;
+    arrow.style.top = `${canvas.top + canvas.height / 2 + Math.sin(ang) * k}px`;
+    arrow.style.transform = `translate(-50%, -50%) rotate(${ang}rad)`;
   }
 
   /** 모은 핵만큼 제단 구슬에 불이 켜짐 (둥지 색) */

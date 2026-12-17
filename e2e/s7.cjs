@@ -45,6 +45,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
     return p;
   };
   const A = await open({ viewport: { width: 1200, height: 760 } }, BASE + '?debug=1&quick=1', 'warrior');
+  await A.evaluate(() => window.__game.room.send('debug', { action: 'altar', god: true })); // 55단계: 긴 밤 동안 제단이 부서져 판이 끝나지 않게 (제단 체력은 t55a)
   const code = await A.evaluate(() => window.__game.room.roomId);
   const B = await open({ ...devices['Galaxy S24'] }, `${BASE}?room=${code}&debug=1&quick=1`, 'builder');
   const C = await open({ viewport: { width: 900, height: 650 } }, `${BASE}?room=${code}&debug=1&quick=1`, 'hunter');

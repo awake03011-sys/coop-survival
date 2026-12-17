@@ -14,14 +14,13 @@ import {
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
-import { isKey } from "../keymap";
-import { WHISPER_SWIPE_PX, whisper, whisper2, whisper3, whisper4, type WhisperRule, type WhisperStep } from "../../../shared/src/data/whisper";
+import { type AchStats, achProgress, emptyAchStats, HIDDEN_ACH } from "../../../shared/src/data/achievements";
 import { HIDDEN_BONUS } from "../../../shared/src/data/hiddenPlus";
 
 const KEY = "coop-survival.class";
 /**
- * 39-4단계: 숨은 친구는 방(판)마다 — 해금 여부는 서버 방 상태(hidden 비트)에만 있음.
- * 39단계의 브라우저 영구 해금 기록은 더 쓰지 않고 지움.
+ * 55-8단계: 숨은 친구는 사람마다 업적으로 영구 해금 — 해금 여부는 서버 기록(내 Player.unlocked 비트)에만 있음.
+ * 39단계의 브라우저 해금 기록은 더 쓰지 않고 지움.
  */
 const OLD_HIDDEN_KEY = "coop-survival.hidden.v1";
 try {
@@ -49,30 +48,6 @@ function remember(cls: ClassId) {
   }
 }
 
-/** 숨은 친구 둘째 단계: 방향키 → 방향 (규칙은 whisper.ts) */
-// 40-2단계: 방향키 + WASD (늘) + 키 설정에서 바꾼 이동키 — 섞어 눌러도 같은 방향
-const KEY_STEP: Record<string, WhisperStep> = {
-  ArrowUp: "u",
-  ArrowDown: "d",
-  ArrowLeft: "l",
-  ArrowRight: "r",
-  KeyW: "u",
-  KeyS: "d",
-  KeyA: "l",
-  KeyD: "r",
-};
-const MOVE_STEP: [string, WhisperStep][] = [
-  ["up", "u"],
-  ["down", "d"],
-  ["left", "l"],
-  ["right", "r"],
-];
-function keyStep(e: KeyboardEvent): WhisperStep | undefined {
-  if (e.ctrlKey || e.altKey || e.metaKey) return undefined;
-  for (const [id, d] of MOVE_STEP) if (isKey(e, id)) return d;
-  return KEY_STEP[e.code];
-}
-
 /**
  * 직업 선택.
  * - 접속 직후: 카드 모달 (고를 때까지 표시)
@@ -80,14 +55,15 @@ function keyStep(e: KeyboardEvent): WhisperStep | undefined {
  */
 export function setupClassPicker(room: Room) {
   const $ = getStateCallbacks(room);
-  /** 41단계: 방 상태 hidden 의 비트 (HIDDEN_BIT) */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const roomOpen = (key: HiddenKey) => ((Number((room.state as any).hidden) || 0) & HIDDEN_BIT[key]) !== 0;
-  /** 고를 수 있는 직업인가 (히든은 이 방에서 찾은 뒤에만) */
+  /** 55-8단계: 내가 업적으로 해금한 숨은 친구 (서버가 준 내 Player.unlocked 비트) */
+  const myOpen = (key: HiddenKey) => ((Number(room.state.players.get(room.sessionId)?.unlocked) || 0) & HIDDEN_BIT[key]) !== 0;
+  /** 고를 수 있는 직업인가 (숨은 친구는 해금한 뒤에만) */
   const canPick = (id: ClassId) => {
     const key = hiddenKeyOf(id);
-    return !key || roomOpen(key);
+    return !key || myOpen(key);
   };
+  /** 55-8단계: 서버가 보내 준 내 업적 기록 (잠긴 칸을 누르면 조건 · 진행도) */
+  let achStats: AchStats = emptyAchStats();
   const modal = $id("class-modal");
   const cards = $id("class-cards");
   const row = $id("gameover-class");
@@ -112,6 +88,7 @@ export function setupClassPicker(room: Room) {
       return;
     }
     const card = cardOf.get(id);
+    if (card?.classList.contains("locked")) return showLocked(id);
     const more = card?.querySelector(".c-more");
     if (!card || !more) return;
     detail.innerHTML = "";
@@ -136,6 +113,34 @@ export function setupClassPicker(room: Room) {
       const box = modal.querySelector<HTMLElement>(".modal-card");
       if (box && box.scrollHeight > box.clientHeight) box.scrollTop = box.scrollHeight;
     }
+  };
+  /** 55-8단계: 잠긴 숨은 친구 — 조건과 지금까지 모은 수 (예: 몬스터 3,240 / 10,000) */
+  const showLocked = (id: ClassId) => {
+    const key = hiddenKeyOf(id);
+    if (!key) return;
+    const pr = achProgress(key, achStats);
+    detail.innerHTML = "";
+    const line = (cls: string, text: string) => {
+      const el = document.createElement("span");
+      el.className = cls;
+      el.textContent = text;
+      detail.append(el);
+    };
+    line("cd-head", "❓ 아직 만나지 못한 숨은 친구");
+    line("c-desc cd-cond", `🏆 해금 조건: ${HIDDEN_ACH[key].text}`);
+    line("c-desc cd-prog", `지금까지: ${pr.line}`);
+    if (pr.detail) line("c-desc cd-prog-detail", pr.detail);
+    const bar = document.createElement("span");
+    bar.className = "cd-bar";
+    const fill = document.createElement("i");
+    fill.style.width = `${Math.round(Math.min(1, pr.cur / pr.goal) * 100)}%`;
+    bar.append(fill);
+    detail.append(bar);
+    line("c-desc", "여러 판에 걸쳐 쌓여요 · 한 번 해금하면 계속 고를 수 있어요");
+    openId = id;
+    cardOf.forEach((c, k) => c.classList.toggle("open", k === id));
+    detail.dataset.cls = id;
+    detail.hidden = false;
   };
   const touchNow = () => document.body.classList.contains("touch");
 
@@ -197,8 +202,37 @@ export function setupClassPicker(room: Room) {
 
   const preselect = lastClass();
   const cardOf = new Map<ClassId, HTMLButtonElement>();
-  const addCard = (id: ClassId, fresh = false) => {
+  /** 55-8단계: 아직 잠긴 숨은 친구 칸 — "?" (누르면 조건 · 진행도) */
+  const addLockedCard = (id: ClassId) => {
     if (cardOf.has(id)) return;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "class-card hidden-friend locked";
+    card.dataset.cls = id;
+    card.dataset.locked = "1";
+    card.setAttribute("aria-label", "잠긴 숨은 친구 — 해금 조건 보기");
+    for (const [cls, text] of [["c-icon c-q", "?"], ["c-name", "???"], ["c-short", "숨은 친구"]]) {
+      const el = document.createElement("span");
+      el.className = cls;
+      el.textContent = text;
+      card.append(el);
+    }
+    card.addEventListener("click", () => (openId === id ? showDetail(undefined, false) : showLocked(id)));
+    cards.append(card);
+    cardOf.set(id, card);
+    layoutCards();
+  };
+  const layoutCards = () => {
+    // 43단계: 9개부터는 두 줄 (PC 5칸 · 폰 세로 3칸 · 가로 폰은 한 줄)
+    const n = cardOf.size;
+    cards.style.setProperty("--cols", String(n <= 8 ? n : Math.ceil(n / 2)));
+    cards.style.setProperty("--n", String(n));
+    cards.dataset.n = String(n);
+    placeFox();
+  };
+  const addCard = (id: ClassId, fresh = false) => {
+    const old = cardOf.get(id);
+    if (old && !old.classList.contains("locked")) return;
     const def = CLASSES[id];
     const card = document.createElement("button");
     card.type = "button";
@@ -252,17 +286,16 @@ export function setupClassPicker(room: Room) {
     card.addEventListener("mouseleave", () => {
       if (!touchNow() && !openId) showDetail(restId(), false);
     });
-    // 히든 친구는 언제나 맨 뒤 (찾은 순서대로)
-    cards.append(card);
+    // 숨은 친구는 맨 뒤 — 잠긴 "?" 칸이 있던 자리에 그대로
+    if (old) {
+      old.replaceWith(card);
+      if (openId === id) showDetail(undefined, false);
+    } else cards.append(card);
     cardOf.set(id, card);
-    // 43단계: 9개부터는 두 줄 (PC 5칸 · 폰 세로 3칸 · 가로 폰은 한 줄)
-    const n = cardOf.size;
-    cards.style.setProperty("--cols", String(n <= 8 ? n : Math.ceil(n / 2)));
-    cards.style.setProperty("--n", String(n));
-    cards.dataset.n = String(n);
-    placeFox();
+    layoutCards();
   };
   for (const id of CLASS_IDS) if (canPick(id)) addCard(id);
+  for (const id of CLASS_IDS) if (!canPick(id)) addLockedCard(id);
   // PC: 설명 칸은 늘 보임 (평소엔 지난번 직업) — 마우스를 올려도 카드 자리가 움직이지 않게
   const restId = () => (touchNow() ? undefined : cardOf.has(preselect) ? preselect : DEFAULT_CLASS);
   showDetail(restId(), false);
@@ -338,106 +371,32 @@ export function setupClassPicker(room: Room) {
 
   room.onMessage("classError", (e: { reason: string }) => showToast(e.reason));
 
-  // ── 39단계: 숨은 친구 (41단계: 둘) ──
-  // 해금 연출은 방 안 모두에게, 해금은 그 방(판) 전체에 (방 상태 hidden 비트 — 중간에 들어온 사람 · 이어하기도)
-  $(room.state).listen("hidden" as never, () => {
+  // ── 55-8단계: 숨은 친구는 업적으로 영구 해금 (서버가 세고 서버에 저장) ──
+  // 들어올 때 서버 기록에서 내 unlocked 비트가 옴 → 해금한 친구는 바로 고를 수 있게
+  const syncUnlocked = () => {
     if (isRevealPlaying()) return;
-    for (const key of Object.keys(HIDDEN_OF) as HiddenKey[]) if (roomOpen(key)) showHidden(HIDDEN_OF[key], false);
+    for (const key of Object.keys(HIDDEN_OF) as HiddenKey[]) if (myOpen(key)) showHidden(HIDDEN_OF[key], false);
+  };
+  $(room.state).players.onAdd((player: any, sessionId: string) => {
+    if (sessionId === room.sessionId) $(player).listen("unlocked" as never, syncUnlocked);
   });
-  room.onMessage("hiddenReveal", (e: { cls?: string; by?: string[] }) => {
+  room.onMessage("achInfo", (e: { stats?: AchStats }) => {
+    if (e?.stats) achStats = { ...emptyAchStats(), ...e.stats, gather: { ...emptyAchStats().gather, ...(e.stats.gather ?? {}) } };
+    (window as unknown as { __ach?: AchStats }).__ach = achStats;
+    if (openId && cardOf.get(openId)?.classList.contains("locked")) showLocked(openId);
+  });
+  room.onMessage("achUnlock", (e: { key?: string; cls?: string }) => {
     const cls: ClassId = isClassId(e.cls) && CLASSES[e.cls].hidden ? e.cls : HIDDEN_OF.moon;
     const key = hiddenKeyOf(cls) ?? "moon";
+    const me = room.state.players.get(room.sessionId);
+    showToast(`🏆 업적 달성! ${HIDDEN_ACH[key].text} — 숨은 친구 ${CLASSES[cls].icon} ${CLASSES[cls].name} 해금`, 5000);
     playHiddenReveal({
       cls,
-      names: e.by,
+      names: me?.name ? [me.name] : [],
       onSlot: () => {
-        if (!roomOpen(key)) return;
         showHidden(cls, true);
         offerSwap(cls);
       },
     });
   });
-
-  // 39-2단계: 한 사람 · 한 기기로 두 단계 (자세한 값은 whisper.ts).
-  // 1단계 = 로고의 정해진 자리 누르기(마우스·손가락 모두), 2단계 = 방향 입력 (PC 방향키 · WASD · 터치 기기 스와이프)
-  // 41단계: 비밀이 둘 — 자리와 순서가 다름. 둘째 단계는 첫 단계를 마친 비밀 하나만 받음
-  const secrets: { key: HiddenKey; rule: WhisperRule; spot: string; taps: number[] }[] = [
-    { key: "moon", rule: whisper(), spot: "class-moon", taps: [] },
-    { key: "box", rule: whisper2(), spot: "class-critters", taps: [] },
-    // 42단계: 셋째 비밀은 한 단계뿐 (자리 · 횟수는 whisper.ts) — 직업 선택 창이 열려 있을 때만
-    { key: "admin", rule: whisper3(), spot: "set-version", taps: [] },
-    // 43단계: 넷째 비밀도 한 단계뿐 (값은 whisper.ts)
-    { key: "fox", rule: whisper4(), spot: "fox-tie", taps: [] },
-  ];
-  let armed: (typeof secrets)[number] | undefined;
-  let armedAt = -Infinity;
-  let seq: WhisperStep[] = [];
-  const isArmed = () => !!armed && performance.now() - armedAt <= armed.rule.nextMs;
-  const step = (d: WhisperStep) => {
-    if (modal.hidden || !isArmed() || !armed) return;
-    const steps = armed.rule.steps;
-    seq.push(d);
-    if (seq.length > steps.length) seq = seq.slice(-steps.length);
-    if (seq.length === steps.length && seq.every((c, i) => c === steps[i])) {
-      const key = armed.key;
-      seq = [];
-      armed = undefined;
-      armedAt = -Infinity;
-      room.send("secret", { s: 2, k: key });
-    }
-  };
-  for (const sec of secrets) {
-    const el = document.getElementById(sec.spot);
-    el?.addEventListener("pointerdown", (e: PointerEvent) => {
-      if (modal.hidden || !e.isTrusted) return;
-      const now = performance.now();
-      sec.taps = sec.taps.filter((t) => now - t <= sec.rule.tapMs);
-      sec.taps.push(now);
-      if (sec.taps.length >= sec.rule.taps) {
-        for (const o of secrets) o.taps = [];
-        seq = [];
-        if (sec.rule.steps.length === 0) {
-          armed = undefined;
-          armedAt = -Infinity;
-          room.send("secret", { s: 1, k: sec.key });
-          return;
-        }
-        armed = sec;
-        armedAt = now;
-        room.send("secret", { s: 1, k: sec.key });
-      }
-    });
-  }
-  secretCleanup?.();
-  const onKey = (e: KeyboardEvent) => {
-    if (modal.hidden || !e.isTrusted || e.repeat) return;
-    const d = keyStep(e);
-    if (d) step(d);
-    else if (isArmed()) seq = [];
-  };
-  let start: { x: number; y: number } | undefined;
-  const onTouchStart = (e: TouchEvent) => {
-    if (modal.hidden || e.touches.length !== 1) return (start = undefined);
-    start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  };
-  const onTouchEnd = (e: TouchEvent) => {
-    const t = e.changedTouches[0];
-    if (!start || !t || !e.isTrusted) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    start = undefined;
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < WHISPER_SWIPE_PX) return; // 탭은 스와이프 아님
-    step(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : dy > 0 ? "d" : "u");
-  };
-  window.addEventListener("keydown", onKey, true);
-  window.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
-  window.addEventListener("touchend", onTouchEnd, { capture: true, passive: true });
-  secretCleanup = () => {
-    window.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("touchstart", onTouchStart, true);
-    window.removeEventListener("touchend", onTouchEnd, true);
-  };
 }
-
-/** 방을 다시 열 때 이전 방의 입력 감시는 지움 */
-let secretCleanup: (() => void) | undefined;

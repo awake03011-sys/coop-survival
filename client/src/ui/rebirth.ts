@@ -126,24 +126,8 @@ export function setupRebirth(room: Room, progression: Progression) {
     if (r.hiddenBonus) line(`<small class="hidden-bonus">${HIDDEN_BONUS.label} +${HIDDEN_BONUS.pct}% (+${r.hiddenBonus})</small>`);
   });
 
-  // ── 바로 시작 ──
-  const readyBtn = $id("btn-ready") as HTMLButtonElement;
-  readyBtn.addEventListener("click", () => room.send("ready"));
-  const updateReady = () => {
-    let ready = 0;
-    state.players.forEach((p: any) => p.ready && ready++);
-    const me = state.players.get(room.sessionId);
-    readyBtn.disabled = !!me?.ready;
-    readyBtn.textContent = me?.ready ? `다른 사람 기다리는 중 (${ready}/${state.players.size})` : `바로 시작 (${ready}/${state.players.size})`;
-  };
-  $(state).players.onAdd((player: any) => {
-    $(player).listen("ready", updateReady);
-  });
-  $(state).players.onRemove(updateReady);
-
   $(state).listen("gameOver", (over: boolean) => {
     if (!over) rewardEl.hidden = true;
-    updateReady();
     refresh();
   });
 }

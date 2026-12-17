@@ -75,6 +75,8 @@ export class Player extends Schema {
   @type("boolean") safe = false;
   /** 28단계: 생존 밤에 빛(모닥불·조명탑) 밖 → 능력치 하락 */
   @type("boolean") dark = false;
+  /** 55-8단계: 이 사람이 업적으로 해금한 숨은 친구 (HIDDEN_BIT 비트 · 서버 영구 기록에서) */
+  @type("uint8") unlocked = 0;
 }
 
 export class ResourceNode extends Schema {
@@ -138,8 +140,8 @@ export class PortalState extends Schema {
 }
 
 /**
- * 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자).
- * type: swarm / meteor / cursed / loot · phase: warn(예고) / on(진행) / idle(잠김) · left: 남은 초 · n: 남은 몬스터
+ * 26단계: 필드 이벤트 (몰이 · 별똥별 · 미스터리 상자 · 보물상자).
+ * type: swarm / meteor / mystery / loot · phase: warn(예고) / on(진행) / idle(잠김) · left: 남은 초 · n: 남은 몬스터
  */
 export class FieldEvent extends Schema {
   @type("string") type = "";
@@ -150,7 +152,7 @@ export class FieldEvent extends Schema {
   @type("uint16") left = 0;
   @type("uint16") n = 0;
   @type("uint8") region = 0;
-  /** loot: 상자 종류 (swarm / meteor / cursed) */
+  /** loot: 상자 종류 (swarm / meteor / mystery) */
   @type("string") loot = "";
 }
 
@@ -326,6 +328,19 @@ export class BotTeam extends Schema {
   @type("uint16") rebuildN = 0;
 }
 
+/** 55단계: 판 정보 (GameState 가 칸 한도 64개라 새 값은 여기에) */
+export class RunInfo extends Schema {
+  /** 끝난 뒤 새 판까지 남은 초 (예전 GameState.restartIn) — 55단계부터 자동 새 판이 없어 늘 0 */
+  @type("uint8") restartIn = 0;
+  /** 55단계: 제단 체력 (생존 모드만, 0 = 모험 모드) */
+  @type("uint32") altarHp = 0;
+  @type("uint32") altarMax = 0;
+  /** 55단계: 진 까닭 ("dead" 모두 쓰러짐 · "altar" 제단이 부서짐 · "" 아직/이김) */
+  @type("string") lost = "";
+  /** 55단계: 방장 (세션 id) — 끝난 뒤 [다시 시작]/[타이틀로] 고르기 · 강퇴. 방장이 나가면 다음 사람 */
+  @type("string") host = "";
+}
+
 export class GameState extends Schema {
   /** 16단계: 게임 모드 (survival / adventure) — 방 만들 때 정함 */
   @type("string") mode = "survival";
@@ -340,11 +355,8 @@ export class GameState extends Schema {
   @type("string") nextDifficulty = "";
   /** 21단계: 이 방은 환생 능력 없이 (방 만들 때 고름, 이어하기는 그대로) */
   @type("boolean") noRebirth = false;
-  /**
-   * 39-4단계: 이 방(판)에서 찾은 숨은 친구 — 방마다 새로 숨겨짐, 이어하기 저장에 들어감.
-   * 41단계: 둘이 되어 비트로 (1: 아기 달토끼 · 2: 상자 고양이). GameState 는 필드가 64개 한도라 하나로 묶음
-   */
-  @type("uint8") hidden = 0;
+  /** 55-12단계: 운영자 모드를 쓴 판 (환생 점수·업적·기록 없음, "운영자 사용" 표시) */
+  @type("boolean") adminUsed = false;
   @type("uint32") mapHeight = 0;
   /** 팀 공용 창고 (shared/src/data/resources.ts 의 자원 종류) */
   @type("uint32") wood = 0;
@@ -399,7 +411,8 @@ export class GameState extends Schema {
   /** 9단계: 끝판왕 처치로 끝남 (gameOver 와 함께 켜짐) */
   @type("boolean") victory = false;
   @type("uint16") survivedDays = 0;
-  @type("uint8") restartIn = 0; // s
+  /** 55단계: 판 정보 (GameState 칸이 64개로 가득 차서 따로 묶음 — 끝난 뒤 남은 시간 · 제단 체력 등) */
+  @type(RunInfo) run = new RunInfo();
   /** 53단계: 무한 생존 — 최종 보스를 이긴 날 (0 = 무한 모드 아님). 무한 n일째 = day - endlessFrom */
   @type("uint16") endlessFrom = 0;
 

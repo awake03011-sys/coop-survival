@@ -68,6 +68,7 @@ function scanSources() {
     return p;
   };
   A = await open({ viewport: { width: 1200, height: 760 } }, BASE + '?debug=1&quick=1', 'warrior');
+  await dbg(A, { action: 'altar', aggro: false, god: true }); // 55단계: 이 테스트는 몹이 사람을 쫓는 동작을 봄 (제단 노리기는 t55a)
   const code = await A.evaluate(() => window.__game.room.roomId);
   B = await open({ ...devices['Galaxy S24'] }, `${BASE}?room=${code}&debug=1&quick=1`, 'gatherer');
   for (const p of [A, B]) await dbg(p, { action: 'god' });
