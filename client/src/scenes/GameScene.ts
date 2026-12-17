@@ -1131,7 +1131,7 @@ export class GameScene extends Phaser.Scene {
   private onBossCast(e: BossCastEvent) {
     const view = this.monsters.get(e.id);
     const vol = this.hearVolume(e.x, e.y);
-    if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ff6a50");
+    if (view) this.floatText(view.x, view.y - 60, `${e.name}!`, true, "#ffd84a"); // 55단계: 빨강 대신 노랑
     sfx.warning(vol);
     // 45-2단계: 예고는 노랑(땅) · 보라(탄막·소환) — 빨간색 안 씀. 속성 색은 터질 때 효과에만
     const fxc = BOSS_WARN.ground;
@@ -1156,8 +1156,18 @@ export class GameScene extends Phaser.Scene {
       case "barrage":
       case "spiral":
         view?.windup(e.delayMs ?? 500);
-        // 탄막 예고: 보스 둘레 보라 고리 (쏘기 전까지)
+        // 탄막 예고: 보스 둘레 노란 고리 (쏘기 전까지)
         this.effects.warnRing(e.x, e.y, 40, 110, e.delayMs ?? 500, vol2);
+        // 55단계: 틈이 있는 원형 탄막 — 빠져나갈 쪽을 연두로
+        if (e.gap && e.count && e.angle !== undefined) this.effects.warnGap(e.x, e.y, e.angle, e.gap / e.count / 2, e.delayMs ?? 500);
+        break;
+      case "fan":
+        view?.windup(e.delayMs ?? 500);
+        this.effects.warnFan(e.x, e.y, e.dx ?? 1, e.dy ?? 0, e.spread ?? 60, e.length ?? 400, e.count ?? 5, e.delayMs ?? 500, vol2);
+        break;
+      case "zones":
+        view?.windup(e.delayMs ?? 1500);
+        this.effects.warnZones(e.x, e.y, e.radius ?? 300, e.spots ?? [], e.safeRadius ?? 60, e.delayMs ?? 1500);
         break;
       case "puddles":
         view?.windup(400);
@@ -2184,6 +2194,14 @@ export class GameScene extends Phaser.Scene {
       else showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "노랑·보라 예고 표시를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
+    // 55단계: 돌진형 보스가 벽에 부딪혀 기절 · 소환형 보스 보호막
+    this.room.onMessage("bossStun", (e: { id: string; ms: number; x: number; y: number }) => {
+      this.floatText(e.x, e.y - 70, "💫 기절! 지금 공격하세요", true, "#ffe27a");
+      this.effects.burst(e.x, e.y - 40, { texture: "spark", tint: [0xffe27a, 0xffffff], count: 10, speed: [30, 90], lifespan: 700, scale: [1, 0] });
+    });
+    this.room.onMessage("bossShield", (e: { id: string; on: boolean; x: number; y: number; n?: number }) => {
+      this.floatText(e.x, e.y - 70, e.on ? `🛡️ 보호막! 부하 ${e.n ?? ""}마리를 먼저 잡아요` : "🛡️ 보호막이 벗겨졌어요!", true, e.on ? "#9ad0ff" : "#ffe27a");
+    });
     this.room.onMessage("blast", (e: BlastEvent) => {
       this.effects.blast(e.x, e.y, e.radius, e.kind, e.inner ?? 0);
       const vol = this.hearVolume(e.x, e.y);

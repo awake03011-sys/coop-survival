@@ -4385,6 +4385,17 @@ export class GameRoom extends Room<GameState> {
       if (Number.isFinite(Number(m.hit))) this.damageAltar(Number(m.hit));
       return;
     }
+    if (action === "bossCast") {
+      // { action: "bossCast", id, name } — 55단계: 보스에게 기술을 지금 쓰게 함
+      const m = msg as { id?: unknown; name?: unknown };
+      client.send("bossCastOk", { ok: this.monsters.debugCast(String(m.id ?? ""), String(m.name ?? "")) });
+      return;
+    }
+    if (action === "bossState") {
+      // { action: "bossState", id } — 55단계: 보스 상태 (기술 · 보호막 · 기절)
+      client.send("bossState", this.monsters.debugBossInfo(String((msg as { id?: unknown }).id ?? "")));
+      return;
+    }
     if (action === "targetOf") {
       // { action: "targetOf", ids: [...] } — 55단계: 몬스터가 노리는 대상 id
       const m = msg as { ids?: unknown };
