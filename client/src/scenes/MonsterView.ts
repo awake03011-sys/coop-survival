@@ -331,7 +331,7 @@ export class MonsterView {
     const r = MONSTERS[this.kind].radius * ELITE.sizeMul + 10;
     this.shieldFx = this.scene.add.circle(0, -r * 0.35, r).setStrokeStyle(3, 0x9ad0ff, 0.95).setFillStyle(0x6fb6ff, 0.22);
     this.container.add(this.shieldFx);
-    this.scene.tweens.add({ targets: this.shieldFx, alpha: { from: 1, to: 0.55 }, duration: 350, yoyo: true, repeat: -1 });
+    this.scene.tweens.add({ targets: this.shieldFx, alpha: { from: 1, to: 0.6 }, duration: 900, yoyo: true, repeat: -1, ease: "Sine.InOut" }); // 55단계: 천천히
   }
 
   get lurking() {

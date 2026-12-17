@@ -320,11 +320,64 @@ export class Effects {
     const mid = (inner + outer) / 2;
     const c = this.scene.add.circle(x, y, mid).setStrokeStyle(w, color, 0.22).setDepth(954);
     const edge = this.scene.add.circle(x, y, outer).setStrokeStyle(2, color, 0.8).setDepth(954);
-    this.scene.tweens.add({ targets: c, alpha: { from: 0.5, to: 1 }, duration: 150, yoyo: true, repeat: Math.max(0, Math.floor(ms / 300)) });
+    // 55단계: 빠른 깜빡임 대신 천천히 진해짐
+    this.scene.tweens.add({ targets: c, alpha: { from: 0.5, to: 1 }, duration: Math.max(150, ms) });
     this.scene.time.delayedCall(ms, () => {
       c.destroy();
       edge.destroy();
     });
+  }
+
+  /** 55단계 부채꼴 탄 예고: 쏠 방향마다 노란 줄 + 부채꼴 가장자리 */
+  warnFan(x: number, y: number, dx: number, dy: number, spreadDeg: number, length: number, count: number, ms: number, color: number = BOSS_WARN.volley) {
+    const g = this.scene.add.graphics().setDepth(954);
+    const base = Math.atan2(dy, dx);
+    const spread = (spreadDeg * Math.PI) / 180;
+    g.fillStyle(color, 0.12);
+    g.slice(x, y, length, base - spread / 2, base + spread / 2, false).fillPath();
+    g.lineStyle(2, color, 0.75);
+    const n = Math.max(1, count);
+    for (let i = 0; i < n; i++) {
+      const a = n === 1 ? base : base - spread / 2 + (spread * i) / (n - 1);
+      g.lineBetween(x, y, x + Math.cos(a) * length, y + Math.sin(a) * length);
+    }
+    g.setAlpha(0.5);
+    this.scene.tweens.add({ targets: g, alpha: 1, duration: Math.max(150, ms) });
+    this.scene.time.delayedCall(ms + 900, () => g.destroy());
+  }
+
+  /** 55단계 장판 예고: 보스 둘레 바닥 전체 노랑 + 안전지대는 연두 원 (그 안으로 피함) */
+  warnZones(x: number, y: number, radius: number, safe: { x: number; y: number }[], safeRadius: number, ms: number) {
+    const area = this.scene.add.circle(x, y, radius).setFillStyle(BOSS_WARN.ground, 0.16).setStrokeStyle(3, BOSS_WARN.ground, 0.85).setDepth(953);
+    const fill = this.scene.add.circle(x, y, radius).setFillStyle(BOSS_WARN.ground, 0.18).setDepth(953).setScale(0);
+    this.scene.tweens.add({ targets: fill, scale: 1, duration: ms, ease: "Linear" });
+    const marks: Phaser.GameObjects.GameObject[] = [area, fill];
+    for (const sp of safe) {
+      marks.push(this.scene.add.circle(sp.x, sp.y, safeRadius).setFillStyle(0x0b2a14, 0.55).setStrokeStyle(4, BOSS_WARN.safe, 1).setDepth(954));
+      marks.push(
+        this.scene.add
+          .text(sp.x, sp.y, "안전", { fontSize: "14px", fontStyle: "bold", color: "#c8ffd8", stroke: "#000000", strokeThickness: 3 })
+          .setOrigin(0.5)
+          .setDepth(955),
+      );
+    }
+    this.scene.time.delayedCall(ms, () => marks.forEach((o) => o.destroy()));
+  }
+
+  /** 55단계 틈이 있는 원형 탄막 예고: 둘레 고리 + 틈 쪽에 연두 화살표 */
+  warnGap(x: number, y: number, angle: number, gapFrac: number, ms: number) {
+    const g = this.scene.add.graphics().setDepth(954);
+    const r = 120;
+    g.lineStyle(10, BOSS_WARN.volley, 0.45);
+    const half = Math.PI * gapFrac;
+    g.beginPath();
+    g.arc(x, y, r, angle + half, angle - half + Math.PI * 2, false);
+    g.strokePath();
+    g.lineStyle(4, BOSS_WARN.safe, 0.95);
+    g.beginPath();
+    g.arc(x, y, r, angle - half, angle + half, false);
+    g.strokePath();
+    this.scene.time.delayedCall(ms + 600, () => g.destroy());
   }
 
   /** 보스 공격 경고: 노란 원이 차오르다가 터짐 (45-2단계: 빨간색 대신 노랑 · 보라) */
@@ -346,7 +399,8 @@ export class Effects {
       .setStrokeStyle(2, color, 0.8)
       .setRotation(Math.atan2(dy, dx))
       .setDepth(954);
-    this.scene.tweens.add({ targets: r, alpha: { from: 0.5, to: 1 }, duration: 120, yoyo: true, repeat: Math.floor(ms / 240) });
+    // 55단계: 빠른 깜빡임 대신 천천히 진해짐
+    this.scene.tweens.add({ targets: r, alpha: { from: 0.5, to: 1 }, duration: Math.max(150, ms) });
     this.scene.time.delayedCall(ms + 300, () => r.destroy());
   }
 

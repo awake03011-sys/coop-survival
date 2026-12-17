@@ -24,6 +24,7 @@ import {
   buildingTiles,
   FINAL,
   NEST,
+  isGuardianKind,
   BOSS_ZONE,
   NESTS,
   BUILDING_AGGRO,
@@ -40,6 +41,9 @@ import {
   ALTAR_HP,
   ALTAR_TARGET_ID,
   finalSpawnAt,
+  GUARDIAN_DIFF,
+  GUARDIAN_SHIELD,
+  scaleBossTempo,
   pickFeatured,
   rollKind,
   rosterFor,
@@ -158,9 +162,12 @@ type BossAction =
   | { type: "slam"; p: P<"slam">; at: number; x: number; y: number }
   | { type: "boulders"; p: P<"boulders">; at: number; spots: { x: number; y: number }[] }
   | { type: "charge"; p: P<"charge">; dashAt: number; until: number; dx: number; dy: number; hit: Set<string> }
-  | { type: "barrage"; p: P<"barrage">; nextAt: number; wavesLeft: number }
+  | { type: "barrage"; p: P<"barrage">; nextAt: number; wavesLeft: number; gapAt: number }
   | { type: "spiral"; p: P<"spiral">; nextAt: number; wavesLeft: number; angle: number }
-  | { type: "nova"; p: P<"nova">; x: number; y: number; at: number; ring: number };
+  | { type: "nova"; p: P<"nova">; x: number; y: number; at: number; ring: number }
+  // 55단계
+  | { type: "fan"; p: P<"fan">; nextAt: number; wavesLeft: number; dx: number; dy: number }
+  | { type: "zones"; p: P<"zones">; at: number; x: number; y: number; safe: { x: number; y: number }[] };
 
 interface BossRuntime {
   kind: BossKind;
@@ -177,6 +184,10 @@ interface BossRuntime {
   /** 45-2단계 수호자 화남: 패턴을 섞어 쓸 확률 · 같이 쓰는 두 번째 패턴 */
   mix: number;
   side?: BossAction;
+  /** 55단계 소환형: 보호막을 걸어 주는 졸개 id (다 잡으면 보호막이 벗겨짐) */
+  guards?: Set<string>;
+  /** 55단계: 맵 난이도 강화 (수호자만) */
+  gdiff?: { everyMul: number; mix: number };
 }
 
 /** 둥지 몬스터: 둥지 가운데와 범위 (멀리 따라오지 않음) */
@@ -1556,7 +1567,9 @@ export class MonsterSystem {
   /** 수호자 체력: 고정 × 인원수 보정 */
   private guardianHp(kind: BossKind) {
     const players = Math.max(1, this.ctx.state.players.size);
-    return Math.min(65000, Math.round(MONSTERS[kind].hp * (1 + NEST.hpPerPlayer * (players - 1)) * difficultyOf(this.difficulty).hpMul));
+    // 55단계: 모서리 수호자는 맵 난이도에 따라 더 (GUARDIAN_DIFF)
+    const gmul = isGuardianKind(kind) ? (GUARDIAN_DIFF[this.difficulty]?.hpMul ?? 1) : 1;
+    return Math.min(65000, Math.round(MONSTERS[kind].hp * (1 + NEST.hpPerPlayer * (players - 1)) * difficultyOf(this.difficulty).hpMul * gmul));
   }
 
   /** 인원이 바뀌면 수호자·끝판왕 체력 비율 그대로 다시 맞춤 */
@@ -1822,10 +1835,10 @@ export class MonsterSystem {
   private applyPhase(m: MonsterRuntime, boss: BossRuntime, ph: BossPhase) {
     const now = this.ctx.now();
     boss.patterns = ph.patterns;
-    boss.everyMul = ph.everyMul;
+    boss.everyMul = ph.everyMul * (boss.gdiff?.everyMul ?? 1);
     boss.speedMul = ph.speedMul;
     m.def = { ...m.def, speed: MONSTERS[m.kind].speed * ph.speedMul };
-    boss.mix = ph.mix ?? 0;
+    boss.mix = Math.max(ph.mix ?? 0, boss.gdiff?.mix ?? 0);
     boss.action = undefined;
     boss.side = undefined;
     const inv = ph.invulnMs ?? FINAL.phaseInvulnMs;
@@ -2273,6 +2286,11 @@ export class MonsterSystem {
     if (m.affix?.shieldOn) {
       blocked = true;
       amount *= AFFIX.shield.takeMul;
+    }
+    // 55단계 소환형 보스: 부른 졸개가 살아 있는 동안 보호막
+    if (m.boss?.guards && m.boss.guards.size > 0) {
+      blocked = true;
+      amount *= GUARDIAN_SHIELD.takeMul;
     }
     if (m.def.shield && (knockX !== 0 || knockY !== 0) && -(knockX * m.faceX + knockY * m.faceY) > 0.35) {
       blocked = true;
@@ -3231,6 +3249,15 @@ export class MonsterSystem {
   private thinkBoss(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const boss = m.boss!;
     const { target, dist } = this.nearestTarget(m, targets);
+    // 55단계 소환형: 보호막을 걸어 준 졸개를 다 잡으면 보호막이 벗겨짐
+    if (boss.guards) {
+      for (const g of boss.guards) if (!this.monsters.has(g)) boss.guards.delete(g);
+      if (boss.guards.size === 0) {
+        boss.guards = undefined;
+        m.schema.shield = false;
+        this.ctx.broadcast("bossShield", { id: m.id, on: false, x: Math.round(m.x), y: Math.round(m.y) });
+      }
+    }
 
     // 45-2단계: 화남 — 같이 쓰는 두 번째 패턴 (제자리 패턴만)
     if (boss.side) {
@@ -3261,7 +3288,8 @@ export class MonsterSystem {
       this.monsters.forEach((o) => o.home?.nest === m.home!.nest && !o.boss && n++);
       crowd = n >= NEST.minionCount;
     }
-    const choices = boss.patterns.filter((p) => p.name !== boss.lastPattern && !(crowd && p.id === "summon"));
+    // 55단계: 보호막 졸개가 아직 살아 있으면 또 부르지 않음
+    const choices = boss.patterns.filter((p) => p.name !== boss.lastPattern && !(crowd && p.id === "summon") && !(p.id === "summon" && p.shield && boss.guards));
     const p = choices[Math.floor(Math.random() * choices.length)] ?? boss.patterns[0];
     boss.lastPattern = p.name;
     const lo = boss.def.patternEveryMs[0] * boss.everyMul;
@@ -3323,9 +3351,31 @@ export class MonsterSystem {
         break;
       }
       case "barrage":
-        boss.action = { type: "barrage", p, nextAt: now + BOSS_WARN.barrageMs, wavesLeft: p.waves };
-        Object.assign(cast, { delayMs: BOSS_WARN.barrageMs });
+        boss.action = { type: "barrage", p, nextAt: now + BOSS_WARN.barrageMs, wavesLeft: p.waves, gapAt: Math.random() * Math.PI * 2 };
+        Object.assign(cast, { delayMs: BOSS_WARN.barrageMs, count: p.count, gap: p.gap, angle: Math.round(((boss.action as { gapAt: number }).gapAt) * 100) / 100 });
         break;
+      case "fan": {
+        // 55단계 부채꼴: 가까운 대상(제단 포함) 쪽으로
+        const d = Math.hypot(target.p.x - m.x, target.p.y - m.y) || 1;
+        const dx = (target.p.x - m.x) / d;
+        const dy = (target.p.y - m.y) / d;
+        boss.action = { type: "fan", p, nextAt: now + BOSS_WARN.barrageMs, wavesLeft: p.waves, dx, dy };
+        Object.assign(cast, { delayMs: BOSS_WARN.barrageMs, dx: Math.round(dx * 100) / 100, dy: Math.round(dy * 100) / 100, length: p.range, spread: p.spread, count: p.count });
+        break;
+      }
+      case "zones": {
+        // 55단계 장판: 보스 둘레 바닥 전체 — 안전지대(서로 떨어진 자리) 몇 곳만 무사
+        const safe: { x: number; y: number }[] = [];
+        const base = Math.random() * Math.PI * 2;
+        for (let i = 0; i < p.safe; i++) {
+          const a = base + (i / p.safe) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+          const r = p.radius * (0.45 + Math.random() * 0.3);
+          safe.push({ x: Math.round(m.x + Math.cos(a) * r), y: Math.round(m.y + Math.sin(a) * r) });
+        }
+        boss.action = { type: "zones", p, at: now + p.delayMs, x: m.x, y: m.y, safe };
+        Object.assign(cast, { radius: p.radius, delayMs: p.delayMs, spots: safe, safeRadius: p.safeRadius });
+        break;
+      }
       case "summon": {
         // 둥지 수호자가 부른 졸개는 둥지를 지킴 (너무 많아지지 않게 둥지당 최대 수까지)
         let room = p.count;
@@ -3346,6 +3396,12 @@ export class MonsterSystem {
             s.schema.burrowed = false;
           }
           if (m.home) this.makeHome(s, m.home.nest, NEST.minionAggro, NEST.leashRadius - 40);
+          // 55단계 소환형: 이 졸개들이 살아 있는 동안 보스에 보호막
+          if (p.shield) (boss.guards ??= new Set()).add(id);
+        }
+        if (p.shield && boss.guards && boss.guards.size > 0) {
+          m.schema.shield = true;
+          this.ctx.broadcast("bossShield", { id: m.id, on: true, x: Math.round(m.x), y: Math.round(m.y), n: boss.guards.size });
         }
         boss.nextPatternAt = now + lo;
         break;
@@ -3438,12 +3494,54 @@ export class MonsterSystem {
         if (a.ring >= a.p.rings) boss.action = undefined;
         return;
       }
+      case "fan": {
+        if (now < a.nextAt) return;
+        const n = Math.max(1, a.p.count);
+        const spread = (a.p.spread * Math.PI) / 180;
+        const base = Math.atan2(a.dy, a.dx);
+        // 번갈아 반 칸씩 엇갈려 쏨 → 탄 사이 틈이 자리를 바꿈
+        const half = a.wavesLeft % 2 === 0 ? 0.5 : 0;
+        for (let i = 0; i < n; i++) {
+          const t = n === 1 ? 0.5 : (i + half) / (n - 1 + (half ? 1 : 0));
+          const ang = base - spread / 2 + spread * Math.min(1, t);
+          this.fireProjectile(m.x, m.y, Math.cos(ang), Math.sin(ang), a.p.speed, a.p.range, a.p.damage, a.p.fx ?? "orb", a.p.chillMs);
+        }
+        a.wavesLeft--;
+        a.nextAt = now + a.p.intervalMs;
+        if (a.wavesLeft <= 0) boss.action = undefined;
+        return;
+      }
+      case "zones": {
+        if (now < a.at) return;
+        // 안전지대 밖이면서 장판 안인 대상만 피해
+        const inSafe = (x: number, y: number, r: number) => a.safe.some((sp) => Math.hypot(x - sp.x, y - sp.y) <= a.p.safeRadius - r);
+        for (const t of targets) {
+          if (Math.hypot(t.p.x - a.x, t.p.y - a.y) > a.p.radius + PLAYER_RADIUS * 0.5) continue;
+          if (inSafe(t.p.x, t.p.y, PLAYER_RADIUS * 0.5)) continue;
+          this.ctx.damagePlayer(t.id, a.p.damage);
+          if (a.p.chillMs) this.ctx.chillPlayer(t.id, a.p.chillMs);
+        }
+        if (this.altarOn && Math.hypot(this.altar.p.x - a.x, this.altar.p.y - a.y) <= a.p.radius + ALTAR_HP.radius && !inSafe(this.altar.p.x, this.altar.p.y, 0)) {
+          this.ctx.damagePlayer(ALTAR_TARGET_ID, a.p.damage);
+        }
+        const e: BlastEvent = { x: Math.round(a.x), y: Math.round(a.y), radius: a.p.radius, kind: a.p.fx ?? "venom" };
+        this.ctx.broadcast("blast", e);
+        boss.action = undefined;
+        return;
+      }
       case "barrage": {
         if (now < a.nextAt) return;
         const n = a.p.count;
         const offset = a.wavesLeft % 2 === 0 ? 0 : Math.PI / n;
+        // 55단계 gap: gapAt 방향 둘레 탄을 비워서 빠져나갈 틈
+        const gapN = a.p.gap ?? 0;
         for (let i = 0; i < n; i++) {
           const ang = offset + (i / n) * Math.PI * 2;
+          if (gapN > 0) {
+            let diff = Math.abs(((ang - a.gapAt + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+            diff = Math.min(diff, Math.PI * 2 - diff);
+            if (diff <= (gapN / 2 / n) * Math.PI * 2) continue;
+          }
           this.fireProjectile(m.x, m.y, Math.cos(ang), Math.sin(ang), a.p.speed, a.p.range, a.p.damage, a.p.fx ?? "orb", a.p.chillMs);
         }
         a.wavesLeft--;
@@ -3471,8 +3569,10 @@ export class MonsterSystem {
             if (a.p.chillMs) this.ctx.chillPlayer(t.id, a.p.chillMs);
           }
         }
+        // 55단계 돌진형: 둥지 구역 끝도 벽처럼 (더 나가지 않고 부딪힘)
+        const leash = m.home && m.home.nest >= 0 ? Math.hypot(m.x - m.home.x, m.y - m.home.y) >= m.home.leash : false;
         // 벽에 부딪힘: 그 벽에 큰 피해를 주고 멈춤
-        if (progress < want * 0.3) {
+        if (progress < want * 0.3 || leash) {
           const btx = Math.floor((m.x + a.dx * (m.def.radius + 8)) / TILE_SIZE);
           const bty = Math.floor((m.y + a.dy * (m.def.radius + 8)) / TILE_SIZE);
           const id = this.ctx.buildingIdAt(btx, bty);
@@ -3480,10 +3580,54 @@ export class MonsterSystem {
           const e: BlastEvent = { x: Math.round(m.x + a.dx * m.def.radius), y: Math.round(m.y + a.dy * m.def.radius), radius: 40, kind: a.p.fx ?? "slam" };
           this.ctx.broadcast("blast", e);
           boss.action = undefined;
+          // 55단계: 벽에 부딪혀 잠깐 기절 (공격 기회)
+          if (a.p.stunMs) {
+            m.stunUntil = Math.max(m.stunUntil, now + a.p.stunMs);
+            boss.nextPatternAt = Math.max(boss.nextPatternAt, now + a.p.stunMs + 400);
+            this.ctx.broadcast("bossStun", { id: m.id, ms: a.p.stunMs, x: Math.round(m.x), y: Math.round(m.y) });
+            this.stunCount++;
+          }
         }
         return;
       }
     }
+  }
+
+  /** 55단계: 돌진형 보스가 벽에 부딪혀 기절한 횟수 (테스트) */
+  stunCount = 0;
+
+  /** 55단계 테스트: 보스에게 이 이름의 기술을 지금 쓰게 함 (화남 기술 포함) */
+  debugCast(id: string, name: string): boolean {
+    const m = this.monsters.get(id);
+    const boss = m?.boss;
+    if (!m || !boss) return false;
+    const all = [...boss.def.patterns, ...(boss.def.phases ?? []).flatMap((ph) => ph.patterns)];
+    const p = all.find((q) => q.name === name);
+    if (!p) return false;
+    const targets: { id: string; p: Player }[] = [];
+    this.ctx.state.players.forEach((pl, pid) => {
+      if (!pl.dead) targets.push({ id: pid, p: pl });
+    });
+    if (targets.length === 0) return false;
+    const { target } = this.nearestTarget(m, targets);
+    boss.action = undefined;
+    boss.side = undefined;
+    boss.nextPatternAt = this.ctx.now() + 60_000;
+    this.castPattern(m, boss, p, target, targets, this.ctx.now(), 1000);
+    return true;
+  }
+
+  /** 55단계 테스트: 보스 상태 */
+  debugBossInfo(id: string) {
+    const m = this.monsters.get(id);
+    const boss = m?.boss;
+    if (!m || !boss) return null;
+    return {
+      kind: m.kind, patterns: boss.patterns.map((p) => p.name), everyMul: boss.everyMul, mix: boss.mix, phase: boss.phase,
+      guards: boss.guards?.size ?? 0, shield: m.schema.shield, stunned: this.ctx.now() < m.stunUntil, stunCount: this.stunCount,
+      hp: m.schema.hp, maxHp: m.schema.maxHp, damage: m.def.damage, x: Math.round(m.x), y: Math.round(m.y), action: boss.action?.type ?? null,
+      home: m.home ? { x: m.home.x, y: m.home.y, leash: m.home.leash } : null,
+    };
   }
 
   /** 범위 피해 (플레이어 + 선택적으로 건물) */
@@ -3698,10 +3842,14 @@ export class MonsterSystem {
     };
     if (boss) {
       // 15단계 난이도: 보스·수호자·끝판왕 피해도 배율 (몸통 + 패턴)
-      const dmul = difficultyOf(this.difficulty).damageMul;
-      const def = dmul === 1 ? BOSSES[boss] : scaleBossDamage(BOSSES[boss], dmul);
+      // 55단계: 모서리 수호자는 맵 난이도에 따라 공격력 · 기술 빠르기 · 섞어 쓰기 (GUARDIAN_DIFF)
+      const gd = isGuardianKind(boss) ? GUARDIAN_DIFF[this.difficulty] : undefined;
+      const dmul = difficultyOf(this.difficulty).damageMul * (gd?.damageMul ?? 1);
+      let def = dmul === 1 ? BOSSES[boss] : scaleBossDamage(BOSSES[boss], dmul);
+      if (gd) def = scaleBossTempo(def, gd.tempoMul);
       if (dmul !== 1) m.def = { ...m.def, damage: Math.round(m.def.damage * dmul), buildingDamage: Math.round(m.def.buildingDamage * dmul) };
-      m.boss = { kind: boss, def, nextPatternAt: now + 2500, patterns: def.patterns, everyMul: 1, speedMul: 1, phase: 0, mix: 0 };
+      m.boss = { kind: boss, def, nextPatternAt: now + 2500, patterns: def.patterns, everyMul: gd?.everyMul ?? 1, speedMul: 1, phase: 0, mix: gd?.mix ?? 0 };
+      if (gd) m.boss.gdiff = { everyMul: gd.everyMul, mix: gd.mix };
     }
     if (def.burrow) {
       m.burrow = { x: p.x, y: p.y, until: now + BURROW_MAX_MS, retargetAt: 0 };

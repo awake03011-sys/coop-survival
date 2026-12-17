@@ -338,12 +338,17 @@ export type BossPattern =
   | { id: "slam"; name: string; radius: number; damage: number; delayMs: number; buildingDamage: number }
   /** 바위 던지기: 플레이어들 발밑에 경고 원 → 떨어지면 피해 */
   | { id: "boulders"; name: string; count: number; radius: number; damage: number; delayMs: number; range: number }
-  /** 돌진: 잠깐 멈췄다가 목표 방향으로 빠르게 (부딪힌 플레이어 피해, 건물 큰 피해) */
-  | { id: "charge"; name: string; speed: number; durationMs: number; damage: number; windupMs: number; buildingDamage: number }
-  /** 탄막: 사방으로 뼈 화살 */
-  | { id: "barrage"; name: string; count: number; damage: number; speed: number; range: number; waves: number }
-  /** 소환: 주변에 졸개 */
-  | { id: "summon"; name: string; kind: MonsterKind; count: number; kinds?: MonsterKind[]; elite?: boolean }
+  /** 돌진: 잠깐 멈췄다가 목표 방향으로 빠르게 (부딪힌 플레이어 피해, 건물 큰 피해)
+   *  55단계 stunMs: 벽(나무·바위·건물 · 둥지 구역 끝)에 부딪히면 그동안 기절 (공격 기회) */
+  | { id: "charge"; name: string; speed: number; durationMs: number; damage: number; windupMs: number; buildingDamage: number; stunMs?: number }
+  /** 탄막: 사방으로 뼈 화살. 55단계 gap: 한쪽에 이만큼 탄을 비워 틈을 만듦 (그 틈으로 피함) */
+  | { id: "barrage"; name: string; count: number; damage: number; speed: number; range: number; waves: number; gap?: number }
+  /** 소환: 주변에 졸개. 55단계 shield: 부른 졸개가 살아 있는 동안 보스에 보호막 (졸개를 다 잡으면 벗겨짐) */
+  | { id: "summon"; name: string; kind: MonsterKind; count: number; kinds?: MonsterKind[]; elite?: boolean; shield?: boolean }
+  /** 55단계 부채꼴 탄: 가장 가까운 대상 쪽으로 spread(도) 안에 count 발씩 waves 번 (번갈아 반 칸씩 엇갈려 틈이 생김) */
+  | { id: "fan"; name: string; count: number; spread: number; damage: number; speed: number; range: number; waves: number; intervalMs: number }
+  /** 55단계 장판: 보스 둘레 radius 안 바닥 전체가 delayMs 뒤 터짐 — 미리 표시한 안전지대(safe 개, safeRadius) 안만 무사 */
+  | { id: "zones"; name: string; radius: number; safe: number; safeRadius: number; damage: number; delayMs: number }
   /** 순간이동: 플레이어 근처로 */
   | { id: "blink"; name: string; distance: number }
   // ── 9단계 ──
@@ -431,55 +436,43 @@ export const BOSSES = {
 // 9단계 수호자·끝판왕 패턴 (둥지 위치·보상은 data/guardians.ts)
 Object.assign(BOSSES, {
   // 45-2단계: 기술 3개씩 더 · 간격(쿨타임) 약 35% 짧게 · 체력 50% 아래 "화남" (GUARDIAN_RAGE 표)
+  // 55단계: 수호자마다 성격이 다른 기술 2~3개 (돌진형 · 원거리형 · 장판형 · 소환형) + 체력 50% 아래 하나 더 (GUARDIAN_RAGE_EXTRA)
+  //        모든 기술은 노란 표시로 미리 알려 줌 · 맵 난이도에 따른 강화는 GUARDIAN_DIFF
+  // 불 = 돌진형: 일직선 돌진 → 벽(나무·바위·건물·둥지 구역 끝)에 부딪히면 잠깐 기절 (공격 기회)
   fire_guardian: {
-    patternEveryMs: [1700, 2600], hpMul: 1, engage: 520,
+    patternEveryMs: [2000, 2800], hpMul: 1, engage: 520,
     patterns: [
-      { id: "slam", name: "화염 폭발", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 300, fx: "fire" },
-      { id: "boulders", name: "화염 운석", count: 7, radius: 62, damage: 45, delayMs: 1200, range: 560, fx: "fire" },
-      { id: "barrage", name: "불꽃 소용돌이", count: 20, damage: 26, speed: 300, range: 460, waves: 3, fx: "fire" },
-      { id: "charge", name: "불꽃 돌진", speed: 420, durationMs: 1000, damage: 50, windupMs: 650, buildingDamage: 400, fx: "fire" },
-      { id: "spiral", name: "고추씨 나선", arms: 3, waves: 12, intervalMs: 200, turn: 0.36, damage: 22, speed: 280, range: 480, fx: "fire" },
-      { id: "nova", name: "매운 열기 파동", rings: 4, gap: 90, width: 36, damage: 42, delayMs: 950, stepMs: 360, fx: "fire" },
-      { id: "summon", name: "불꽃 늑대 부르기", kind: "wolf", count: 2 },
+      { id: "charge", name: "불꽃 돌진", speed: 460, durationMs: 1300, damage: 50, windupMs: 800, buildingDamage: 400, stunMs: 2200, fx: "fire" },
+      { id: "charge", name: "연속 돌진", speed: 520, durationMs: 900, damage: 45, windupMs: 650, buildingDamage: 300, stunMs: 1600, fx: "fire" },
+      { id: "slam", name: "화염 폭발", radius: 150, damage: 55, delayMs: 1100, buildingDamage: 300, fx: "fire" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
+  // 얼음 = 원거리형: 부채꼴 · 원형 탄막, 엇갈린 틈으로 피함
   frost_guardian: {
-    patternEveryMs: [1800, 2700], hpMul: 1, engage: 520,
+    patternEveryMs: [2000, 2900], hpMul: 1, engage: 560,
     patterns: [
-      { id: "barrage", name: "얼음 파편", count: 22, damage: 24, speed: 280, range: 480, waves: 2, fx: "ice", chillMs: 2500 },
-      { id: "boulders", name: "얼음 기둥", count: 6, radius: 58, damage: 42, delayMs: 1300, range: 560, fx: "ice", chillMs: 3000 },
-      { id: "nova", name: "눈보라 파동", rings: 4, gap: 85, width: 34, damage: 40, delayMs: 900, stepMs: 380, fx: "ice", chillMs: 3000 },
-      { id: "slam", name: "서리 내려찍기", radius: 140, damage: 50, delayMs: 1100, buildingDamage: 250, fx: "ice", chillMs: 3500 },
-      { id: "charge", name: "눈덩이 굴러가기", speed: 400, durationMs: 1100, damage: 46, windupMs: 700, buildingDamage: 300, fx: "ice", chillMs: 2500 },
-      { id: "spiral", name: "눈송이 나선", arms: 4, waves: 10, intervalMs: 230, turn: 0.3, damage: 20, speed: 250, range: 460, fx: "ice", chillMs: 2000 },
-      { id: "summon", name: "꼬마 눈사람 부르기", kind: "shield", count: 2, kinds: ["shield", "giant_bat"] },
+      { id: "fan", name: "얼음 부채", count: 7, spread: 70, damage: 26, speed: 300, range: 520, waves: 3, intervalMs: 420, fx: "ice", chillMs: 2000 },
+      { id: "barrage", name: "눈꽃 고리", count: 24, damage: 24, speed: 260, range: 500, waves: 2, gap: 4, fx: "ice", chillMs: 2500 },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
+  // 독 = 장판형: 바닥 전체에 장판 — 미리 표시된 안전지대로 피해야 함
   venom_guardian: {
-    patternEveryMs: [1700, 2500], hpMul: 1, engage: 520,
+    patternEveryMs: [2300, 3200], hpMul: 1, engage: 520,
     patterns: [
-      { id: "puddles", name: "독버섯 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 800, fx: "venom" },
-      { id: "barrage", name: "독침 난사", count: 18, damage: 24, speed: 320, range: 460, waves: 2, fx: "venom" },
-      { id: "summon", name: "털실 거미 소환", kind: "spider", count: 5, elite: true },
-      { id: "charge", name: "독 돌진", speed: 400, durationMs: 1000, damage: 45, windupMs: 600, buildingDamage: 300, fx: "venom" },
-      { id: "spiral", name: "포자 나선", arms: 5, waves: 9, intervalMs: 220, turn: 0.28, damage: 20, speed: 260, range: 460, fx: "venom" },
-      { id: "nova", name: "독가루 파동", rings: 4, gap: 88, width: 34, damage: 40, delayMs: 900, stepMs: 360, fx: "venom" },
-      { id: "boulders", name: "독버섯 떨구기", count: 6, radius: 56, damage: 42, delayMs: 1150, range: 560, fx: "venom" },
+      { id: "zones", name: "독 늪 장판", radius: 400, safe: 3, safeRadius: 70, damage: 60, delayMs: 1900, fx: "venom" },
+      { id: "puddles", name: "독버섯 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 900, fx: "venom" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
+  // 암흑 = 소환형: 부하를 부르면 보호막 — 부하를 다 잡으면 벗겨짐
   shadow_guardian: {
-    patternEveryMs: [1600, 2400], hpMul: 1, engage: 520,
+    patternEveryMs: [2000, 2800], hpMul: 1, engage: 520,
     patterns: [
+      { id: "summon", name: "밤 친구 소환 (보호막)", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], shield: true },
       { id: "blink", name: "소리 없는 날갯짓", distance: 120 },
-      { id: "spiral", name: "별빛 나선", arms: 4, waves: 10, intervalMs: 220, turn: 0.32, damage: 22, speed: 260, range: 460, fx: "shadow" },
-      { id: "summon", name: "밤 친구 소환", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], elite: true },
-      { id: "slam", name: "밤하늘 손바닥", radius: 150, damage: 55, delayMs: 1000, buildingDamage: 250, fx: "shadow" },
-      { id: "charge", name: "급강하", speed: 480, durationMs: 900, damage: 50, windupMs: 600, buildingDamage: 300, fx: "shadow" },
-      { id: "nova", name: "어둠 파동", rings: 4, gap: 90, width: 34, damage: 42, delayMs: 900, stepMs: 340, fx: "shadow" },
-      { id: "boulders", name: "깃털 비", count: 7, radius: 54, damage: 40, delayMs: 1100, range: 560, fx: "shadow" },
+      { id: "slam", name: "밤하늘 손바닥", radius: 140, damage: 50, delayMs: 1100, buildingDamage: 250, fx: "shadow" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
@@ -524,20 +517,44 @@ Object.assign(BOSSES, {
  * 패턴 간격 × everyMul · 이동 속도 × speedMul · 패턴을 시작할 때 mix 확률로 다른 패턴 하나를 같이 (섞어 쓰기)
  * (화가가 그림으로 부른 수호자는 패턴을 안 쓰므로 상관없음)
  */
-export const GUARDIAN_RAGE = { below: 0.5, name: "💢 화남!", everyMul: 0.7, speedMul: 1.25, mix: 0.45, invulnMs: 700 };
+export const GUARDIAN_RAGE = { below: 0.5, name: "💢 화남!", everyMul: 0.8, speedMul: 1.2, mix: 0, invulnMs: 700 };
+
+/** 55단계: 체력 50% 아래(화남)에서 하나 더 쓰는 기술 */
+export const GUARDIAN_RAGE_EXTRA: Record<"fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian", BossPattern & PatternFx> = {
+  fire_guardian: { id: "boulders", name: "화염 운석", count: 6, radius: 62, damage: 45, delayMs: 1300, range: 560, fx: "fire" },
+  frost_guardian: { id: "spiral", name: "눈송이 나선", arms: 4, waves: 10, intervalMs: 240, turn: 0.3, damage: 20, speed: 250, range: 460, fx: "ice", chillMs: 2000 },
+  venom_guardian: { id: "nova", name: "독가루 파동", rings: 4, gap: 88, width: 34, damage: 40, delayMs: 1000, stepMs: 380, fx: "venom" },
+  shadow_guardian: { id: "charge", name: "급강하", speed: 480, durationMs: 900, damage: 50, windupMs: 700, buildingDamage: 300, fx: "shadow" },
+};
+
+/**
+ * 55단계: 맵 난이도에 따른 수호자 강화 (기본 난이도 배율 위에 더 곱함)
+ * - hpMul · damageMul: 체력 · 공격력 / everyMul: 기술 사이 간격 (작을수록 빠름) / tempoMul: 예고 시간 (작을수록 빠름)
+ * - mix: 기술을 시작할 때 다른 제자리 기술 하나를 같이 쓸 확률 (높은 난이도에서 섞어 씀)
+ */
+export const GUARDIAN_DIFF: Record<string, { hpMul: number; damageMul: number; everyMul: number; tempoMul: number; mix: number }> = {
+  easy: { hpMul: 0.85, damageMul: 0.85, everyMul: 1.2, tempoMul: 1.15, mix: 0 },
+  normal: { hpMul: 1, damageMul: 1, everyMul: 1, tempoMul: 1, mix: 0 },
+  hard: { hpMul: 1.25, damageMul: 1.15, everyMul: 0.85, tempoMul: 0.9, mix: 0.3 },
+  nightmare: { hpMul: 1.6, damageMul: 1.35, everyMul: 0.7, tempoMul: 0.8, mix: 0.5 },
+};
+
+/** 55단계 소환형 보스 보호막: 부른 졸개가 살아 있는 동안 받는 피해 배율 (0 = 전혀 안 들어감) */
+export const GUARDIAN_SHIELD = { takeMul: 0.1 };
 
 for (const k of ["fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian"] as const) {
   const b = (BOSSES as Record<string, BossDef>)[k];
   const { below, name, everyMul, speedMul, mix, invulnMs } = GUARDIAN_RAGE;
-  b.phases = [{ below, name: `${MONSTERS[k].name} ${name}`, everyMul, speedMul, mix, invulnMs, rage: true, patterns: b.patterns }];
+  b.phases = [{ below, name: `${MONSTERS[k].name} ${name}`, everyMul, speedMul, mix, invulnMs, rage: true, patterns: [...b.patterns, GUARDIAN_RAGE_EXTRA[k]] }];
 }
 
 /**
  * 45-2단계: 보스 공격 예고 색 (빨간색은 쓰지 않음)
  * - ground: 땅에 떨어지는 것 (원 · 돌진 띠 · 파동 고리) = 노랑
- * - volley: 보스 몸에서 쏘는 탄막 · 소환 = 보라
+ * - volley: 보스 몸에서 쏘는 탄막 · 소환 = 연노랑 (55단계: 모든 예고를 노란색으로)
+ * - safe: 55단계 장판 기술의 안전지대 (연두)
  */
-export const BOSS_WARN = { ground: 0xffd84a, volley: 0xb98cff, barrageMs: 650 };
+export const BOSS_WARN = { ground: 0xffd84a, volley: 0xffe98a, safe: 0x8dffb0, barrageMs: 650 };
 
 const BOSS_ORDER: BossKind[] = ["golem", "lich"];
 
@@ -556,6 +573,21 @@ export function scaleBossDamage(def: BossDef, mul: number): BossDef {
   const scale = <T extends object>(p: T): T => {
     const out = { ...p } as Record<string, unknown>;
     for (const k of ["damage", "buildingDamage", "dps"]) if (typeof out[k] === "number") out[k] = Math.round((out[k] as number) * mul);
+    return out as T;
+  };
+  return {
+    ...def,
+    patterns: def.patterns.map(scale),
+    phases: def.phases?.map((ph) => ({ ...ph, patterns: ph.patterns.map(scale) })),
+  };
+}
+
+/** 55단계: 보스 기술 예고 시간(delayMs · windupMs · intervalMs · stepMs)에 배율 (난이도가 높을수록 빨라짐) */
+export function scaleBossTempo(def: BossDef, mul: number): BossDef {
+  if (mul === 1) return def;
+  const scale = <T extends object>(p: T): T => {
+    const out = { ...p } as Record<string, unknown>;
+    for (const k of ["delayMs", "windupMs", "intervalMs", "stepMs"]) if (typeof out[k] === "number") out[k] = Math.max(250, Math.round((out[k] as number) * mul));
     return out as T;
   };
   return {
