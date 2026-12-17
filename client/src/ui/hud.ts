@@ -5,6 +5,7 @@ import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf, HUNGER } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 import { endlessBossMul, endlessDay, endlessScale } from "../../../shared/src/data/endless";
+import { goTitle } from "./saveGame";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -345,9 +346,18 @@ export function setupHud(room: Room) {
     $id("endless-ask").hidden = !ask;
     $id("endless-wait").hidden = !ask || host;
     ($id("endless-ask").querySelector(".endless-btns") as HTMLElement).hidden = !ask || !host;
-    $id("btn-ready").hidden = ask;
-    $id("gameover-restart").textContent = ask ? `${state.run.restartIn}초 안에 고르지 않으면 마을로 돌아가요 (새 판)` : `${state.run.restartIn}초 뒤 새 판이 시작돼요`;
+    // 55단계: 자동 새 판 없음 — 방장만 [다시 시작] [타이틀로], 다른 사람은 "방장이 고르는 중"
+    const iHost = state.run?.host === room.sessionId;
+    $id("over-btns").hidden = ask || !iHost;
+    $id("over-wait").hidden = ask || iHost;
   };
+  $id("btn-ready").addEventListener("click", () => room.send("overChoice", { go: "restart" }));
+  $id("btn-over-title").addEventListener("click", () => room.send("overChoice", { go: "title" }));
+  room.onMessage("toTitle", (e: { by: string }) => {
+    const me = state.players.get(room.sessionId);
+    if (e.by && me?.name !== e.by) showToast(`👑 ${e.by} 님이 타이틀로 돌아가기를 골랐어요`, 2000);
+    window.setTimeout(() => goTitle(room), 600);
+  });
   $id("btn-endless-go").addEventListener("click", () => room.send("endlessChoice", { go: true }));
   $id("btn-endless-home").addEventListener("click", () => room.send("endlessChoice", { go: false }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -363,7 +373,7 @@ export function setupHud(room: Room) {
       else announce("새 판 시작!", `${state.day}일차 낮`);
     }
   });
-  $(state.run).listen("restartIn", updateGameOver);
+  $(state.run).listen("host", updateGameOver);
   $(state.run).listen("lost", updateGameOver);
   $(state).listen("victory", updateGameOver);
 

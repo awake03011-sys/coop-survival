@@ -328,13 +328,15 @@ export class BotTeam extends Schema {
 
 /** 55단계: 판 정보 (GameState 가 칸 한도 64개라 새 값은 여기에) */
 export class RunInfo extends Schema {
-  /** 끝난 뒤 새 판까지 남은 초 (예전 GameState.restartIn) */
+  /** 끝난 뒤 새 판까지 남은 초 (예전 GameState.restartIn) — 55단계부터 자동 새 판이 없어 늘 0 */
   @type("uint8") restartIn = 0;
   /** 55단계: 제단 체력 (생존 모드만, 0 = 모험 모드) */
   @type("uint32") altarHp = 0;
   @type("uint32") altarMax = 0;
   /** 55단계: 진 까닭 ("dead" 모두 쓰러짐 · "altar" 제단이 부서짐 · "" 아직/이김) */
   @type("string") lost = "";
+  /** 55단계: 방장 (세션 id) — 끝난 뒤 [다시 시작]/[타이틀로] 고르기 · 강퇴. 방장이 나가면 다음 사람 */
+  @type("string") host = "";
 }
 
 export class GameState extends Schema {
