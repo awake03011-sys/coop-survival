@@ -200,6 +200,7 @@ import type {
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
 import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { isAltarTile } from "../../../shared/src/data/guardians";
 import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
 import { MoonBoss, MoonEndingEvent } from "../adventure/MoonBoss";
 import {
@@ -3015,6 +3016,8 @@ export class GameRoom extends Room<GameState> {
     const info = this.monsters.info(id);
     if (info?.boss) mul *= 1 + rt.levels.boss_slayer * SPECIAL.bossDamagePerLv;
     if (info && info.hpFrac <= SPECIAL.execute.threshold) mul *= 1 + rt.levels.execute * SPECIAL.execute.perLv;
+    // 60단계: 30일 히든 보스 — 공격이 약한 직업(채집가 · 건설가)은 용에게 주는 피해 ×2
+    if (info && (info.kind === "sky_head" || info.kind === "sky_paw")) mul *= SKY.classDamageMul[this.state.players.get(sessionId)?.cls ?? ""] ?? 1;
     // 27단계: 장비 공격력
     mul *= 1 + rt.gear.atk / 100;
     // 28단계: 생존 밤 빛 밖
@@ -5557,6 +5560,59 @@ export class GameRoom extends Room<GameState> {
         if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
         this.adminTouch();
         return this.sky.forceCast(p as SkyPattern | "x") ? done(`히든 보스 기술: ${ADMIN_SKY_CAST_NAMES[p as (typeof ADMIN_SKY_CASTS)[number]]}`) : fail("지금은 그 기술을 못 써요 (앞발이 쓰는 중)");
+      }
+      case "skyDust": {
+        // 60단계: 내 둘레에 별가루 3덩어리 (시험)
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        this.adminTouch();
+        for (let i = 0; i < 3; i++) {
+          const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
+          this.sky.addDust(me.x + Math.cos(a) * 50, me.y + Math.sin(a) * 50);
+        }
+        return done("✨ 별가루 3덩어리를 놓았어요 (공격 키로 캐기)");
+      }
+      case "skyBallista": {
+        // 60단계: 내 옆 빈칸에 다 지은 별 사냥 노포 (시험)
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
+        const me = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!me || !rt || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        const cx = Math.floor(me.x / TILE_SIZE);
+        const cy = Math.floor(me.y / TILE_SIZE);
+        let spot: { tx: number; ty: number } | null = null;
+        for (let r = 1; r <= 4 && !spot; r++) {
+          for (let dy = -r; dy <= r && !spot; dy++) {
+            for (let dx = -r; dx <= r && !spot; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+              const tx = cx + dx;
+              const ty = cy + dy;
+              if (tx < 0 || ty < 0 || tx >= this.mapTiles || ty >= this.mapTiles) continue;
+              if (this.occupancy.has(`${tx},${ty}`) || isAltarTile(tx, ty)) continue;
+              if ([...this.state.players.values()].some((p) => !p.dead && circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty))) continue;
+              spot = { tx, ty };
+            }
+          }
+        }
+        if (!spot) return fail("옆에 빈칸이 없어요");
+        this.adminTouch();
+        this.clearResourcesAt(spot.tx, spot.ty, client.sessionId, rt, 1);
+        const building = new Building();
+        building.kind = "sky_ballista";
+        building.tx = spot.tx;
+        building.ty = spot.ty;
+        building.maxHp = BUILDINGS.sky_ballista.maxHp;
+        building.hp = building.maxHp;
+        building.owner = client.sessionId;
+        const id = `b${this.nextBuildingId++}`;
+        this.structures.add(id, building, 1, true);
+        this.state.buildings.set(id, building);
+        this.occupancy.set(`${spot.tx},${spot.ty}`, { id, kind: "sky_ballista" });
+        this.monsters.markDirty();
+        return done("🌠 별 사냥 노포를 바로 지었어요", { id });
       }
       case "bossKill": {
         if (!playing) return fail("지금은 할 수 없어요");

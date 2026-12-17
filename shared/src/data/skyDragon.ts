@@ -25,7 +25,9 @@ export const SKY = {
 
   // ── 세기 (59단계: 압도적으로) ──
   /** 최종 보스(천둥 먹구름 왕) 체력의 몇 배 (함께 / 혼자) — 맵 난이도 체력 배율도 곱함 */
-  hpMul: { team: 5, solo: 3 },
+  hpMul: { team: 5, solo: 2 },
+  /** 60단계: 공격이 약한 직업은 용(머리 · 앞발)에게 주는 피해 × (없으면 1) */
+  classDamageMul: { gatherer: 2, builder: 2 } as Record<string, number>,
   /** 건물 피해 배율 (함께 / 혼자) — 사람 · 봇은 아래 hit (최대 체력 비율) */
   dmgMul: { team: 3, solo: 2 },
   /** 기준 체력 = 최종 보스 체력 × (1 + 인원 보정 × (사람 수 − 1)) */

@@ -169,6 +169,11 @@ function paneHtml(): string {
       <div class="admin-grid">
         ${ADMIN_SKY_CASTS.map((p) => `<button type="button" data-op="skyCast" data-p="${p}">${ADMIN_SKY_CAST_NAMES[p]}</button>`).join("")}
       </div>
+      <p class="admin-hint">✨ 30일 히든 보스 직업 균형 시험 (불러 놓은 뒤)</p>
+      <div class="admin-grid">
+        <button type="button" data-op="skyDust">✨ 별가루 놓기</button>
+        <button type="button" data-op="skyBallista">🌠 노포 바로 짓기</button>
+      </div>
     </section>
     <section data-pane="mob" hidden>
       <div class="admin-form">

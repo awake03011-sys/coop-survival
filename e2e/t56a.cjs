@@ -62,7 +62,7 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
   try {
     check('30일마다 (29일 0 · 30일 1 · 59일 0 · 60일 2)', SD.skyCycle(29) === 0 && SD.skyCycle(30) === 1 && SD.skyCycle(59) === 0 && SD.skyCycle(60) === 2);
-    check('세기: 최종 보스의 5배 (혼자 3배, 59단계) · 회차마다 강해짐', SKY.hpMul.team === 5 && SKY.hpMul.solo === 3 && SD.skyHp(1, 1, 2) > SD.skyHp(1, 1, 1) && SD.skyHp(3, 1, 1) > SD.skyHp(1, 1, 1));
+    check('세기: 최종 보스의 5배 (혼자 2배, 60단계) · 회차마다 강해짐', SKY.hpMul.team === 5 && SKY.hpMul.solo === 2 && SD.skyHp(1, 1, 2) > SD.skyHp(1, 1, 1) && SD.skyHp(3, 1, 1) > SD.skyHp(1, 1, 1));
     check('대사 모음 (도발 3 · 이김 · 짐 · 응원)', FOX_TAUNT.intro.length === 3 && FOX_TAUNT.intro.every(l => l.includes('훗')) && FOX_TAUNT.win[0].includes('이번만') && FOX_TAUNT.lose[0].includes('그러니까') && FOX_TAUNT.cheer.length >= 1);
 
     const A = await open(browser, '용사냥', URL);

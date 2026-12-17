@@ -1,5 +1,5 @@
 // 59-3단계: 30일 히든 보스 강화
-//   ① 세기: 체력 최종 보스의 5배 (혼자 3배) · 맞으면 최대 체력의 30~40% · 대시 무적 0.25초
+//   ① 세기: 체력 최종 보스의 5배 (혼자 2배 · 60단계) · 맞으면 최대 체력의 30~40% · 대시 무적 0.25초
 //   ② 가만히 있으면 맞음 (별똥 비 · 브레스) · 대시 타이밍이면 안 맞고 "✨ 회피!" (skyDodge)
 //   ③ 추적 앞발: 그림자가 1초 따라오다 0.5초 노란 원 → 양발 번갈아 4~6번 · 두 겹 충격파 · 걸어서 계속 움직이면 안 맞음 · 갈라진 땅은 느려짐
 //   ④ 별빛 브레스: 0.8초 예고 · 화면 폭 1/3 광선이 쓸고 감 · 분노는 X자 두 줄 · 브레스끼리는 대시 쿨타임보다 멀리
@@ -57,7 +57,7 @@ async function open(browser, name, url) {
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
   try {
     // ① 데이터
-    check('① 체력: 최종 보스의 5배 (혼자 3배)', SKY.hpMul.team === 5 && SKY.hpMul.solo === 3 && SD.skyHp(1, 1, 1) === SKY.baseHp * 3);
+    check('① 체력: 최종 보스의 5배 (혼자 2배 · 60단계)', SKY.hpMul.team === 5 && SKY.hpMul.solo === 2 && SD.skyHp(1, 1, 1) === SKY.baseHp * 2);
     const hits = [SKY.paws.hit, SKY.breath.hit, SKY.meteor.hit, SKY.roar.hit];
     check('① 맞으면 최대 체력의 30~40%', hits.every(h => h >= 0.3 && h <= 0.4), JSON.stringify(hits));
     check('① 맵 난이도 배율도 (악몽은 더 아픔 · 최대 90%)', SD.skyHitFrac(0.35, 1.7, 1) > 0.35 && SD.skyHitFrac(0.4, 1.7, 3) <= SKY.maxHitFrac);
@@ -78,7 +78,7 @@ async function open(browser, name, url) {
     await info(A, { spawn: 1, quick: true });
     await waitFor(async () => (await sky(A)).stage === 2, 5000);
     let si = await info(A, { hold: true });
-    check('① 혼자 체력 = 최종 보스 3배 (보통)', si.max === SD.skyHp(1, 1, 1) && si.stage === 2, String(si.max));
+    check('① 혼자 체력 = 최종 보스 2배 (보통)', si.max === SD.skyHp(1, 1, 1) && si.stage === 2, String(si.max));
     const arrive = await msgs(A, 'skyArrive');
     check('웅장한 등장 (skyArrive)', arrive.length === 1);
     // 들어온 뒤 10초 무적이 끝날 때까지
