@@ -1,0 +1,300 @@
+// 56단계: 30일 히든 보스
+//   ① 무한 30일째 밤 한가운데 등장 · 10초 전 여우신사 도발 (아래 대화창 · 한 글자씩 · 아무 키로 넘김 · 싸움은 안 멈춤)
+//   ② 화면 위 1/3 머리·앞발 (카메라 따라감) · 보스 막대 · 미니맵·도감에 안 나옴
+//   ③ 공격 4가지: 모두 1.5초 전 노란 점선 경고 · 빈틈 (쓸기 1~2줄 · 부채 줄기 사이 · 앞발 · 별똥 원)
+//   ④ 앞발은 내려친 뒤 땅에 남아 때릴 수 있음 · 두 앞발 쓰러짐 → 머리가 내려와 약해짐 (받는 피해 ↑)
+//   ⑤ 체력 50% 아래: 더 빨라지고 두 공격 섞임
+//   ⑥ 이기면: 여우신사 당황 대사 · 환생 포인트 · 칭호 · 기록 (서버) · 같은 판 같은 회차는 한 번만 · 다시 들어와도 칭호
+//   ⑦ 운영자 기능을 쓴 판: 보상·기록 없음 · ⑧ 지면: 여우신사 "그러니까…" + 응원 한 줄
+//   ⑨ 빨간색 없음 (그림·불꽃·대화창)
+const E2E = require('./lib.cjs');
+const { chromium } = require('playwright');
+const fs = require('fs');
+const crypto = require('crypto');
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+let fails = 0;
+const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
+const PORT = 3561, OUT = E2E.outDir('t56a');
+const KEY = 'k' + crypto.randomBytes(12).toString('hex');
+const SD = require(E2E.ROOT + '/server/dist/shared/src/data/skyDragon.js');
+const RS = require(E2E.ROOT + '/server/dist/shared/src/data/rebirthScore.js');
+const { SKY, FOX_TAUNT } = SD;
+const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
+const dbg = (p, m) => send(p, 'debug', m);
+const S = (p, fn) => p.evaluate(fn);
+const sky = (p) => p.evaluate(() => { const s = window.__game.room.state.run.sky; return { stage: s.stage, cycle: s.cycle, hp: s.hp, max: s.max, phase: s.phase, head: s.head, pawL: s.pawL, pawR: s.pawR, pawLDown: s.pawLDown, pawRDown: s.pawRDown, weak: s.weak }; });
+const info = async (p, m = {}) => { await p.evaluate(() => (window.__si = null)); await dbg(p, { action: 'sky', ...m }); await sleep(250); return p.evaluate(() => window.__si); };
+const msgs = (p, t) => p.evaluate((t) => window.__m.filter(m => m.t === t).map(m => ({ ...m.e, at: m.at })), t);
+const fox = (p) => p.evaluate(() => { const b = document.getElementById('fox-taunt'); return { shown: !!b && !b.hidden, text: b?.querySelector('.ftaunt-text')?.textContent ?? '', cls: b?.className ?? '' }; });
+const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(step); } return false; };
+const errors = [];
+
+async function open(browser, name, url, storage = {}) {
+  const p = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
+  p.on('pageerror', e => errors.push(`${name}: ${e.message}`));
+  await p.addInitScript(([name, storage]) => {
+    if (sessionStorage.getItem('__init')) return;
+    sessionStorage.setItem('__init', '1');
+    localStorage.setItem('coop-survival.tutorialDone', '1');
+    localStorage.setItem('coop-survival.name', name);
+    for (const [k, v] of Object.entries(storage)) localStorage.setItem(k, v);
+  }, [name, storage]);
+  await p.goto(url);
+  await p.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
+  await p.evaluate(() => {
+    window.__m = []; window.__si = null;
+    const r = window.__game.room;
+    for (const t of ['skyFox', 'skyArrive', 'skyFight', 'skyCast', 'skyPaw', 'skyPawDown', 'skyWeak', 'skyPhase', 'skyMeteor', 'skyDown', 'skyWin', 'skyRecord', 'rebirthReward', 'notice', 'adminResult'])
+      r.onMessage(t, (e) => window.__m.push({ t, e, at: performance.now() }));
+    r.onMessage('skyInfo', (e) => (window.__si = e));
+  });
+  await send(p, 'chooseClass', { cls: 'warrior' }); await sleep(400);
+  await p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); });
+  await dbg(p, { action: 'god' });
+  return p;
+}
+const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)])));
+
+(async () => {
+  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1500', NIGHT_SECONDS: '900', ADMIN_KEY: KEY });
+  const browser = await chromium.launch();
+  const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
+  try {
+    check('30일마다 (29일 0 · 30일 1 · 59일 0 · 60일 2)', SD.skyCycle(29) === 0 && SD.skyCycle(30) === 1 && SD.skyCycle(59) === 0 && SD.skyCycle(60) === 2);
+    check('세기: 최종 보스의 3배 (혼자 2배) · 회차마다 강해짐', SKY.hpMul.team === 3 && SKY.hpMul.solo === 2 && SD.skyHp(1, 1, 2) > SD.skyHp(1, 1, 1) && SD.skyHp(3, 1, 1) > SD.skyHp(1, 1, 1));
+    check('대사 모음 (도발 3 · 이김 · 짐 · 응원)', FOX_TAUNT.intro.length === 3 && FOX_TAUNT.intro.every(l => l.includes('훗')) && FOX_TAUNT.win[0].includes('이번만') && FOX_TAUNT.lose[0].includes('그러니까') && FOX_TAUNT.cheer.length >= 1);
+
+    const A = await open(browser, '용사냥', URL);
+    const pidA = (await keep(A))['coop-survival.pid'];
+    // 최종 보스 클리어 → 무한 생존 → 30일째 밤
+    await dbg(A, { action: 'setDay', day: 15 }); await sleep(300);
+    await dbg(A, { action: 'clearGame' }); await sleep(1200);
+    await send(A, 'endlessChoice', { go: true }); await sleep(1000);
+    await dbg(A, { action: 'endlessDay', n: 30 }); await sleep(300);
+    await dbg(A, { action: 'skipPhase' }); await sleep(900);
+    check('무한 30일째 밤', (await S(A, () => window.__game.room.state.phase)) === 'night' && (await S(A, () => window.__game.room.state.day - window.__game.room.state.endlessFrom)) === 30);
+    const half = 900_000 * (1 - SKY.atNightFrac);
+    // ① 한가운데 12초 전: 아직 아무것도 없음
+    await dbg(A, { action: 'skipPhase', ms: half + 12_000 }); await sleep(600);
+    check('① 한가운데 12초 전: 도발·등장 없음', (await msgs(A, 'skyFox')).length === 0 && (await sky(A)).stage === 0);
+    await dbg(A, { action: 'skipPhase', ms: half + SKY.foxLeadMs - 200 });
+    await waitFor(async () => (await msgs(A, 'skyFox')).length > 0, 3000);
+    const fx = await msgs(A, 'skyFox');
+    check('① 10초 전 여우신사 도발 (서버가 고른 줄)', fx.length === 1 && fx[0].kind === 'intro' && fx[0].line >= 0 && fx[0].line < 3, JSON.stringify(fx));
+    check('① 아직 용은 없음', (await sky(A)).stage === 0);
+    await sleep(500);
+    const f1 = await fox(A);
+    const line = FOX_TAUNT.intro[fx[0].line];
+    check('① 아래 대화창 · 한 글자씩 (아직 다 안 나옴)', f1.shown && f1.text.length > 0 && f1.text.length < [...line].length && line.startsWith(f1.text), JSON.stringify(f1));
+    check('① 나비넥타이 + "훗"', f1.cls.includes('smug'));
+    const boxTop = await A.evaluate(() => document.getElementById('fox-taunt').getBoundingClientRect().top);
+    check('① 화면 아래쪽', boxTop > 820 * 0.5, `top ${boxTop}`);
+    await A.screenshot({ path: OUT + 'fox_intro.png' });
+    const pl0 = await S(A, () => window.__game.room.state.phaseLeft);
+    await A.keyboard.press('x'); await sleep(150);
+    const f2 = await fox(A);
+    check('① 아무 키 → 글자 한꺼번에', f2.shown && f2.text === line, JSON.stringify(f2));
+    await A.keyboard.press('x'); await sleep(600);
+    check('① 한 번 더 → 닫힘', !(await fox(A)).shown);
+    check('① 싸움(시간)은 멈추지 않음', (await S(A, () => window.__game.room.state.phaseLeft)) < pl0 - 300);
+
+    // 한가운데: 등장
+    await dbg(A, { action: 'skipPhase', ms: half - 100 });
+    await waitFor(async () => (await sky(A)).stage > 0, 3000);
+    let s = await sky(A);
+    const arr = await msgs(A, 'skyArrive');
+    check('① 밤 한가운데 등장 (1회차)', s.stage === 1 && s.cycle === 1 && arr.length === 1 && arr[0].introMs === SKY.introMs, JSON.stringify({ s, arr }));
+    const diffHp = 1; // 보통
+    check('세기: 체력 = skyHp(1명)', s.max === Math.round(SD.skyHp(1, diffHp, 1)), `${s.max} vs ${SD.skyHp(1, diffHp, 1)}`);
+    await sleep(1800);
+    await A.screenshot({ path: OUT + 'sky_intro.png' });
+    let si = await info(A, { hold: true });
+    check('등장하는 동안 머리는 안 맞음', si.stage === 1);
+    await waitFor(async () => (await sky(A)).stage === 2, 6000);
+    check('연출 끝 → 싸움 시작 (skyFight)', (await sky(A)).stage === 2 && (await msgs(A, 'skyFight')).length === 1);
+    await sleep(1200);
+    // ② 화면 위 1/3
+    const view = await A.evaluate(() => {
+      const g = window.__game.game.scene.getScene('game');
+      const v = g.skyView, cam = g.cameras.main.worldView;
+      return { shown: v.shown, y: (v.head.root.y - cam.y) / cam.height, x: (v.head.root.x - cam.x) / cam.width, mons: [...window.__game.room.state.monsters.values()].filter(m => m.kind.startsWith('sky_')).length };
+    });
+    check('② 머리가 화면 위쪽 1/3 · 가운데', view.shown && view.y < 0.34 && view.x > 0.3 && view.x < 0.7, JSON.stringify(view));
+    const bb = await A.evaluate(() => document.getElementById('boss-bar')?.textContent ?? '');
+    check('② 보스 막대에 "별빛 용"', bb.includes(SKY.name), bb);
+    const fillBg = await A.evaluate(() => getComputedStyle(document.getElementById('boss-fill')).backgroundImage);
+    const rgb = [...fillBg.matchAll(/rgba?\((\d+), (\d+), (\d+)/g)].map(m => [+m[1], +m[2], +m[3]]);
+    check('② 보스 막대도 빨강 없음 (보라·파랑·금색)', rgb.length > 0 && rgb.every(([r, g, b]) => !(r >= 170 && g < 110 && b < 110)), fillBg);
+    check('② 용 몸은 몬스터 목록 안에 (서버 몸 1개 · 머리만)', view.mons === 1, String(view.mons));
+    // 카메라 따라감: 걸어도 위쪽 1/3
+    await A.keyboard.down('ArrowRight'); await sleep(1200); await A.keyboard.up('ArrowRight'); await sleep(300);
+    const view2 = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const cam = g.cameras.main.worldView; return (g.skyView.head.root.y - cam.y) / cam.height; });
+    check('② 움직여도 화면 위에 붙어 있음', view2 < 0.34, String(view2));
+    await A.screenshot({ path: OUT + 'sky_fight.png' });
+
+    // ③ 공격 4가지
+    const castOf = async (p) => { const n0 = (await msgs(A, 'skyCast')).length; await info(A, { cast: p }); await sleep(300); return (await msgs(A, 'skyCast')).slice(n0); };
+    let c = await castOf('sweep');
+    const sw = c.find(e => e.p === 'sweep');
+    check('③ 별불꽃 쓸기: 1.5초 경고 · 빈틈 1~2줄', sw && sw.warnMs === 1500 && sw.gaps.length >= 1 && sw.gaps.length <= 2 && sw.gaps.every(([a, b]) => b - a >= 90 && a >= sw.y0 && b <= sw.y1), JSON.stringify(sw));
+    await sleep(500);
+    await A.screenshot({ path: OUT + 'warn_sweep.png' });
+    await sleep(2500);
+    c = await castOf('fan');
+    const fan = c.find(e => e.p === 'fan');
+    const gapAt = fan ? (fan.angles[1] - fan.angles[0]) * 300 - fan.width : 0; // 머리에서 300 떨어진 곳의 줄기 사이 빈틈
+    check('③ 부채 불꽃: 1.5초 경고 · 줄기 여러 개 · 사이로 빠져나갈 틈', fan && fan.warnMs === 1500 && fan.angles.length >= 5 && gapAt > 40, `${JSON.stringify(fan?.angles)} gap ${gapAt.toFixed(0)}`);
+    await sleep(500);
+    await A.screenshot({ path: OUT + 'warn_fan.png' });
+    await sleep(2500);
+    c = await castOf('meteor');
+    const me = c.find(e => e.p === 'meteor');
+    check('③ 별똥 비: 1.5초 전 떨어질 자리 원', me && me.warnMs === 1500 && me.spots.length >= SKY.meteor.count && me.r === SKY.meteor.radius, JSON.stringify(me));
+    await sleep(500);
+    await A.screenshot({ path: OUT + 'warn_meteor.png' });
+    await waitFor(async () => (await msgs(A, 'skyMeteor')).length > 0, 3000);
+    const mt = await msgs(A, 'skyMeteor');
+    check('③ 경고 1.5초 뒤 떨어짐', mt.length === 1 && Math.abs(mt[0].at - c[0].at - 1500) < 450, mt[0] ? String(Math.round(mt[0].at - c[0].at)) : '');
+    await sleep(1000);
+    // 앞발 내려치기
+    const hits0 = (await info(A)).hits;
+    c = await castOf('paws');
+    await waitFor(async () => (await msgs(A, 'skyPaw')).length >= 2, 5000);
+    const pc = (await msgs(A, 'skyCast')).filter(e => e.p === 'paw');
+    const pw = await msgs(A, 'skyPaw');
+    check('③ 앞발 내려치기: 왼발 → 오른발 (각각 1.5초 경고 · 둥근 충격파)', pc.length === 2 && pc[0].side === 'L' && pc[1].side === 'R' && pc.every(e => e.warnMs === 1500 && e.waveR > e.r) && pw.length === 2, JSON.stringify(pc.map(e => e.side)));
+    check('③ 경고에서 내려치기까지 1.5초', pw[0] && Math.abs(pw[0].at - pc[0].at - 1500) < 450, pw[0] ? String(Math.round(pw[0].at - pc[0].at)) : '');
+    si = await info(A);
+    const me0 = await S(A, () => { const p = window.__game.room.state.players.get(window.__game.room.sessionId); return { x: p.x, y: p.y }; });
+    const onMe = pc.some(e => Math.hypot(e.x - me0.x, e.y - me0.y) <= e.r);
+    check('③ 내려친 자리에 있으면 맞음 (무적이라 숫자만)', onMe ? si.hits > hits0 : true, `onMe ${onMe} hits ${hits0} → ${si.hits}`);
+    s = await sky(A);
+    check('④ 앞발이 땅에 남음 (때릴 수 있는 몸)', s.pawLDown && s.pawRDown && s.pawL && s.pawR && si.paws.L.ground && si.paws.R.ground, JSON.stringify(s));
+    await A.screenshot({ path: OUT + 'paws_ground.png' });
+    // ④ 머리 받는 피해: 하늘에서는 절반
+    let hp0 = (await info(A)).hp;
+    await dbg(A, { action: 'nuke', id: s.head, amount: 1000 }); await sleep(300);
+    let hp1 = (await info(A)).hp;
+    check('④ 하늘의 머리는 피해 절반', hp0 - hp1 === Math.round(1000 * SKY.skyTakeMul), `${hp0 - hp1}`);
+    // 두 앞발 쓰러뜨림 → 약해짐 (땅에 4.5초만 남아서 테스트는 붙잡아 둠)
+    await info(A, { ground: 'L', x: si.paws.L.x, y: si.paws.L.y });
+    await info(A, { ground: 'R', x: si.paws.R.x, y: si.paws.R.y });
+    s = await sky(A);
+    await dbg(A, { action: 'nuke', id: s.pawL, amount: 999999 }); await sleep(300);
+    check('④ 한 앞발만 쓰러지면 아직', !(await sky(A)).weak && (await msgs(A, 'skyPawDown')).length === 1);
+    await dbg(A, { action: 'nuke', id: s.pawR, amount: 999999 }); await sleep(400);
+    s = await sky(A);
+    check('④ 두 앞발 쓰러짐 → 머리가 내려와 약해짐', s.weak && (await msgs(A, 'skyWeak')).length === 1);
+    hp0 = (await info(A)).hp;
+    await dbg(A, { action: 'nuke', id: s.head, amount: 1000 }); await sleep(300);
+    hp1 = (await info(A)).hp;
+    check('④ 약해진 머리는 피해 2배', hp0 - hp1 === Math.round(1000 * SKY.weakTakeMul), `${hp0 - hp1}`);
+    await sleep(1200);
+    const weakView = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const cam = g.cameras.main.worldView; return (g.skyView.head.root.y - cam.y) / cam.height; });
+    check('④ 약해지면 머리가 화면 아래로 내려옴', weakView > 0.3, String(weakView));
+    await A.screenshot({ path: OUT + 'sky_weak.png' });
+    // 약해진 동안 공격 없음
+    const n0 = (await msgs(A, 'skyCast')).length;
+    await info(A, { hold: false }); await sleep(2500);
+    check('④ 약해진 동안 공격 안 함', (await msgs(A, 'skyCast')).length === n0);
+
+    // ⑤ 50% 아래: 빨라짐 · 섞임
+    await info(A, { frac: 0.4 }); await sleep(300);
+    check('⑤ 50% 아래 → 2단계 알림', (await sky(A)).phase === 1 && (await msgs(A, 'skyPhase')).some(e => e.phase === 1 && e.name === SKY.phases[1].name));
+    const mixed = await waitFor(async () => ((await info(A)).casts.mix ?? 0) > 0, 40000, 800);
+    si = await info(A);
+    check('⑤ 두 공격이 섞여 나옴', mixed, JSON.stringify(si.casts));
+    check('⑤ 공격 간격 짧아짐', si.nextCastIn <= SKY.everyMs[1] * SKY.phases[1].everyMul + 200, String(si.nextCastIn));
+    await info(A, { frac: 0.2, hold: true }); await sleep(300);
+    check('⑤ 25% 아래 → 마지막 단계', (await sky(A)).phase === 2);
+    await A.screenshot({ path: OUT + 'sky_phase3.png' });
+
+    // ⑥ 이김
+    await sleep(3000); // 남은 공격 끝
+    await A.evaluate(() => (window.__m = window.__m.filter(m => m.t !== 'skyFox')));
+    await info(A, { frac: 0.0005 });
+    s = await sky(A);
+    await dbg(A, { action: 'nuke', id: s.head, amount: 999999 });
+    await waitFor(async () => (await msgs(A, 'skyRecord')).length > 0, 6000);
+    s = await sky(A);
+    check('⑥ 이김 → 용 사라짐', s.stage === 0 && (await msgs(A, 'skyDown')).length === 1 && (await msgs(A, 'skyWin')).length === 1);
+    const fw = await msgs(A, 'skyFox');
+    check('⑥ 여우신사 당황 대사', fw.length === 1 && fw[0].kind === 'win');
+    await sleep(800);
+    const fw2 = await fox(A);
+    check('⑥ 대화창 "…이, 이번만" · 당황한 모습', fw2.shown && fw2.cls.includes('flustered') && FOX_TAUNT.win[0].startsWith(fw2.text.slice(0, 3)), JSON.stringify(fw2));
+    const diff = await S(A, () => window.__game.room.state.difficulty);
+    const pts = SD.skyReward(RS.REBIRTH_SCORE.difficultyMul[diff] ?? 1, 1);
+    let rw = (await msgs(A, 'rebirthReward')).filter(r => String(r.rewardId).startsWith('sky-'));
+    check('⑥ 환생 포인트 (큰 보상)', rw.length === 1 && rw[0].total === pts && pts >= 300 && rw[0].bonus.includes(SKY.name), JSON.stringify(rw.map(r => [r.total, r.bonus])));
+    const rec = (await msgs(A, 'skyRecord'))[0];
+    check('⑥ 기록 · 칭호', rec?.first === true && rec.wins === 1 && rec.firstDay === 30 && rec.title === SKY.title, JSON.stringify(rec));
+    check('⑥ 머리 위에 칭호', (await S(A, () => [...window.__game.room.state.players.values()][0].title)) === SKY.title);
+    await sleep(2200);
+    await A.screenshot({ path: OUT + 'sky_win.png' });
+    const best = await (await fetch(`http://localhost:${PORT}/api/endless/best?pid=${pidA}`)).json();
+    check('⑥ 서버 기록 ("별빛 용을 물리친 날")', best.sky?.wins === 1 && best.sky?.firstDay === 30, JSON.stringify(best.sky));
+    check('⑥ 화면 쪽 기록 저장', !!(await keep(A))['coop-survival.skyRecord']);
+    // 같은 판 같은 회차 다시 → 보상 없음
+    await info(A, { spawn: 1, quick: true }); await sleep(2200);
+    await waitFor(async () => (await sky(A)).stage === 2, 4000);
+    await info(A, { frac: 0.0005, hold: true });
+    await dbg(A, { action: 'nuke', id: (await sky(A)).head, amount: 999999 }); await sleep(1500);
+    rw = (await msgs(A, 'rebirthReward')).filter(r => String(r.rewardId).startsWith('sky-'));
+    check('⑥ 같은 판 같은 회차는 한 번만 (두 번째는 보상 없음)', rw.length === 1 && (await msgs(A, 'notice')).some(n => n.text.includes('이미 받았어요')), String(rw.length));
+    // 다른 방에 들어와도 칭호
+    const storeA = await keep(A);
+    const A2 = await open(browser, '용사냥', URL, storeA); await sleep(1500);
+    check('⑥ 다시 들어와도 칭호 (서버 기록)', (await S(A2, () => { const me = window.__game.room.state.players.get(window.__game.room.sessionId); return me?.title; })) === SKY.title);
+    const lbl = await A2.evaluate(() => window.__game.game.scene.getScene('game').localView?.label?.text ?? '');
+    check('⑥ 이름표에 칭호', lbl.includes(SKY.title), lbl);
+    await A2.context().close();
+
+    // ⑦ 운영자 판: 보상 없음
+    const C = await open(browser, '운영자', URL);
+    const pidC = (await keep(C))['coop-survival.pid'];
+    await send(C, 'adminLogin', { key: KEY }); await sleep(500);
+    await send(C, 'admin', { op: 'gotoDay', n: 3 }); await sleep(500);
+    check('⑦ 운영자 사용 판', (await S(C, () => window.__game.room.state.adminUsed)) === true);
+    await info(C, { spawn: 1, quick: true });
+    await waitFor(async () => (await sky(C)).stage === 2, 5000);
+    await info(C, { frac: 0.0005, hold: true });
+    await dbg(C, { action: 'nuke', id: (await sky(C)).head, amount: 999999 }); await sleep(1800);
+    check('⑦ 이겨도 환생 포인트·기록 없음', (await msgs(C, 'skyDown')).length === 1 && (await msgs(C, 'rebirthReward')).length === 0 && (await msgs(C, 'skyRecord')).length === 0 && (await msgs(C, 'notice')).some(n => n.text.includes('운영자')));
+    const bestC = await (await fetch(`http://localhost:${PORT}/api/endless/best?pid=${pidC}`)).json();
+    check('⑦ 서버 기록도 없음', !bestC.sky, JSON.stringify(bestC.sky));
+    await C.context().close();
+
+    // ⑧ 짐: 여우신사 "그러니까…" + 응원
+    const L = await open(browser, '패배', URL);
+    await dbg(L, { action: 'god' }); // 무적 끔
+    await info(L, { spawn: 2, quick: true });
+    await waitFor(async () => (await sky(L)).stage === 2, 5000);
+    await dbg(L, { action: 'suicide' });
+    await waitFor(async () => (await msgs(L, 'skyFox')).some(e => e.kind === 'lose'), 6000);
+    const fl = (await msgs(L, 'skyFox')).find(e => e.kind === 'lose');
+    check('⑧ 지면 여우신사 대사 + 응원 한 줄', !!fl && typeof fl.cheer === 'number' && (await sky(L)).stage === 0, JSON.stringify(fl));
+    await sleep(800);
+    const fl2 = await fox(L);
+    check('⑧ 대화창에 "그러니까"', fl2.shown && fl2.text.startsWith('그러니까'), JSON.stringify(fl2));
+    await L.screenshot({ path: OUT + 'sky_lose.png' });
+    await L.context().close();
+
+    // ⑨ 빨간색 없음
+    const reds = [];
+    const isRed = (r, g, b) => r >= 170 && g < 110 && b < 110;
+    for (const f of ['client/src/scenes/SkyDragonArt.ts', 'client/src/scenes/SkyDragonView.ts', 'client/src/ui/foxTaunt.ts']) {
+      const src = fs.readFileSync(E2E.ROOT + '/' + f, 'utf8');
+      for (const m of src.matchAll(/0x([0-9a-fA-F]{6})\b|#([0-9a-fA-F]{6})\b/g)) { const h = m[1] || m[2]; const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); if (isRed(r, g, b)) reds.push(`${f}:${h}`); }
+    }
+    const css = fs.readFileSync(E2E.ROOT + '/client/src/style.css', 'utf8');
+    const fcss = css.slice(css.indexOf('#fox-taunt {'));
+    for (const m of fcss.matchAll(/#([0-9a-fA-F]{6})\b/g)) { const h = m[1]; const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); if (isRed(r, g, b)) reds.push(`css:${h}`); }
+    for (const m of fcss.matchAll(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g)) if (isRed(+m[1], +m[2], +m[3])) reds.push(`css:${m[0]}`);
+    check('⑨ 빨간색 없음 (용 그림 · 불꽃 · 대화창)', reds.length === 0, reds.join(' '));
+    check('페이지 에러 없음', errors.length === 0, errors.join(' | '));
+  } catch (e) { fails++; console.log('ERROR', e); }
+  finally { await browser.close(); }
+  console.log(fails ? `FAIL ${fails}` : '모두 통과');
+  process.exit(fails ? 1 : 0);
+})();

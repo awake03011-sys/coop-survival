@@ -129,7 +129,7 @@ export interface SaveData {
   coins?: number;
   bots?: unknown;
   /** 53단계: 무한 생존 — 최종 보스를 이긴 날 · 그때 받은 환생 점수 (플레이어 id → 점수) */
-  endless?: { from: number; pts?: Record<string, number> };
+  endless?: { from: number; pts?: Record<string, number>; sky?: number; skyNow?: [number, number] };
   /** 54단계: 판 고유 번호 (무한 점수 장부 — 서버에만 있음) */
   runId?: string;
   /** 55-12단계: 운영자 기능을 쓴 판 (환생 점수·업적·기록 없음) */

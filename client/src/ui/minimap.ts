@@ -175,6 +175,7 @@ export class Minimap {
     state.monsters.forEach((m: any) => {
       if ((m.nest ?? -1) >= 0) return; // 둥지 몹은 둥지 표시로 대신
       if (m.team > 0 && MONSTERS[m.kind as MonsterKind]?.structure) return; // AI 마을 건물은 마을 표시로
+      if (MONSTERS[m.kind as MonsterKind]?.secret) return; // 56단계: 히든 보스는 미니맵에 안 나옴
       if (MONSTERS[m.kind as MonsterKind]?.boss) return void bosses.push(m);
       if (m.elite) return void elites.push(m);
       g.beginPath();
@@ -334,7 +335,7 @@ export class Minimap {
     // 몬스터 (보이는 곳만 — 안개 속은 숨김)
     g.fillStyle = COLORS.monster;
     state.monsters.forEach((m: any) => {
-      if (!fog.seenAt(m.x, m.y) || m.kind === "camp" || m.look === "lurk" || (m.team > 0 && MONSTERS[m.kind as keyof typeof MONSTERS]?.structure)) return;
+      if (!fog.seenAt(m.x, m.y) || m.kind === "camp" || m.look === "lurk" || (m.team > 0 && MONSTERS[m.kind as keyof typeof MONSTERS]?.structure) || MONSTERS[m.kind as keyof typeof MONSTERS]?.secret) return;
       // 25단계: 사냥꾼은 빨갛고 크게
       if (m.look === "hunter") {
         g.fillStyle = "#ff3b30";

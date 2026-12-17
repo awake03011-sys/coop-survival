@@ -149,6 +149,15 @@ export class PlayerView {
     this.label.setColor(color || "#ffffff");
   }
 
+  /** 56단계: 칭호 (이름 위 한 줄, "" = 없음) */
+  private title = "";
+  setTitle(title: string) {
+    if ((title || "") === this.title) return;
+    this.title = title || "";
+    this.label.setAlign("center");
+    if (!this.ghost) this.label.setText(this.labelText());
+  }
+
   /** 모자 쓰기 ("" 이면 벗기). 모자 그림은 hats/ 8종 + 색만 바꾼 것 (tint) */
   setHat(key: string, tint?: number) {
     this.hatKey = key;
@@ -255,7 +264,7 @@ export class PlayerView {
   private labelText() {
     // 42단계 오늘의 영감 "이름표가 ???"
     if (this.mystery) return "???";
-    return `${this.classIcon ? this.classIcon + " " : ""}${this.name}${this.isLocal ? " (나)" : ""}`;
+    return `${this.title ? `${this.title}\n` : ""}${this.classIcon ? this.classIcon + " " : ""}${this.name}${this.isLocal ? " (나)" : ""}`;
   }
 
   // ───────────────────────── 42단계: 오늘의 영감 ─────────────────────────

@@ -7267,6 +7267,7 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 .endless-best {
   color: #c9a8ff;
   font-weight: 700;
+  white-space: pre-line;
 }
 #gameover.endless-over h1 {
   color: #c9a8ff;
@@ -7417,3 +7418,219 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 #xfer-compare small { display: block; margin-top: 4px; opacity: 0.85; }
 #title-xfer-tip { margin: 8px 0 0; font-size: 13px; }
 #title-xfer-tip .title-btn { margin-left: 6px; padding: 2px 10px; font-size: 12px; }
+
+/* ───────── 56단계: 여우신사의 도발 (화면 아래 대화창 · 싸움은 멈추지 않음) ───────── */
+#fox-taunt {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 24px));
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  z-index: 46;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: ftaunt-in 0.35s ease-out;
+}
+#fox-taunt[hidden] {
+  display: none;
+}
+#fox-taunt.leaving {
+  opacity: 0;
+  transform: translateX(-50%) translateY(14px);
+  transition: opacity 0.3s, transform 0.3s;
+}
+.ftaunt-portrait {
+  position: relative;
+  flex: 0 0 auto;
+  width: 112px;
+  height: 112px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 40%, #3a3f8c, #1b1f4a);
+  border: 3px solid #e9d38a;
+  overflow: hidden;
+}
+.ftaunt-portrait img {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 150px;
+  height: 150px;
+  margin-left: -75px;
+  transform-origin: 50% 70%;
+}
+/* 나비넥타이를 고쳐 매는 손 (흰 장갑) */
+.ftaunt-hand {
+  position: absolute;
+  left: 18px;
+  top: 124px;
+  width: 22px;
+  height: 18px;
+  border-radius: 50% 50% 45% 45%;
+  background: #ffffff;
+  border: 2px solid #c8cde8;
+  opacity: 0;
+}
+.ftaunt-huh {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #fff8d8;
+  color: #4a3a8a;
+  font-weight: bold;
+  font-size: 13px;
+  opacity: 0;
+}
+#fox-taunt.smug .ftaunt-hand {
+  animation: ftaunt-tie 1.3s ease-in-out 0.1s 1 both;
+}
+#fox-taunt.smug .ftaunt-portrait img {
+  animation: ftaunt-nod 1.3s ease-in-out 0.1s 1 both;
+}
+#fox-taunt.smug .ftaunt-huh {
+  animation: ftaunt-huh 1.6s ease-out 0.9s 1 both;
+}
+/* 이겼을 때: 조금 당황 (천천히 흔들 · 땀) */
+#fox-taunt.flustered .ftaunt-portrait img {
+  animation: ftaunt-wobble 1.8s ease-in-out infinite;
+}
+#fox-taunt.flustered .ftaunt-portrait::after {
+  content: "💦";
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  font-size: 18px;
+}
+#fox-taunt.soft .ftaunt-portrait img,
+#fox-taunt.soft .ftaunt-hand {
+  animation: none !important;
+}
+.ftaunt-bubble {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 74px;
+  padding: 10px 14px 18px;
+  border-radius: 14px;
+  background: rgba(18, 20, 52, 0.94);
+  border: 2px solid #8f7ae0;
+  color: #f3f0ff;
+  font-size: 15px;
+  line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.ftaunt-bubble::before {
+  content: "";
+  position: absolute;
+  left: -10px;
+  bottom: 22px;
+  border: 8px solid transparent;
+  border-right-color: #8f7ae0;
+}
+.ftaunt-name {
+  display: block;
+  color: #ffe27a;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+.ftaunt-skip {
+  position: absolute;
+  right: 10px;
+  bottom: 3px;
+  font-size: 10px;
+  color: #aab0d8;
+}
+@keyframes ftaunt-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+@keyframes ftaunt-tie {
+  0% { opacity: 0; transform: translate(0, 0); }
+  25% { opacity: 1; transform: translate(26px, -28px); }
+  45% { transform: translate(32px, -30px) rotate(-12deg); }
+  60% { transform: translate(27px, -29px) rotate(10deg); }
+  80% { opacity: 1; transform: translate(29px, -28px); }
+  100% { opacity: 0; transform: translate(0, 0); }
+}
+@keyframes ftaunt-nod {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-4deg); }
+  75% { transform: rotate(2deg) translateY(-2px); }
+}
+@keyframes ftaunt-huh {
+  0% { opacity: 0; transform: translateY(6px) scale(0.7); }
+  25% { opacity: 1; transform: translateY(0) scale(1.1); }
+  80% { opacity: 1; transform: translateY(-4px) scale(1); }
+  100% { opacity: 0; transform: translateY(-10px); }
+}
+@keyframes ftaunt-wobble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-3deg); }
+  75% { transform: rotate(3deg); }
+}
+body.touch #fox-taunt {
+  bottom: 96px;
+}
+body.touch .ftaunt-portrait {
+  width: 84px;
+  height: 84px;
+}
+body.touch .ftaunt-portrait img {
+  width: 112px;
+  height: 112px;
+  margin-left: -56px;
+}
+body.touch .ftaunt-bubble {
+  font-size: 13px;
+}
+
+/* 56단계 히든 보스: 남색·보라·금색 (빨강 없음) · 50% · 25% 눈금 */
+#boss-bar.sky {
+  width: min(640px, 86vw);
+}
+#boss-bar.sky #boss-name {
+  color: #ffe9a0;
+}
+#boss-bar.sky #boss-hp {
+  color: #e8eeff;
+  opacity: 1;
+}
+#boss-bar.sky .boss-track {
+  position: relative;
+  height: 18px;
+  background: rgba(14, 16, 48, 0.85);
+  box-shadow: 0 0 14px rgba(150, 130, 255, 0.55);
+}
+#boss-bar.sky #boss-fill {
+  background: linear-gradient(#b894ff, #5a46a8);
+}
+#boss-bar.sky[data-phase="1"] #boss-fill {
+  background: linear-gradient(#8ec5ff, #4a5fd0);
+}
+#boss-bar.sky[data-phase="2"] #boss-fill {
+  background: linear-gradient(#ffe27a, #c9a030);
+}
+#boss-bar.sky .boss-track::before,
+#boss-bar.sky .boss-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: rgba(255, 233, 160, 0.9);
+}
+#boss-bar.sky .boss-track::before {
+  left: 50%;
+}
+#boss-bar.sky .boss-track::after {
+  left: 25%;
+}

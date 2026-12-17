@@ -44,6 +44,17 @@ export interface EndlessProfile {
   best: { solo: number; team: number };
   /** 아직 받을 점수가 남았을 수 있는 판 (최근 것만) */
   runs: string[];
+  /** 56단계: 히든 보스를 이긴 기록 (처음 이긴 날 · 무한 n일째 · 이긴 수) — 없으면 아직 */
+  sky?: SkyRecord;
+  /** 56단계: 히든 보스 보상을 받은 "판:몇 번째" (같은 판 같은 등장은 한 번만) */
+  skyPaid?: string[];
+}
+
+export interface SkyRecord {
+  wins: number;
+  /** 처음 이긴 때 (실제 시각 ms) · 무한 n일째 */
+  firstAt: number;
+  firstDay: number;
 }
 
 export interface EndlessPayout {
@@ -132,10 +143,13 @@ function cleanRun(runId: string, raw: unknown): EndlessRun {
 
 function cleanProfile(raw: unknown): EndlessProfile {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<EndlessProfile>;
-  return {
+  const out: EndlessProfile = {
     best: { solo: num(r.best?.solo), team: num(r.best?.team) },
     runs: Array.isArray(r.runs) ? r.runs.filter((x): x is string => typeof x === "string" && KEY_RE.test(x)).slice(-20) : [],
   };
+  if (r.sky && typeof r.sky === "object" && num(r.sky.wins) > 0) out.sky = { wins: num(r.sky.wins), firstAt: num(r.sky.firstAt), firstDay: num(r.sky.firstDay) };
+  if (Array.isArray(r.skyPaid)) out.skyPaid = r.skyPaid.filter((x): x is string => typeof x === "string" && x.length <= 80).slice(-40);
+  return out;
 }
 
 /** 55-8단계: 업적 기록 (숨은 친구 해금) — 여러 판에 걸쳐 쌓임 */
@@ -339,6 +353,32 @@ export class EndlessLedger {
       }
     });
     return out;
+  }
+
+  /** 56단계: 히든 보스 기록 (없으면 null) */
+  getSky(pid: string): Promise<SkyRecord | null> {
+    if (!KEY_RE.test(pid)) return Promise.resolve(null);
+    return this.serial(async () => (await this.profile(pid)).sky ?? null);
+  }
+
+  /**
+   * 56단계: 히든 보스를 이김 — 같은 판(runId)의 같은 등장(cycle)은 사람마다 한 번만.
+   * 처음이면 기록을 남김. 이미 받았으면 null
+   */
+  skyWin(runId: string, cycle: number, pid: string, day: number): Promise<{ record: SkyRecord; first: boolean } | null> {
+    if (!KEY_RE.test(runId) || !KEY_RE.test(pid)) return Promise.resolve(null);
+    return this.serial(async () => {
+      const prof = await this.profile(pid);
+      const key = `${runId}:${Math.max(1, Math.floor(cycle))}`;
+      const paid = prof.skyPaid ?? [];
+      if (paid.includes(key)) return null;
+      paid.push(key);
+      prof.skyPaid = paid.slice(-40);
+      const first = !prof.sky;
+      prof.sky = prof.sky ? { ...prof.sky, wins: prof.sky.wins + 1 } : { wins: 1, firstAt: Date.now(), firstDay: Math.max(0, Math.floor(day)) };
+      await this.kv.set(`pid:${pid}`, prof, PROFILE_TTL_DAYS);
+      return { record: prof.sky, first };
+    });
   }
 
   /** 최고 무한 일수 (혼자/함께) — serial 안에서 부름 */

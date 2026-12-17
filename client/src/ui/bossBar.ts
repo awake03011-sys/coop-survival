@@ -1,5 +1,5 @@
 import { getStateCallbacks, Room } from "colyseus.js";
-import { BOSS_EVERY, bossFor, MONSTERS, MonsterKind, MOON, moonPercent, NEST, NESTS } from "../../../shared/src/constants";
+import { BOSS_EVERY, bossFor, MONSTERS, MonsterKind, MOON, moonPercent, NEST, NESTS, SKY } from "../../../shared/src/constants";
 
 const $id = (id: string) => document.getElementById(id)!;
 
@@ -26,9 +26,10 @@ export function setupBossBar(room: Room) {
     let bestRank = 0;
     const me = state.players.get(room.sessionId);
     bosses.forEach((m) => {
-      if (m.ally) return; // 42단계: 숨은 화가의 그림(우리 편)은 보스 체력바에 안 나옴
+      if (m.ally || m.kind === "sky_paw") return; // 42단계: 숨은 화가의 그림(우리 편)은 보스 체력바에 안 나옴 · 56단계: 앞발은 따로 안 보임
       let rank = 0;
-      if (m.kind === "moon") rank = 4;
+      if (m.kind === "sky_head") rank = 5;
+      else if (m.kind === "moon") rank = 4;
       else if (m.kind === "overlord") rank = 3;
       else if ((m.nest ?? -1) < 0) rank = 2;
       else {
@@ -58,7 +59,18 @@ export function setupBossBar(room: Room) {
     bar.classList.toggle("guardian", !!boss && (boss.nest ?? -1) >= 0);
     bar.classList.toggle("overlord", boss?.kind === "overlord");
     bar.classList.toggle("moon", boss?.kind === "moon");
-    if (boss?.kind === "moon") {
+    bar.classList.toggle("sky", boss?.kind === "sky_head");
+    if (boss?.kind === "sky_head") {
+      // 56단계 히든 보스: 진짜 체력은 state.run.sky · 앞발 체력은 이름 옆에
+      const sk = state.run?.sky;
+      const paw = (f: number, down: boolean) => (f <= 0 ? "💫" : down ? `${Math.round(f * 100)}%` : "☁️");
+      const ph = SKY.phases[Math.min(SKY.phases.length - 1, sk?.phase ?? 0)];
+      name.textContent = `🌌 ${SKY.name}${ph.name ? ` · ${ph.name}` : ""}${sk?.weak ? " · 약해짐!" : boss.invuln ? " (내려오는 중)" : ""} — 앞발 ${paw(sk?.pawLHp ?? 1, !!sk?.pawLDown)} / ${paw(sk?.pawRHp ?? 1, !!sk?.pawRDown)}`;
+      const ratio = Math.max(0, Math.min(1, (sk?.hp ?? 0) / Math.max(1, sk?.max ?? 1)));
+      fill.style.width = `${ratio * 100}%`;
+      hpText.textContent = `${Math.round(sk?.hp ?? 0).toLocaleString()} / ${Math.round(sk?.max ?? 0).toLocaleString()}`;
+      bar.dataset.phase = String(sk?.phase ?? 0);
+    } else if (boss?.kind === "moon") {
       // 25단계 최종 보스: 진짜 체력(1억)은 state.moon — 남은 % (소수 넷째 자리) · 페이즈 이름 · 66%/33% 눈금
       const mo = state.moon;
       const ph = MOON.phases[Math.min(MOON.phases.length - 1, mo?.phase ?? 0)];
@@ -108,6 +120,15 @@ export function setupBossBar(room: Room) {
     $(mo).listen("phase", update);
   });
   $(state).listen("day", update);
+  // 56단계: 히든 보스 체력 · 앞발 (state.run.sky)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  $(state).listen("run" as never, (run: any) => {
+    if (!run?.sky) return;
+    const refresh = () => {
+      if (shown?.kind === "sky_head") update();
+    };
+    $(run.sky).onChange(refresh);
+  });
   $(state).listen("phase", update);
   $(state).listen("gameOver", update);
   // 둥지 근처에 들어가고 나가는 것 반영

@@ -58,8 +58,49 @@ export async function fetchEndlessBest(base: string, pid: string): Promise<Endle
   try {
     const res = await fetch(`${base}/api/endless/best?pid=${encodeURIComponent(pid)}`);
     if (!res.ok) return loadEndlessBest();
-    return mergeEndlessBest((await res.json()) as Partial<EndlessBest>);
+    const body = (await res.json()) as Partial<EndlessBest> & { sky?: Partial<SkyRecordLocal> | null };
+    saveSkyRecord(body.sky);
+    return mergeEndlessBest(body);
   } catch {
     return loadEndlessBest();
   }
+}
+
+// ───────────────────────── 56단계: 히든 보스 기록 (서버 사람 id 기록을 이 브라우저에도) ─────────────────────────
+const SKY_KEY = "coop-survival.skyRecord";
+
+export interface SkyRecordLocal {
+  wins: number;
+  firstAt: number;
+  firstDay: number;
+}
+
+export function loadSkyRecord(): SkyRecordLocal | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(SKY_KEY) ?? "null") as Partial<SkyRecordLocal> | null;
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+    return r && n(r.wins) > 0 ? { wins: n(r.wins), firstAt: n(r.firstAt), firstDay: n(r.firstDay) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSkyRecord(r: Partial<SkyRecordLocal> | null | undefined) {
+  if (!r || !(Number(r.wins) > 0)) return;
+  const prev = loadSkyRecord();
+  const next = { wins: Math.max(prev?.wins ?? 0, Math.floor(Number(r.wins))), firstAt: prev?.firstAt || Math.floor(Number(r.firstAt) || 0), firstDay: prev?.firstDay || Math.floor(Number(r.firstDay) || 0) };
+  try {
+    localStorage.setItem(SKY_KEY, JSON.stringify(next));
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** "🌌 별빛 용을 물리친 날 · 2026.12.17 (무한 30일째) · 1번" (기록이 없으면 빈 글) */
+export function skyRecordText(): string {
+  const r = loadSkyRecord();
+  if (!r) return "";
+  const d = r.firstAt ? new Date(r.firstAt) : null;
+  const day = d ? `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}` : "";
+  return `🌌 별빛 용을 물리친 날 · ${day}${r.firstDay ? ` (무한 ${r.firstDay}일째)` : ""} · ${r.wins}번`;
 }

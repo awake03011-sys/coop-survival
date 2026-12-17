@@ -234,7 +234,7 @@ interface MonsterRuntime {
   hunter?: number;
   /** 25단계 최종 보스 달님: 움직임·기술은 MoonBoss 가 직접 (여기선 생각하지 않음). 피해는 sink 로 넘김 (진짜 체력은 1억이라 schema 는 비율만) */
   external?: boolean;
-  sink?: (amount: number, by: string) => { frac: number; dead: boolean };
+  sink?: (amount: number, by: string) => { frac: number; dead: boolean; dealt?: number };
   /** 그날 배율(공격·속도)과 엘리트 배율이 적용된 능력치 */
   def: MonsterDef;
   elite: boolean;
@@ -2261,13 +2261,15 @@ export class MonsterSystem {
     if (m.sink) {
       const amt = Math.max(0, Math.round(amount));
       const r = m.sink(amt, by);
+      // 56단계: sink 가 실제 피해를 정해 줄 수 있음 (히든 보스 머리: 하늘에선 덜 · 약해지면 더)
+      const got = r.dealt ?? amt;
       m.schema.hp = r.dead ? 0 : Math.max(1, Math.round(r.frac * m.schema.maxHp));
-      this.ctx.broadcast("monsterHit", { id, by, damage: amt, killed: r.dead, crit: crit || undefined } satisfies MonsterHitEvent);
+      this.ctx.broadcast("monsterHit", { id, by, damage: got, killed: r.dead, crit: crit || undefined, blocked: got === 0 && amt > 0 ? true : undefined } satisfies MonsterHitEvent);
       if (r.dead) {
         this.remove(id);
         this.updateHostiles();
       }
-      return { dealt: amt, killed: r.dead };
+      return { dealt: got, killed: r.dead };
     }
     if (m.home) m.home.seenAt = this.ctx.now(); // 맞는 중엔 회복 안 함
     // 24단계: AI 플레이어 능력 "살랑 피하기"

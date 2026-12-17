@@ -76,7 +76,7 @@ function render(tab: "dex" | "achv") {
   body.innerHTML = "";
   document.querySelectorAll<HTMLButtonElement>("#collection-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
   if (tab === "dex") {
-    const kinds = Object.keys(MONSTERS).filter((k) => !MONSTERS[k as keyof typeof MONSTERS].structure && !MONSTERS[k as keyof typeof MONSTERS].rival);
+    const kinds = Object.keys(MONSTERS).filter((k) => !MONSTERS[k as keyof typeof MONSTERS].structure && !MONSTERS[k as keyof typeof MONSTERS].rival && !MONSTERS[k as keyof typeof MONSTERS].secret);
     $id("collection-sub").textContent = `처음 만난 몬스터·보스가 등록돼요 · ${collection.dex.length}/${kinds.length}`;
     const grid = document.createElement("div");
     grid.className = "dex-grid";

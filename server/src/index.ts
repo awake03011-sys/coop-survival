@@ -184,7 +184,10 @@ app.get("/api/endless/best", async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   const pid = String(req.query.pid ?? "");
   if (!isPlayerId(pid)) return void res.status(400).json({ error: "잘못된 플레이어 id" });
-  res.json(await endlessLedger.getBest(pid).catch(() => ({ solo: 0, team: 0 })));
+  const best = await endlessLedger.getBest(pid).catch(() => ({ solo: 0, team: 0 }));
+  // 56단계: 히든 보스 기록 (타이틀에 보여 줌)
+  const sky = await endlessLedger.getSky(pid).catch(() => null);
+  res.json({ ...best, sky });
 });
 
 // 프로덕션: 빌드된 클라이언트(client/dist)를 같은 서버에서 서빙

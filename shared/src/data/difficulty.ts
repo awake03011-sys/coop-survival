@@ -18,7 +18,9 @@ export type MonsterKind =
   | "rv_ai"
   | "rv_hall" | "rv_wall" | "rv_door" | "rv_turret" | "rv_trap" | "rv_hut"
   // 25단계: 모험 모드 최종 보스 (체력·기술은 data/moon.ts, 움직임은 서버 MoonBoss)
-  | "moon";
+  | "moon"
+  // 56단계: 무한 생존 히든 보스 몸 (머리 · 앞발 — 움직임·기술은 서버 SkyDragon, 숫자는 data/skyDragon.ts)
+  | "sky_head" | "sky_paw";
 export type BossKind = "golem" | "lich" | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord";
 
 export interface MonsterDef {
@@ -65,6 +67,8 @@ export interface MonsterDef {
   structure?: boolean;
   /** 22단계: AI 라이벌 마을 (주민·기지 건물). 도감·길들이기·처치 수·밤 정리에서 빠짐. 체력·공격은 마을 세기로 정함 */
   rival?: boolean;
+  /** 56단계: 숨은 보스 몸 — 도감 · 미니맵 · 처치 수에서 빠짐 */
+  secret?: boolean;
 }
 
 // prettier-ignore
@@ -116,6 +120,9 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   moon: { name: "잠꾸러기 달님", radius: 74, speed: 46, hp: 65000, damage: 40, buildingDamage: 0, attackCooldownMs: 700, food: 0, knockback: 0, boss: true,
     description: "체력이 저장돼요 — 몇 주에 걸쳐 조금씩 깎아요. 기술 예고(노랑·보라 표시)를 보고 피하세요" },
   overlord: { name: "천둥 먹구름 왕", radius: 40, speed: 72, hp: 40000, damage: 60, buildingDamage: 200, attackCooldownMs: 1000, food: 100, knockback: 0, boss: true },
+  // 56단계: 무한 생존 히든 보스 (진짜 체력은 서버 SkyDragon — 몸은 맞는 판정만)
+  sky_head: { name: "별빛 용", radius: 70, speed: 0, hp: 65000, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, boss: true, secret: true },
+  sky_paw: { name: "별빛 용의 앞발", radius: 46, speed: 0, hp: 65000, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, boss: true, secret: true },
 };
 
 
