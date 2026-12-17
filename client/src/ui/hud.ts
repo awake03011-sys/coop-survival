@@ -356,11 +356,11 @@ export function setupHud(room: Room) {
   $id("btn-ready").addEventListener("click", () => room.send("overChoice", { go: "restart" }));
   $id("btn-over-title").addEventListener("click", () => room.send("overChoice", { go: "title" }));
   // 55단계: 강퇴
-  room.onMessage("kicked", (e: { by: string }) => {
-    showToast(`👋 ${e.by ? `${e.by} 님(방장)이` : "방장이"} 이 판에서 내보냈어요`, 3000);
+  room.onMessage("kicked", (e: { by: string; admin?: boolean }) => {
+    showToast(`👋 ${e.admin ? "운영자가" : e.by ? `${e.by} 님(방장)이` : "방장이"} 이 판에서 내보냈어요`, 3000);
     window.setTimeout(() => goTitle(room), 1200);
   });
-  room.onMessage("playerKicked", (e: { name: string }) => showToast(`👋 ${e.name} 님이 나갔어요 (방장이 내보냄)`, 2500));
+  room.onMessage("playerKicked", (e: { name: string; admin?: boolean }) => showToast(`👋 ${e.name} 님이 나갔어요 (${e.admin ? "운영자가" : "방장이"} 내보냄)`, 2500));
   room.onMessage("toTitle", (e: { by: string }) => {
     const me = state.players.get(room.sessionId);
     if (e.by && me?.name !== e.by) showToast(`👑 ${e.by} 님이 타이틀로 돌아가기를 골랐어요`, 2000);

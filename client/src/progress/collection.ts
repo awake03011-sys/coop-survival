@@ -63,8 +63,15 @@ class Collection {
     return this.data.dex;
   }
 
+  /** 55-12단계: 운영자 기능을 쓴 판에서는 도감·기록·업적을 쌓지 않음 */
+  private blocked: () => boolean = () => false;
+  setBlocked(fn: () => boolean) {
+    this.blocked = fn;
+  }
+
   /** 처음 만난 몬스터면 true */
   see(kind: string): boolean {
+    if (this.blocked()) return false;
     if (!(kind in MONSTERS) || this.data.dex.includes(kind)) return false;
     this.data.dex.push(kind);
     this.data.stats.dex = this.data.dex.length;
@@ -79,6 +86,7 @@ class Collection {
   }
 
   add(name: string, n = 1) {
+    if (this.blocked()) return;
     this.data.stats[name] = this.stat(name) + n;
     this.check();
     this.save();
@@ -86,7 +94,7 @@ class Collection {
 
   /** 최고 기록 (더 클 때만) */
   max(name: string, v: number) {
-    if (v <= this.stat(name)) return;
+    if (this.blocked() || v <= this.stat(name)) return;
     this.data.stats[name] = v;
     this.check();
     this.save();
