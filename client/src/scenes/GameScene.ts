@@ -2468,7 +2468,10 @@ export class GameScene extends Phaser.Scene {
         this.effects.blocked(view.x, view.y);
         if (mine) this.floatText(view.x, view.y - 38, "🛡️ 막음!", true, "#c8d0e0");
       }
-      this.damageNumber(view.x, view.y - 22 - big, e.crit ? `${e.damage}!` : e.damage, e.crit ? "#ff7b2a" : mine ? "#ffe066" : "#ff9a9a", mine || !!e.crit);
+      // 57단계: 히든 보스는 그려진 자리에 · 빨강 없이 (흰색 · 금색)
+      const skyAt = this.skyView?.hitPoint(e.id);
+      if (skyAt) this.damageNumber(skyAt.x, skyAt.y, e.crit ? `${e.damage}!` : e.damage, e.crit ? "#ffe27a" : mine ? "#fff2b0" : "#e8eeff", mine || !!e.crit);
+      else this.damageNumber(view.x, view.y - 22 - big, e.crit ? `${e.damage}!` : e.damage, e.crit ? "#ff7b2a" : mine ? "#ffe066" : "#ff9a9a", mine || !!e.crit);
       const vol = this.hearVolume(view.x, view.y);
       const colors = MONSTER_COLORS[view.kind] ?? [0xffffff];
       this.effects.burst(view.x, view.y, { texture: "spark", tint: [0xffffff, 0xfff2a8], count: 3, speed: [80, 180], lifespan: 220, scale: [1, 0.2] });

@@ -7,6 +7,7 @@
 //   ⑥ 이기면: 여우신사 당황 대사 · 환생 포인트 · 칭호 · 기록 (서버) · 같은 판 같은 회차는 한 번만 · 다시 들어와도 칭호
 //   ⑦ 운영자 기능을 쓴 판: 보상·기록 없음 · ⑧ 지면: 여우신사 "그러니까…" + 응원 한 줄
 //   ⑨ 빨간색 없음 (그림·불꽃·대화창)
+//   ⑩ 30일 히든 보스 그림 (57단계): 줄인 그림 · LINEAR · 숨쉬기 · 눈 깜빡임 · 앞발 내려왔다 올라감 · 숨결 불꽃 · 맞으면 하얗게 (0.5초에 한 번) · 폰 반투명
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -44,7 +45,7 @@ async function open(browser, name, url, storage = {}) {
   await p.evaluate(() => {
     window.__m = []; window.__si = null;
     const r = window.__game.room;
-    for (const t of ['skyFox', 'skyArrive', 'skyFight', 'skyCast', 'skyPaw', 'skyPawDown', 'skyWeak', 'skyPhase', 'skyMeteor', 'skyDown', 'skyWin', 'skyRecord', 'rebirthReward', 'notice', 'adminResult'])
+    for (const t of ['skyFox', 'skyArrive', 'skyFight', 'skyCast', 'skyPaw', 'skyLift', 'skyPawDown', 'skyWeak', 'skyPhase', 'skyMeteor', 'skyDown', 'skyWin', 'skyRecord', 'rebirthReward', 'notice', 'adminResult'])
       r.onMessage(t, (e) => window.__m.push({ t, e, at: performance.now() }));
     r.onMessage('skyInfo', (e) => (window.__si = e));
   });
@@ -131,6 +132,26 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     const view2 = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const cam = g.cameras.main.worldView; return (g.skyView.head.root.y - cam.y) / cam.height; });
     check('② 움직여도 화면 위에 붙어 있음', view2 < 0.34, String(view2));
     await A.screenshot({ path: OUT + 'sky_fight.png' });
+    // ⑩ 그림
+    const art = await A.evaluate(() => {
+      const g = window.__game.game.scene.getScene('game'); const v = g.skyView, cam = g.cameras.main.worldView;
+      const tex = {};
+      for (const k of ['boss30_head', 'boss30_paw_left', 'boss30_paw_right', 'boss30_breath']) { const t = g.textures.exists(k) ? g.textures.get(k) : null; tex[k] = t ? { w: t.source[0].width, f: t.source[0].scaleMode } : null; }
+      const r = v.head.root;
+      return { art: v.rig?.art, tex, linear: Phaser.Textures.FilterMode.LINEAR, rail: (r.y + 768 * r.scaleX - cam.y) / cam.height, face: (v.headScreen.y - cam.y) / cam.height, top: (r.y - cam.y) / cam.height, lids: v.rig?.lids.length };
+    });
+    check('⑩ 그림 파일로 그림 (코드 실루엣 아님)', art.art === true && art.lids === 2, JSON.stringify(art));
+    check('⑩ 그림 4장 · 줄여 넣음 (머리 610px 이하) · 부드럽게(LINEAR)', Object.values(art.tex).every(t => t && t.f === art.linear) && art.tex.boss30_head.w <= 610 && art.tex.boss30_breath.w <= 300, JSON.stringify(art.tex));
+    check('⑩ 그림 위쪽은 화면 위 가장자리 · 몸 아래 가로선은 화면 위쪽 (1/4~2/5)', art.top >= 0 && art.top < 0.15 && art.rail > 0.25 && art.rail < 0.42, `top ${art.top.toFixed(3)} rail ${art.rail.toFixed(3)}`);
+    const br = await A.evaluate(() => new Promise(res => { const v = window.__game.game.scene.getScene('game').skyView; const ys = []; const t0 = performance.now(); const tick = () => { ys.push(v.rig.headInner.y); if (performance.now() - t0 < 1700) requestAnimationFrame(tick); else res({ min: Math.min(...ys), max: Math.max(...ys) }); }; tick(); }));
+    check('⑩ 머리가 숨 쉬듯 위아래로 살짝', br.max - br.min > 8 && Math.max(Math.abs(br.min), Math.abs(br.max)) <= 14.01, JSON.stringify(br));
+    const blinked = await A.evaluate(() => new Promise(res => { const v = window.__game.game.scene.getScene('game').skyView; const t0 = performance.now(); const tick = () => { if (v.rig.lids.some(l => l.scaleY > 0.5)) return res(Math.round(performance.now() - t0)); if (performance.now() - t0 < 8000) requestAnimationFrame(tick); else res(-1); }; tick(); }));
+    check('⑩ 눈이 가끔 깜빡임 (반투명 눈꺼풀)', blinked >= 0, `${blinked}ms`);
+    // 폰: 평소 반투명
+    await A.evaluate(() => document.body.classList.add('touch')); await sleep(1500);
+    const phA = await A.evaluate(() => window.__game.game.scene.getScene('game').skyView.head.root.alpha);
+    await A.evaluate(() => document.body.classList.remove('touch')); await sleep(800);
+    check('⑩ 폰: 평소 반투명 (약 50%)', Math.abs(phA - 0.5) < 0.06, phA.toFixed(2));
 
     // ③ 공격 4가지
     const castOf = async (p) => { const n0 = (await msgs(A, 'skyCast')).length; await info(A, { cast: p }); await sleep(300); return (await msgs(A, 'skyCast')).slice(n0); };
@@ -141,12 +162,18 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     await A.screenshot({ path: OUT + 'warn_sweep.png' });
     await sleep(2500);
     c = await castOf('fan');
+    // 불꽃이 타는 동안 숨결 그림 (입 + 줄기마다) — 페이지 안에서 매 프레임 기록
+    await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; const r = window.__fb = { pool: 0, mouth: false, key: '' }; const t0 = performance.now(); const tick = () => { const vis = v.breathPool.filter(b => b.visible); r.pool = Math.max(r.pool, vis.length); r.mouth = r.mouth || !!v.rig.mouthBreath?.visible; if (vis[0]) r.key = vis[0].texture.key; if (performance.now() - t0 < 3500) requestAnimationFrame(tick); }; tick(); });
     const fan = c.find(e => e.p === 'fan');
     const gapAt = fan ? (fan.angles[1] - fan.angles[0]) * 300 - fan.width : 0; // 머리에서 300 떨어진 곳의 줄기 사이 빈틈
     check('③ 부채 불꽃: 1.5초 경고 · 줄기 여러 개 · 사이로 빠져나갈 틈', fan && fan.warnMs === 1500 && fan.angles.length >= 5 && gapAt > 40, `${JSON.stringify(fan?.angles)} gap ${gapAt.toFixed(0)}`);
     await sleep(500);
     await A.screenshot({ path: OUT + 'warn_fan.png' });
-    await sleep(2500);
+    await sleep(900);
+    await A.screenshot({ path: OUT + 'fan_burn.png' });
+    await sleep(1600);
+    const fb = await A.evaluate(() => window.__fb);
+    check('⑩ 불꽃 공격: 숨결 그림을 늘여서 (입 + 줄기마다)', fb.pool >= 5 && fb.mouth && fb.key === 'boss30_breath', JSON.stringify(fb));
     c = await castOf('meteor');
     const me = c.find(e => e.p === 'meteor');
     check('③ 별똥 비: 1.5초 전 떨어질 자리 원', me && me.warnMs === 1500 && me.spots.length >= SKY.meteor.count && me.r === SKY.meteor.radius, JSON.stringify(me));
@@ -159,6 +186,8 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     // 앞발 내려치기
     const hits0 = (await info(A)).hits;
     c = await castOf('paws');
+    const wind = await A.evaluate(() => window.__game.game.scene.getScene('game').skyView.pawAnim.L.wind);
+    check('⑩ 내려치기 경고 동안 앞발이 살짝 들림', wind > 0.1, wind.toFixed(2));
     await waitFor(async () => (await msgs(A, 'skyPaw')).length >= 2, 5000);
     const pc = (await msgs(A, 'skyCast')).filter(e => e.p === 'paw');
     const pw = await msgs(A, 'skyPaw');
@@ -171,11 +200,29 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     s = await sky(A);
     check('④ 앞발이 땅에 남음 (때릴 수 있는 몸)', s.pawLDown && s.pawRDown && s.pawL && s.pawR && si.paws.L.ground && si.paws.R.ground, JSON.stringify(s));
     await A.screenshot({ path: OUT + 'paws_ground.png' });
+    const pg = await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; return ['L', 'R'].map(sd => ({ drop: v.pawAnim[sd].drop, sky: v.rig.paws[sd].visible, ground: !!v.groundPaw[sd], side: +v.rig.headSides[sd].alpha.toFixed(2) })); });
+    check('⑩ 앞발 그림이 아래로 내려옴 (하늘 앞발 숨김 · 땅의 앞발 · 머리 옆 가장자리 부드럽게)', pg.every(p => p.drop > 0.95 && !p.sky && p.ground && p.side < 0.05), JSON.stringify(pg));
     // ④ 머리 받는 피해: 하늘에서는 절반
     let hp0 = (await info(A)).hp;
     await dbg(A, { action: 'nuke', id: s.head, amount: 1000 }); await sleep(300);
     let hp1 = (await info(A)).hp;
     check('④ 하늘의 머리는 피해 절반', hp0 - hp1 === Math.round(1000 * SKY.skyTakeMul), `${hp0 - hp1}`);
+    // ⑩ 맞으면 하얗게 살짝 (0.5초에 한 번까지)
+    const fl1 = await A.evaluate((id) => { const v = window.__game.game.scene.getScene('game').skyView; const f = v.rig.headFlash; return { at: v.flashAt.get(id), tint: f.tintTopLeft, fill: f.tintFill, blend: f.blendMode }; }, s.head);
+    await dbg(A, { action: 'nuke', id: s.head, amount: 10 });
+    const flA = await A.evaluate(() => new Promise(res => { const f = window.__game.game.scene.getScene('game').skyView.rig.headFlash; let mx = 0; const t0 = performance.now(); const tick = () => { mx = Math.max(mx, f.alpha); if (performance.now() - t0 < 1200) requestAnimationFrame(tick); else res(mx); }; tick(); }));
+    const fl2a = await A.evaluate((id) => window.__game.game.scene.getScene('game').skyView.flashAt.get(id), s.head);
+    check('⑩ 머리 맞으면 하얗게 살짝 빛남 (빨강 아님)', typeof fl1.at === 'number' && fl1.tint === 0xffffff && fl1.fill && flA > 0.1 && flA <= 0.35, JSON.stringify({ ...fl1, flA }));
+    await dbg(A, { action: 'nuke', id: s.head, amount: 10 }); await sleep(180);
+    const fl3 = await A.evaluate((id) => window.__game.game.scene.getScene('game').skyView.flashAt.get(id), s.head);
+    await dbg(A, { action: 'nuke', id: s.head, amount: 10 }); await sleep(180);
+    const fl4 = await A.evaluate((id) => window.__game.game.scene.getScene('game').skyView.flashAt.get(id), s.head);
+    check('⑩ 빛남은 0.5초에 한 번까지 (1초에 2번 이하)', fl3 > fl2a && fl4 === fl3, `${fl2a} → ${fl3} → ${fl4}`);
+    // 앞발이 올라감 (붙잡기 전에)
+    await waitFor(async () => (await msgs(A, 'skyLift')).length > 0, 8000);
+    await sleep(900);
+    const up = await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; return ['L', 'R'].map(sd => ({ drop: +v.pawAnim[sd].drop.toFixed(2), sky: v.rig.paws[sd].visible, ground: !!v.groundPaw[sd], side: +v.rig.headSides[sd].alpha.toFixed(2) })); });
+    check('⑩ 들어 올리면 앞발 그림이 다시 위로', (await msgs(A, 'skyLift')).length > 0 && up.every(p => p.drop < 0.1 && p.sky && !p.ground && p.side > 0.9), JSON.stringify(up));
     // 두 앞발 쓰러뜨림 → 약해짐 (땅에 4.5초만 남아서 테스트는 붙잡아 둠)
     await info(A, { ground: 'L', x: si.paws.L.x, y: si.paws.L.y });
     await info(A, { ground: 'R', x: si.paws.R.x, y: si.paws.R.y });
@@ -190,8 +237,10 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     hp1 = (await info(A)).hp;
     check('④ 약해진 머리는 피해 2배', hp0 - hp1 === Math.round(1000 * SKY.weakTakeMul), `${hp0 - hp1}`);
     await sleep(1200);
-    const weakView = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const cam = g.cameras.main.worldView; return (g.skyView.head.root.y - cam.y) / cam.height; });
-    check('④ 약해지면 머리가 화면 아래로 내려옴', weakView > 0.3, String(weakView));
+    const weakView = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const cam = g.cameras.main.worldView; return (g.skyView.headScreen.y - cam.y) / cam.height; });
+    check('④ 약해지면 머리가 화면 아래로 내려옴', weakView > art.face + 0.1, `${weakView.toFixed(3)} (하늘 ${art.face.toFixed(3)})`);
+    const wm = await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; return { mask: !!v.rig.head.mask, lid: v.rig.lids[0].scaleY }; });
+    check('⑩ 약해지면 얼굴 둘레만 부드럽게 · 눈 반쯤 감음', wm.mask && wm.lid > 0.3, JSON.stringify(wm));
     await A.screenshot({ path: OUT + 'sky_weak.png' });
     // 약해진 동안 공격 없음
     const n0 = (await msgs(A, 'skyCast')).length;
