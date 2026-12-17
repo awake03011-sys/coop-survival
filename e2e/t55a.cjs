@@ -14,7 +14,7 @@ const waitFor = async (fn, ms = 10000, step = 200) => { const t = Date.now(); le
 const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$('#perk-later'); if (c && await c.isVisible()) { await c.click(); await sleep(150); } else break; } };
 
 (async () => {
-  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1200', NIGHT_SECONDS: '1200' });
+  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', ALTAR_GOD: '0', NO_NESTS: '1', DAY_SECONDS: '1200', NIGHT_SECONDS: '1200' });
   const browser = await chromium.launch();
   const errors = [];
   try {

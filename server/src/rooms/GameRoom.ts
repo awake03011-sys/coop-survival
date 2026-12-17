@@ -1732,7 +1732,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 55단계: 제단이 맞음 — 체력이 0 이 되면 패배. 맞는 동안 화면 가장자리 알림 (ALTAR_HP.alertEveryMs 마다 한 번) */
   private altarAlertAt = -Infinity;
-  altarGod = false;
+  altarGod = config.altarGod;
   /** 55단계 테스트용: 몹이 제단을 노리지 않게 (사람만 쫓는 예전 동작을 보는 옛 테스트) */
   altarNoAggro = false;
   private damageAltar(amount: number) {

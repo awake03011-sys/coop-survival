@@ -8,6 +8,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 # playwright 는 전역 설치를 씀 (저장소 의존성에 넣지 않음)
 export NODE_PATH="${NODE_PATH:-$(npm root -g)}"
+# 55단계: 제단과 상관없는 옛 테스트가 긴 밤에 제단이 부서져 끝나지 않게 (제단 테스트 t55a·t55b 는 ALTAR_GOD=0 으로 띄움)
+export ALTAR_GOD="${ALTAR_GOD:-1}"
 if [ $# -eq 0 ]; then sed -n '2,5p' "$0"; exit 1; fi
 if [ "$1" = "--all" ]; then set -- $(ls [st]*.cjs | sed 's/\.cjs$//' | sort -V); fi
 mkdir -p out/logs

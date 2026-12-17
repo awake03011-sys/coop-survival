@@ -42,7 +42,7 @@ const isRedish = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c &
   const fs = G.finalSpawnAt();
   check('③ 끝판왕 등장 자리: 맵 위쪽 가운데 (12시 AI 마을 아래)', Math.abs(fs.x - C.ALTAR.x) < 2 && fs.y < C.ALTAR.y * 0.6, JSON.stringify(fs));
 
-  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1200', NIGHT_SECONDS: '1200' });
+  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', ALTAR_GOD: '0', NO_NESTS: '1', DAY_SECONDS: '1200', NIGHT_SECONDS: '1200' });
   const browser = await chromium.launch();
   const errors = [];
   try {

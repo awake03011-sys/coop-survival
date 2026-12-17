@@ -182,6 +182,9 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   const fogBefore = (await fog()).explored;
 
   // ───────── 9. 계속 저장 → 이어하기 ─────────
+  // 55단계: 꽃밭(체력 40·몹이 지나다님)은 저장 전 돌아다니는 동안 부서질 수 있음 → 저장 직전 건물과 비교
+  const preSave = await A.evaluate(() => { const out = []; window.__game.room.state.buildings.forEach(b => out.push(b.kind)); return out; });
+  if (preSave.length !== built.length) console.log('  저장 전에 부서진 건물:', built.map(b => b.kind).filter((k) => built.filter(x => x.kind === k).length > preSave.filter(x => x === k).length).join(','));
   await send(A, 'saveAndExit', {}); await A.waitForFunction(() => window.__ev.savedExit.length > 0, null, { timeout: 8000 });
   const saved = await A.evaluate(() => JSON.parse(localStorage.getItem('coop-survival.saves') || '[]'));
   const ls = await A.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])));
@@ -205,7 +208,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   const r = await B.evaluate(() => { const s = window.__game.room.state; const out = { mode: s.mode, name: s.villageName, w: s.mapWidth, b: [], pets: s.pets.size }; s.buildings.forEach(b => out.b.push(b.kind)); return out; });
   const meB = await me(B);
   check('세계가 이어짐: 모드 · 이름 · 맵', r.mode === 'adventure' && r.name === '별빛 마을' && r.w === 1998 * T, JSON.stringify({ ...r, b: r.b.length }));
-  check('건물 남음', r.b.length === built.length && r.b.includes('bed'), `${r.b.length}개`);
+  check('건물 남음 (저장 직전과 같음)', r.b.length === preSave.length && r.b.includes('bed'), `${r.b.length}/${preSave.length}개 · 없어진 것: ${preSave.filter((k, i, a) => a.filter(x => x === k).length > r.b.filter(x => x === k).length).join(',')}`);
   check('레벨 남음', meB.lv === lvBefore && meB.lv > 1, `Lv ${meB.lv}`);
   check('펫 남음', r.pets === 1);
   const fB = await B.evaluate(() => window.__game.fog.explored);
