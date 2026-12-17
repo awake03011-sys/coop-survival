@@ -145,6 +145,7 @@ import {
   MERGE,
   mergeMul,
   canMerge,
+  keepsMerged,
   FURNACE_ORES,
   RIVAL_KEYS,
   RIVALS,
@@ -5068,7 +5069,8 @@ export class GameRoom extends Room<GameState> {
       this.structures.finishAll();
     } else if (action === "putBuilding") {
       // 33단계: { action: "putBuilding", kind: "storage", tx, ty } — 다 지어진 건물 바로 놓기 (빈칸일 때만)
-      const m = msg as { kind?: unknown; tx?: unknown; ty?: unknown };
+      // 58단계 테스트: merged — 예전 저장처럼 합친 단계를 붙여 놓기 (합칠 수 없는 종류도)
+      const m = msg as { kind?: unknown; tx?: unknown; ty?: unknown; merged?: unknown };
       const tx = Number(m.tx);
       const ty = Number(m.ty);
       if (!isBuildingKind(m.kind) || !Number.isInteger(tx) || !Number.isInteger(ty)) return;
@@ -5081,6 +5083,7 @@ export class GameRoom extends Room<GameState> {
       building.maxHp = BUILDINGS[m.kind].maxHp;
       building.hp = building.maxHp;
       building.owner = client.sessionId;
+      if (Number.isInteger(m.merged)) building.merged = Math.max(0, Math.min(MERGE.maxTier, m.merged as number));
       const id = `b${this.nextBuildingId++}`;
       this.structures.add(id, building, 1, true);
       this.state.buildings.set(id, building);
@@ -5722,7 +5725,7 @@ export class GameRoom extends Room<GameState> {
     const { id } = msg as Record<string, unknown>;
     if (typeof id !== "string") return;
     const b = this.state.buildings.get(id);
-    if (!b || !canMerge(b.kind)) return client.send("buildError", { reason: "합칠 수 없는 건물이에요 (창고·화로·농장·채집기·포탑만)" });
+    if (!b || !canMerge(b.kind)) return client.send("buildError", { reason: "합칠 수 없는 건물이에요 (창고·화로·농장·채집기만)" });
     if (b.progress < 100) return client.send("buildError", { reason: "다 지은 뒤에 합칠 수 있어요" });
     if (b.merged >= MERGE.maxTier) return client.send("buildError", { reason: "이미 최고 단계예요" });
     const cx = (b.tx + 0.5) * TILE_SIZE;
@@ -5735,7 +5738,7 @@ export class GameRoom extends Room<GameState> {
   /** 합치기 (사람 · 29-2단계 건축봇 공용). skipLocked: "봇이 건드리지 않기" 건물은 빼기. 실패하면 이유 */
   private mergeBuildings(id: string, by: string, skipLocked: boolean): string | null {
     const b = this.state.buildings.get(id);
-    if (!b || this.state.gameOver || !canMerge(b.kind)) return "합칠 수 없는 건물이에요 (창고·화로·농장·채집기·포탑만)";
+    if (!b || this.state.gameOver || !canMerge(b.kind)) return "합칠 수 없는 건물이에요 (창고·화로·농장·채집기만)";
     if (b.progress < 100) return "다 지은 뒤에 합칠 수 있어요";
     if (b.merged >= MERGE.maxTier) return "이미 최고 단계예요";
     if (skipLocked && b.botLock) return "잠근 건물이에요";
@@ -7279,7 +7282,7 @@ export class GameRoom extends Room<GameState> {
       b.fill = sb.kind === "bowl_food" ? Math.max(0, Math.min(65535, Math.floor(Number(sb.fill) || 0))) : 0;
       // 21단계: 화로 광석 · 합친 단계
       b.ore = sb.kind === "furnace" && typeof sb.ore === "string" && (FURNACE_ORES as readonly string[]).includes(sb.ore) ? sb.ore : "";
-      b.merged = canMerge(sb.kind) ? Math.max(0, Math.min(MERGE.maxTier, Number(sb.merged) | 0)) : 0;
+      b.merged = keepsMerged(sb.kind) ? Math.max(0, Math.min(MERGE.maxTier, Number(sb.merged) | 0)) : 0;
       b.botLock = sb.botLock === true;
       this.state.buildings.set(sb.id, b);
       for (const t of buildingTiles(sb.kind, sb.tx, sb.ty)) this.occupancy.set(`${t.tx},${t.ty}`, { id: sb.id, kind: sb.kind });

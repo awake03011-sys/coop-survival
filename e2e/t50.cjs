@@ -27,7 +27,8 @@ const drain = (p) => p.evaluate(() => { const s = window.__game.room.state; cons
 (async () => {
   // ══ ① 데이터 ══
   const M = C.MERGE;
-  check('합칠 수 있는 종류: 창고·화로·농장·채집기·포탑 (벽·함정은 빼기)', ['storage', 'furnace', 'farm', 'auto_harvester', 'arrow_turret', 'magic_turret'].every(k => C.canMerge(k)) && !C.canMerge('stone_wall') && !C.canMerge('spike_trap'), M.kinds.join());
+  // 58단계: 포탑은 합치지 않음 (업그레이드로만) — 예전에 합친 포탑은 저장에서 그대로 살림
+  check('합칠 수 있는 종류: 창고·화로·농장·채집기 (벽·함정·포탑은 빼기)', ['storage', 'furnace', 'farm', 'auto_harvester'].every(k => C.canMerge(k)) && !['arrow_turret', 'magic_turret', 'cannon_turret', 'flame_turret', 'frost_turret', 'stone_wall', 'spike_trap'].some(k => C.canMerge(k)) && C.keepsMerged('arrow_turret') && !C.keepsMerged('stone_wall'), M.kinds.join());
   check('10개 · 최고 3단계 · 짓기↔합치기 간격 2초 · 검사 1초에 한 번까지', M.count === 10 && M.maxTier === 3 && M.autoGapMs === 2000 && M.autoCheckMs === 1000);
   const r1 = C.altarFlameRadius(1), r8 = C.altarFlameRadius(8), r15 = C.altarFlameRadius(15), r40 = C.altarFlameRadius(40);
   check('제단 불꽃 (52단계): 1일차 420px(모닥불 정도) → 15일차 600px 까지 조금씩 → 그 뒤로 그대로', r1 === 420 && r1 === C.BUILDINGS.campfire.light && r1 < r8 && r8 < r15 && r15 === 600 && r40 === 600 && C.altarFlameRadius(16) === 600, `${r1} ${r8} ${r15} ${r40}`);
@@ -71,13 +72,18 @@ const drain = (p) => p.evaluate(() => { const s = window.__game.room.state; cons
     check('합친 9자리 → 빈자리 다시 짓기 9곳 (봇 꺼짐이라 그대로)', (await team(A)).rebuildN === 9, JSON.stringify(await team(A)));
 
     // 끄기 → 안 합침 · 켜기 → 바로
-    await send(A, 'botSet', { autoMerge: false }); await sleep(200);
-    for (let i = 0; i < 10; i++) await dbg(A, { action: 'putBuilding', kind: 'arrow_turret', tx: T0.tx - 5 + i, ty: T0.ty + 10 });
+    // 58단계: 포탑은 자동 합치기 켜져 있어도 안 합침
+    for (let i = 0; i < 10; i++) await dbg(A, { action: 'putBuilding', kind: 'arrow_turret', tx: T0.tx - 5 + i, ty: T0.ty + 16 });
     await sleep(3500);
-    check('자동 합치기 끄면 포탑 10개 그대로', (await blds(A, 'arrow_turret')).length === 10);
+    const tur = await blds(A, 'arrow_turret');
+    check('포탑 10개는 자동 합치기가 켜져 있어도 그대로 (합치지 않음)', tur.length === 10 && tur.every(t => !t.merged), String(tur.length));
+    await send(A, 'botSet', { autoMerge: false }); await sleep(200);
+    for (let i = 0; i < 10; i++) await dbg(A, { action: 'putBuilding', kind: 'auto_harvester', tx: T0.tx - 5 + i, ty: T0.ty + 10 });
+    await sleep(3500);
+    check('자동 합치기 끄면 채집기 10개 그대로', (await blds(A, 'auto_harvester')).length === 10);
     await send(A, 'botSet', { autoMerge: true });
-    const t2 = await waitFor(async () => { const l = await blds(A, 'arrow_turret'); return l.length === 1 && l[0].merged === 1 ? l : null; }, 4000);
-    check('켜면 바로 합침 (포탑도 합침)', !!t2, JSON.stringify(await blds(A, 'arrow_turret')));
+    const t2 = await waitFor(async () => { const l = await blds(A, 'auto_harvester'); return l.length === 1 && l[0].merged === 1 ? l : null; }, 4000);
+    check('켜면 바로 합침', !!t2, JSON.stringify(await blds(A, 'auto_harvester')));
     // 🔒 잠긴 건물은 빼기
     const st2 = []; for (let i = 0; i < 10; i++) st2.push({ tx: T0.tx - 5 + i, ty: T0.ty + 13 });
     for (const t of st2) await dbg(A, { action: 'putBuilding', kind: 'farm', ...t });
@@ -181,15 +187,18 @@ const drain = (p) => p.evaluate(() => { const s = window.__game.room.state; cons
     const cv = await g(() => { const s = window.__game.game.scene.getScene('game'); s.setBuildMode(false); const c = s.cameras.main; const r = s.game.canvas.getBoundingClientRect(); return { vx: c.worldView.x, vy: c.worldView.y, z: c.zoom, left: r.left, top: r.top }; });
     const toScreen = (x, y) => ({ x: cv.left + (x - cv.vx) * cv.z, y: cv.top + (y - cv.vy) * cv.z });
     const cursorAt = async (x, y) => { await clean(A); const s = toScreen(x, y); await A.mouse.move(s.x, s.y); await sleep(250); const k = await g(() => window.__game.game.scene.getScene('game').cursorKind); if (process.env.T50_DEBUG) console.log('  cursor', x | 0, y | 0, Math.round(s.x), Math.round(s.y), k, await g(([sx, sy]) => { const e = document.elementFromPoint(sx, sy); return e ? `${e.tagName}#${e.id}.${e.className}` : '-'; }, [s.x, s.y]), JSON.stringify(await g(() => { const p = window.__game.game.scene.getScene('game').input.activePointer; return [p.worldX | 0, p.worldY | 0]; }))); return k; };
-    const res = await g(() => { const s = window.__game.game.scene.getScene('game'); const v = s.cameras.main.worldView; for (const r of s.resources.values()) if (r.alive && v.contains(r.x, r.y) && Math.abs(r.x - (v.centerX)) < v.width * 0.4 && Math.abs(r.y - v.centerY) < v.height * 0.4) return { x: r.x, y: r.y }; return null; });
+    // 58단계: 자원 후보 여러 개 (합친 채집기가 옆 자원을 캐서 막 사라질 수 있어서 — 곡괭이가 나올 때까지 3개까지)
+    const resList = await g(() => { const s = window.__game.game.scene.getScene('game'); const v = s.cameras.main.worldView; const out = []; for (const r of s.resources.values()) if (r.alive && v.contains(r.x, r.y) && Math.abs(r.x - (v.centerX)) < v.width * 0.4 && Math.abs(r.y - v.centerY) < v.height * 0.4) out.push({ x: r.x, y: r.y }); return out.slice(0, 3); });
     const kinds = {};
-    if (res) kinds.pick = await cursorAt(res.x, res.y);
+    for (const res of resList) { kinds.pick = await cursorAt(res.x, res.y); if (kinds.pick === 'pick') break; }
     kinds.hand = await cursorAt((T0.tx - 4 + 0.5) * 32, (T0.ty - 4 + 0.5) * 32);
     await dbg(A, { action: 'spawn', kind: 'zombie', dx: 120, dy: 40 }); await dbg(A, { action: 'stunAll' }); await sleep(500);
     // 54단계: 목록 첫 몬스터가 아니라 방금 내 옆에 부른(기절한) 좀비 — 가끔 멀리 있는 다른 몬스터를 골라 실패하던 것
     const monNear = () => g(([px, py]) => { const s = window.__game.game.scene.getScene('game'); let best = null, bd = 1e9; for (const m of s.monsters.values()) { const d = Math.hypot(m.x - px, m.y - py); if (d < bd) { bd = d; best = { x: m.x, y: m.y }; } } return best; }, [me.x, me.y]);
     for (let i = 0; i < 3 && kinds.sword !== 'sword'; i++) { const mon = await monNear(); if (mon) kinds.sword = await cursorAt(mon.x, mon.y); }
-    kinds.arrow = await cursorAt(me.x - 200, me.y + 330);
+    // 58단계: 빈 땅 찾기 (정해 둔 자리에 자원이 생길 때가 있어서 — 자원·건물·몬스터에서 50px 넘게 떨어진 곳)
+    const empty = await g(([px, py]) => { const s = window.__game.game.scene.getScene('game'); const st = window.__game.room.state; const busy = []; for (const r of s.resources.values()) if (r.alive) busy.push([r.x, r.y]); for (const m of s.monsters.values()) busy.push([m.x, m.y]); st.buildings.forEach((b) => busy.push([(b.tx + 0.5) * 32, (b.ty + 0.5) * 32])); for (let r = 0; r < 12; r++) for (let a = 0; a < 16; a++) { const x = px - 200 + Math.cos(a / 16 * 6.28) * r * 32, y = py + 300 + Math.sin(a / 16 * 6.28) * r * 32; if (busy.every(([bx, by]) => Math.hypot(bx - x, by - y) > 50)) return { x, y }; } return { x: px - 200, y: py + 330 }; }, [me.x, me.y]);
+    kinds.arrow = await cursorAt(empty.x, empty.y);
     await g(() => window.__game.game.scene.getScene('game').setBuildMode(true));
     kinds.hammer = await cursorAt(me.x + 70, me.y + 60);
     await drain(A); await sleep(400); await A.mouse.move(5, 5); await sleep(150);
