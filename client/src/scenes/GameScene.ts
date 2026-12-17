@@ -154,7 +154,7 @@ import { SURPRISE_BOX, TTEOK_PARTY, nightOnceReady } from "../../../shared/src/d
 import { PainterFx, PASTEL } from "./PainterFx";
 import { openScratch } from "../ui/scratchCard";
 import { LOTTERY } from "../../../shared/src/data/painter";
-import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile, ADMIN_FAST_MUL } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music, type Mood } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -482,6 +482,10 @@ export class GameScene extends Phaser.Scene {
     this.night = new NightOverlay(this);
     this.nightSky = new NightSky(this);
     this.minimap = new Minimap(this.room, document.getElementById("minimap") as HTMLCanvasElement, this.adv ? { geo: this.adv.geo, fog: fogStore } : undefined);
+    // 59-2단계: 운영자 [나] 순간이동 — 큰 지도에서 누른 곳으로
+    const onTp = () => this.minimap.pickPoint((x, y) => this.room.send("admin", { op: "tp", x: Math.round(x), y: Math.round(y) }));
+    window.addEventListener("admin-tp-arm", onTp);
+    this.events.once("shutdown", () => window.removeEventListener("admin-tp-arm", onTp));
     this.effects = new Effects(this);
     // 42단계: 숨은 화가 효과 (액자 테두리 · 물감 · 붓 자국 · 오늘의 영감)
     this.painterFx = new PainterFx(this, this.effects);
@@ -1618,7 +1622,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));

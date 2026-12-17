@@ -142,15 +142,17 @@ export class SkyDragon {
   // ───────────────────────── 등장 · 끝 ─────────────────────────
 
   /** 등장 (cycle 번째). frac: 이어하기로 남은 체력 비율 · quick: 연출 짧게 */
-  spawn(cycle: number, opts: { frac?: number; quick?: boolean } = {}) {
+  spawn(cycle: number, opts: { frac?: number; quick?: boolean; mul?: number } = {}) {
     if (this.stage > 0) return;
     const now = this.ctx.now();
     const n = Math.max(1, this.ctx.state.players.size);
     const diff = this.ctx.difficulty();
     this.cycle = Math.max(1, cycle);
-    this.max = skyHp(n, diff.hpMul, this.cycle);
+    // 59-2단계: 운영자가 부를 때 세기 (체력·공격 배율)
+    const mul = Math.max(0.1, opts.mul ?? 1);
+    this.max = Math.min(1e9, skyHp(n, diff.hpMul, this.cycle) * mul);
     this.hp = Math.max(1, Math.round(this.max * Math.min(1, Math.max(0.01, opts.frac ?? 1))));
-    this.dmgMul = skyDamageMul(n, diff.damageMul, this.cycle);
+    this.dmgMul = skyDamageMul(n, diff.damageMul, this.cycle) * mul;
     this.phase = skyPhase(this.hp / this.max);
     const c = this.center();
     this.hx = c.x;
@@ -639,7 +641,19 @@ export class SkyDragon {
     }
   }
 
-  // ───────────────────────── 테스트 ─────────────────────────
+  // ───────────────────────── 테스트 · 59-2단계 운영자 ─────────────────────────
+
+  get frac() {
+    return this.stage > 0 ? this.hp / Math.max(1, this.max) : 0;
+  }
+
+  /** 운영자: 다음 페이즈 문턱 바로 아래로. 넘겼으면 true */
+  nextPhase(): boolean {
+    const next = SKY.phases[this.phase + 1];
+    if (this.stage === 0 || !next) return false;
+    this.setFrac(Math.min(this.frac, next.below - 0.001));
+    return true;
+  }
 
   setFrac(f: number) {
     if (this.stage === 0) return;

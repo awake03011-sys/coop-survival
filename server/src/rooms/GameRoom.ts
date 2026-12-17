@@ -3,6 +3,18 @@ import { ADMIN_TRY, adminEnabled, adminKeyMatches, adminTokenExp, adminTryOk, ad
 import { Client, Room, ServerError, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
+  ADMIN_BOSS_HP,
+  ADMIN_BOSS_MULS,
+  ADMIN_BOT_MAX,
+  ADMIN_DUEL_KINDS,
+  ADMIN_FAST_MUL,
+  ADMIN_FREEZE_MS,
+  ADMIN_MOBS,
+  ADMIN_MOB_MAX,
+  ADMIN_TIME_SCALES,
+  isAdminBoss,
+  endlessBossMul,
+  HIDDEN_KEYS,
   BOT_SHOP_MAX,
   BOT_LOCK_HINT,
   AdvSiteDef,
@@ -223,12 +235,13 @@ import { lastPack, packSave, saves } from "../save/SaveStore";
 import { isPlayerId, isRoomCode, SAVE_VERSION } from "../../../shared/src/save";
 import type { SaveData, SavedPlayer, SavedRival, SaveMeta } from "../../../shared/src/save";
 import type { StatId } from "../../../shared/src/rebirth";
-import { type AchStats, emptyAchStats } from "../../../shared/src/data/achievements";
+import { type AchStats, achProgress, emptyAchStats, HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
 import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_POO, FOX_TEA, FOX_WAVE, foxPrice } from "../../../shared/src/data/gentfox";
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
+import { transferCodes } from "../save/IdLink";
 import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 import { SkyDragon } from "../game/SkyDragon";
@@ -285,6 +298,10 @@ type PlayerRuntime = {
   roarUntil?: number;
   /** 디버그: 피해 안 받음 */
   god?: boolean;
+  /** 59-2단계 운영자 [나]: 한 방에 쓰러뜨리기 · 스킬 쿨타임 없음 · 배고픔 끄기 */
+  oneHit?: boolean;
+  noCd?: boolean;
+  noHunger?: boolean;
   /** 능력(레벨업 보상) 합산 효과 */
   perk: PerkStats;
   /** 14단계: 직업별 레벨업 보너스 (레벨·직업이 바뀔 때 다시 계산) */
@@ -424,6 +441,10 @@ export class GameRoom extends Room<GameState> {
   static live = new Set<GameRoom>();
   /** 55-12단계: 운영자로 들어온 창 (sessionId) — 명령마다 서버가 다시 확인 */
   private adminSids = new Set<string>();
+  /** 59-2단계: 운영자 시간 빠르기 (0 멈춤 · 1 · 2 · 5) · 몹 멈춤 */
+  private adminTime = 1;
+  private adminFrozen = false;
+  private adminFreezeAt = 0;
   /** 20단계: 지금 몬스터에게 먹이는 중인 사람 */
   private tamingBy = new Set<string>();
 
@@ -727,6 +748,7 @@ export class GameRoom extends Room<GameState> {
   async onCreate(options?: { resume?: unknown; difficulty?: unknown; mode?: unknown; villageName?: unknown; rebirth?: unknown }) {
     GameRoom.live.add(this);
     this.sky = new SkyDragon(this.skyContext());
+    this.monsters.oneHitBy = (by) => !!this.runtime.get(by)?.oneHit;
     this.state.mapWidth = MAP_SIZE;
     // 26단계: 정예 특성 개수 (모험: 마을에서 멀수록 · 생존: 날이 갈수록)
     this.monsters.affixCount = (x, y) => (this.adv ? affixCountAdv(dangerAt(this.adv.geo, x, y)) : affixCountSurvival(this.state.day));
@@ -1130,7 +1152,7 @@ export class GameRoom extends Room<GameState> {
           boost = { x: rt.dashDir.x * step, y: rt.dashDir.y * step };
           rt.dashLeft!--;
         }
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1) * (1 + player.gearSpd / 100) * paintSpeedMul(player.paint), boost);
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1) * (1 + player.gearSpd / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1), boost);
         if (boost && rt.gear.fx.includes("flame")) this.dropFlame(sessionId, rt, player.x, player.y);
         if (boost) this.dashShove(sessionId, player, rt, next);
         player.x = next.x;
@@ -1172,7 +1194,9 @@ export class GameRoom extends Room<GameState> {
     }
 
     // 3) 낮/밤 (16단계 모험 모드: 밤 웨이브 없이 어두워지기만)
-    this.state.phaseLeft = Math.max(0, this.state.phaseLeft - TICK_MS);
+    // 59-2단계: 운영자 시간 빠르기 (0 = 멈춤 · ×2 · ×5)
+    this.state.phaseLeft = Math.max(0, this.state.phaseLeft - TICK_MS * this.adminTime);
+    this.adminTick();
     if (this.state.phaseLeft === 0) {
       if (this.state.phase === "day") this.adv ? this.startAdventureNight() : this.startNight();
       else this.startDay(this.state.day + 1);
@@ -1390,6 +1414,9 @@ export class GameRoom extends Room<GameState> {
     this.state.finalState = 0;
     this.state.victory = false;
     this.state.paused = false;
+    // 59-2단계: 운영자 시간 빠르기 · 몹 멈춤은 새 판에서 원래대로
+    this.adminTime = 1;
+    this.adminFrozen = false;
     // 53단계: 무한 생존 끝
     this.state.endlessFrom = 0;
     this.endlessAsk = false;
@@ -3457,6 +3484,12 @@ export class GameRoom extends Room<GameState> {
     const per = hungerPerMs(this.state.difficulty, config.dayMs + config.nightMs) * dtMs;
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
+      // 59-2단계: 운영자 배고픔 끄기
+      if (rt?.noHunger) {
+        p.hunger = HUNGER.max;
+        rt.starveMs = 0;
+        return;
+      }
       if (!rt || p.dead || p.picking) return;
       if (p.hunger > 0) {
         rt.hungerFrac = (rt.hungerFrac ?? 0) + per;
@@ -5231,6 +5264,32 @@ export class GameRoom extends Room<GameState> {
           },
         });
       }
+      case "ach": {
+        // 59-2단계 [기록]: 내 업적(숨은 친구) 진행도 — 읽기만
+        const rt = this.runtime.get(client.sessionId);
+        if (!rt || !isPlayerId(rt.pid)) return fail("기록을 찾을 수 없어요");
+        void endlessLedger.getAch(rt.pid).then((st) =>
+          done("업적 진행도", { ach: HIDDEN_ACH_ORDER.map((k) => ({ k, name: classOf(HIDDEN_OF[k]).name, icon: classOf(HIDDEN_OF[k]).icon, have: st.unlocked.includes(k), ...achProgress(k, st) })) }),
+          () => fail("기록 저장소에 연결할 수 없어요"));
+        return;
+      }
+      case "code": {
+        // 59-2단계 [기록]: 이어받기 코드 확인 — 코드는 해시로만 있어서 글자는 볼 수 없음 (있나 · 넣은 코드가 누구 것인가)
+        const rt = this.runtime.get(client.sessionId);
+        const typed = typeof m.code === "string" ? m.code.trim() : "";
+        if (!typed) {
+          if (!rt || !isPlayerId(rt.pid)) return fail("기록을 찾을 수 없어요");
+          void transferCodes.has(rt.pid).then((has) => done(has ? "내 이어받기 코드가 있어요 (글자는 처음 만들 때만 보여요)" : "아직 이어받기 코드를 만들지 않았어요", { code: { has } }), () => fail("저장소에 연결할 수 없어요"));
+          return;
+        }
+        void transferCodes.resolve(typed).then((pid) => {
+          if (!pid) return fail("맞는 코드가 없어요 (새로 만든 코드인지 확인해 주세요)");
+          const who = [...this.runtime.entries()].find(([, r]) => r.pid === pid)?.[0];
+          const name = who ? this.state.players.get(who)?.name : undefined;
+          done(pid === rt?.pid ? "내 코드가 맞아요" : name ? `${name} 님의 코드예요` : "다른 사람의 코드예요 (이 방에 없음)", { code: { ok: true, mine: pid === rt?.pid, name } });
+        }, () => fail("저장소에 연결할 수 없어요"));
+        return;
+      }
       case "notice": {
         const text = cleanNotice(m.text);
         if (!text) return fail("공지 글을 써 주세요");
@@ -5279,7 +5338,11 @@ export class GameRoom extends Room<GameState> {
         const ids: string[] = [];
         this.monsters.forEachNear(this.mapPx / 2, this.mapPx / 2, this.mapPx * 2, (id) => ids.push(id));
         this.monsters.zoneBypass = true;
-        for (const id of ids) this.monsters.damage(id, 1e9, client.sessionId, 0, 0);
+        // 59-2단계: 최종 보스는 조용히 지움 (쓰러뜨리면 판이 이긴 것으로 끝나 버림)
+        for (const id of ids) {
+          if (this.monsters.info(id)?.kind === "overlord") this.monsters.removeOne(id);
+          else this.monsters.damage(id, 1e9, client.sessionId, 0, 0);
+        }
         this.monsters.zoneBypass = false;
         return done(`몬스터 ${ids.length}마리를 없앴어요`);
       }
@@ -5305,8 +5368,273 @@ export class GameRoom extends Room<GameState> {
         rt.god = m.on === undefined ? !rt.god : m.on === true;
         return done(`${this.state.players.get(id)?.name ?? ""} 무적 ${rt.god ? "켜짐" : "꺼짐"}`, { god: rt.god, id });
       }
+      // ───────── 59-2단계: [보스] ─────────
+      case "bossSpawn": {
+        const which = m.which;
+        if (!isAdminBoss(which)) return fail("부를 보스를 골라 주세요");
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const mul = (ADMIN_BOSS_MULS as readonly number[]).includes(Number(m.mul)) ? Number(m.mul) : 1;
+        const hp = (ADMIN_BOSS_HP as readonly number[]).includes(Number(m.hp)) ? Number(m.hp) : 1;
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        const near = { x: me.x, y: me.y - 300 };
+        const tag = `세기 ×${mul} · 체력 ${Math.round(hp * 100)}%`;
+        if (which === "sky") {
+          if (this.sky.active) return fail("이미 와 있어요 ([보스 모두 없애기] 뒤에 다시)");
+          this.adminTouch();
+          const cycle = Math.max(1, this.skyDone || 1);
+          this.sky.spawn(cycle, { quick: true, mul, frac: hp });
+          return done(`30일 히든 보스를 불렀어요 (${tag})`);
+        }
+        if (which === "duel1" || which === "duel2") {
+          if (me.cls !== "gentfox") return fail("여우신사만 결투해요 — [나] 탭에서 여우신사로 바꾼 뒤 눌러 주세요");
+          const kind = (ADMIN_DUEL_KINDS as readonly string[]).includes(String(m.kind)) ? (m.kind as BossKind) : "fire_guardian";
+          this.adminTouch();
+          const id = this.monsters.adminBoss(kind, { x: me.x + 90, y: me.y }, mul, hp);
+          const err = this.duels.adminStart(client.sessionId, id, which === "duel1" ? 1 : 2);
+          return err ? fail(err) : done(`${MONSTERS[kind].name}와 ${which === "duel1" ? 1 : 2}번째 결투를 시작해요 (${tag})`);
+        }
+        this.adminTouch();
+        if (which === "final") {
+          this.state.finalState = Math.max(this.state.finalState, 1);
+          this.monsters.adminBoss("overlord", null, mul, hp);
+          return done(`최종 보스를 불렀어요 — 12시 쪽 (${tag})`);
+        }
+        if (which === "endless_golem" || which === "endless_lich") {
+          const kind: BossKind = which === "endless_golem" ? "golem" : "lich";
+          const bm = this.state.endlessFrom > 0 ? Math.max(1, endlessBossMul(endlessDay(this.state.day, this.state.endlessFrom))) : 1;
+          this.monsters.adminBoss(kind, near, mul * bm, hp, { endless: true });
+          return done(`무한 모드 ${MONSTERS[kind].name}를 불렀어요 (${tag}${bm > 1 ? ` · 무한 배율 ×${bm.toFixed(2)}` : ""})`);
+        }
+        this.monsters.adminBoss(which as BossKind, near, mul, hp);
+        return done(`${MONSTERS[which as BossKind].name}를 불렀어요 (${tag})`);
+      }
+      case "bossHalf": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        let n = this.monsters.adminBossHalf();
+        if (this.sky.active) {
+          this.sky.setFrac(this.sky.frac / 2);
+          n++;
+        }
+        return n ? done(`보스 ${n}마리 체력을 반으로`) : fail("살아 있는 보스가 없어요");
+      }
+      case "bossNext": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        let n = this.monsters.adminBossNextPhase();
+        if (this.sky.nextPhase()) n++;
+        return n ? done(`보스 ${n}마리를 다음 페이즈로`) : fail("다음 페이즈가 있는 보스가 없어요");
+      }
+      case "bossKill": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        const ids = this.monsters.adminBossIds();
+        // 조용히 지움 (최종 보스를 "이긴" 것으로 치지 않음 · 보상 없음)
+        for (const id of ids) this.monsters.removeOne(id);
+        const sky = this.sky.active;
+        if (sky) this.sky.reset();
+        return ids.length || sky ? done(`보스 ${ids.length + (sky ? 1 : 0)}마리를 없앴어요`) : fail("살아 있는 보스가 없어요");
+      }
+      // ───────── [몹] ─────────
+      case "mobs": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        const kind = ADMIN_MOBS.includes(m.kind as MonsterKind) ? (m.kind as MonsterKind) : null;
+        const n = Math.floor(Number(m.n));
+        if (!kind) return fail("몹 종류를 골라 주세요");
+        if (!(n >= 1 && n <= ADMIN_MOB_MAX)) return fail(`1~${ADMIN_MOB_MAX}마리까지 돼요`);
+        const me = this.state.players.get(client.sessionId);
+        const at = m.at === "altar" || !me ? { x: ALTAR.x, y: ALTAR.y + 200 } : { x: me.x, y: me.y };
+        this.adminTouch();
+        const r = 120 + Math.sqrt(n) * 30;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const d = 90 + Math.sqrt(Math.random()) * r;
+          const id = this.monsters.spawnAt(kind, at.x + Math.cos(a) * d, at.y + Math.sin(a) * d, m.elite === true);
+          if (id && MONSTERS[kind].boss) this.broadcast("bossSpawn", { id, kind });
+        }
+        return done(`${MONSTERS[kind].name} ${n}마리를 ${m.at === "altar" ? "재단 쪽에" : "내 주변에"} 불렀어요`);
+      }
+      case "raid": {
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        this.adminTouch();
+        if (this.state.phase !== "night") this.startNight();
+        this.monsters.raidNow();
+        return done("대규모 습격 경고 — 곧 몰려와요");
+      }
+      case "freeze": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.adminFrozen = m.on === undefined ? !this.adminFrozen : m.on === true;
+        this.monsters.adminFreeze(this.adminFrozen, ADMIN_FREEZE_MS * 2, this.gameTime);
+        this.adminFreezeAt = this.gameTime;
+        return done(this.adminFrozen ? "몹을 멈췄어요 (새로 나온 몹도)" : "몹 멈춤을 풀었어요", { frozen: this.adminFrozen });
+      }
+      // ───────── [시간] ─────────
+      case "endlessGoto": {
+        const n = Number(m.n);
+        if (this.state.endlessFrom <= 0 || !playing) return fail("무한 생존 중에만 돼요 ([최종 보스 이기기] 먼저)");
+        if (!Number.isInteger(n) || n < 0 || n > 900) return fail("0~900 사이 날짜를 써 주세요");
+        this.adminTouch();
+        this.state.day = this.state.endlessFrom + n;
+        return done(`무한 ${n}일째로 갔어요 (다음 밤이 그날 밤)`);
+      }
+      case "timeScale": {
+        const x = Number(m.x);
+        if (!(ADMIN_TIME_SCALES as readonly number[]).includes(x)) return fail("빠르기를 골라 주세요");
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.adminTime = x;
+        return done(x === 0 ? "시간(낮/밤 시계)을 멈췄어요" : `시간 빠르기 ×${x}`, { time: x });
+      }
+      // ───────── [나] ─────────
+      case "oneHit":
+      case "noCd":
+      case "noHunger":
+      case "fast": {
+        const rt = this.runtime.get(client.sessionId);
+        const p = this.state.players.get(client.sessionId);
+        if (!rt || !p) return fail("내 캐릭터가 없어요");
+        this.adminTouch();
+        const cur = op === "fast" ? p.fast : !!rt[op];
+        const on = m.on === undefined ? !cur : m.on === true;
+        if (op === "fast") p.fast = on;
+        else rt[op] = on;
+        if (op === "noHunger" && on) p.hunger = HUNGER.max;
+        const label = { oneHit: "한 방에 쓰러뜨리기", noCd: "스킬 쿨타임 없음", noHunger: "배고픔 끄기", fast: "빠른 이동" }[op];
+        return done(`${label} ${on ? "켜짐" : "꺼짐"}`, { flag: op, on });
+      }
+      case "tp": {
+        const p = this.state.players.get(client.sessionId);
+        const x = Number(m.x);
+        const y = Number(m.y);
+        if (!p || p.dead) return fail("지금은 할 수 없어요");
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return fail("갈 곳을 눌러 주세요");
+        this.adminTouch();
+        p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, x));
+        p.y = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, y));
+        this.adv?.syncChunksNow();
+        this.unstick(p);
+        return done(`순간이동 (${Math.round(p.x)}, ${Math.round(p.y)})`);
+      }
+      case "setClass": {
+        const cls = m.cls;
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt || !isClassId(cls)) return fail("직업을 골라 주세요");
+        if (p.dead) return fail("쓰러진 동안은 못 바꿔요");
+        this.adminTouch();
+        // 숨은 친구도 해금 없이 시험 (이 판에서만 · 기록에는 안 남음)
+        p.cls = cls;
+        p.picking = false;
+        rt.lvBonus = levelBonus(cls, p.lv);
+        this.gear.checkClass(client.sessionId, cls);
+        p.dashMax = this.dashLimits(p, rt).max;
+        p.dashCharges = p.dashMax;
+        rt.dashRefillAt = undefined;
+        rt.skillReadyAt = rt.skill2ReadyAt = rt.skill3ReadyAt = rt.skill4ReadyAt = 0;
+        this.updateNightReady();
+        this.refreshMaxHp(p, rt);
+        this.bots.syncTeam();
+        return done(`${classOf(cls).icon} ${classOf(cls).name}(으)로 바꿨어요`);
+      }
+      case "pet": {
+        const p = this.state.players.get(client.sessionId);
+        if (!p || !isPetKind(m.kind)) return fail("펫을 골라 주세요");
+        this.adminTouch();
+        this.pets.remove(client.sessionId);
+        this.pets.add(client.sessionId, m.kind, p.x - PET.followDist, p.y, 0);
+        return done("펫을 받았어요");
+      }
+      // ───────── [마을] ─────────
+      case "resZero":
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        for (const id of RESOURCE_TYPE_IDS) this.state[id] = 0;
+        return done("자원을 모두 0으로");
+      case "finishAll":
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.structures.finishAll();
+        return done("모든 건물을 바로 완성했어요");
+      case "maxLevel": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.structures.finishAll();
+        let n = 0;
+        this.state.buildings.forEach((b, id) => {
+          if (!canUpgrade(b.kind)) return;
+          let up = false;
+          while (b.level < UPGRADE_MAX_LEVEL && this.structures.upgrade(id)) up = true;
+          if (up) {
+            n++;
+            this.broadcast("upgraded", { id, level: b.level, by: client.sessionId });
+          }
+        });
+        return done(`건물 ${n}개를 최고 레벨(Lv${UPGRADE_MAX_LEVEL})로`);
+      }
+      case "bldHalf":
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.state.buildings.forEach((b) => (b.hp = Math.max(1, Math.floor(b.hp / 2))));
+        return done("모든 건물 체력을 반으로");
+      case "altar": {
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        this.adminTouch();
+        const r = this.state.run;
+        r.altarHp = m.to === "half" ? Math.max(1, Math.floor(r.altarMax / 2)) : r.altarMax;
+        return done(m.to === "half" ? "재단 체력을 반으로" : "재단 체력을 가득");
+      }
+      case "mystery": {
+        const p = this.state.players.get(client.sessionId);
+        if (!p || !playing) return fail("지금은 할 수 없어요");
+        const roll = m.roll === "mobs" || m.roll === "res" || m.roll === "jackpot" ? m.roll : null;
+        if (!roll) return fail("결과를 골라 주세요");
+        this.adminTouch();
+        this.fieldEvents.forceRoll = roll;
+        this.fieldEvents.addMystery(p.x + 70, p.y);
+        return done(`미스터리 상자를 놓았어요 (${{ mobs: "몹", res: "자원", jackpot: "전체 자원" }[roll]})`);
+      }
+      case "bots": {
+        const rt = this.runtime.get(client.sessionId);
+        const n = Math.floor(Number(m.n));
+        if (!rt || !playing) return fail("지금은 할 수 없어요");
+        if (this.state.noRebirth) return fail("환생 능력 끄고 시작한 판이라 봇이 없어요");
+        if (!(n >= 1 && n <= ADMIN_BOT_MAX)) return fail(`1~${ADMIN_BOT_MAX}대까지 돼요`);
+        this.adminTouch();
+        rt.bots = Math.min(BOT_SHOP_MAX, rt.bots + n);
+        this.bots.unlock(true);
+        this.bots.syncTeam();
+        return done(`봇을 늘렸어요 (지금 팀 봇 ${this.state.bots.list.size}대 · 방 인원에 따라 최대가 정해져요)`);
+      }
+      // ───────── [기록] ─────────
+      case "hidden": {
+        // 숨은 친구 해금/잠금 시험: 이 방의 내 캐릭터에만 (서버 기록에는 저장 안 함)
+        const p = this.state.players.get(client.sessionId);
+        const k = m.k as HiddenKey;
+        if (!p || !HIDDEN_KEYS.includes(k)) return fail("숨은 친구를 골라 주세요");
+        this.adminTouch();
+        if (m.on === false) p.unlocked &= ~HIDDEN_BIT[k];
+        else p.unlocked |= HIDDEN_BIT[k];
+        return done(`${classOf(HIDDEN_OF[k]).name} ${m.on === false ? "잠금" : "해금"} (이 판에서만 · 기록에는 저장 안 함)`);
+      }
     }
     return fail("모르는 명령이에요");
+  }
+
+  /** 59-2단계: 운영자 효과 (틱마다) — 스킬 쿨타임 없음 · 몹 멈춤 유지 */
+  private adminTick() {
+    if (!this.state.adminUsed) return;
+    this.runtime.forEach((rt) => {
+      if (!rt.noCd) return;
+      rt.skillReadyAt = rt.skill2ReadyAt = rt.skill3ReadyAt = rt.skill4ReadyAt = 0;
+      rt.skill3NightDay = -1;
+      rt.skill4Used = 0;
+    });
+    if (this.adminFrozen && this.gameTime - this.adminFreezeAt >= ADMIN_FREEZE_MS) {
+      this.adminFreezeAt = this.gameTime;
+      this.monsters.adminFreeze(true, ADMIN_FREEZE_MS * 2, this.gameTime);
+    }
   }
 
   /** 최근 틱 평균 (ms) */

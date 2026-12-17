@@ -59,6 +59,8 @@ export class Minimap {
     canvas.addEventListener("click", (e) => {
       // 17단계: 순간이동 목적지 고르는 중이면 누른 곳의 돌로 (빈 곳이면 취소)
       if (this.picking) return this.pickAt(e.clientX, e.clientY);
+      // 59-2단계: 운영자 순간이동 — 누른 곳의 맵 좌표로
+      if (this.pointPick) return this.pointAt(e.clientX, e.clientY);
       canvas.classList.toggle("big");
       this.size = 0; // 크기 다시 계산
       this.terrainDirty = true;
@@ -67,6 +69,24 @@ export class Minimap {
 
   /** 17단계: 순간이동 목적지 고르기 (큰 지도를 열고, 켜진 돌을 누르면 onPick) */
   private picking?: { targets: { id: string; x: number; y: number }[]; onPick: (id: string) => void };
+
+  /** 59-2단계 운영자 순간이동: 큰 지도를 열고 누른 곳 (맵 좌표) */
+  private pointPick?: (x: number, y: number) => void;
+  pickPoint(onPick: (x: number, y: number) => void) {
+    this.pointPick = onPick;
+    this.setBig(true);
+    this.canvas.classList.add("picking");
+  }
+  private pointAt(clientX: number, clientY: number) {
+    const fn = this.pointPick!;
+    this.pointPick = undefined;
+    this.canvas.classList.remove("picking");
+    const rect = this.canvas.getBoundingClientRect();
+    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * (this.room.state.mapWidth || 1);
+    const y = ((clientY - rect.top) / Math.max(1, rect.height)) * (this.room.state.mapHeight || 1);
+    this.setBig(false);
+    fn(x, y);
+  }
 
   get isPicking() {
     return !!this.picking;
