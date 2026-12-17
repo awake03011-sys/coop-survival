@@ -20,6 +20,7 @@ import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupEndlessScore } from "./ui/endlessScore";
 import { setupSettingsPanel } from "./ui/settingsPanel";
+import { setupTransferCode, startProgressCloud } from "./ui/transferCode";
 import { setupAdmin, setupAdminField } from "./ui/adminPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
 import { setupBpEditor } from "./ui/bpEditor";
@@ -121,6 +122,8 @@ async function start() {
 
   setupSettingsPanel();
   setupAdminField(); // 55-12단계
+  setupTransferCode(); // 55-15단계: 이어받기 코드
+  startProgressCloud();
   startUiScale();
   setupCollectionPanel();
   setupBpEditor(progression);

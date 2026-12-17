@@ -7404,3 +7404,16 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 #admin-panel #admin-out p { font-size: 13px; margin: 6px 0; }
 #admin-panel #admin-msg { min-height: 1.2em; font-size: 13px; }
 #admin-panel .admin-grid, #admin-panel .admin-notice, #admin-panel #admin-players, #admin-panel #admin-out, #admin-panel .admin-warn { align-self: stretch; width: 100%; box-sizing: border-box; }
+
+/* 55-15단계: 이어받기 코드 */
+#settings-modal #set-xfer.xfer-row { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+#settings-modal .xfer-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.xfer-line .set-auto { margin-left: 0; min-height: 32px; padding: 4px 10px; }
+#xfer-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 16px; letter-spacing: 1px; background: #fff8e6; color: #4a3423; border: 1px dashed #c98a5a; border-radius: 6px; padding: 2px 8px; user-select: all; }
+#xfer-input { width: 150px; padding: 4px 6px; border-radius: 6px; border: 1px solid #b9a98a; font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; }
+#xfer-msg:empty { display: none; }
+#xfer-confirm { margin: 6px 0; padding: 8px 10px; border: 1px solid #c98a5a; border-radius: 8px; background: #fff3dd; color: #4a3423; }
+#xfer-confirm p { margin: 4px 0; }
+#xfer-compare small { display: block; margin-top: 4px; opacity: 0.85; }
+#title-xfer-tip { margin: 8px 0 0; font-size: 13px; }
+#title-xfer-tip .title-btn { margin-left: 6px; padding: 2px 10px; font-size: 12px; }

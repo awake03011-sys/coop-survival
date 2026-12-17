@@ -163,6 +163,17 @@ export function getPlayerId(): string {
   }
 }
 
+/** 55-15단계: 이어받기 — 이 기기의 사람 id 를 바꿈 (ID 연결 층에서만 부름) */
+export function setPlayerId(id: string): boolean {
+  if (!/^[A-Za-z0-9_-]{8,40}$/.test(id)) return false;
+  try {
+    window.localStorage.setItem(PID_KEY, id);
+  } catch {
+    memoryPid = id;
+  }
+  return true;
+}
+
 function randomId() {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   const bytes = new Uint8Array(20);

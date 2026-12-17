@@ -263,6 +263,8 @@
           <button class="title-btn ghost" type="button" data-open-collection="achv">👒 업적·꾸미기</button>
           <button class="title-btn ghost" type="button" data-open-settings>⚙️ 설정</button>
         </div>
+        <!-- 55-15단계: 처음 한 번만 -->
+        <p id="title-xfer-tip" hidden>🔑 기록을 잃지 않으려면 이어받기 코드를 적어 두세요 <button type="button" class="title-btn ghost" data-xfer-open>코드 보기</button></p>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
       </div>
     </div>
@@ -366,6 +368,30 @@
         <button id="set-exit" class="title-btn ghost" type="button" data-exit-title hidden>🏠 타이틀로 나가기</button>
         <button id="settings-close" class="title-btn primary" type="button">닫기</button>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
+        <!-- 55-15단계: 이어받기 코드 (다른 기기에서 같은 기록으로) -->
+        <div class="set-row xfer-row" id="set-xfer">
+          <span>🔑 내 이어받기 코드 <small>(다른 기기에서 같은 기록으로 이어서 해요 · 비밀번호처럼 지켜 주세요)</small></span>
+          <div class="xfer-line">
+            <b id="xfer-code" hidden></b>
+            <button id="xfer-show" type="button" class="set-auto">코드 보기</button>
+            <button id="xfer-copy" type="button" class="set-auto" hidden>복사</button>
+            <button id="xfer-renew" type="button" class="set-auto">코드 새로 만들기</button>
+          </div>
+          <div class="xfer-line">
+            <input id="xfer-input" type="text" maxlength="16" placeholder="ABCD-EFGH-JKLM" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="이어받기 코드" />
+            <button id="xfer-go" type="button" class="set-auto">코드 넣기</button>
+          </div>
+          <small id="xfer-msg"></small>
+        </div>
+        <div id="xfer-confirm" hidden>
+          <p class="xfer-q"><b>이 기기의 지금 기록은 바뀝니다</b></p>
+          <p id="xfer-compare"></p>
+          <div class="xfer-line">
+            <button id="xfer-yes" type="button" class="set-auto">이어받기</button>
+            <button id="xfer-merge" type="button" class="set-auto" hidden>합치기 (큰 값)</button>
+            <button id="xfer-no" type="button" class="set-auto">취소</button>
+          </div>
+        </div>
         <!-- 55-12단계: 운영자 (서버에 ADMIN_KEY 가 있을 때만 동작) -->
         <div class="set-row admin-row" id="set-admin">
           <span>🛠 운영자</span>
