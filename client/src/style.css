@@ -7354,3 +7354,12 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 }
 #place-hint[hidden] { display: none; }
 #place-hint.dim { opacity: 0.35; }
+
+/* 55-13단계: 최종 보스 뒤 "계속 살아남아 볼까요?" 묻는 동안 — 그 창과 환생 포인트만 */
+#gameover.asking #gameover-day,
+#gameover.asking #gameover-big,
+#gameover.asking #clear-stats,
+#gameover.asking #gameover-diff,
+#gameover.asking #gameover-class,
+#gameover.asking #gameover-rebirth,
+#gameover.asking .gameover-actions { display: none !important; }
