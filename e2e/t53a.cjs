@@ -66,6 +66,7 @@ const RES = ['wood', 'stone', 'ore', 'copper_ore', 'gold_ore', 'crystal_ore'];
 
     // ══ ③ 모두 꽉 참 → 창고 근처에서 쉼 + 표시 ══
     const all = {}; for (const r of RES) all[r] = cap;
+    const carry0 = (await st()).g.carry;
     await setStock(all);
     let rest = null;
     for (let i = 0; i < 40; i++) { await sleep(500); const s = await st(); if (s.g.say === '📦 창고 꽉 참') { rest = s; break; } }
@@ -85,14 +86,16 @@ const RES = ['wood', 'stone', 'ore', 'copper_ore', 'gold_ore', 'crystal_ore'];
     const carryFull = s3.g.carry;
 
     // ══ ④ 자리가 나면 다시 일함 · 짐 넣음 ══
-    await setStock({ stone: Math.max(0, cap - 40) });
+    // 58단계: 봇이 들고 있던 돌(최대 60)을 넣고도 자리가 남게 — 돌 창고를 비움
+    await setStock({ stone: 0 });
     let back = null;
     for (let i = 0; i < 40; i++) { await sleep(500); const s = await st(); if (s.g.say !== '📦 창고 꽉 참') { back = s; break; } }
     mark = await A.evaluate(() => window.__hv.length);
     // 54단계: 짐을 넣고 바위까지 걸어가느라 8초를 넘길 때가 있어서 — 캘 때까지 최대 20초
     for (let i = 0; i < 40; i++) { await sleep(500); hv = await botHarvests(s0.g.id, mark); if (hv.length >= 2) break; }
     check('④ 자리가 나면 다시 일함 (꽉 참 표시 사라짐 · 돌을 캠)', !!back && hv.includes('stone') && hv.every(r => r === 'stone'), `${back?.g.task} · ${JSON.stringify([...new Set(hv)])}×${hv.length}`);
-    check('③ 들고 있던 짐은 버리지 않음 (넣을 자리가 없어도 들고 쉼)', carryFull > 0, `carry ${carryFull}`);
+    // 58단계: 꽉 차기 직전에 들고 있던 짐보다 줄지 않음 (넣을 자리가 없으니 버리지 않고 들고 쉼)
+    check('③ 들고 있던 짐은 버리지 않음 (넣을 자리가 없어도 들고 쉼)', carryFull >= carry0, `carry ${carry0} → ${carryFull}`);
 
     // ══ ⑤ 사람은 그대로 캘 수 있음 ══
     await setStock({ wood: cap });

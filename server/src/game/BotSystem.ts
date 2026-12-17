@@ -1545,7 +1545,8 @@ export class BotSystem {
     const droppable = (Object.keys(r.carry) as ResourceType[]).reduce((a, res) => a + (full.has(res) ? 0 : (r.carry[res] ?? 0)), 0);
     // 가득 찼으면 (또는 밤에 빛 밖이면 · 자원을 바꾸기 전에) 창고로
     const lit = this.ctx.isLit(r.x, r.y);
-    if (carried >= BOTS.carryMax || (carried > 0 && night && !lit) || (r.dropFirst && droppable > 0)) {
+    // 58단계: 창고에 자리가 없는 짐은 손 한도에 세지 않음 — 그런 짐으로 손이 꽉 차도, 자리가 난 다른 자원은 계속 캠 (짐은 버리지 않음)
+    if (droppable >= BOTS.carryMax || carried >= BOTS.carryMax * 2 || (carried > 0 && night && !lit) || (r.dropFirst && droppable > 0)) {
       // 36단계: 본진(창고)이 멀면 가까운 저장 건물에 (dropSpot = 가까운 창고, 없으면 본진)
       const drop = this.ctx.dropSpot(r.x, r.y);
       const d = Math.hypot(drop.x - r.x, drop.y - r.y);
