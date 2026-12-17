@@ -138,8 +138,8 @@ export class PortalState extends Schema {
 }
 
 /**
- * 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자).
- * type: swarm / meteor / cursed / loot · phase: warn(예고) / on(진행) / idle(잠김) · left: 남은 초 · n: 남은 몬스터
+ * 26단계: 필드 이벤트 (몰이 · 별똥별 · 미스터리 상자 · 보물상자).
+ * type: swarm / meteor / mystery / loot · phase: warn(예고) / on(진행) / idle(잠김) · left: 남은 초 · n: 남은 몬스터
  */
 export class FieldEvent extends Schema {
   @type("string") type = "";
@@ -150,7 +150,7 @@ export class FieldEvent extends Schema {
   @type("uint16") left = 0;
   @type("uint16") n = 0;
   @type("uint8") region = 0;
-  /** loot: 상자 종류 (swarm / meteor / cursed) */
+  /** loot: 상자 종류 (swarm / meteor / mystery) */
   @type("string") loot = "";
 }
 

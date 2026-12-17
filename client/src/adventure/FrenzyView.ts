@@ -83,26 +83,34 @@ export class FrenzyView {
       this.effects.burst(e.x, e.y, { texture: "spark", tint: [0xfff2b0, 0xffd84a, 0x9ad0ff], count: 30, speed: [80, 320], lifespan: 900, scale: [1.6, 0] });
       this.scene.cameras.main.shake(350, 0.01);
     });
-    // ── 저주받은 상자 ──
-    room.onMessage("cursedPlaced", (e: { x: number; y: number }) => {
-      if (this.near(e.x, e.y, 1800)) showToast("☠️ 근처에 저주받은 상자가 생겼어요 (지도 ☠️) · 열면 몬스터가 쏟아져요!", 3200);
+    // ── 55단계: 미스터리 상자 ──
+    room.onMessage("mysteryPlaced", (e: { x: number; y: number }) => {
+      if (this.near(e.x, e.y, 1800)) showToast("❓ 근처에 미스터리 상자가 생겼어요 (지도 ❓) · 무엇이 나올까요?", 3200);
     });
-    room.onMessage("cursedOpen", (e: { x: number; y: number; by: string; waves: number }) => {
+    room.onMessage("mysteryMobs", (e: { x: number; y: number; by: string; n: number }) => {
       if (!this.near(e.x, e.y, 2200)) return;
-      sfx.bossRoar(0.6);
-      showAnnounce("☠️ 저주받은 상자가 열렸어요!", `${e.by ? `${e.by}님이 열었어요 · ` : ""}몬스터 ${e.waves}무리를 모두 잡으면 큰 보상!`);
-      this.effects.burst(e.x, e.y, { texture: "puff", tint: [0x7a3aa0, 0x3a1a50], count: 16, speed: [40, 160], lifespan: 900, scale: [1.2, 2.6] });
+      sfx.bossRoar(0.4);
+      showAnnounce("❓ 앗, 몬스터가 숨어 있었어요!", `${e.by ? `${e.by}님이 열었어요 · ` : ""}몬스터 ${e.n}마리`);
+      if (this.effects.inView(e.x, e.y, 200)) this.effects.burst(e.x, e.y, { texture: "puff", tint: [0x9a8ad0, 0x5a5080], count: 14, speed: [40, 160], lifespan: 900, scale: [1.2, 2.4] });
     });
-    room.onMessage("cursedWave", (e: { x: number; y: number; wave: number; waves: number }) => {
-      if (this.near(e.x, e.y, 2200)) showToast(`☠️ 무리 ${e.wave}/${e.waves}`, 1600);
-    });
-    room.onMessage("cursedClear", (e: { x: number; y: number }) => {
-      if (!this.near(e.x, e.y, 2400)) return;
+    room.onMessage("mysteryJackpot", (e: { by: string; x: number; y: number; res: Record<string, number>; cap: number }) => {
+      // 모두가 받는 보상 → 모두에게 큰 축하 (빨강 없이 · 부드러운 화면이면 흔들림 없이)
       sfx.victory();
-      showAnnounce("✨ 저주가 풀렸어요!", "상자가 반짝여요 · 열어서 큰 보상을 받아요");
-    });
-    room.onMessage("cursedFail", (e: { x: number; y: number }) => {
-      if (this.near(e.x, e.y, 3200)) showToast("☠️ 멀리 떠나서 저주받은 상자가 다시 잠겼어요", 2600);
+      const n = Object.keys(e.res ?? {}).length;
+      showAnnounce("🎉 대박! 미스터리 상자", `${e.by ? `${e.by}님이 열었어요 · ` : ""}모든 자원이 창고 한도(${e.cap})까지 가득!${n ? "" : " (이미 가득했어요)"}`);
+      const cam = this.scene.cameras.main;
+      const tints = [0xffd84a, 0xfff2b0, 0x8dffb0, 0x9ad0ff, 0xffb8e0];
+      for (let i = 0; i < 6; i++) {
+        this.scene.time.delayedCall(i * 260, () => {
+          const v = cam.worldView;
+          const x = v.x + v.width * (0.2 + Math.random() * 0.6);
+          const y = v.y + v.height * (0.25 + Math.random() * 0.4);
+          this.effects.burst(x, y, { texture: "spark", tint: tints, count: 36, speed: [80, 340], lifespan: 1300, scale: [1.8, 0] });
+        });
+      }
+      if (this.effects.inView(e.x, e.y, 300)) this.effects.burst(e.x, e.y, { texture: "spark", tint: tints, count: 40, speed: [60, 300], lifespan: 1400, scale: [2, 0] });
+      if (!isSoftScreen()) cam.flash(300, 255, 240, 170);
+      (window as unknown as { __jackpots?: number }).__jackpots = ((window as unknown as { __jackpots?: number }).__jackpots ?? 0) + 1;
     });
     // ── 보물상자 ──
     room.onMessage("lootOpened", (e: { kind: string; name: string; by: string; x: number; y: number; xp: number; coins: number; items: string[]; res: Record<string, number>; points: number }) => {
@@ -182,14 +190,14 @@ export class FrenzyView {
       this.scene.tweens.add({ targets: ring, scale: { from: 0.8, to: 1.2 }, alpha: { from: 1, to: 0.5 }, duration: 450, yoyo: true, repeat: -1 });
     } else {
       const loot = e.type === "loot";
-      const tex = e.type === "cursed" ? "chest_cursed" : e.loot === "meteor" ? "star_shard" : "chest_gold";
-      const glowTint = e.type === "cursed" ? 0x9a4aff : e.loot === "meteor" ? 0x9ad0ff : 0xffd84a;
+      const tex = e.type === "mystery" ? "chest_mystery" : e.loot === "meteor" ? "star_shard" : "chest_gold";
+      const glowTint = e.type === "mystery" ? 0x7ac8ff : e.loot === "meteor" ? 0x9ad0ff : 0xffd84a;
       if (e.loot === "meteor") parts.push(this.scene.add.ellipse(0, 6, 90, 34, 0x2a2018, 0.55));
       const glow = this.scene.add.image(0, -10, "glow").setTint(glowTint).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(110, 110).setAlpha(0.6);
       const img = this.scene.add.image(0, 0, tex).setOrigin(0.5, 1).setScale(1.6);
       parts.push(glow, img);
       this.scene.tweens.add({ targets: glow, alpha: { from: 0.35, to: 0.85 }, duration: 600, yoyo: true, repeat: -1 });
-      if (loot) this.scene.tweens.add({ targets: img, y: -5, duration: 650, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      if (loot || e.type === "mystery") this.scene.tweens.add({ targets: img, y: -5, duration: 650, yoyo: true, repeat: -1, ease: "Sine.InOut" });
     }
     const label = this.scene.add.text(0, -62, "", { fontSize: "12px", fontStyle: "bold", color: "#ffffff", stroke: "#000000", strokeThickness: 4, align: "center" }).setOrigin(0.5, 1);
     parts.push(label);
@@ -215,10 +223,8 @@ export class FrenzyView {
     if (!c || !label) return;
     c.setPosition(e.x, e.y);
     if (e.type === "meteor") label.setText(`🌠 ${e.left}초`).setColor("#ffcf6a");
-    else if (e.type === "cursed") {
-      if (e.phase === "on") label.setText(`☠️ 남은 몬스터 ${e.n}`).setColor("#e0b8ff");
-      else label.setText("☠️ 저주받은 상자\n(열면 몬스터가 쏟아져요)").setColor("#d9a6ff");
-    } else {
+    else if (e.type === "mystery") label.setText("❓ 미스터리 상자\n(무엇이 나올까요?)").setColor("#bfe4ff");
+    else {
       const k = LOOT.kinds[e.loot as keyof typeof LOOT.kinds];
       label.setText(`🎁 ${k?.name ?? "보물상자"}`).setColor("#ffe066");
     }
@@ -277,7 +283,7 @@ function makeTextures(scene: Phaser.Scene) {
     g.destroy();
   };
   chest("chest_gold", 0xc0702a, 0x6a3a14, 0xffd84a, 0xff4a6a);
-  chest("chest_cursed", 0x5a2a7a, 0x24102e, 0x9a9aa3, 0x6aff9a);
+  chest("chest_mystery", 0x3a7ad0, 0x1a3a6a, 0xffd84a, 0x8dffb0);
   if (!scene.textures.exists("star_shard")) {
     const g = scene.make.graphics({ x: 0, y: 0 }, false);
     g.fillStyle(0x000000, 0.25).fillEllipse(16, 27, 24, 6);

@@ -46,7 +46,7 @@ const F = require(E2E.ROOT + '/server/dist/shared/src/data/frenzy.js');
       await dbg(A, { action: 'eventInfo' }); await sleep(400);
       const r = await A.evaluate(() => ({ sw: window.__sw, ev: (window.__ei?.events || []).map(e => e.type), day: window.__game.room.state.day, isDay: window.__game.room.state.phase }));
       check(`생존 ${diffNow}: 낮에 몰이 경고·이벤트 없음`, r.sw === 0 && !r.ev.includes('swarm'), JSON.stringify(r));
-      check(`생존 ${diffNow}: 저주받은 상자(낮 필드 이벤트)는 그대로`, r.ev.includes('cursed'), JSON.stringify(r.ev));
+      check(`생존 ${diffNow}: 미스터리 상자(낮 필드 이벤트)는 그대로`, r.ev.includes('mystery'), JSON.stringify(r.ev));
       // 디버그로 부른 몰이는 여전히 동작 (모험·테스트용 기능은 살아 있음)
       await dbg(A, { action: 'eventNow', type: 'swarm' }); await sleep(800);
       check(`생존 ${diffNow}: 몰이 기능 자체는 살아 있음 (디버그)`, await A.evaluate(() => window.__sw) === 1);

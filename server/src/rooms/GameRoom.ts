@@ -348,7 +348,7 @@ export class GameRoom extends Room<GameState> {
   private resourceById = new Map<string, ResourceEntry>();
   /** 16단계 모험 모드 세계 (생존 모드면 없음) */
   private adv?: AdventureWorld;
-  /** 26단계: 필드 이벤트 (몰이 · 별똥별 · 저주받은 상자 · 보물상자) — 처음 쓸 때 만듦 */
+  /** 26단계: 필드 이벤트 (몰이 · 별똥별 · 미스터리 상자 · 보물상자) — 처음 쓸 때 만듦 */
   private fieldEventsRt?: FieldEvents;
   /** 27단계: 장비 (사람마다 장착 · 가방 · 개인 드롭) */
   private gearRt?: GearSystem;
@@ -4808,7 +4808,8 @@ export class GameRoom extends Room<GameState> {
       // { action: "eventInfo" } — 26단계: 필드 이벤트 상태 (테스트)
       client.send("eventInfo", { ...this.fieldEvents.info(), combo: this.combos.get(client.sessionId) ?? null });
     } else if (action === "eventNow") {
-      // { action: "eventNow", type: "swarm"|"meteor"|"cursed"|"loot", loot?, dx?, dy? } — 이 자리(+dx,dy)에서 바로
+      // { action: "eventNow", type: "swarm"|"meteor"|"mystery"|"loot", loot?, dx?, dy?, roll? } — 이 자리(+dx,dy)에서 바로
+      //   55단계: mystery 의 roll = "mobs"|"res"|"jackpot" 이면 다음 상자 결과를 정함
       const p = this.state.players.get(client.sessionId);
       const m = msg as { type?: unknown; loot?: unknown; dx?: unknown; dy?: unknown };
       if (p) {
@@ -4816,7 +4817,11 @@ export class GameRoom extends Room<GameState> {
         const y = p.y + (Number(m.dy) || 0);
         if (m.type === "swarm") this.fieldEvents.startSwarm({ x, y });
         else if (m.type === "meteor") this.fieldEvents.startMeteor({ x: p.x, y: p.y });
-        else if (m.type === "cursed") this.fieldEvents.addCursed(x, y);
+        else if (m.type === "mystery") {
+          const roll = (msg as { roll?: unknown }).roll;
+          if (roll === "mobs" || roll === "res" || roll === "jackpot") this.fieldEvents.forceRoll = roll;
+          this.fieldEvents.addMystery(x, y);
+        }
         else if (m.type === "loot") this.fieldEvents.debugLoot((typeof m.loot === "string" && m.loot in LOOT.kinds ? m.loot : "swarm") as LootKind, x, y);
       }
     } else if (action === "eventHurry") {
@@ -5938,6 +5943,7 @@ export class GameRoom extends Room<GameState> {
       }),
       hurtPlayer: (id, amount) => this.damagePlayer(id, amount, { raw: true }),
       openLoot: (by, kind, region, x, y) => this.openLoot(by, kind, region, x, y),
+      mysteryJackpot: (by, x, y) => this.mysteryJackpot(by, x, y),
     };
   }
 
@@ -5958,7 +5964,7 @@ export class GameRoom extends Room<GameState> {
     return ok;
   }
 
-  /** 보물상자: 모험은 코인 + 물건 (연 사람 가방), 생존은 자원 · 모두 경험치 · 저주 상자는 환생 포인트도 */
+  /** 보물상자: 모험은 코인 + 물건 (연 사람 가방), 생존은 자원 · 모두 경험치 */
   private openLoot(by: string, kind: LootKind, region: number, x: number, y: number) {
     const K = LOOT.kinds[kind];
     const p = this.state.players.get(by);
@@ -5985,8 +5991,16 @@ export class GameRoom extends Room<GameState> {
       this.grantRebirth(`loot-${kind}-${this.lootSeq++}`, points, K.name);
     }
     this.broadcast("lootOpened", { kind, name: K.name, by: p?.name ?? "", x: Math.round(x), y: Math.round(y), xp, coins, items, res, points });
-    // 27단계: 저주가 풀린 상자는 가끔 장비
-    if (kind === "cursed") this.dropGearAll(x, y + 24, this.gearPowerAt(x, y) + 1, 1, GEAR_DROP.cursed);
+  }
+
+  /** 55단계 미스터리 상자 대박 (1%): 모든 자원을 창고 한도까지 + 가끔 장비 · 큰 축하 */
+  private mysteryJackpot(by: string, x: number, y: number) {
+    const want: Partial<Stock> = {};
+    for (const id of RESOURCE_TYPE_IDS) if (id !== "meal") want[id] = Math.max(0, this.state.storageCap - this.state[id]);
+    const res = this.gain(want);
+    const p = this.state.players.get(by);
+    this.broadcast("mysteryJackpot", { by: p?.name ?? "", x: Math.round(x), y: Math.round(y), res, cap: this.state.storageCap });
+    this.dropGearAll(x, y + 24, this.gearPowerAt(x, y) + 1, 1, GEAR_DROP.mystery);
   }
 
   /** 연속 처치 콤보: 빠르게 이어 잡으면 경험치 보너스, 큰 콤보는 코인(모험)·자원(생존) + 화면 연출 */
