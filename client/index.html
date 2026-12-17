@@ -16,6 +16,7 @@
         <span><small class="hud-lbl">방 코드</small> <b id="room-code">----</b></span>
         <span id="player-count">1/4</span>
         <span id="diff-badge" title="난이도 (방 만들 때 정함)"></span>
+        <span id="admin-used-badge" title="운영자 기능을 쓴 판 — 환생 점수·업적·기록 없음" hidden>🛠 운영자 사용</span>
         <span id="village-badge" hidden title="우리 마을 (마을 가운데 표지판을 누르면 이름을 바꿀 수 있어요)"></span>
         <span id="region-badge" hidden title="지금 있는 지역 (마을에서 11시 방향으로 멀어질수록 위험)"></span>
         <span id="danger-badge" hidden title="위험도: 마을에서 멀수록 몬스터 피해가 커지고 안개가 짙어져요 (쓰러지면 코인 절반을 떨어뜨림)"></span>
@@ -90,6 +91,7 @@
       <p class="big" id="gameover-big">생존한 날 <b id="gameover-survived">0</b>일</p>
       <div id="clear-stats" hidden></div>
       <div id="reward" hidden></div>
+      <p id="admin-used-note" hidden>🛠 운영자 사용 — 이 판은 환생 점수·업적·기록이 없어요</p>
       <div id="endless-ask" hidden>
         <p class="endless-q">♾️ 계속 살아남아 볼까요?</p>
         <p class="endless-sub">날짜가 이어지고 하루마다 몬스터가 조금씩 세져요 · 쓰러질 때까지 버틴 날만큼 환생 점수를 더 받아요</p>
@@ -364,6 +366,13 @@
         <button id="set-exit" class="title-btn ghost" type="button" data-exit-title hidden>🏠 타이틀로 나가기</button>
         <button id="settings-close" class="title-btn primary" type="button">닫기</button>
         <p class="credits">캐릭터: 게임 전용 오리지널 아트 · 타일·사운드: <a href="https://pixel-boy.itch.io/ninja-adventure-asset-pack" target="_blank" rel="noopener">Ninja Adventure by pixel-boy (CC0)</a></p>
+        <!-- 55-12단계: 운영자 (서버에 ADMIN_KEY 가 있을 때만 동작) -->
+        <div class="set-row admin-row" id="set-admin">
+          <span>🛠 운영자</span>
+          <input id="set-admin-key" type="password" autocomplete="off" maxlength="200" placeholder="암호" aria-label="운영자 암호" />
+          <button id="set-admin-go" type="button" class="set-auto">확인</button>
+          <small id="set-admin-msg"></small>
+        </div>
         <p id="set-version" class="set-version">v1.0</p>
       </div>
     </div>

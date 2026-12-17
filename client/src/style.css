@@ -7363,3 +7363,44 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 #gameover.asking #gameover-class,
 #gameover.asking #gameover-rebirth,
 #gameover.asking .gameover-actions { display: none !important; }
+
+/* 55-12단계: 운영자 */
+.admin-row { flex-wrap: wrap; gap: 6px; opacity: 0.75; font-size: 12px; }
+.admin-row input { width: 120px; padding: 4px 6px; border-radius: 6px; border: 1px solid #b9a98a; font: inherit; }
+#set-admin-msg { flex-basis: 100%; opacity: 0.9; min-height: 0; }
+#set-admin-msg:empty { display: none; }
+#admin-used-badge { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #ffe6a8; color: #5b4310; font-size: 12px; font-weight: 700; }
+#admin-used-badge[hidden] { display: none; }
+#admin-used-note { margin: 4px 0; padding: 4px 10px; border-radius: 8px; background: #fff2c9; color: #5b4310; font-size: 13px; }
+#admin-used-note[hidden] { display: none; }
+#admin-btn {
+  position: fixed; left: 8px; top: 44%; z-index: 60;
+  width: 48px; height: 48px; border-radius: 14px; border: 2px solid #e8d7a8;
+  background: rgba(40, 36, 52, 0.85); color: #fff; font-size: 24px; cursor: pointer;
+}
+#admin-btn[hidden], #admin-panel[hidden] { display: none; }
+#admin-panel {
+  position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 18, 30, 0.45);
+}
+#admin-panel .admin-card { width: min(94vw, 560px); max-height: 88vh; overflow-y: auto; text-align: left; }
+#admin-panel h2 { margin: 0 0 4px; }
+#admin-panel h3 { margin: 10px 0 4px; font-size: 14px; opacity: 0.8; }
+#admin-panel .admin-warn { font-size: 12px; margin: 0 0 6px; padding: 4px 8px; border-radius: 8px; background: #fff2c9; color: #5b4310; }
+#admin-panel .admin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+#admin-panel button[data-op] {
+  min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1px solid #c9b88f;
+  background: #fff8e6; color: #3c3020; font: inherit; font-size: 14px; cursor: pointer; touch-action: manipulation;
+}
+#admin-panel .admin-day { display: flex; gap: 4px; }
+#admin-panel .admin-day input { width: 64px; min-height: 44px; border-radius: 10px; border: 1px solid #c9b88f; font: inherit; text-align: center; }
+#admin-panel .admin-day button { flex: 1; }
+#admin-panel .admin-notice { display: flex; gap: 6px; }
+#admin-panel .admin-notice input { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid #c9b88f; padding: 0 8px; font: inherit; }
+#admin-panel .admin-row-p { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px dashed #e3d6b5; }
+#admin-panel .admin-row-p span { flex: 1; }
+#admin-panel .admin-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+#admin-panel .admin-table th, #admin-panel .admin-table td { padding: 3px 4px; border-bottom: 1px solid #eadfc4; text-align: left; }
+#admin-panel #admin-out p { font-size: 13px; margin: 6px 0; }
+#admin-panel #admin-msg { min-height: 1.2em; font-size: 13px; }
+#admin-panel .admin-grid, #admin-panel .admin-notice, #admin-panel #admin-players, #admin-panel #admin-out, #admin-panel .admin-warn { align-self: stretch; width: 100%; box-sizing: border-box; }

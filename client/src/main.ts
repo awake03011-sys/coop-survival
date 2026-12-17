@@ -20,6 +20,7 @@ import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
 import { setupEndlessScore } from "./ui/endlessScore";
 import { setupSettingsPanel } from "./ui/settingsPanel";
+import { setupAdmin, setupAdminField } from "./ui/adminPanel";
 import { setupCollectionPanel } from "./ui/collectionPanel";
 import { setupBpEditor } from "./ui/bpEditor";
 import { claimMarketEarnings } from "./ui/bpMarket";
@@ -119,6 +120,7 @@ async function start() {
   setShopHatCheck((hat) => progression.owns(hat));
 
   setupSettingsPanel();
+  setupAdminField(); // 55-12단계
   startUiScale();
   setupCollectionPanel();
   setupBpEditor(progression);
@@ -168,6 +170,7 @@ async function start() {
     rememberSave({ code: room.roomId, day: room.state.day, savedAt: Date.now(), players: [getNickname()], cores: 0, mode: "adventure", villageName: room.state.villageName });
   }
   setupHud(room);
+  setupAdmin(room); // 55-12단계
   setupRebirth(room, progression);
   watchCarriedPets(room);
   watchGear(room);
