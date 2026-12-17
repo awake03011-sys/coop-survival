@@ -969,6 +969,21 @@ export class SkyDragon {
     return { part: "head", tx: r2(hx), ty: r2(hy), dealt };
   }
 
+  /**
+   * 60단계 별 사냥 노포: (x, y) 에서 머리를 쏨. n = 넣은 별가루 (0 이면 약한 기본 화살).
+   * 머리가 사거리 밖이거나 싸우는 중(stage 2)이 아니면 null
+   */
+  ballistaHit(x: number, y: number, n: number): { tx: number; ty: number; dealt: number } | null {
+    const B = SKY.ballista;
+    if (this.stage !== 2 || !this.head) return null;
+    if (Math.hypot(this.hx - x, this.hy - y) > B.range) return null;
+    const amount = Math.max(1, Math.round(this.max * (n > 0 ? B.dustFrac * n : B.baseFrac)));
+    const hx = this.hx;
+    const hy = this.hy;
+    const { dealt } = this.damageHead(amount, true);
+    return { tx: r2(hx), ty: r2(hy), dealt };
+  }
+
 // ───────────────────────── 테스트 · 59-2단계 운영자 ─────────────────────────
 
   get frac() {

@@ -29,6 +29,7 @@ import {
   BuildingKind,
   BUILDING_HELP,
   BUILDINGS,
+  skyBuildMuls,
   blocksMover,
   canPay,
   classOf,
@@ -742,6 +743,11 @@ export class GameScene extends Phaser.Scene {
     this.minimap.update(now, me ? { x: me.x, y: me.y } : undefined, this.cameras.main.worldView);
   }
 
+  /** 60단계: 하늘에 30일 히든 보스가 나와 싸우는 중 (별 사냥 노포를 지을 수 있음) */
+  private skyFighting(): boolean {
+    return (this.room.state as any).run?.sky?.stage === 2;
+  }
+
   /** 14단계: 내가 지을 때 건설 비용 배율 (직업 × 레벨업 보너스 × 능력) — 서버와 같은 계산 */
   private myCostMul() {
     const p = this.localPlayer;
@@ -752,6 +758,7 @@ export class GameScene extends Phaser.Scene {
   private updateControls() {
     const cls = classOf(this.localPlayer?.cls);
     this.controls.setClass(this.localPlayer?.cls ?? "", !!cls.noAttack);
+    this.controls.setSky(this.skyFighting());
     this.controls.updateBuildInfo({
       stock: this.stock(),
       discountLevel: this.myLevels().discount,
@@ -3814,13 +3821,15 @@ export class GameScene extends Phaser.Scene {
       builder: this.prediction!.position,
       stock: this.stock(),
       discountLevel: this.myLevels().discount,
-      classCostMul: this.myCostMul(),
+      classCostMul: skyBuildMuls(kind, this.localPlayer?.cls ?? "warrior", classOf(this.localPlayer?.cls).buildCostMul, 1, this.myCostMul(), 1).cost,
       completed: this.completedKinds(),
       mapTiles: Math.round(state.mapWidth / TILE_SIZE),
       zoneCheck: this.adv ? (x, y) => this.advZone(x, y) : undefined,
       adventure: !!this.adv,
       hasKind: (k) => [...state.buildings.entries()].some(([id, b]: [string, any]) => b.kind === k && id !== moveId),
       free: mv ? true : this.hasFreeTicket(this.selectedKind),
+      builderCls: this.localPlayer?.cls,
+      skyActive: this.skyFighting(),
     });
   }
 
@@ -3978,6 +3987,7 @@ export class GameScene extends Phaser.Scene {
     // 54단계: 직업 전용 건물(화가 이젤)은 그 직업만
     const cl = BUILDINGS[kind].classOnly;
     if (cl && this.room.state.players.get(this.room.sessionId)?.cls !== cl) return;
+    if (BUILDINGS[kind].skyOnly && !this.skyFighting()) return; // 60단계: 용이 나와 있을 때만
     e.preventDefault();
     e.stopPropagation();
     sfx.click();

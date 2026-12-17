@@ -37,6 +37,8 @@ export interface PlacementContext {
   hasKind?: (kind: string) => boolean;
   /** 42단계: 짓는 사람의 직업 (직업 전용 건물) */
   builderCls?: string;
+  /** 60단계: 하늘에 30일 히든 보스가 나와 있음 (별 사냥 노포) */
+  skyActive?: boolean;
   /** 18단계: 꾸미기 설치권으로 공짜로 지음 (재료 검사 안 함) */
   free?: boolean;
 }
@@ -70,6 +72,8 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
   if (def.unique && ctx.hasKind?.(kind)) return `${def.name}은(는) 하나만 지을 수 있어요`;
   // 42단계: 직업 전용 건물 (그림 복권 이젤 = 숨은 화가)
   if (def.classOnly && ctx.builderCls !== undefined && ctx.builderCls !== def.classOnly) return `${def.name}은(는) 숨은 화가만 지을 수 있어요`;
+  // 60단계: 용이 나와 있을 때만
+  if (def.skyOnly && !ctx.skyActive) return `${def.name}은(는) 하늘에 용이 나와 있을 때만 지을 수 있어요`;
   const tiles = buildingTiles(kind, tx, ty);
   const limit = ctx.mapTiles ?? MAP_TILES;
   for (const t of tiles) {

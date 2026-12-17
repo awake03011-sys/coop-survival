@@ -202,6 +202,14 @@ export class SkyDragonView {
       if (e.id === host.myId()) sfx.twinkle(0.4);
     });
     room.onMessage("skyThrow", (e: { id: string; x: number; y: number; n: number; part: "head" | Side; tx: number; ty: number; dealt: number }) => this.onThrow(e));
+    // 60단계: 별 사냥 노포 — 넣기 · 쏘기 · 용과 함께 사라짐
+    room.onMessage("skyLoad", (e: { id: string; b: string; x: number; y: number; n: number; load: number }) => {
+      host.floatText(e.x, e.y - 40, `🌠 별가루 ${e.n}개 넣음`, "#fff3b0");
+      host.effects.burst(e.x, e.y - 16, { texture: "spark", tint: [SKY_COLORS.starGold, 0xffffff], count: isSoftScreen() ? 4 : 10, speed: [20, 90], lifespan: 500, scale: [1.2, 0] });
+      if (e.id === host.myId()) sfx.twinkle(0.5);
+    });
+    room.onMessage("skyBolt", (e: { b: string; x: number; y: number; n: number; tx: number; ty: number; dealt: number }) => this.onBolt(e));
+    room.onMessage("skyBallistaGone", () => undefined);
     // 맞으면 하얗게 살짝 (GameScene 의 숫자와 따로)
     room.onMessage("monsterHit", (e: { id: string; damage: number; blocked?: boolean; zone?: boolean }) => {
       if (e.damage > 0 && !e.zone) this.onHit(e.id);
@@ -779,6 +787,31 @@ export class SkyDragonView {
         this.host.effects.burst(to.x, to.y, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, 0xffffff], count: soft ? 6 : 18, speed: [50, 180], lifespan: 700, scale: [1.5, 0] });
         if (e.dealt > 0) this.host.floatText(to.x, to.y - 20, `✨ ${e.dealt.toLocaleString()}`, "#fff3b0");
         sfx.twinkle(0.7);
+      },
+    });
+  }
+
+  /** 60단계 별 사냥 노포 화살: 노포 → 머리. 별가루를 넣었으면 크고 밝은 화살 */
+  private onBolt(e: { x: number; y: number; n: number; tx: number; ty: number; dealt: number }) {
+    const scene = this.host.scene;
+    const soft = isSoftScreen();
+    const big = e.n > 0;
+    const to = this.rig ? { ...this.headScreen } : { x: e.tx, y: e.ty };
+    const fx = e.x;
+    const fy = e.y - 22;
+    const ang = Math.atan2(to.y - fy, to.x - fx);
+    const len = big ? 34 + Math.min(10, e.n) * 3 : 18;
+    const bolt = scene.add.rectangle(fx, fy, len, big ? 7 : 3, big ? SKY_COLORS.starGold : 0xe8e0ff, 1).setRotation(ang).setDepth(D_SCREEN - 2);
+    if (big) bolt.setStrokeStyle(2, 0xffffff, 0.9);
+    scene.tweens.add({
+      targets: bolt, x: to.x, y: to.y, duration: big ? 420 : 300, ease: "Quad.easeIn",
+      onComplete: () => {
+        bolt.destroy();
+        if (big) {
+          this.host.effects.burst(to.x, to.y, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, 0xffffff], count: soft ? 8 : 22, speed: [60, 200], lifespan: 750, scale: [1.6, 0] });
+          sfx.twinkle(0.8);
+        } else this.host.effects.burst(to.x, to.y, { texture: "spark", tint: [0xe8e0ff], count: soft ? 2 : 5, speed: [20, 70], lifespan: 400, scale: [1, 0] });
+        if (e.dealt > 0) this.host.floatText(to.x, to.y - 20, `🌠 ${e.dealt.toLocaleString()}`, big ? "#fff3b0" : "#e8e0ff");
       },
     });
   }

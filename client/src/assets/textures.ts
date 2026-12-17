@@ -417,6 +417,19 @@ export const SHAPE_TEXTURES: Record<string, ShapeTexture> = {
     g.fillStyle(0x1a1a20).fillRect(13, 0, 6, 8);
     g.fillStyle(0xc8743a).fillRect(6, 30, 4, 4).fillRect(22, 30, 4, 4);
   } },
+  // ── 60단계 별 사냥 노포: 나무 받침 + 위를 향한 큰 활 + 별 화살촉 ──
+  sky_ballista: { width: 32, height: 40, draw: (g) => {
+    g.fillStyle(0x5b3a22).fillRect(5, 30, 22, 10);
+    g.lineStyle(2, 0x3f2812).strokeRect(5, 30, 22, 10);
+    g.fillStyle(0x7a5232).fillRect(13, 10, 6, 22);
+    g.lineStyle(3, 0x8a6a48).beginPath();
+    g.arc(16, 24, 13, Math.PI * 1.05, Math.PI * 1.95, false);
+    g.strokePath();
+    g.lineStyle(1, 0xe8e0ff).lineBetween(3.5, 20, 28.5, 20);
+    g.lineStyle(2, 0xd8cfff).lineBetween(16, 22, 16, 4);
+    g.fillStyle(0xfff3b0).fillTriangle(16, 0, 12, 6, 20, 6);
+    g.fillStyle(0xb9a8ff).fillCircle(16, 35, 2.5);
+  } },
   // ── 마법 포탑: 돌 기둥 + 떠 있는 수정 ──
   magic_turret: { width: 32, height: 40, draw: (g) => {
     g.fillStyle(0x5a5a6a).fillRect(8, 18, 16, 22);

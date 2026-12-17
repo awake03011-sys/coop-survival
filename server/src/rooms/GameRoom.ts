@@ -145,6 +145,7 @@ import {
   FREE_PREFIX,
   buildingCenter,
   buildingsIn,
+  skyBuildMuls,
   HAT_IDS,
   regionIndex,
   dangerAt,
@@ -1231,8 +1232,9 @@ export class GameRoom extends Room<GameState> {
       this.updateSkyTrigger();
       this.sky.update(TICK_MS);
     }
-    // 60단계: 히든 보스가 없으면 든 별가루도 없음
+    // 60단계: 히든 보스가 없으면 든 별가루도 없음 · 별 사냥 노포도 사라짐
     if (!this.sky.active) this.state.players.forEach((p) => p.starDust > 0 && (p.starDust = 0));
+    this.updateBallistas(now);
     prof.stop("monsters");
     prof.start("events+pets");
     this.fieldEvents.update(TICK_MS);
@@ -2700,7 +2702,70 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 60단계: 별가루를 들고 있으면 던지기, 아니면 (또는 못 던지는 자리면) 가까운 별가루 캐기. 했으면 true */
+  /** 60단계 별 사냥 노포: 넣은 별가루 · 다음에 쏠 수 있는 때 (건물 id 별) */
+  private ballistas = new Map<string, { load: number; readyAt: number }>();
+
+  /** 60단계: 별 사냥 노포 — 용이 있으면 머리를 자동으로 쏨 · 용이 사라지면 노포도 사라짐 */
+  private updateBallistas(now: number) {
+    const B = SKY.ballista;
+    const gone: string[] = [];
+    this.state.buildings.forEach((b, id) => {
+      if (!BUILDINGS[b.kind as BuildingKind]?.skyOnly) return;
+      if (!this.sky.active) {
+        gone.push(id);
+        return;
+      }
+      if (b.progress < 100) return;
+      let st = this.ballistas.get(id);
+      if (!st) this.ballistas.set(id, (st = { load: 0, readyAt: now + 600 }));
+      if (now < st.readyAt) return;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      const n = st.load;
+      const r = this.sky.ballistaHit(c.x, c.y, n);
+      if (!r) return;
+      st.load = 0;
+      st.readyAt = now + B.cooldownMs;
+      this.broadcast("skyBolt", { b: id, x: Math.round(c.x), y: Math.round(c.y), n, ...r });
+    });
+    for (const id of gone) {
+      this.removeBuilding(id);
+      this.broadcast("skyBallistaGone", { b: id });
+    }
+    if (this.ballistas.size > 0) for (const id of this.ballistas.keys()) if (!this.state.buildings.has(id)) this.ballistas.delete(id);
+  }
+
+  /** 60단계: 별가루를 든 채 다 지은 별 사냥 노포 가까이 → 넣기 */
+  private loadBallista(by: string, player: Player): boolean {
+    const B = SKY.ballista;
+    let best: string | null = null;
+    let bd = Infinity;
+    this.state.buildings.forEach((b, id) => {
+      if (!BUILDINGS[b.kind as BuildingKind]?.skyOnly || b.progress < 100) return;
+      const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+      const d = Math.hypot(c.x - player.x, c.y - player.y);
+      if (d <= B.loadReach && d < bd) {
+        best = id;
+        bd = d;
+      }
+    });
+    if (!best) return false;
+    const id: string = best;
+    let st = this.ballistas.get(id);
+    if (!st) this.ballistas.set(id, (st = { load: 0, readyAt: this.gameTime }));
+    const put = Math.min(player.starDust, B.maxLoad - st.load);
+    if (put <= 0) return false;
+    st.load += put;
+    player.starDust -= put;
+    // 넣으면 곧 쏨 (기본 화살 쿨타임을 기다리지 않음)
+    st.readyAt = Math.min(st.readyAt, this.gameTime + 300);
+    const b = this.state.buildings.get(id)!;
+    const c = buildingCenter(b.kind, b.tx, b.ty, TILE_SIZE);
+    this.broadcast("skyLoad", { id: by, b: id, x: Math.round(c.x), y: Math.round(c.y), n: put, load: st.load });
+    return true;
+  }
+
   private skyDustAttack(by: string, player: Player): boolean {
+    if (player.starDust > 0 && this.loadBallista(by, player)) return true;
     if (player.starDust > 0) {
       const n = player.starDust;
       const r = this.sky.throwDust(player.x, player.y, n);
@@ -5737,13 +5802,15 @@ export class GameRoom extends Room<GameState> {
     const cls = classOf(player.cls);
     // 18단계: 꾸미기 설치권이 있으면 공짜
     const free = this.hasFreeTicket(player, kind);
+    // 60단계: 별 사냥 노포는 건설가 반값 · 2배 빠르게 (다른 직업은 그대로)
+    const mul = skyBuildMuls(kind, player.cls, cls.buildCostMul, cls.buildSpeedMul, this.costMul(player, rt), cls.buildSpeedMul * (1 + rt.perk.buildSpeed + rt.levels.quick_build * SPECIAL.quickBuildPerLv));
     const error = validatePlacement(kind, tx, ty, {
       isOccupied: (x, y) => this.occupancy.has(`${x},${y}`),
       players: [...this.state.players.values()].filter((p) => !p.dead),
       builder: player,
       stock: this.stock(),
       discountLevel: rt.levels.discount,
-      classCostMul: this.costMul(player, rt),
+      classCostMul: mul.cost,
       completed: this.structures.completed,
       mapTiles: this.mapTiles,
       zoneCheck: this.buildZoneCheck(),
@@ -5751,6 +5818,7 @@ export class GameRoom extends Room<GameState> {
       hasKind: (k) => [...this.state.buildings.values()].some((b) => b.kind === k),
       free,
       builderCls: player.cls,
+      skyActive: this.sky.stage === 2,
     });
     if (error) {
       client.send("buildError", { reason: error });
@@ -5759,7 +5827,7 @@ export class GameRoom extends Room<GameState> {
 
     const def = BUILDINGS[kind];
     if (free) this.useFreeTicket(client, player, kind);
-    else this.pay(buildCost(kind, rt.levels.discount, this.costMul(player, rt)));
+    else this.pay(buildCost(kind, rt.levels.discount, mul.cost));
     // 그 자리의 나무/돌/광석은 남은 만큼 캐서(재료 획득) 치운다
     const tiles = buildingTiles(kind, tx, ty);
     for (const t of tiles) this.clearResourcesAt(t.tx, t.ty, client.sessionId, rt, this.playerGatherMul(rt, cls));
@@ -5774,7 +5842,7 @@ export class GameRoom extends Room<GameState> {
     building.owner = client.sessionId;
     const id = `b${this.nextBuildingId++}`;
     // 환생 "빠른 건설"
-    this.structures.add(id, building, cls.buildSpeedMul * (1 + rt.perk.buildSpeed + rt.levels.quick_build * SPECIAL.quickBuildPerLv));
+    this.structures.add(id, building, mul.speed);
     this.state.buildings.set(id, building);
     for (const t of tiles) this.occupancy.set(`${t.tx},${t.ty}`, { id, kind });
     this.monsters.markDirty();
