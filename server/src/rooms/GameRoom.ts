@@ -226,6 +226,7 @@ import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_PO
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
+import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { endlessLedger, type EndlessPayout } from "../save/EndlessLedger";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 
@@ -443,6 +444,8 @@ export class GameRoom extends Room<GameState> {
     damagePlayer: (id, amount) => this.damagePlayer(id, amount),
     // 29단계: 도우미 봇도 몬스터가 노림
     extraTargets: () => this.bots.targets(),
+    // 55단계: 생존 모드 제단 (살아 있을 때)
+    altarTarget: () => (!this.adv && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
     // 43-2단계 깜짝 상자: 상자 속이면 대상으로 못 삼음
     untargetable: (id) => {
       const rt = this.runtime.get(id);
@@ -1100,7 +1103,7 @@ export class GameRoom extends Room<GameState> {
     // 2) 전멸 → 잠시 뒤 새 판
     if (this.state.gameOver) {
       this.restartTimer -= TICK_MS;
-      this.state.restartIn = Math.max(0, Math.ceil(this.restartTimer / 1000));
+      this.state.run.restartIn = Math.max(0, Math.ceil(this.restartTimer / 1000));
       if (this.restartTimer <= 0) this.newGame();
       return;
     }
@@ -1262,6 +1265,8 @@ export class GameRoom extends Room<GameState> {
     this.state.phase = "day";
     this.state.phaseDuration = config.dayMs;
     this.state.phaseLeft = config.dayMs;
+    // 55단계: 아침마다 제단 체력 가득 (날이 갈수록 최대 체력이 늘어남)
+    this.resetAltar();
     // 아침: 몬스터는 사라지고 (둥지 몬스터·끝판왕은 남음), 쓰러진 플레이어는 부활
     this.state.dawnVote = false;
     if (!this.adv) {
@@ -1347,7 +1352,9 @@ export class GameRoom extends Room<GameState> {
     });
     this.updateStorageCap();
     this.state.gameOver = false;
-    this.state.restartIn = 0;
+    this.state.run.restartIn = 0;
+    this.state.run.lost = "";
+    this.state.run.altarHp = 0;
     this.startDay(config.startDay);
     this.setupSurvivalRival();
     this.bots.reset();
@@ -1603,7 +1610,7 @@ export class GameRoom extends Room<GameState> {
     this.state.dawnVote = false;
     this.state.survivedDays = this.state.day;
     this.restartTimer = FINAL.restartMs;
-    this.state.restartIn = Math.ceil(FINAL.restartMs / 1000);
+    this.state.run.restartIn = Math.ceil(FINAL.restartMs / 1000);
     this.monsters.clearAll();
     const team = [...this.state.players.values()].map((p) => ({ name: p.name, kills: p.kills, cls: p.cls }));
     const e: GameClearEvent = { days: this.state.day, team, totalKills: team.reduce((s, t) => s + t.kills, 0) };
@@ -1639,7 +1646,7 @@ export class GameRoom extends Room<GameState> {
     this.state.endlessFrom = this.state.day;
     this.state.gameOver = false;
     this.state.victory = false;
-    this.state.restartIn = 0;
+    this.state.run.restartIn = 0;
     this.restartTimer = 0;
     this.state.players.forEach((p, id) => {
       p.ready = false;
@@ -1684,6 +1691,36 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] boss ${kind} defeated on day ${this.state.day}`);
   }
 
+  /** 55단계: 제단이 맞음 — 체력이 0 이 되면 패배. 맞는 동안 화면 가장자리 알림 (ALTAR_HP.alertEveryMs 마다 한 번) */
+  private altarAlertAt = -Infinity;
+  altarGod = false;
+  private damageAltar(amount: number) {
+    const run = this.state.run;
+    if (this.adv || this.state.gameOver || run.altarHp <= 0 || amount <= 0) return;
+    if (!this.altarGod) run.altarHp = Math.max(0, run.altarHp - Math.max(1, Math.round(amount)));
+    if (this.gameTime - this.altarAlertAt >= ALTAR_HP.alertEveryMs) {
+      this.altarAlertAt = this.gameTime;
+      this.broadcast("altarHit", { hp: run.altarHp, max: run.altarMax });
+    }
+    if (run.altarHp <= 0) {
+      console.log(`[room ${this.roomId}] altar destroyed on day ${this.state.day}`);
+      this.gameOverNow("altar");
+    }
+  }
+
+  /** 55단계: 그 날 제단 체력 (아침마다 가득) */
+  private resetAltar() {
+    const run = this.state.run;
+    if (this.adv) {
+      run.altarMax = 0;
+      run.altarHp = 0;
+      return;
+    }
+    run.altarMax = altarMaxHp(this.state.day, this.state.difficulty);
+    if (ALTAR_HP.healAtDawn || run.altarHp <= 0) run.altarHp = run.altarMax;
+    else run.altarHp = Math.min(run.altarHp, run.altarMax);
+  }
+
   private checkGameOver() {
     if (this.adv || this.state.gameOver || this.state.players.size === 0) return;
     let anyAlive = false;
@@ -1691,13 +1728,19 @@ export class GameRoom extends Room<GameState> {
       if (!p.dead) anyAlive = true;
     });
     if (anyAlive) return;
+    this.gameOverNow("dead");
+  }
 
+  /** 패배 (모두 쓰러짐 · 55단계: 제단이 부서짐) */
+  private gameOverNow(why: "dead" | "altar") {
+    if (this.adv || this.state.gameOver) return;
     this.state.gameOver = true;
+    this.state.run.lost = why;
     this.state.victory = false;
     this.state.dawnVote = false;
     this.state.survivedDays = this.state.day - 1;
     this.restartTimer = RESTART_DELAY_MS;
-    this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
+    this.state.run.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
     console.log(`[room ${this.roomId}] game over on day ${this.state.day}${this.state.endlessFrom ? ` (endless ${endlessDay(this.state.day, this.state.endlessFrom)})` : ""}`);
     if (this.state.endlessFrom > 0) this.sendEndlessRewards();
     else this.sendRewards();
@@ -1815,7 +1858,7 @@ export class GameRoom extends Room<GameState> {
       this.state.paused = false;
       this.state.survivedDays = this.state.day;
       this.restartTimer = RESTART_DELAY_MS;
-      this.state.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
+      this.state.run.restartIn = Math.ceil(RESTART_DELAY_MS / 1000);
       this.monsters.clearAll();
       this.broadcast("endlessFinished", { by: p.name, all: true, days: endlessDay(this.state.day, this.state.endlessFrom) });
       console.log(`[room ${this.roomId}] endless finished by host on day ${this.state.day} (endless ${endlessDay(this.state.day, this.state.endlessFrom)})`);
@@ -2092,6 +2135,8 @@ export class GameRoom extends Room<GameState> {
   }
 
   private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
+    // 55단계: 제단
+    if (sessionId === ALTAR_TARGET_ID) return this.damageAltar(amount);
     // 29단계: 도우미 봇
     if (this.bots.isBot(sessionId)) return this.bots.damage(sessionId, amount);
     const dbgKill = !!opts.debug;
@@ -4330,6 +4375,21 @@ export class GameRoom extends Room<GameState> {
     if (action === "zoneInfo") {
       // { action: "zoneInfo", id } — 39-3단계: 보스 구역 · 봇이 때려도 되는지
       client.send("zoneInfo", this.monsters.zoneInfo(String((msg as { id?: unknown }).id ?? "")));
+      return;
+    }
+    if (action === "altar") {
+      // { action: "altar", hp?, god?, hit? } — 55단계: 제단 체력 · 무적 · 때리기 (테스트용)
+      const m = msg as { hp?: unknown; god?: unknown; hit?: unknown };
+      if (typeof m.god === "boolean") this.altarGod = m.god;
+      if (Number.isFinite(Number(m.hp))) this.state.run.altarHp = Math.max(0, Math.min(this.state.run.altarMax, Math.floor(Number(m.hp))));
+      if (Number.isFinite(Number(m.hit))) this.damageAltar(Number(m.hit));
+      return;
+    }
+    if (action === "targetOf") {
+      // { action: "targetOf", ids: [...] } — 55단계: 몬스터가 노리는 대상 id
+      const m = msg as { ids?: unknown };
+      const ids = Array.isArray(m.ids) ? (m.ids as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 200) : [];
+      client.send("targetOf", Object.fromEntries(ids.map((id) => [id, this.monsters.targetOf(id)])));
       return;
     }
     if (action === "lit") {
@@ -6824,7 +6884,7 @@ export class GameRoom extends Room<GameState> {
     this.state.victory = false;
     this.state.gameOver = false;
     this.state.paused = false;
-    this.state.restartIn = 0;
+    this.state.run.restartIn = 0;
     // 53단계: 무한 생존 이어하기 (모험 모드 저장에는 없음)
     this.runId = typeof data.runId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(data.runId) ? data.runId : GameRoom.newRunId();
     const ef = Math.floor(Number(data.endless?.from) || 0);

@@ -326,12 +326,14 @@ export function setupHud(room: Room) {
     const n = endlessDay(state.day, state.endlessFrom);
     $id("gameover").classList.toggle("victory", win);
     $id("gameover").classList.toggle("endless-over", endlessOver);
-    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : endlessOver ? `♾️ 무한 ${n}일 버팀` : "전멸했어요";
+    // 55단계: 제단이 부서져서 짐
+    const altarLost = !win && state.run?.lost === "altar";
+    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : endlessOver ? `♾️ 무한 ${n}일 버팀` : altarLost ? "제단이 부서졌어요" : "전멸했어요";
     $id("gameover-day").textContent = win
       ? "천둥 먹구름 왕을 쓰러뜨렸어요!"
       : endlessOver
-        ? `최종 보스를 이긴 뒤 무한 ${n}일째 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요 (${state.day}일차)`
-        : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 모두 쓰러졌어요`;
+        ? `최종 보스를 이긴 뒤 무한 ${n}일째 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"} (${state.day}일차)`
+        : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"}`;
     $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : endlessOver ? "버틴 무한 날 " : "생존한 날 ";
     $id("gameover-survived").textContent = String(endlessOver ? n : state.survivedDays);
     if (!win) $id("clear-stats").hidden = true;
@@ -344,7 +346,7 @@ export function setupHud(room: Room) {
     $id("endless-wait").hidden = !ask || host;
     ($id("endless-ask").querySelector(".endless-btns") as HTMLElement).hidden = !ask || !host;
     $id("btn-ready").hidden = ask;
-    $id("gameover-restart").textContent = ask ? `${state.restartIn}초 안에 고르지 않으면 마을로 돌아가요 (새 판)` : `${state.restartIn}초 뒤 새 판이 시작돼요`;
+    $id("gameover-restart").textContent = ask ? `${state.run.restartIn}초 안에 고르지 않으면 마을로 돌아가요 (새 판)` : `${state.run.restartIn}초 뒤 새 판이 시작돼요`;
   };
   $id("btn-endless-go").addEventListener("click", () => room.send("endlessChoice", { go: true }));
   $id("btn-endless-home").addEventListener("click", () => room.send("endlessChoice", { go: false }));
@@ -361,7 +363,8 @@ export function setupHud(room: Room) {
       else announce("새 판 시작!", `${state.day}일차 낮`);
     }
   });
-  $(state).listen("restartIn", updateGameOver);
+  $(state.run).listen("restartIn", updateGameOver);
+  $(state.run).listen("lost", updateGameOver);
   $(state).listen("victory", updateGameOver);
 
   // ── 게임 클리어: 팀원 이름과 처치 수 ──

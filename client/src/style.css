@@ -7241,3 +7241,35 @@ body.touch #md-aim-bar { top: 48px; font-size: 13px; }
 #gameover.endless-over h1 {
   color: #c9a8ff;
 }
+
+/* 55단계: 제단 공격 알림 (노랑 · 깜빡임 없음 · 천천히 흐려짐) */
+#altar-alert {
+  position: fixed;
+  top: 112px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(40, 32, 0, 0.78);
+  border: 2px solid #ffd34a;
+  color: #ffe78a;
+  font-weight: bold;
+  font-size: 14px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+#altar-alert.show { opacity: 1; }
+#altar-arrow {
+  position: fixed;
+  z-index: 40;
+  color: #ffd34a;
+  font-size: 30px;
+  line-height: 1;
+  text-shadow: 0 0 4px #000, 0 0 2px #000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+#altar-arrow.show { opacity: 1; }

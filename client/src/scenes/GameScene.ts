@@ -4,6 +4,7 @@ import { getStateCallbacks, Room } from "colyseus.js";
 import { drawBossZone } from "./bossZone";
 import {
   ALTAR,
+  ALTAR_HP,
   BOSS_ZONE,
   BOSS_WARN,
   canUpgrade,
@@ -625,6 +626,7 @@ export class GameScene extends Phaser.Scene {
     this.updateSwings();
     this.updateUpgradeHold(time);
     this.updateCursor(time);
+    this.updateAltarAlert(time);
     // 48단계: 명화 낙하 (자리 고르기 · 표적 원 · 물감 바닥)
     this.drawMasterAim(delta);
     if (this.mdViews.size || this.mdFloors.length) this.updateMasterDrops();
@@ -1970,6 +1972,12 @@ export class GameScene extends Phaser.Scene {
       this.updateMusic();
     });
     $(state).listen("cores", () => this.refreshAltar());
+    // 55단계: 제단 체력 막대 · 맞을 때 화면 가장자리 노란 알림
+    $(state.run).listen("altarHp", () => this.drawAltarBar());
+    $(state.run).listen("altarMax", () => this.drawAltarBar());
+    this.room.onMessage("altarHit", () => {
+      this.altarAlertUntil = this.time.now + 2600;
+    });
     $(state).listen("weaponLevel", (lv: number) => collection.max("bestWeapon", lv ?? 0));
     $(state).listen("guardiansDown", () => this.refreshNests());
 
@@ -4358,6 +4366,69 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5, 0)
       .setDepth(11);
     this.tweens.add({ targets: this.altarGlow, alpha: { from: 0.5, to: 1 }, scale: { from: 0.9, to: 1.1 }, duration: 1200, yoyo: true, repeat: -1 });
+  }
+
+  /** 55단계: 제단 체력 막대 (제단 위, 초록 → 노랑 · 빨강은 쓰지 않음) */
+  altarBar?: Phaser.GameObjects.Graphics;
+  private altarBarText?: Phaser.GameObjects.Text;
+  private drawAltarBar() {
+    const run = this.room.state.run;
+    if (this.room.state.mode === "adventure" || !run || !(run.altarMax > 0)) {
+      this.altarBar?.setVisible(false);
+      this.altarBarText?.setVisible(false);
+      return;
+    }
+    const W = 84;
+    const H = 8;
+    const x = ALTAR.x - W / 2;
+    const y = ALTAR.y - 66;
+    const g = (this.altarBar ??= this.add.graphics().setDepth(12));
+    const r = Phaser.Math.Clamp(run.altarHp / run.altarMax, 0, 1);
+    const full = Phaser.Display.Color.ValueToColor(ALTAR_HP.barFull);
+    const low = Phaser.Display.Color.ValueToColor(ALTAR_HP.barLow);
+    const c = Phaser.Display.Color.Interpolate.ColorWithColor(low, full, 100, Math.round(r * 100));
+    g.clear().setVisible(true);
+    g.fillStyle(0x000000, 0.6).fillRoundedRect(x - 2, y - 2, W + 4, H + 4, 4);
+    g.fillStyle(Phaser.Display.Color.GetColor(c.r, c.g, c.b), 1).fillRoundedRect(x, y, Math.max(2, W * r), H, 3);
+    this.altarBarText ??= this.add
+      .text(ALTAR.x, y - 3, "", { fontSize: "11px", fontStyle: "bold", color: "#fff6d0", stroke: "#000000", strokeThickness: 3 })
+      .setOrigin(0.5, 1)
+      .setDepth(12);
+    this.altarBarText.setVisible(true).setText(`제단 ${Math.ceil(run.altarHp)} / ${run.altarMax}`);
+    this.altarBarRatio = r;
+  }
+  /** 테스트용: 막대 비율 */
+  altarBarRatio = 1;
+
+  /** 55단계: 제단이 맞는 동안 화면 위쪽 노란 알림 + 제단 쪽 화살표 (깜빡이지 않고 천천히 흐려짐) */
+  private altarAlertUntil = 0;
+  private updateAltarAlert(time: number) {
+    const box = document.getElementById("altar-alert");
+    const arrow = document.getElementById("altar-arrow");
+    if (!box || !arrow) return;
+    const on = time < this.altarAlertUntil && !this.room.state.gameOver;
+    box.classList.toggle("show", on);
+    if (!on) {
+      arrow.classList.remove("show");
+      return;
+    }
+    // 제단이 화면 밖이면 가장자리에 방향 화살표
+    const cam = this.cameras.main;
+    const v = cam.worldView;
+    const inView = ALTAR.x >= v.x && ALTAR.x <= v.right && ALTAR.y >= v.y && ALTAR.y <= v.bottom;
+    arrow.classList.toggle("show", !inView);
+    if (inView) return;
+    const canvas = this.game.canvas.getBoundingClientRect();
+    const cx = v.centerX;
+    const cy = v.centerY;
+    const ang = Math.atan2(ALTAR.y - cy, ALTAR.x - cx);
+    const m = 46;
+    const hw = canvas.width / 2 - m;
+    const hh = canvas.height / 2 - m;
+    const k = Math.min(hw / Math.max(0.001, Math.abs(Math.cos(ang))), hh / Math.max(0.001, Math.abs(Math.sin(ang))));
+    arrow.style.left = `${canvas.left + canvas.width / 2 + Math.cos(ang) * k}px`;
+    arrow.style.top = `${canvas.top + canvas.height / 2 + Math.sin(ang) * k}px`;
+    arrow.style.transform = `translate(-50%, -50%) rotate(${ang}rad)`;
   }
 
   /** 모은 핵만큼 제단 구슬에 불이 켜짐 (둥지 색) */
