@@ -168,7 +168,7 @@ const angry = (p) => p.evaluate(() => { const g = window.__game.game.scene.getSc
     check('회복식을 먹으면 배가 참 (37단계: 대략 하루치)', s3.hunger >= hungerMealFill('normal'), `배고픔 ${s3.hunger}`);
     await sleep(400);
     check('배가 차면 🍙 사라짐', !(await vis(A, '#hunger-icon')));
-    check('쉬움은 느리게 (하루당 쉬움 < 보통 < 악몽)', hungerPerDay('easy') < hungerPerDay('normal') && hungerPerDay('normal') < hungerPerDay('nightmare'), JSON.stringify(HUNGER.daysToAlert));
+    check('쉬움은 느리게 (하루당 쉬움 < 보통 < 악몽)', hungerPerDay('easy') < hungerPerDay('normal') && hungerPerDay('normal') < hungerPerDay('nightmare'), JSON.stringify(HUNGER.drainMul));
     check('페이지 오류 없음', errors.length === 0, errors.slice(0, 2).join(' | '));
   } finally {
     await browser.close();

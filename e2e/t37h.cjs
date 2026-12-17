@@ -91,9 +91,9 @@ async function open(browser, port, opt, url = '?debug=1&quick=1') {
     await ctx.close();
 
     // ── 배고픔 ──
-    check('회복식 1개 ≈ 하루치 (쉬움 27 · 보통 40 · 어려움 53 · 악몽 80)', ['easy', 'normal', 'hard', 'nightmare'].map(d => H.hungerMealFill(d)).join(',') === '27,40,53,80', ['easy', 'normal', 'hard', 'nightmare'].map(d => H.hungerMealFill(d)).join(','));
+    check('회복식 1개 ≈ 하루치 (55단계: 쉬움 32 · 보통 40 · 어려움 52 · 악몽 64)', ['easy', 'normal', 'hard', 'nightmare'].map(d => H.hungerMealFill(d)).join(',') === '32,40,52,64', ['easy', 'normal', 'hard', 'nightmare'].map(d => H.hungerMealFill(d)).join(','));
     const daysTo20 = (d, dayMs) => (H.HUNGER.max - H.HUNGER.alertAt) / H.hungerPerMs(d, dayMs) / dayMs;
-    check('100 → 20 까지 날짜: 쉬움 3 · 보통 2 · 어려움 1.5 · 악몽 1 (하루 길이가 바뀌어도)', [300000, 40000].every(L => ['easy', 'normal', 'hard', 'nightmare'].map(d => Math.round(daysTo20(d, L) * 10) / 10).join(',') === '3,2,1.5,1'));
+    check('55단계 배고픔 빠르기: 쉬움 ×0.8 · 보통 ×1 · 어려움 ×1.3 · 악몽 ×1.6 (하루 길이가 바뀌어도)', [300000, 40000].every(L => ['easy', 'normal', 'hard', 'nightmare'].map(d => Math.round(daysTo20('normal', L) / daysTo20(d, L) * 100) / 100).join(',') === '0.8,1,1.3,1.6') && H.HUNGER.drainMul.hard === 1.3);
     // 서버: 하루 = 20초 + 20초 → 보통은 1초에 1씩
     await E2E.startServer(3376, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '20', NIGHT_SECONDS: '20' });
     const { ctx: c2, A: B } = await open(browser, 3376, { viewport: { width: 1280, height: 820 } });
