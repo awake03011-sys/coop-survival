@@ -39,6 +39,7 @@ import {
   TILE_SIZE,
   ALTAR_HP,
   ALTAR_TARGET_ID,
+  finalSpawnAt,
   pickFeatured,
   rollKind,
   rosterFor,
@@ -2413,7 +2414,8 @@ export class MonsterSystem {
         const pending = this.finalPending;
         this.finalPending = undefined;
         const kind: BossKind = "overlord";
-        const id = this.spawn({ kind, hp: this.guardianHp(kind) }, { x: ALTAR.x, y: ALTAR.y + 40 });
+        // 55단계: 12시 AI 컴퓨터 마을 바로 아래에서 나와 제단 쪽으로 내려옴 (예전: 제단 바로 아래)
+        const id = this.spawn({ kind, hp: this.guardianHp(kind) }, finalSpawnAt());
         const m = this.monsters.get(id)!;
         m.persistent = true;
         m.def = { ...m.def }; // 페이즈마다 속도가 바뀜 (공용 표를 건드리지 않게)
