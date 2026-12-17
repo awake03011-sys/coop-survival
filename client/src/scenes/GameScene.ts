@@ -208,6 +208,10 @@ import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
 import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
 import { placeHint } from "../ui/placeHint";
+import { SkyDragonView } from "./SkyDragonView";
+import { showFoxTaunt } from "../ui/foxTaunt";
+import { saveSkyRecord } from "../progress/endlessBest";
+import type { FoxTauntKind } from "../../../shared/src/data/skyDragon";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type Tile = { tx: number; ty: number };
@@ -302,6 +306,8 @@ export class GameScene extends Phaser.Scene {
   private shop?: ShopView;
   private resourceEntries = new Map<string, { x: number; y: number; r: number; kind: string; node: any }>();
   private effects!: Effects;
+  /** 56단계: 히든 보스 화면 */
+  private skyView?: SkyDragonView;
   private painterFx!: PainterFx;
   /** 42단계 그림 복권: 오늘 남은 장수 (긁은 뒤 서버가 알려 줌) */
   private lottoLeft?: number;
@@ -668,6 +674,7 @@ export class GameScene extends Phaser.Scene {
     const now = performance.now();
     this.updatePainter(time, now);
     this.effects.update(this.time.now);
+    this.skyView?.update(this.time.now);
     this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
     const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
@@ -1630,6 +1637,8 @@ export class GameScene extends Phaser.Scene {
         }
       });
       $(player).listen("level", (level: number) => view.setLevel(level));
+      // 56단계: 칭호 (이름 위)
+      $(player).listen("title" as never, (t: string) => view.setTitle(t ?? ""));
       // 15단계: 꾸미기 모자 (모두에게 보임)
       // 21단계: 이름표 색 · 펫 장식
       $(player).listen("nameColor", (c: string) => view.setNameColor(isNameColorId(c) ? NAME_COLORS[c].color : ""));
@@ -1873,6 +1882,8 @@ export class GameScene extends Phaser.Scene {
       const mdef = MONSTERS[m.kind as MonsterKind];
       const view = new MonsterView(this, m.kind as MonsterKind, m.x, m.y, mdef?.rival ? { team: m.team ?? 0, look: m.look ?? "", lv: m.lv ?? 1, color: this.rivalTeamColor(m.team ?? 0) } : undefined);
       this.monsters.set(id, view);
+      // 56단계: 히든 보스 몸은 SkyDragonView 가 그림 (여기선 자리만)
+      if (mdef?.secret) view.setSecret();
       if (this.crowdLite) view.setLite(true);
       if (m.kind === "rv_ai") $(m).listen("lv", (lv: number) => view.setAiLevel(lv));
       if (mdef?.rival && mdef.structure) {
@@ -1902,7 +1913,7 @@ export class GameScene extends Phaser.Scene {
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
-      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival && m.look !== "lurk" && !m.ally) this.introduceMonster(m.kind as MonsterKind);
+      if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival && !mdef?.secret && m.look !== "lurk" && !m.ally) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
         view.pushSnapshot(m.x, m.y);
         view.setHp(m.hp, m.maxHp);
@@ -2199,6 +2210,28 @@ export class GameScene extends Phaser.Scene {
       else showWarnAnnounce(`👑 보스 등장: ${def?.name ?? "보스"}`, soft ? "바닥의 예고 표시를 피하세요 · 처치하면 큰 보상" : "노랑·보라 예고 표시를 피하세요! 처치하면 큰 보상");
     });
     this.room.onMessage("bossCast", (e: BossCastEvent) => this.onBossCast(e));
+    // 56단계: 무한 생존 히든 보스 · 여우신사의 도발
+    this.skyView = new SkyDragonView({
+      scene: this,
+      room: this.room,
+      effects: this.effects,
+      monsterPos: (id) => {
+        const v = this.monsters.get(id);
+        return v ? { x: v.x, y: v.y } : null;
+      },
+      shake: (ms, k) => this.shake(ms, k),
+      announce: (t, sub) => showAnnounce(t, sub),
+      floatText: (x, y, text, color) => void this.floatText(x, y, text, true, color),
+    });
+    this.room.onMessage("skyFox", (e: { kind: FoxTauntKind; line: number; cheer?: number }) => showFoxTaunt(e.kind, e.line, e.cheer));
+    this.room.onMessage("skyWin", (e: { cycle: number; day: number }) => {
+      sfx.victory();
+      showAnnounce("🌟 별빛 용을 물리쳤어요!", `무한 ${e.day}일째 · ${e.cycle}번째 별빛 용`);
+    });
+    this.room.onMessage("skyRecord", (e: { wins: number; firstAt: number; firstDay: number; first: boolean; title: string; points?: number }) => {
+      saveSkyRecord(e);
+      if (e.points !== undefined) showToast(`${e.first ? "🎉 칭호를 얻었어요: " : ""}${e.title}${e.first ? "" : ` · ${e.wins}번째 승리`}`);
+    });
     // 55단계: 돌진형 보스가 벽에 부딪혀 기절 · 소환형 보스 보호막
     this.room.onMessage("bossStun", (e: { id: string; ms: number; x: number; y: number }) => {
       this.floatText(e.x, e.y - 70, "💫 기절! 지금 공격하세요", true, "#ffe27a");
