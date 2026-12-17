@@ -1712,7 +1712,8 @@ export class GameScene extends Phaser.Scene {
       }
       $(player).listen("chilled", (chilled: boolean, prev: boolean | undefined) => {
         view.setChilled(chilled);
-        if (isLocal && chilled && !prev) showToast("❄️ 얼어붙었어요! 잠시 느려져요");
+        // 59단계: 히든 보스의 갈라진 땅도 같은 "느려짐"
+        if (isLocal && chilled && !prev) showToast((this.room.state as { run?: { sky?: { stage: number } } }).run?.sky?.stage ? "💫 갈라진 땅! 잠시 느려져요" : "❄️ 얼어붙었어요! 잠시 느려져요");
       });
       $(player).listen("cls", (cls: string) => {
         view.setClass(classOf(cls).icon);
@@ -2233,6 +2234,12 @@ export class GameScene extends Phaser.Scene {
       shake: (ms, k) => this.shake(ms, k),
       announce: (t, sub) => showAnnounce(t, sub),
       floatText: (x, y, text, color) => void this.floatText(x, y, text, true, color),
+      playerPos: (id) => {
+        const v = this.players.get(id);
+        return v ? { x: v.container.x, y: v.container.y } : null;
+      },
+      myPos: () => (this.localView ? { x: this.localView.container.x, y: this.localView.container.y } : null),
+      myId: () => this.room.sessionId,
     });
     this.room.onMessage("skyFox", (e: { kind: FoxTauntKind; line: number; cheer?: number }) => showFoxTaunt(e.kind, e.line, e.cheer));
     this.room.onMessage("skyWin", (e: { cycle: number; day: number }) => {

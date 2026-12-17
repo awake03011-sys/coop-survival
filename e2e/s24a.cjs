@@ -47,7 +47,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await dbg(A, { action: 'nuke' });
 
     check('데이터: 사냥꾼·유니콘 2 · 나머지 1', DASH.DASH_CLASSES.hunter.charges === 2 && DASH.DASH_CLASSES.unicorn.charges === 2 && DASH.DASH_CLASSES.warrior.charges === 1 && DASH.DASH_CLASSES.builder.charges === 1 && DASH.DASH_CLASSES.gatherer.charges === 1);
-    check('데이터: 무적 0.2초 · 쿨타임 3초 · 채집가 거리 김', DASH.DASH.invulnMs === 200 && DASH.DASH.cooldownMs === 3000 && DASH.DASH_CLASSES.gatherer.distanceMul > 1);
+    check('데이터: 무적 0.25초 (59단계) · 쿨타임 3초 · 채집가 거리 김', DASH.DASH.invulnMs === 250 && DASH.DASH.cooldownMs === 3000 && DASH.DASH_CLASSES.gatherer.distanceMul > 1);
 
     let s0 = await me(A);
     check('전사 대시 충전 1/1', s0.c === 1 && s0.max === 1, JSON.stringify(s0));

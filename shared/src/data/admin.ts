@@ -43,3 +43,13 @@ export const ADMIN_BOT_MAX = 6;
 
 /** 몹 멈추기: 이 간격마다 다시 기절 (ms) */
 export const ADMIN_FREEZE_MS = 1500;
+
+/** 59-3단계: 30일 히든 보스 기술 바로 쓰기 (운영자 [보스] 탭) */
+export const ADMIN_SKY_CASTS = ["paws", "breath", "x", "meteor", "roar"] as const;
+export const ADMIN_SKY_CAST_NAMES: Record<(typeof ADMIN_SKY_CASTS)[number], string> = {
+  paws: "🐾 추적 앞발",
+  breath: "🌠 별빛 브레스",
+  x: "✖ X자 브레스",
+  meteor: "☄️ 별똥 비",
+  roar: "🌌 별의 포효",
+};

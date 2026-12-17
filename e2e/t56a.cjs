@@ -1,9 +1,9 @@
 // 56단계: 30일 히든 보스
 //   ① 무한 30일째 밤 한가운데 등장 · 10초 전 여우신사 도발 (아래 대화창 · 한 글자씩 · 아무 키로 넘김 · 싸움은 안 멈춤)
 //   ② 화면 위 1/3 머리·앞발 (카메라 따라감) · 보스 막대 · 미니맵·도감에 안 나옴
-//   ③ 공격 4가지: 모두 1.5초 전 노란 점선 경고 · 빈틈 (쓸기 1~2줄 · 부채 줄기 사이 · 앞발 · 별똥 원)
+//   ③ 공격 (59단계): 추적 앞발 · 별빛 브레스 · 별똥 비 — 모두 노란 예고 (자세한 판정 · 포효 · 회피는 t59c)
 //   ④ 앞발은 내려친 뒤 땅에 남아 때릴 수 있음 · 두 앞발 쓰러짐 → 머리가 내려와 약해짐 (받는 피해 ↑)
-//   ⑤ 체력 50% 아래: 더 빨라지고 두 공격 섞임
+//   ⑤ 체력 50% 아래: 브레스 + 앞발 동시에 · 별똥 비가 계속 · 25% 아래 분노
 //   ⑥ 이기면: 여우신사 당황 대사 · 환생 포인트 · 칭호 · 기록 (서버) · 같은 판 같은 회차는 한 번만 · 다시 들어와도 칭호
 //   ⑦ 운영자 기능을 쓴 판: 보상·기록 없음 · ⑧ 지면: 여우신사 "그러니까…" + 응원 한 줄
 //   ⑨ 빨간색 없음 (그림·불꽃·대화창)
@@ -62,7 +62,7 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
   try {
     check('30일마다 (29일 0 · 30일 1 · 59일 0 · 60일 2)', SD.skyCycle(29) === 0 && SD.skyCycle(30) === 1 && SD.skyCycle(59) === 0 && SD.skyCycle(60) === 2);
-    check('세기: 최종 보스의 3배 (혼자 2배) · 회차마다 강해짐', SKY.hpMul.team === 3 && SKY.hpMul.solo === 2 && SD.skyHp(1, 1, 2) > SD.skyHp(1, 1, 1) && SD.skyHp(3, 1, 1) > SD.skyHp(1, 1, 1));
+    check('세기: 최종 보스의 5배 (혼자 3배, 59단계) · 회차마다 강해짐', SKY.hpMul.team === 5 && SKY.hpMul.solo === 3 && SD.skyHp(1, 1, 2) > SD.skyHp(1, 1, 1) && SD.skyHp(3, 1, 1) > SD.skyHp(1, 1, 1));
     check('대사 모음 (도발 3 · 이김 · 짐 · 응원)', FOX_TAUNT.intro.length === 3 && FOX_TAUNT.intro.every(l => l.includes('훗')) && FOX_TAUNT.win[0].includes('이번만') && FOX_TAUNT.lose[0].includes('그러니까') && FOX_TAUNT.cheer.length >= 1);
 
     const A = await open(browser, '용사냥', URL);
@@ -153,54 +153,49 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     await A.evaluate(() => document.body.classList.remove('touch')); await sleep(800);
     check('⑩ 폰: 평소 반투명 (약 50%)', Math.abs(phA - 0.5) < 0.06, phA.toFixed(2));
 
-    // ③ 공격 4가지
+    // ③ 공격 4가지 (59단계: 추적 앞발 · 별빛 브레스 · 별똥 비 · 별의 포효 — 자세한 건 t59c)
     const castOf = async (p) => { const n0 = (await msgs(A, 'skyCast')).length; await info(A, { cast: p }); await sleep(300); return (await msgs(A, 'skyCast')).slice(n0); };
-    let c = await castOf('sweep');
-    const sw = c.find(e => e.p === 'sweep');
-    check('③ 별불꽃 쓸기: 1.5초 경고 · 빈틈 1~2줄', sw && sw.warnMs === 1500 && sw.gaps.length >= 1 && sw.gaps.length <= 2 && sw.gaps.every(([a, b]) => b - a >= 90 && a >= sw.y0 && b <= sw.y1), JSON.stringify(sw));
-    await sleep(500);
-    await A.screenshot({ path: OUT + 'warn_sweep.png' });
-    await sleep(2500);
-    c = await castOf('fan');
-    // 불꽃이 타는 동안 숨결 그림 (입 + 줄기마다) — 페이지 안에서 매 프레임 기록
-    await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; const r = window.__fb = { pool: 0, mouth: false, key: '' }; const t0 = performance.now(); const tick = () => { const vis = v.breathPool.filter(b => b.visible); r.pool = Math.max(r.pool, vis.length); r.mouth = r.mouth || !!v.rig.mouthBreath?.visible; if (vis[0]) r.key = vis[0].texture.key; if (performance.now() - t0 < 3500) requestAnimationFrame(tick); }; tick(); });
-    const fan = c.find(e => e.p === 'fan');
-    const gapAt = fan ? (fan.angles[1] - fan.angles[0]) * 300 - fan.width : 0; // 머리에서 300 떨어진 곳의 줄기 사이 빈틈
-    check('③ 부채 불꽃: 1.5초 경고 · 줄기 여러 개 · 사이로 빠져나갈 틈', fan && fan.warnMs === 1500 && fan.angles.length >= 5 && gapAt > 40, `${JSON.stringify(fan?.angles)} gap ${gapAt.toFixed(0)}`);
-    await sleep(500);
-    await A.screenshot({ path: OUT + 'warn_fan.png' });
-    await sleep(900);
-    await A.screenshot({ path: OUT + 'fan_burn.png' });
-    await sleep(1600);
+    let c = await castOf('breath');
+    const br0 = c.find(e => e.p === 'breath');
+    check('③ 별빛 브레스: 0.8초 노란 예고 · 틈 없는 굵은 광선', br0 && br0.warnMs === SKY.breath.warnMs && br0.width === SKY.breath.width && br0.tilts.length === 1, JSON.stringify(br0));
+    // 광선이 지나가는 동안 숨결 그림 (입 + 광선) — 페이지 안에서 매 프레임 기록
+    await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; const r = window.__fb = { pool: 0, mouth: false, key: '' }; const t0 = performance.now(); const tick = () => { const vis = v.breathPool.filter(b => b.visible); r.pool = Math.max(r.pool, vis.length); r.mouth = r.mouth || !!v.rig.mouthBreath?.visible; if (vis[0]) r.key = vis[0].texture.key; if (performance.now() - t0 < 2600) requestAnimationFrame(tick); }; tick(); });
+    await sleep(400);
+    await A.screenshot({ path: OUT + 'warn_breath.png' });
+    await sleep(1000);
+    await A.screenshot({ path: OUT + 'breath.png' });
+    await sleep(1400);
     const fb = await A.evaluate(() => window.__fb);
-    check('⑩ 불꽃 공격: 숨결 그림을 늘여서 (입 + 줄기마다)', fb.pool >= 5 && fb.mouth && fb.key === 'boss30_breath', JSON.stringify(fb));
+    check('⑩ 브레스: 숨결 그림을 늘여서 (입 + 광선)', fb.pool >= 1 && fb.mouth && fb.key === 'boss30_breath', JSON.stringify(fb));
     c = await castOf('meteor');
     const me = c.find(e => e.p === 'meteor');
-    check('③ 별똥 비: 1.5초 전 떨어질 자리 원', me && me.warnMs === 1500 && me.spots.length >= SKY.meteor.count && me.r === SKY.meteor.radius, JSON.stringify(me));
-    await sleep(500);
+    check('③ 별똥 비: 0.7초 전 떨어질 자리 원', me && me.warnMs === SKY.meteor.warnMs && me.spots.length >= SKY.meteor.count && me.r === SKY.meteor.radius, JSON.stringify(me));
+    await sleep(300);
     await A.screenshot({ path: OUT + 'warn_meteor.png' });
     await waitFor(async () => (await msgs(A, 'skyMeteor')).length > 0, 3000);
     const mt = await msgs(A, 'skyMeteor');
-    check('③ 경고 1.5초 뒤 떨어짐', mt.length === 1 && Math.abs(mt[0].at - c[0].at - 1500) < 450, mt[0] ? String(Math.round(mt[0].at - c[0].at)) : '');
+    check('③ 예고 0.7초 뒤 떨어짐', mt.length === 1 && Math.abs(mt[0].at - c[0].at - SKY.meteor.warnMs) < 400, mt[0] ? String(Math.round(mt[0].at - c[0].at)) : '');
     await sleep(1000);
-    // 앞발 내려치기
+    // 추적 앞발: 양발 번갈아 4~6번
     const hits0 = (await info(A)).hits;
     c = await castOf('paws');
+    await sleep(400);
     const wind = await A.evaluate(() => window.__game.game.scene.getScene('game').skyView.pawAnim.L.wind);
-    check('⑩ 내려치기 경고 동안 앞발이 살짝 들림', wind > 0.1, wind.toFixed(2));
-    await waitFor(async () => (await msgs(A, 'skyPaw')).length >= 2, 5000);
+    check('⑩ 따라오는 동안 앞발이 살짝 들림', wind > 0.1, wind.toFixed(2));
+    // 마지막 앞발까지 내려찍을 때까지 (마지막 두 발은 4.5초만 땅에 남으니 바로 확인)
+    await waitFor(async () => { const n = (await msgs(A, 'skyPaw')).length; return n >= 4 && n === (await msgs(A, 'skyCast')).filter(e => e.p === 'track').length; }, 12000);
+    await sleep(800);
+    const tk = (await msgs(A, 'skyCast')).filter(e => e.p === 'track');
     const pc = (await msgs(A, 'skyCast')).filter(e => e.p === 'paw');
     const pw = await msgs(A, 'skyPaw');
-    check('③ 앞발 내려치기: 왼발 → 오른발 (각각 1.5초 경고 · 둥근 충격파)', pc.length === 2 && pc[0].side === 'L' && pc[1].side === 'R' && pc.every(e => e.warnMs === 1500 && e.waveR > e.r) && pw.length === 2, JSON.stringify(pc.map(e => e.side)));
-    check('③ 경고에서 내려치기까지 1.5초', pw[0] && Math.abs(pw[0].at - pc[0].at - 1500) < 450, pw[0] ? String(Math.round(pw[0].at - pc[0].at)) : '');
+    check('③ 추적 앞발: 양발 번갈아 4번 이상 · 노란 원 0.5초', tk.length >= 4 && pc.length === tk.length && pw.length === tk.length && tk.every((e, i) => e.side === (i % 2 ? 'R' : 'L')) && pc.every(e => e.warnMs === SKY.paws.lockMs && e.rings.length === 2), JSON.stringify(tk.map(e => e.side)));
+    check('③ 따라오기 1초 + 예고 0.5초 뒤 내려찍기', Math.abs(pw[0].at - tk[0].at - SKY.paws.trackMs - SKY.paws.lockMs) < 450, String(Math.round(pw[0].at - tk[0].at)));
     si = await info(A);
-    const me0 = await S(A, () => { const p = window.__game.room.state.players.get(window.__game.room.sessionId); return { x: p.x, y: p.y }; });
-    const onMe = pc.some(e => Math.hypot(e.x - me0.x, e.y - me0.y) <= e.r);
-    check('③ 내려친 자리에 있으면 맞음 (무적이라 숫자만)', onMe ? si.hits > hits0 : true, `onMe ${onMe} hits ${hits0} → ${si.hits}`);
+    check('③ 가만히 있으면 맞음 (무적이라 숫자만)', si.hits > hits0, `hits ${hits0} → ${si.hits}`);
     s = await sky(A);
     check('④ 앞발이 땅에 남음 (때릴 수 있는 몸)', s.pawLDown && s.pawRDown && s.pawL && s.pawR && si.paws.L.ground && si.paws.R.ground, JSON.stringify(s));
-    await A.screenshot({ path: OUT + 'paws_ground.png' });
     const pg = await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; return ['L', 'R'].map(sd => ({ drop: v.pawAnim[sd].drop, sky: v.rig.paws[sd].visible, ground: !!v.groundPaw[sd], side: +v.rig.headSides[sd].alpha.toFixed(2) })); });
+    await A.screenshot({ path: OUT + 'paws_ground.png' });
     check('⑩ 앞발 그림이 아래로 내려옴 (하늘 앞발 숨김 · 땅의 앞발 · 머리 옆 가장자리 부드럽게)', pg.every(p => p.drop > 0.95 && !p.sky && p.ground && p.side < 0.05), JSON.stringify(pg));
     // ④ 머리 받는 피해: 하늘에서는 절반
     let hp0 = (await info(A)).hp;
@@ -217,9 +212,10 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     const fl3 = await A.evaluate((id) => window.__game.game.scene.getScene('game').skyView.flashAt.get(id), s.head);
     await dbg(A, { action: 'nuke', id: s.head, amount: 10 }); await sleep(180);
     const fl4 = await A.evaluate((id) => window.__game.game.scene.getScene('game').skyView.flashAt.get(id), s.head);
-    check('⑩ 빛남은 0.5초에 한 번까지 (1초에 2번 이하)', fl3 > fl2a && fl4 === fl3, `${fl2a} → ${fl3} → ${fl4}`);
+    // 테스트 브라우저가 느려 두 번째 맞음이 0.5초 뒤에 닿을 수도 있음 → 그때는 간격만 봄
+    check('⑩ 빛남은 0.5초에 한 번까지 (1초에 2번 이하)', fl3 > fl2a && (fl4 === fl3 || fl4 - fl3 >= 500), `${fl2a} → ${fl3} → ${fl4}`);
     // 앞발이 올라감 (붙잡기 전에)
-    await waitFor(async () => (await msgs(A, 'skyLift')).length > 0, 8000);
+    await waitFor(async () => { const k = await sky(A); return !k.pawLDown && !k.pawRDown; }, 9000);
     await sleep(900);
     const up = await A.evaluate(() => { const v = window.__game.game.scene.getScene('game').skyView; return ['L', 'R'].map(sd => ({ drop: +v.pawAnim[sd].drop.toFixed(2), sky: v.rig.paws[sd].visible, ground: !!v.groundPaw[sd], side: +v.rig.headSides[sd].alpha.toFixed(2) })); });
     check('⑩ 들어 올리면 앞발 그림이 다시 위로', (await msgs(A, 'skyLift')).length > 0 && up.every(p => p.drop < 0.1 && p.sky && !p.ground && p.side > 0.9), JSON.stringify(up));
@@ -250,16 +246,15 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     // ⑤ 50% 아래: 빨라짐 · 섞임
     await info(A, { frac: 0.4 }); await sleep(300);
     check('⑤ 50% 아래 → 2단계 알림', (await sky(A)).phase === 1 && (await msgs(A, 'skyPhase')).some(e => e.phase === 1 && e.name === SKY.phases[1].name));
-    const mixed = await waitFor(async () => ((await info(A)).casts.mix ?? 0) > 0, 40000, 800);
+    const mixed = await waitFor(async () => { const cs = (await info(A)).casts; return (cs.mix ?? 0) > 0 && (cs.rain ?? 0) > 0; }, 40000, 800);
     si = await info(A);
-    check('⑤ 두 공격이 섞여 나옴', mixed, JSON.stringify(si.casts));
-    check('⑤ 공격 간격 짧아짐', si.nextCastIn <= SKY.everyMs[1] * SKY.phases[1].everyMul + 200, String(si.nextCastIn));
+    check('⑤ 브레스 + 앞발 동시에 · 별똥 비가 계속', mixed, JSON.stringify(si.casts));
     await info(A, { frac: 0.2, hold: true }); await sleep(300);
-    check('⑤ 25% 아래 → 마지막 단계', (await sky(A)).phase === 2);
+    check('⑤ 25% 아래 → 분노 (금빛 눈)', (await sky(A)).phase === 2 && (await msgs(A, 'skyPhase')).some(e => e.phase === 2 && e.rage === true));
     await A.screenshot({ path: OUT + 'sky_phase3.png' });
 
     // ⑥ 이김
-    await sleep(3000); // 남은 공격 끝
+    await sleep(6000); // 남은 공격 끝
     await A.evaluate(() => (window.__m = window.__m.filter(m => m.t !== 'skyFox')));
     await info(A, { frac: 0.0005 });
     s = await sky(A);

@@ -9,7 +9,7 @@ import { getStateCallbacks, type Room } from "colyseus.js";
 import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
 import {
-  ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX,
+  ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
   CLASS_IDS, classOf, GAME_DIFFICULTIES, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
 } from "../../../shared/src/constants";
 import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
@@ -165,6 +165,10 @@ function paneHtml(): string {
         <button type="button" data-op="winFinal">🏆 최종 보스 이기기</button>
       </div>
       <p class="admin-hint">결투는 여우신사일 때만 — [나] 탭에서 직업을 바꿀 수 있어요</p>
+      <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
+      <div class="admin-grid">
+        ${ADMIN_SKY_CASTS.map((p) => `<button type="button" data-op="skyCast" data-p="${p}">${ADMIN_SKY_CAST_NAMES[p]}</button>`).join("")}
+      </div>
     </section>
     <section data-pane="mob" hidden>
       <div class="admin-form">
@@ -336,6 +340,7 @@ function ensurePanel(): HTMLElement {
     if (op === "bossSpawn") Object.assign(msg, { which: val("admin-boss"), kind: val("admin-duel-kind"), mul: Number(val("admin-boss-mul")), hp: Number(val("admin-boss-hp")) });
     if (op === "mobs") Object.assign(msg, { kind: val("admin-mob"), n: Number(val("admin-mob-n")), at: val("admin-mob-at") });
     if (op === "timeScale") msg.x = Number(b.dataset.x);
+    if (op === "skyCast") msg.p = b.dataset.p;
     if (op === "setClass") msg.cls = val("admin-cls");
     if (op === "pet") msg.kind = val("admin-pet");
     if (op === "altar") msg.to = b.dataset.to;

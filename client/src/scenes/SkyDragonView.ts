@@ -1,4 +1,8 @@
-// 56·57단계: 히든 보스 "별빛 용" 화면 — 머리 · 두 앞발이 화면 위쪽에 붙어 카메라를 따라감 (몸은 화면 밖).
+// 56·57단계: 히든 보스 "별빛 용" 화면 — 머리 · 두 앞발이 화면 위쪽에 붙어 있음 (몸은 화면 밖).
+// 59단계: 카메라는 늘 내 캐릭터만 따라감. 용은 카메라가 움직인 "뒤"(followupdate)에 화면 위쪽에 다시 놓음
+//   → 한 프레임 늦게 놓여 화면이 끌려가 보이던 버그 수정. 브레스 때 용은 화면 안에서만 좌우로 움직임
+//   · 추적 앞발 그림자 · 별빛 브레스(광선 · 별빛 자국) · 별똥 비 · 별의 포효(안전한 원 · 파도) · "✨ 회피!"
+//   · 큰 공격: 흔들림 · 보라 · 금빛 비네트 · 별가루 · 밝아짐은 1초에 2번 이하. 부드러운 화면이면 흔들림 · 입자 크게 줄임
 // - 그림 (57단계): 몸 아래 가로선(원본 y=768)을 밤하늘 난간 띠로 덮고, 머리 · 앞발은 그 위에서 내려다봄
 //   · 평소: 머리가 숨 쉬듯 위아래로 살짝 · 가끔 눈 깜빡임 (반투명 눈꺼풀)
 //   · 앞발 내려치기: 하늘의 앞발이 살짝 들렸다 아래로 내려옴 → 땅에 남은 동안은 땅의 앞발 · 올라갈 때 다시 위로
@@ -12,6 +16,7 @@ import Phaser from "phaser";
 import type { Room } from "colyseus.js";
 import { BOSS_WARN, SKY } from "../../../shared/src/constants";
 import { isSoftScreen } from "../settings";
+import { sfx } from "../audio/sfx";
 import type { Effects } from "./Effects";
 import { loadSkyArt, makeGroundPaw, makeSkyRig, SKY_ART, SKY_COLORS, SKY_KEYS, skyArtReady, type SkyRig } from "./SkyDragonArt";
 
@@ -26,27 +31,57 @@ export interface SkyViewHost {
   shake(ms: number, intensity: number): void;
   announce(title: string, sub: string): void;
   floatText(x: number, y: number, text: string, color: string): void;
+  /** 사람(서버 id)의 화면 속 자리 */
+  playerPos(id: string): { x: number; y: number } | null;
+  myPos(): { x: number; y: number } | null;
+  myId(): string;
 }
 
-interface Hazard {
-  kind: "sweep" | "fan";
+interface Beam {
   start: number;
   until: number;
-  // sweep
-  x0?: number;
-  x1?: number;
-  y0?: number;
-  y1?: number;
-  dir?: number;
-  gaps?: [number, number][];
-  thick?: number;
-  // fan
-  x?: number;
-  y?: number;
-  angles?: number[];
-  length?: number;
-  width?: number;
+  x0: number;
+  cy: number;
+  dir: number;
+  halfH: number;
+  speed: number;
+  width: number;
+  drawWidth: number;
+  tilts: number[];
+  trailMs: number;
   nextFx: number;
+  nextTrail: number;
+}
+
+interface Trail {
+  x: number;
+  cy: number;
+  halfH: number;
+  tilts: number[];
+  until: number;
+  ms: number;
+}
+
+interface TrackView {
+  g: Phaser.GameObjects.Graphics;
+  target: string;
+  x: number;
+  y: number;
+  until: number;
+  lock: { x: number; y: number; until: number; r: number } | null;
+}
+
+interface RoarView {
+  safe: [number, number][];
+  r: number;
+  chargeUntil: number;
+  waveStart: number;
+  ms: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  waveH: number;
 }
 
 interface PawAnim {
@@ -58,6 +93,8 @@ interface PawAnim {
   wasGround: boolean;
 }
 
+const D_CRACK = 4;
+const D_SHADOW = 6;
 const D_DIM = 901;
 const D_WARN = 955;
 const D_FIRE = 956;
@@ -65,6 +102,7 @@ const D_GROUND = 957;
 const D_HEAD = 959;
 const D_LEDGE = 960;
 const D_PAW = 961;
+const D_SCREEN = 970;
 /** 맞음 빛: 이 간격보다 자주 빛나지 않음 (1초에 2번 이하) */
 const FLASH_GAP_MS = 500;
 
@@ -76,7 +114,27 @@ export class SkyDragonView {
   private downTag: Partial<Record<Side, Phaser.GameObjects.Text>> = {};
   private dim?: Phaser.GameObjects.Rectangle;
   private fx?: Phaser.GameObjects.Graphics;
-  private hazards: Hazard[] = [];
+  /** 비네트 · 밝아짐 (화면 가장자리) */
+  private screenFx?: Phaser.GameObjects.Graphics;
+  private beams: Beam[] = [];
+  private trails: Trail[] = [];
+  private tracks: Partial<Record<Side, TrackView>> = {};
+  private roar?: RoarView;
+  private roarFxAt = 0;
+  /** 포효: 고개 들기 0~1 */
+  private lift = 0;
+  private liftTween?: Phaser.Tweens.Tween;
+  private vignette = 0;
+  private vignTween?: Phaser.Tweens.Tween;
+  private flashA = 0;
+  private lastFlash = -Infinity;
+  /** 브레스 때 용이 화면 안에서 좌우로 (화면 폭 비율, 0 = 가운데) */
+  private dragonDX = 0;
+  /** 분노: 금빛 눈 */
+  private rage = false;
+  private eyeGlow: Phaser.GameObjects.Image[] = [];
+  private cam?: Phaser.Cameras.Scene2D.Camera;
+  private onFollow = () => this.frame(this.host.scene.time.now);
   /** 숨결 그림 (불꽃 줄기 · 불벽) — 매 프레임 다시 씀 */
   private breathPool: Phaser.GameObjects.Image[] = [];
   /** 0 = 하늘 밖 · 1 = 제자리 (등장 · 퇴장) */
@@ -107,7 +165,9 @@ export class SkyDragonView {
     room.onMessage("skyArrive", (e: { introMs: number; quick?: boolean }) => this.arrive(e.introMs, !!e.quick));
     room.onMessage("skyFight", () => undefined);
     room.onMessage("skyCast", (e: SkyCastMsg) => this.onCast(e));
-    room.onMessage("skyPaw", (e: { side: Side; x: number; y: number; r: number; waveR: number; waveMs: number }) => this.onPaw(e));
+    room.onMessage("skyPaw", (e: { side: Side; x: number; y: number; r: number; rings: { r1: number; ms: number }[]; ringW: number; crackMs: number; crackR: number }) => this.onPaw(e));
+    room.onMessage("skyRoar", () => this.onRoarWave());
+    room.onMessage("skyDodge", (e: { id: string; x: number; y: number }) => this.onDodge(e));
     room.onMessage("skyMeteor", (e: { spots: [number, number][]; r: number }) => this.onMeteor(e.spots, e.r));
     room.onMessage("skyLift", () => undefined);
     room.onMessage("skyPawDown", (e: { side: Side; x: number; y: number }) => {
@@ -118,8 +178,10 @@ export class SkyDragonView {
       host.announce("🌟 별빛 용이 내려왔어요!", `${Math.round(e.ms / 1000)}초 동안 약해져요 — 머리를 공격하세요`);
     });
     room.onMessage("skyRise", () => undefined);
-    room.onMessage("skyPhase", (e: { phase: number; name: string }) => {
-      if (e.name) host.announce(e.name, "공격이 빨라지고 두 가지를 섞어 써요");
+    room.onMessage("skyPhase", (e: { phase: number; name: string; rage?: boolean }) => {
+      this.rage = !!e.rage;
+      if (e.name) host.announce(e.name, e.rage ? "눈이 금빛으로 — 브레스가 X자로, 두 앞발이 함께 와요" : "브레스와 앞발이 함께 · 별똥 비가 계속 내려요");
+      if (e.name) this.big(e.rage ? 0.9 : 0.6, true);
     });
     room.onMessage("skyDown", () => this.leave());
     // 맞으면 하얗게 살짝 (GameScene 의 숫자와 따로)
@@ -127,6 +189,9 @@ export class SkyDragonView {
       if (e.damage > 0 && !e.zone) this.onHit(e.id);
     });
     host.scene.events.once("shutdown", () => this.destroy());
+    // 카메라가 내 캐릭터를 따라 움직인 바로 뒤에 용을 놓음 (용은 카메라에 영향을 주지 않음)
+    this.cam = host.scene.cameras.main;
+    this.cam.on(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, this.onFollow);
   }
 
   /** 이 몸(서버 id)이 용의 것이면 맞은 숫자를 띄울 화면 속 자리 (머리는 하늘에 그려진 자리) */
@@ -149,6 +214,7 @@ export class SkyDragonView {
     const scene = this.host.scene;
     this.dim = scene.add.rectangle(0, 0, 10, 10, 0x0a0c26, 1).setOrigin(0).setDepth(D_DIM).setAlpha(0);
     this.fx = scene.add.graphics().setDepth(D_FIRE);
+    this.screenFx = scene.add.graphics().setDepth(D_SCREEN);
     // 그림이 오면 그때 몸을 만듦 (오기 전엔 어두워짐 · 별만)
     loadSkyArt(scene, () => {
       if (!this.dim || this.rig) return;
@@ -158,6 +224,11 @@ export class SkyDragonView {
       this.rig.paws.L.setDepth(D_PAW);
       this.rig.paws.R.setDepth(D_PAW);
       this.head = { root: this.rig.head };
+      // 금빛 눈 (분노 때 더 밝게)
+      if (this.rig.art && scene.textures.exists("glow")) {
+        this.eyeGlow = SKY_ART.eyes.map((e) => scene.add.image(e.x, e.y, "glow").setTint(SKY_COLORS.eye).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(340, 300).setAlpha(0));
+        this.rig.headInner.add(this.eyeGlow);
+      }
     });
   }
 
@@ -171,9 +242,15 @@ export class SkyDragonView {
     // 천천히 어두워짐 → 별이 모임 → 머리 · 앞발이 내려옴
     this.descTween = this.host.scene.tweens.add({ targets: this, desc: 1, dimAlpha: 0.32, duration: ms, ease: "Sine.easeInOut", delay: quick ? 0 : ms * 0.25 });
     if (!quick) {
-      this.host.announce("🌌 밤하늘이 내려앉아요…", "별빛 용이 나타났어요! 노란 점선을 피하세요");
+      this.host.announce("🌌 밤하늘이 내려앉아요…", "별빛 용이 나타났어요! 노란 예고를 보고 대시 타이밍을 맞추세요");
       if (!soft) this.gatherStars(ms);
     }
+    sfx.rumble(1);
+    this.host.scene.time.delayedCall(ms, () => {
+      if (!this.shown) return;
+      this.big(1, true);
+      sfx.twinkle(1);
+    });
   }
 
   /** 화면 곳곳의 작은 별이 머리 쪽으로 모임 (부드러운 화면이면 안 함) */
@@ -251,7 +328,14 @@ export class SkyDragonView {
 
   // ───────────────────────── 매 프레임 ─────────────────────────
 
+  /** GameScene 이 매 프레임 부름. 카메라가 따라가는 중이면 실제 그리기는 followupdate 에서 */
   update(now: number) {
+    const cam = this.host.scene.cameras.main as Phaser.Cameras.Scene2D.Camera & { _follow?: unknown; panEffect?: { isRunning: boolean } };
+    if (!cam._follow || cam.panEffect?.isRunning) this.frame(now);
+  }
+
+  private frame(now: number) {
+    if (now === this.lastNow && this.lastNow > 0) return;
     const sky = this.skyState();
     const stage = sky?.stage ?? 0;
     // 들어와 보니 이미 싸우는 중 (늦게 들어옴) → 바로 제자리
@@ -278,6 +362,7 @@ export class SkyDragonView {
     if (!visible) {
       this.clearGround();
       this.fx.clear();
+      this.screenFx?.clear();
       for (const b of this.breathPool) b.setVisible(false);
       return;
     }
@@ -286,6 +371,7 @@ export class SkyDragonView {
     const v = cam.worldView;
     this.dim.setPosition(v.x - 2, v.y - 2).setSize(v.width + 4, v.height + 4).setAlpha(this.dimAlpha);
     this.drawHazards(now);
+    this.drawScreenFx(now);
     if (!rig) return;
     const A = SKY_ART;
     const W = scene.scale.width;
@@ -300,15 +386,24 @@ export class SkyDragonView {
     const off = (1 - this.desc) * (A.railY * k + v.height * A.topPad + 40);
     const top = v.y + v.height * A.topPad - off;
     const railY = top + A.railY * k;
-    const cx = v.centerX;
+    // 브레스: 용이 광선을 따라 화면 위 가장자리에서 좌우로 (화면 안에서만 · 카메라는 그대로)
+    let wantDX = 0;
+    const beam0 = this.beams[0];
+    if (beam0) {
+      const bx = beam0.x0 + (beam0.dir * beam0.speed * (now - beam0.start)) / 1000;
+      wantDX = Phaser.Math.Clamp((bx - v.centerX) / v.width, -0.3, 0.3);
+    }
+    this.dragonDX += (wantDX - this.dragonDX) * ease(beam0 ? 0.25 : 0.05);
+    const cx = v.centerX + this.dragonDX * v.width;
     const weak = !!sky?.weak;
     this.weakT += ((weak ? 1 : 0) - this.weakT) * ease(0.06);
     // 머리: 숨 쉬듯 위아래로 살짝
     const breathe = Math.sin((now / A.breatheMs) * Math.PI * 2) * A.breatheY;
     rig.headInner.setY(breathe);
     let hx = cx + (A.head.x + A.head.w / 2 - A.cx) * k;
-    let hy = top + A.head.y * k;
-    let hs = k;
+    // 포효: 고개를 들고 (조금 위로 · 조금 크게)
+    let hy = top + A.head.y * k - this.lift * 70 * k;
+    let hs = k * (1 + this.lift * 0.08);
     if (this.weakT > 0.01 && sky?.head) {
       const p = this.host.monsterPos(sky.head);
       if (p) {
@@ -333,6 +428,9 @@ export class SkyDragonView {
     }
     rig.head.setRotation(this.weakT * 0.08 * Math.sin(now / 600));
     this.headScreen = { x: hx, y: hy + A.head.h * 0.55 * hs };
+    // 금빛 눈: 평소 은은하게 · 분노면 더 밝게 (천천히 숨 쉬듯 — 깜박임 아님)
+    const ga = (this.rage ? 0.75 : 0.18) + (this.rage ? 0.15 : 0.06) * Math.sin(now / 500) + this.lift * 0.2;
+    for (const e of this.eyeGlow) e.setAlpha(Math.min(1, ga) * (1 - this.weakT));
     this.blink(now, weak);
     // 입 숨결 (불꽃 공격 동안: 늘이고 흔들기)
     if (rig.mouthBreath) {
@@ -414,68 +512,106 @@ export class SkyDragonView {
     this.removeGround("R");
   }
 
-  // ───────────────────────── 공격 ─────────────────────────
+  // ───────────────────────── 공격 (59단계) ─────────────────────────
 
   private onCast(e: SkyCastMsg) {
     const now = this.host.scene.time.now;
-    const warn = e.warnMs ?? SKY.warnMs;
     const scene = this.host.scene;
-    const g = scene.add.graphics().setDepth(D_WARN);
     const Y = BOSS_WARN.ground;
-    if (e.p === "sweep") {
-      this.attackUntil = Math.max(this.attackUntil, now + warn + (e.ms ?? 0) + 400);
-      this.breathUntil = Math.max(this.breathUntil, now + warn * 0.6 + (e.ms ?? 1400));
-      const { x0, x1, y0, y1, gaps } = e as Required<SkyCastMsg>;
-      dottedRect(g, x0, y0, x1 - x0, y1 - y0, Y, 3);
-      // 쓸고 갈 방향 화살표
-      const ay = (y0 + y1) / 2;
-      const ax = e.dir! > 0 ? x0 + 40 : x1 - 40;
-      g.lineStyle(4, Y, 0.9);
-      g.lineBetween(ax, ay, ax + e.dir! * 80, ay);
-      g.fillStyle(Y, 0.9);
-      g.fillTriangle(ax + e.dir! * 96, ay, ax + e.dir! * 76, ay - 12, ax + e.dir! * 76, ay + 12);
-      // 빈틈 (연두 점선 띠 + "빈틈")
-      for (const [a, b] of gaps) {
-        g.fillStyle(BOSS_WARN.safe, 0.12);
-        g.fillRect(x0, a, x1 - x0, b - a);
-        dottedLine(g, x0, a, x1, a, BOSS_WARN.safe, 3);
-        dottedLine(g, x0, b, x1, b, BOSS_WARN.safe, 3);
-        this.label(x0 + 70, (a + b) / 2, "빈틈", warn);
-      }
-      this.fadeWarn(g, warn);
-      scene.time.delayedCall(warn, () => this.hazards.push({ kind: "sweep", start: this.host.scene.time.now, until: this.host.scene.time.now + (e.ms ?? 1400), x0, x1, y0, y1, dir: e.dir, gaps, thick: e.thick, nextFx: 0 }));
-    } else if (e.p === "fan") {
-      this.attackUntil = Math.max(this.attackUntil, now + warn + (e.ms ?? 0) + 400);
-      this.breathUntil = Math.max(this.breathUntil, now + warn * 0.6 + (e.ms ?? 900));
-      const { x, y, angles, length, width } = e as Required<SkyCastMsg>;
-      for (const a of angles) {
-        const c = Math.cos(a);
-        const s = Math.sin(a);
-        const nx = -s * (width / 2);
-        const ny = c * (width / 2);
-        dottedLine(g, x + nx, y + ny, x + nx + c * length, y + ny + s * length, Y, 2);
-        dottedLine(g, x - nx, y - ny, x - nx + c * length, y - ny + s * length, Y, 2);
-      }
-      this.fadeWarn(g, warn);
-      scene.time.delayedCall(warn, () => this.hazards.push({ kind: "fan", start: this.host.scene.time.now, until: this.host.scene.time.now + (e.ms ?? 900), x, y, angles, length, width, nextFx: 0 }));
-    } else if (e.p === "paw") {
-      this.attackUntil = Math.max(this.attackUntil, now + warn + 600);
-      // 하늘의 앞발이 살짝 들림 (내려치기 준비)
-      if (e.side === "L" || e.side === "R") this.pawTween(e.side, { wind: 1 }, Math.max(300, warn - 150), "Sine.easeOut");
-      dottedCircle(g, e.x!, e.y!, e.r!, Y, 3);
-      dottedCircle(g, e.x!, e.y!, e.waveR!, Y, 2, 0.55);
-      g.fillStyle(Y, 0.1);
+    if (e.p === "track") {
+      // 앞발 그림자: 노리는 사람을 trackMs 따라감 (사람 자리는 화면에서 바로 — 서버도 같은 사람을 따라감)
+      const side = e.side!;
+      this.attackUntil = Math.max(this.attackUntil, now + e.ms! + SKY.paws.lockMs + 600);
+      this.tracks[side]?.g.destroy();
+      const g = scene.add.graphics().setDepth(D_SHADOW);
+      this.tracks[side] = { g, target: e.target || "", x: e.x!, y: e.y!, until: now + e.ms!, lock: null };
+      this.pawTween(side, { wind: 1 }, e.ms!, "Sine.easeOut");
+      return;
+    }
+    if (e.p === "paw") {
+      // 그림자가 멈춤 → 노란 원 (lockMs) → 내려찍기
+      const side = e.side!;
+      const t = this.tracks[side];
+      if (t) t.lock = { x: e.x!, y: e.y!, until: now + (e.warnMs ?? 500), r: e.r! };
+      const g = scene.add.graphics().setDepth(D_WARN);
+      g.fillStyle(Y, 0.16);
       g.fillCircle(e.x!, e.y!, e.r!);
+      dottedCircle(g, e.x!, e.y!, e.r!, Y, 3);
+      // 두 겹 충격파가 닿는 곳 (옅게)
+      for (const r of e.rings ?? []) dottedCircle(g, e.x!, e.y!, r.r1, Y, 1.5, 0.35);
+      this.fadeWarn(g, e.warnMs ?? 500);
+      return;
+    }
+    if (e.p === "breath") {
+      const warn = e.warnMs ?? SKY.breath.warnMs;
+      this.attackUntil = Math.max(this.attackUntil, now + warn + e.ms! + 500);
+      this.breathUntil = Math.max(this.breathUntil, now + warn * 0.5 + e.ms!);
+      const g = scene.add.graphics().setDepth(D_WARN);
+      const half = e.width! / 2;
+      for (const tilt of e.tilts!) {
+        // 처음 광선 자리 (노란 점선) · 쓸고 갈 방향 화살표
+        const hw = half / Math.cos(Math.atan(tilt));
+        const top = e.cy! - e.halfH!;
+        const bot = e.cy! + e.halfH!;
+        const xt = e.x0! - e.halfH! * tilt;
+        const xb = e.x0! + e.halfH! * tilt;
+        dottedLine(g, xt - hw, top, xb - hw, bot, Y, 3);
+        dottedLine(g, xt + hw, top, xb + hw, bot, Y, 3);
+        g.fillStyle(Y, 0.1);
+        g.fillPoints([new Phaser.Math.Vector2(xt - hw, top), new Phaser.Math.Vector2(xt + hw, top), new Phaser.Math.Vector2(xb + hw, bot), new Phaser.Math.Vector2(xb - hw, bot)], true);
+      }
+      // 내 쪽에 큰 화살표 (어느 쪽에서 오는지)
+      const me = this.host.myPos();
+      const ay = me ? me.y : e.cy!;
+      const ax = me ? me.x - e.dir! * 160 : e.x0!;
+      g.lineStyle(6, Y, 0.9);
+      g.lineBetween(ax - e.dir! * 50, ay, ax + e.dir! * 40, ay);
+      g.fillStyle(Y, 0.95);
+      g.fillTriangle(ax + e.dir! * 64, ay, ax + e.dir! * 36, ay - 16, ax + e.dir! * 36, ay + 16);
+      this.label(ax, ay - 34, "대시로 뚫기!", warn + 300);
       this.fadeWarn(g, warn);
-    } else if (e.p === "meteor") {
+      sfx.warning(0.6);
+      scene.time.delayedCall(warn, () => {
+        const t0 = this.host.scene.time.now;
+        this.beams.push({ start: t0, until: t0 + e.ms!, x0: e.x0!, cy: e.cy!, dir: e.dir!, halfH: e.halfH!, speed: e.speed!, width: e.width!, drawWidth: e.drawWidth!, tilts: e.tilts!, trailMs: e.trailMs ?? 1400, nextFx: 0, nextTrail: 0 });
+        sfx.zap(0.8);
+        this.big(e.tilts!.length > 1 ? 0.9 : 0.6, false);
+      });
+      return;
+    }
+    if (e.p === "meteor") {
+      const warn = e.warnMs ?? SKY.meteor.warnMs;
       this.attackUntil = Math.max(this.attackUntil, now + warn + 600);
+      const g = scene.add.graphics().setDepth(D_WARN);
       for (const [mx, my] of e.spots ?? []) {
         dottedCircle(g, mx, my, e.r!, Y, 3);
-        g.fillStyle(Y, 0.1);
+        g.fillStyle(Y, 0.12);
         g.fillCircle(mx, my, e.r!);
+        // 떨어지는 별 (위 오른쪽에서)
+        if (!isSoftScreen() || !e.rain) {
+          const st = scene.add.image(mx + 160, my - 520, "spark").setTint(SKY_COLORS.starGold).setScale(1.6).setDepth(D_FIRE).setBlendMode(Phaser.BlendModes.ADD);
+          scene.tweens.add({ targets: st, x: mx, y: my, scale: 2.4, duration: warn, ease: "Quad.easeIn", onComplete: () => st.destroy() });
+        }
       }
       this.fadeWarn(g, warn);
-    } else g.destroy();
+      return;
+    }
+    if (e.p === "roar") {
+      const warn = e.warnMs ?? SKY.roar.chargeMs;
+      this.attackUntil = Math.max(this.attackUntil, now + warn + e.ms! + 600);
+      this.roar = { safe: e.safe ?? [], r: e.r!, chargeUntil: now + warn, waveStart: 0, ms: e.ms!, x0: e.x0!, x1: e.x1!, y0: e.y0!, y1: e.y1!, waveH: e.waveH! };
+      this.host.announce(`🌌 ${SKY.roar.name}!`, "빛나는 원 안으로 들어가세요 — 먼 원은 대시로!");
+      // 고개를 들고 모음
+      this.liftTween?.stop();
+      this.liftTween = scene.tweens.add({ targets: this, lift: 1, duration: 500, ease: "Sine.easeOut" });
+      this.vignetteTo(0.75, 600);
+      sfx.rumble(1);
+      if (!isSoftScreen()) this.gatherStars(warn * 0.9);
+      const g = scene.add.graphics().setDepth(D_WARN);
+      dottedLine(g, e.x0!, e.y0!, e.x1!, e.y0!, Y, 4);
+      this.fadeWarn(g, warn);
+      return;
+    }
   }
 
   /** 예고: 깜박이지 않고 천천히 진해졌다가 사라짐 */
@@ -487,126 +623,295 @@ export class SkyDragonView {
 
   private label(x: number, y: number, text: string, ms: number) {
     const t = this.host.scene.add
-      .text(x, y, text, { fontSize: "14px", fontStyle: "bold", color: "#c8ffd8", stroke: "#000000", strokeThickness: 3 })
+      .text(x, y, text, { fontSize: "15px", fontStyle: "bold", color: "#fff3b0", stroke: "#1a1040", strokeThickness: 4 })
       .setOrigin(0.5)
       .setDepth(D_WARN + 1);
     this.host.scene.time.delayedCall(ms, () => t.destroy());
   }
 
-  private onPaw(e: { side: Side; x: number; y: number; r: number; waveR: number; waveMs: number }) {
+  /** 앞발 내려찍기: 두 겹 충격파 + 먼지 · 별가루 + 짧은 흔들림 + 땅 갈라짐 자국 */
+  private onPaw(e: { side: Side; x: number; y: number; r: number; rings: { r1: number; ms: number }[]; ringW: number; crackMs: number; crackR: number }) {
     const scene = this.host.scene;
     const soft = isSoftScreen();
-    // 둥근 충격파 (금색 · 보라 고리가 퍼짐)
-    if (e.waveMs > 0) {
-      const ring = scene.add.circle(e.x, e.y, e.r).setStrokeStyle(6, SKY_COLORS.starGold, 0.9).setDepth(D_FIRE);
-      const ring2 = scene.add.circle(e.x, e.y, e.r * 0.8).setStrokeStyle(3, SKY_COLORS.fire[1], 0.8).setDepth(D_FIRE);
-      scene.tweens.add({ targets: ring, radius: e.waveR, alpha: 0, duration: e.waveMs, ease: "Sine.easeOut", onComplete: () => ring.destroy() });
-      scene.tweens.add({ targets: ring2, radius: e.waveR * 0.9, alpha: 0, duration: e.waveMs * 1.1, ease: "Sine.easeOut", onComplete: () => ring2.destroy() });
-      this.host.effects.burst(e.x, e.y, { texture: "spark", tint: SKY_COLORS.fire, count: soft ? 8 : 18, speed: [80, 220], lifespan: 600, scale: [1.4, 0] });
-      this.host.shake(soft ? 80 : 180, soft ? 0.002 : 0.006);
+    const t = this.tracks[e.side];
+    if (t) {
+      t.g.destroy();
+      this.tracks[e.side] = undefined;
     }
+    if (!e.rings?.length) return;
+    const colors = [SKY_COLORS.starGold, SKY_COLORS.fire[1]];
+    e.rings.forEach((r, i) => {
+      const ring = scene.add.circle(e.x, e.y, e.r).setStrokeStyle(i === 0 ? 6 : 4, colors[i % 2], 0.9).setDepth(D_FIRE);
+      scene.tweens.add({ targets: ring, radius: r.r1, alpha: 0.15, duration: r.ms, ease: "Linear", onComplete: () => ring.destroy() });
+    });
+    this.host.effects.burst(e.x, e.y, { texture: "spark", tint: [0xc9c2e8, 0x9a90c8], count: soft ? 5 : 14, speed: [40, 140], lifespan: 700, scale: [1.8, 0] });
+    this.host.effects.burst(e.x, e.y, { texture: "spark", tint: SKY_COLORS.fire, count: soft ? 4 : 12, speed: [80, 220], lifespan: 550, scale: [1.3, 0] });
+    this.host.shake(soft ? 60 : 140, soft ? 0.0015 : 0.005);
+    sfx.pawStomp(0.8);
+    if (e.crackMs > 0) this.addCrack(e.x, e.y, e.crackR, e.crackMs);
+  }
+
+  /** 땅 갈라짐 자국 (밟으면 느려짐 — 판정은 서버) */
+  private addCrack(x: number, y: number, r: number, ms: number) {
+    const g = this.host.scene.add.graphics().setDepth(D_CRACK);
+    g.fillStyle(0x1b1640, 0.35);
+    g.fillEllipse(x, y, r * 2, r * 1.5);
+    g.lineStyle(3, 0x0e0b26, 0.85);
+    const seed = (x * 13 + y * 7) % 1000;
+    for (let i = 0; i < 7; i++) {
+      const a = ((seed + i * 137) % 360) * (Math.PI / 180);
+      let px = x;
+      let py = y;
+      g.beginPath();
+      g.moveTo(px, py);
+      for (let k = 1; k <= 3; k++) {
+        const d = (r / 3) * k;
+        const wob = (((seed + i * 31 + k * 17) % 21) - 10) * 0.04;
+        px = x + Math.cos(a + wob) * d;
+        py = y + Math.sin(a + wob) * d * 0.75;
+        g.lineTo(px, py);
+      }
+      g.strokePath();
+    }
+    g.lineStyle(1.5, SKY_COLORS.starGold, 0.45);
+    g.strokeEllipse(x, y, r * 2, r * 1.5);
+    this.host.scene.tweens.add({ targets: g, alpha: 0, delay: ms * 0.7, duration: ms * 0.3, onComplete: () => g.destroy() });
   }
 
   private onMeteor(spots: [number, number][], r: number) {
     const soft = isSoftScreen();
     for (const [x, y] of spots) {
-      this.host.effects.burst(x, y, { texture: "spark", tint: SKY_COLORS.fire, count: soft ? 6 : 14, speed: [60, r * 2.6], lifespan: 550, scale: [1.5, 0] });
+      this.host.effects.burst(x, y, { texture: "spark", tint: SKY_COLORS.fire, count: soft ? 4 : 10, speed: [60, r * 2.6], lifespan: 550, scale: [1.5, 0] });
       const c = this.host.scene.add.circle(x, y, r * 0.5).setStrokeStyle(4, SKY_COLORS.starGold, 0.9).setDepth(D_FIRE);
       this.host.scene.tweens.add({ targets: c, radius: r, alpha: 0, duration: 380, onComplete: () => c.destroy() });
     }
+    if (spots.length) sfx.thud(0.5);
   }
 
-  /** 지나가는 불벽 · 타는 줄기 (매 프레임 다시 그림) + 별불꽃 입자 */
+  /** 포효 파도 시작 (위에서 아래로) */
+  private onRoarWave() {
+    if (!this.roar) return;
+    this.roar.waveStart = this.host.scene.time.now;
+    this.big(1, true);
+    sfx.bossRoar(1);
+    sfx.twinkle(0.8);
+    const scene = this.host.scene;
+    scene.time.delayedCall(this.roar.ms + 200, () => {
+      this.roar = undefined;
+      this.liftTween?.stop();
+      this.liftTween = scene.tweens.add({ targets: this, lift: 0, duration: 700, ease: "Sine.easeInOut" });
+      this.vignetteTo(0, 1200);
+    });
+  }
+
+  /** 대시로 아슬아슬하게 피함: "✨ 회피!" 작은 글자 + 별가루 */
+  private onDodge(e: { id: string; x: number; y: number }) {
+    const p = this.host.playerPos(e.id) ?? e;
+    this.host.floatText(p.x, p.y - 40, SKY.dodgeText, "#fff3b0");
+    this.host.effects.burst(p.x, p.y - 10, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, 0xc8b4ff], count: isSoftScreen() ? 4 : 10, speed: [40, 120], lifespan: 500, scale: [1.1, 0] });
+    if (e.id === this.host.myId()) sfx.twinkle(0.5);
+  }
+
+  /** 큰 공격 연출: 흔들림(중간) · 가장자리 보라 · 금빛 · 별가루 · 밝아짐(1초에 2번 이하) */
+  private big(power: number, flash: boolean) {
+    const soft = isSoftScreen();
+    this.host.shake(soft ? 120 : 380, (soft ? 0.0015 : 0.008) * power);
+    this.vignetteTo(Math.max(this.vignette, 0.5 * power), 250, 900);
+    const v = this.host.scene.cameras.main.worldView;
+    this.host.effects.burst(v.centerX, v.y + v.height * 0.25, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, SKY_COLORS.fire[1]], count: soft ? 6 : Math.round(26 * power), speed: [80, 260], lifespan: 900, scale: [1.6, 0] });
+    if (flash) this.flash(soft ? 0.08 : 0.22);
+  }
+
+  /** 밝아지는 번쩍임 — FLASH_GAP_MS 보다 자주 안 함 (1초에 2번 이하) */
+  private flash(a: number) {
+    const now = this.host.scene.time.now;
+    if (now - this.lastFlash < FLASH_GAP_MS) return;
+    this.lastFlash = now;
+    this.flashA = Math.max(this.flashA, a);
+  }
+
+  /** 가장자리 보라 · 금빛 비네트 (to 까지 ms 동안 · hold 뒤 0으로) */
+  private vignetteTo(to: number, ms: number, hold = 0) {
+    this.vignTween?.stop();
+    const scene = this.host.scene;
+    this.vignTween = scene.tweens.add({
+      targets: this, vignette: to, duration: ms, ease: "Sine.easeOut",
+      onComplete: () => {
+        if (hold > 0) this.vignTween = scene.tweens.add({ targets: this, vignette: this.roar ? 0.6 : 0, delay: hold, duration: 900, ease: "Sine.easeIn" });
+      },
+    });
+  }
+
+  /** 화면 위 · 가장자리 효과 (비네트 · 밝아짐) — 지금 카메라 자리에 */
+  private drawScreenFx(now: number) {
+    const g = this.screenFx!;
+    g.clear();
+    const v = this.host.scene.cameras.main.worldView;
+    this.flashA = Math.max(0, this.flashA - 0.012);
+    const va = this.vignette * (isSoftScreen() ? 0.6 : 1);
+    if (va > 0.01) {
+      const w = v.width * 0.16;
+      const h = v.height * 0.18;
+      const P = 0x5a3ab0;
+      const G = 0xcfa94a;
+      g.fillGradientStyle(P, P, P, P, va * 0.7, 0, va * 0.7, 0);
+      g.fillRect(v.x, v.y, w, v.height);
+      g.fillGradientStyle(P, P, P, P, 0, va * 0.7, 0, va * 0.7);
+      g.fillRect(v.right - w, v.y, w, v.height);
+      g.fillGradientStyle(G, G, G, G, va * 0.45, va * 0.45, 0, 0);
+      g.fillRect(v.x, v.y, v.width, h);
+      g.fillGradientStyle(P, P, P, P, 0, 0, va * 0.6, va * 0.6);
+      g.fillRect(v.x, v.bottom - h, v.width, h);
+    }
+    if (this.flashA > 0.005) {
+      g.fillStyle(0xfff6dc, this.flashA);
+      g.fillRect(v.x, v.y, v.width, v.height);
+    }
+    void now;
+  }
+
+  /** 광선 · 그림자 · 포효 (매 프레임 다시 그림) + 별빛 입자 */
   private drawHazards(now: number) {
     const g = this.fx!;
     g.clear();
     let used = 0;
-    const hideRest = () => {
-      for (let i = used; i < this.breathPool.length; i++) this.breathPool[i].setVisible(false);
-    };
-    if (this.hazards.length === 0) {
-      hideRest();
-      return;
-    }
     const soft = isSoftScreen();
-    const art = skyArtReady();
-    /** 숨결 그림 하나 (늘이고 흔들기): 위 가운데 (x, y) 에서 rot 방향으로 길이 len · 폭 w */
-    const breath = (x: number, y: number, rot: number, len: number, w: number, seed: number) => {
-      if (!art) return;
-      let b = this.breathPool[used];
-      if (!b) {
-        b = this.host.scene.add.image(0, 0, SKY_KEYS.breath).setOrigin(0.5, 0.04).setDepth(D_FIRE);
-        this.breathPool.push(b);
+    // 앞발 그림자 (따라감 → 멈춤)
+    for (const side of ["L", "R"] as Side[]) {
+      const t = this.tracks[side];
+      if (!t) continue;
+      if (!t.lock && t.target) {
+        const p = this.host.playerPos(t.target);
+        if (p) {
+          // 화면에서도 같은 빠르기로 따라감
+          const d = Math.hypot(p.x - t.x, p.y - t.y);
+          const step = Math.min(d, SKY.paws.followSpeed * 0.0167 * 1.2);
+          if (d > 0.5) {
+            t.x += ((p.x - t.x) / d) * step;
+            t.y += ((p.y - t.y) / d) * step;
+          }
+        }
       }
-      used++;
-      const tex = b.frame;
-      const wob = 1 + Math.sin(now / 70 + seed) * 0.12;
-      b.setVisible(true)
-        .setPosition(x, y)
-        .setRotation(rot + Math.sin(now / 120 + seed * 1.7) * 0.05)
-        .setScale((w / tex.width) * wob, (len / tex.height) * (1 + Math.sin(now / 95 + seed) * 0.06))
-        .setAlpha(0.92);
-    };
-    for (const h of this.hazards) {
-      if (h.kind === "sweep") {
-        const t = Math.min(1, (now - h.start) / Math.max(1, h.until - h.start));
-        const wx = h.dir! > 0 ? h.x0! + (h.x1! - h.x0!) * t : h.x1! - (h.x1! - h.x0!) * t;
-        const half = h.thick! / 2;
-        // 빈틈을 뺀 구간마다 띠
-        const cuts = [...h.gaps!].sort((a, b) => a[0] - b[0]);
-        let y = h.y0!;
-        const segs: [number, number][] = [];
-        for (const [a, b] of cuts) {
-          if (a > y) segs.push([y, a]);
-          y = Math.max(y, b);
-        }
-        if (y < h.y1!) segs.push([y, h.y1!]);
-        for (const [a, b] of segs) {
-          // 판정 띠는 옅게 · 위에 숨결 그림을 세로로 늘여 흔듦 (그림이 없으면 띠만 진하게)
-          g.fillStyle(SKY_COLORS.fire[1], art ? 0.18 : 0.35);
-          g.fillRect(wx - half * 1.4, a, half * 2.8, b - a);
-          if (!art) {
-            g.fillStyle(SKY_COLORS.fire[0], 0.55);
-            g.fillRect(wx - half, a, half * 2, b - a);
-            g.fillStyle(SKY_COLORS.fire[2], 0.7);
-            g.fillRect(wx - half * 0.3, a, half * 0.6, b - a);
+      const x = t.lock ? t.lock.x + (t.x - t.lock.x) * 0.8 : t.x;
+      const y = t.lock ? t.lock.y + (t.y - t.lock.y) * 0.8 : t.y;
+      if (t.lock) {
+        t.x = x;
+        t.y = y;
+      }
+      const r = SKY.paws.radius;
+      const grow = t.lock ? 1 + 0.25 * Math.min(1, 1 - (t.lock.until - now) / 500) : 0.85 + 0.1 * Math.sin(now / 120);
+      t.g.clear();
+      t.g.fillStyle(0x0c0a24, 0.42);
+      t.g.fillEllipse(x, y, r * 2 * grow, r * 1.5 * grow);
+      t.g.fillStyle(0x24185a, 0.3);
+      t.g.fillEllipse(x, y, r * 1.3 * grow, r * 1 * grow);
+      if (t.lock && now > t.lock.until + 400) {
+        t.g.destroy();
+        this.tracks[side] = undefined;
+      }
+    }
+    // 별빛 브레스: 파랑 · 보라 · 금빛 굵은 광선 + 가장자리 별가루 + 쓸고 간 자리 별빛 자국
+    for (const b of this.beams) {
+      const t = Math.min(1, (now - b.start) / Math.max(1, b.until - b.start));
+      const cx = b.x0 + b.dir * (b.speed * (now - b.start)) / 1000;
+      const top = b.cy - b.halfH;
+      const bot = b.cy + b.halfH;
+      if (now >= b.nextTrail) {
+        b.nextTrail = now + 50;
+        this.trails.push({ x: cx, cy: b.cy, halfH: b.halfH, tilts: b.tilts, until: now + b.trailMs, ms: b.trailMs });
+      }
+      for (const tilt of b.tilts) {
+        const quad = (w: number, color: number, a: number) => {
+          const hw = w / 2 / Math.cos(Math.atan(tilt));
+          const xt = cx - b.halfH * tilt;
+          const xb = cx + b.halfH * tilt;
+          g.fillStyle(color, a);
+          g.fillPoints([new Phaser.Math.Vector2(xt - hw, top), new Phaser.Math.Vector2(xt + hw, top), new Phaser.Math.Vector2(xb + hw, bot), new Phaser.Math.Vector2(xb - hw, bot)], true);
+        };
+        const wob = 1 + Math.sin(now / 60) * 0.04;
+        quad(b.drawWidth * wob, SKY_COLORS.fire[1], 0.18);
+        quad(b.width * wob, SKY_COLORS.fire[0], 0.32);
+        quad(b.width * 0.55, 0xc9b8ff, 0.4);
+        quad(b.width * 0.22, SKY_COLORS.fire[2], 0.55);
+        quad(b.width * 0.07, 0xffffff, 0.8);
+        // 숨결 그림을 세로로 늘여 겹침 (그림이 있을 때)
+        if (skyArtReady()) {
+          let im = this.breathPool[used];
+          if (!im) {
+            im = this.host.scene.add.image(0, 0, SKY_KEYS.breath).setOrigin(0.5, 0).setDepth(D_FIRE).setBlendMode(Phaser.BlendModes.ADD);
+            this.breathPool.push(im);
           }
-          breath(wx, a - 6, 0, b - a + 12, half * 3.2, a * 0.01);
+          used++;
+          const f = im.frame;
+          im.setVisible(true)
+            .setPosition(cx - b.halfH * tilt, top)
+            .setRotation(-Math.atan(tilt))
+            .setScale((b.width * 1.3) / f.width, ((b.halfH * 2) / Math.cos(Math.atan(tilt))) / f.height)
+            .setAlpha(0.45);
         }
-        if (now >= h.nextFx && segs.length) {
-          h.nextFx = now + (soft ? 140 : 70);
-          const [a, b] = segs[Math.floor(Math.random() * segs.length)];
-          this.host.effects.burst(wx, a + Math.random() * (b - a), { texture: "spark", tint: SKY_COLORS.fire, count: 5, speed: [30, 90], lifespan: 500, scale: [1.3, 0] });
+      }
+      if (now >= b.nextFx) {
+        b.nextFx = now + (soft ? 120 : 45);
+        for (const tilt of b.tilts) {
+          const yy = top + Math.random() * (bot - top);
+          const xx = cx + (yy - b.cy) * tilt + (Math.random() < 0.5 ? -1 : 1) * b.width * 0.5;
+          this.host.effects.burst(xx, yy, { texture: "spark", tint: [SKY_COLORS.starGold, SKY_COLORS.star, SKY_COLORS.fire[0]], count: soft ? 2 : 5, speed: [30, 110], lifespan: 520, scale: [1.3, 0] });
         }
-      } else {
-        const k = Math.min(1, (now - h.start) / 160);
-        for (const a of h.angles!) {
-          const ex = h.x! + Math.cos(a) * h.length! * k;
-          const ey = h.y! + Math.sin(a) * h.length! * k;
-          g.lineStyle(h.width!, SKY_COLORS.fire[1], art ? 0.2 : 0.38);
-          g.lineBetween(h.x!, h.y!, ex, ey);
-          if (!art) {
-            g.lineStyle(h.width! * 0.55, SKY_COLORS.fire[0], 0.6);
-            g.lineBetween(h.x!, h.y!, ex, ey);
-            g.lineStyle(h.width! * 0.18, SKY_COLORS.fire[2], 0.85);
-            g.lineBetween(h.x!, h.y!, ex, ey);
-          }
-          // 숨결 그림은 아래를 향하니 줄기 방향으로 돌려서 (−90°)
-          breath(h.x!, h.y!, a - Math.PI / 2, h.length! * k, h.width! * 1.9, a * 10);
-        }
-        if (now >= h.nextFx) {
-          h.nextFx = now + (soft ? 160 : 80);
-          const a = h.angles![Math.floor(Math.random() * h.angles!.length)];
-          const d = Math.random() * h.length! * k;
-          this.host.effects.burst(h.x! + Math.cos(a) * d, h.y! + Math.sin(a) * d, { texture: "spark", tint: SKY_COLORS.fire, count: 4, speed: [20, 70], lifespan: 450, scale: [1.2, 0] });
+      }
+      void t;
+    }
+    for (let i = used; i < this.breathPool.length; i++) this.breathPool[i].setVisible(false);
+    // 쓸고 간 자리 별빛 자국
+    for (const tr of this.trails) {
+      const a = Math.max(0, (tr.until - now) / tr.ms);
+      for (const tilt of tr.tilts) {
+        for (let k = 0; k < 7; k++) {
+          const yy = tr.cy - tr.halfH + ((k * 0.618 + (tr.x % 97) / 97) % 1) * tr.halfH * 2;
+          g.fillStyle(k % 3 ? SKY_COLORS.star : SKY_COLORS.starGold, 0.55 * a);
+          g.fillCircle(tr.x + (yy - tr.cy) * tilt + ((k * 37) % 60) - 30, yy, 2.5);
         }
       }
     }
-    this.hazards = this.hazards.filter((h) => now < h.until);
-    hideRest();
+    this.trails = this.trails.filter((tr) => now < tr.until);
+    this.beams = this.beams.filter((b) => now < b.until);
+    // 별의 포효: 모으는 동안 안전한 원이 천천히 빛남 → 파도가 위에서 아래로
+    const R = this.roar;
+    if (R) {
+      const pulse = 0.5 + 0.5 * Math.sin(now / 320);
+      for (const [sx, sy] of R.safe) {
+        g.fillStyle(BOSS_WARN.safe, 0.16 + 0.1 * pulse);
+        g.fillCircle(sx, sy, R.r);
+        g.lineStyle(4, BOSS_WARN.safe, 0.7 + 0.25 * pulse);
+        g.strokeCircle(sx, sy, R.r);
+        g.lineStyle(2, SKY_COLORS.starGold, 0.6);
+        g.strokeCircle(sx, sy, R.r + 6 + 4 * pulse);
+      }
+      if (R.waveStart > 0) {
+        const t = Math.min(1, (now - R.waveStart) / R.ms);
+        const y = R.y0 + (R.y1 - R.y0) * t;
+        // 지나간 자리 (옅게) + 파도 띠 (파랑 · 보라 · 금빛)
+        g.fillGradientStyle(SKY_COLORS.fire[1], SKY_COLORS.fire[1], SKY_COLORS.fire[0], SKY_COLORS.fire[0], 0.05, 0.05, 0.3, 0.3);
+        g.fillRect(R.x0, R.y0, R.x1 - R.x0, Math.max(0, y - R.waveH / 2 - R.y0));
+        g.fillGradientStyle(SKY_COLORS.fire[0], SKY_COLORS.fire[0], SKY_COLORS.fire[1], SKY_COLORS.fire[1], 0.5, 0.5, 0.7, 0.7);
+        g.fillRect(R.x0, y - R.waveH / 2, R.x1 - R.x0, R.waveH);
+        g.fillStyle(SKY_COLORS.fire[2], 0.75);
+        g.fillRect(R.x0, y + R.waveH / 2 - 6, R.x1 - R.x0, 6);
+        // 안전한 원 안은 다시 밝게 (파도가 비켜감)
+        for (const [sx, sy] of R.safe) {
+          g.fillStyle(BOSS_WARN.safe, 0.35);
+          g.fillCircle(sx, sy, R.r);
+        }
+        if (now >= this.roarFxAt && t < 1) {
+          this.roarFxAt = now + (soft ? 140 : 50);
+          const v = this.host.scene.cameras.main.worldView;
+          this.host.effects.burst(v.x + Math.random() * v.width, y + R.waveH / 2, { texture: "spark", tint: SKY_COLORS.fire, count: soft ? 2 : 6, speed: [40, 140], lifespan: 500, scale: [1.4, 0] });
+        }
+      }
+    }
   }
 
   destroy() {
+    this.cam?.off(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, this.onFollow);
     this.rig?.destroy();
     this.rig = undefined;
     this.clearGround();
@@ -614,9 +919,14 @@ export class SkyDragonView {
     this.dim = undefined;
     this.fx?.destroy();
     this.fx = undefined;
+    this.screenFx?.destroy();
+    this.screenFx = undefined;
     for (const b of this.breathPool) b.destroy();
     this.breathPool = [];
     for (const c of this.stars) c.destroy();
+    for (const s of ["L", "R"] as Side[]) this.tracks[s]?.g.destroy();
+    this.tracks = {};
+    this.eyeGlow = [];
     this.head = undefined;
   }
 }
@@ -634,25 +944,35 @@ interface SkyStateView {
 }
 
 interface SkyCastMsg {
-  p: "sweep" | "fan" | "paw" | "meteor";
+  p: "track" | "paw" | "breath" | "meteor" | "roar";
   warnMs?: number;
   ms?: number;
+  side?: Side;
+  target?: string;
+  x?: number;
+  y?: number;
+  r?: number;
+  rings?: { r1: number; ms: number }[];
+  ringW?: number;
+  // breath
   x0?: number;
+  cy?: number;
+  dir?: number;
+  halfH?: number;
+  speed?: number;
+  width?: number;
+  drawWidth?: number;
+  tilts?: number[];
+  trailMs?: number;
+  // meteor
+  spots?: [number, number][];
+  rain?: boolean;
+  // roar
+  safe?: [number, number][];
   x1?: number;
   y0?: number;
   y1?: number;
-  dir?: number;
-  gaps?: [number, number][];
-  thick?: number;
-  x?: number;
-  y?: number;
-  angles?: number[];
-  length?: number;
-  width?: number;
-  r?: number;
-  waveR?: number;
-  spots?: [number, number][];
-  side?: Side;
+  waveH?: number;
 }
 
 // ───────────────────────── 점선 그리기 ─────────────────────────

@@ -9,6 +9,8 @@ import {
   ADMIN_DUEL_KINDS,
   ADMIN_FAST_MUL,
   ADMIN_FREEZE_MS,
+  ADMIN_SKY_CASTS,
+  ADMIN_SKY_CAST_NAMES,
   ADMIN_MOBS,
   ADMIN_MOB_MAX,
   ADMIN_TIME_SCALES,
@@ -1946,6 +1948,22 @@ export class GameRoom extends Room<GameState> {
         return { hpMul: d.hpMul, damageMul: d.damageMul };
       },
       onWin: (cycle: number) => this.onSkyWin(cycle),
+      maxHpOf: (id: string) => {
+        if (id === ALTAR_TARGET_ID) return this.state.run.altarMax;
+        if (this.bots.isBot(id)) return this.state.bots.list.get(id)?.maxHp ?? 100;
+        return this.state.players.get(id)?.maxHp ?? 100;
+      },
+      dashInvuln: (id: string) => {
+        const rt = this.runtime.get(id);
+        return !!rt?.dashInvulnUntil && this.gameTime < rt.dashInvulnUntil;
+      },
+      slowPlayer: (id: string, ms: number) => {
+        const p = this.state.players.get(id);
+        const rt = this.runtime.get(id);
+        if (!p || !rt || p.dead) return;
+        rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
+        p.chilled = true;
+      },
     };
   }
 
@@ -4962,7 +4980,7 @@ export class GameRoom extends Room<GameState> {
       }
       if (typeof o.hold === "boolean") this.sky.hold = o.hold;
       if (typeof o.frac === "number" && Number.isFinite(o.frac)) this.sky.setFrac(o.frac);
-      if (typeof o.cast === "string" && ["sweep", "fan", "paws", "meteor"].includes(o.cast)) this.sky.forceCast(o.cast as SkyPattern);
+      if (typeof o.cast === "string" && ["paws", "breath", "x", "meteor", "roar"].includes(o.cast)) this.sky.forceCast(o.cast as SkyPattern | "x");
       if ((o.ground === "L" || o.ground === "R") && typeof o.x === "number" && typeof o.y === "number") this.sky.debugGround(o.ground, o.x, o.y);
       client.send("skyInfo", this.sky.info());
     } else if (action === "setDay") {
@@ -5425,6 +5443,15 @@ export class GameRoom extends Room<GameState> {
         let n = this.monsters.adminBossNextPhase();
         if (this.sky.nextPhase()) n++;
         return n ? done(`보스 ${n}마리를 다음 페이즈로`) : fail("다음 페이즈가 있는 보스가 없어요");
+      }
+      case "skyCast": {
+        // 59-3단계: 30일 히든 보스 기술 하나를 지금 바로 (시험)
+        if (!playing) return fail("지금은 할 수 없어요");
+        const p = String(m.p);
+        if (!(ADMIN_SKY_CASTS as readonly string[]).includes(p)) return fail("기술을 골라 주세요");
+        if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
+        this.adminTouch();
+        return this.sky.forceCast(p as SkyPattern | "x") ? done(`히든 보스 기술: ${ADMIN_SKY_CAST_NAMES[p as (typeof ADMIN_SKY_CASTS)[number]]}`) : fail("지금은 그 기술을 못 써요 (앞발이 쓰는 중)");
       }
       case "bossKill": {
         if (!playing) return fail("지금은 할 수 없어요");
