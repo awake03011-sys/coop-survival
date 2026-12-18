@@ -1787,7 +1787,7 @@ export class GameScene extends Phaser.Scene {
         const t = Date.now();
         if (t - this.iceToastAt < 10000) return;
         this.iceToastAt = t;
-        showToast(`🧊 얼음 바닥! 이동 속도 -${Math.round((1 - GUARDIAN_GIMMICK.frost.iceSpeedMul) * 100)}%`);
+        showToast(`❄️ 얼음 바닥! 이동 속도 -${Math.round((1 - GUARDIAN_GIMMICK.frost.iceSpeedMul) * 100)}%`);
       });
       $(player).listen("cls", (cls: string) => {
         view.setClass(classOf(cls).icon);
