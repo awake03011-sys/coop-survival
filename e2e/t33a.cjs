@@ -43,7 +43,7 @@ async function start(browser, q) {
     await dbg(A, { action: 'setDay', day: 3 });
     check('생존 낮에 시험', (await A.evaluate(() => window.__game.room.state.phase)) === 'day');
     const home = await me(A);
-    // 1) 화염 둥지 (화난 고추 + 바위곰·다람쥐·풍선 박쥐) 옆 창고, 플레이어는 멀리
+    // 1) 화염 둥지 (불꽃 불새 + 바위곰·다람쥐·풍선 박쥐) 옆 창고, 플레이어는 멀리
     const ms0 = await mons(A);
     const fire = ms0.find(m => m.kind === 'fire_guardian');
     const ftx = Math.floor(fire.x / 32) + 5, fty = Math.floor(fire.y / 32) + 3;
@@ -52,7 +52,7 @@ async function start(browser, q) {
     const h0 = await bHp(A, st);
     await sleep(6000);
     const h1 = await bHp(A, st);
-    check('둥지 옆 창고: 플레이어가 멀면 화난 고추·졸개가 부숨', h1 < h0, `${h0} → ${h1 < 0 ? '부서짐' : h1}`);
+    check('둥지 옆 창고: 플레이어가 멀면 불꽃 불새·졸개가 부숨', h1 < h0, `${h0} → ${h1 < 0 ? '부서짐' : h1}`);
     const fireNow = (await mons(A)).find(m => m.kind === 'fire_guardian');
     check('둥지 몬스터는 둥지 범위를 벗어나 따라오지 않음', Math.hypot(fireNow.x - fire.x, fireNow.y - fire.y) < 520, `${Math.round(Math.hypot(fireNow.x - fire.x, fireNow.y - fire.y))}px`);
     // 둥지 범위 밖 건물은 안 건드림 (둥지에서 20칸)

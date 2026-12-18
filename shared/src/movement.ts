@@ -8,6 +8,8 @@ export interface CollisionWorld {
   forEachObstacleNear(x: number, y: number, range: number, cb: (ox: number, oy: number, or: number) => void): void;
   /** 16단계: 맵 한 변 (px). 없으면 생존 모드 크기 (MAP_SIZE) */
   mapPx?: number;
+  /** 62단계 우주 차원: 있으면 맵 대신 이 둥근 무대 안에서만 움직임 (사람만 · 서버/클라이언트 같은 값) */
+  arena?: { x: number; y: number; r: number } | null;
 }
 
 export interface Vec2 {
@@ -56,6 +58,7 @@ export function moveStep(
   const parts = Math.max(1, Math.ceil(len / 10));
   let pos: Vec2 = { x, y };
   for (let i = 0; i < parts; i++) pos = moveCircle(pos.x, pos.y, dx / parts, dy / parts, PLAYER_RADIUS, world, !ghost, "player");
+  if (world.arena) clampToArena(pos, PLAYER_RADIUS, world.arena);
   return pos;
 }
 
@@ -78,12 +81,24 @@ export function moveCircle(
     for (let iter = 0; iter < 3; iter++) {
       resolveTiles(pos, r, world, mover);
       world.forEachObstacleNear(pos.x, pos.y, r + 32, (ox, oy, or) => resolveCircle(pos, r, ox, oy, or));
-      clampToMap(pos, r, world.mapPx ?? MAP_SIZE);
+      if (!(world.arena && mover === "player")) clampToMap(pos, r, world.mapPx ?? MAP_SIZE);
     }
-  } else {
+  } else if (!(world.arena && mover === "player")) {
     clampToMap(pos, r, world.mapPx ?? MAP_SIZE);
   }
   return pos;
+}
+
+/** 62단계: 둥근 무대 밖으로 못 나감 */
+export function clampToArena(pos: Vec2, r: number, a: { x: number; y: number; r: number }) {
+  const dx = pos.x - a.x;
+  const dy = pos.y - a.y;
+  const d = Math.hypot(dx, dy);
+  const max = Math.max(0, a.r - r);
+  if (d <= max) return;
+  if (d < 1e-6) return;
+  pos.x = a.x + (dx / d) * max;
+  pos.y = a.y + (dy / d) * max;
 }
 
 function clampToMap(pos: Vec2, r: number, size: number) {

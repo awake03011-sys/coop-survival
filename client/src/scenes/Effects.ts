@@ -660,7 +660,9 @@ export class Effects {
   }
 
   /** 독 거미: 독 덩어리가 포물선으로 날아가 장판이 됨 */
-  poison(x1: number, y1: number, x: number, y: number, radius: number, delayMs: number, durationMs: number) {
+  poison(x1: number, y1: number, x: number, y: number, radius: number, delayMs: number, durationMs: number, kind?: "venom" | "fire" | "ice") {
+    // 62단계: 불 고리(주황) · 얼음 바닥(하늘색)은 같은 장판 그림에 색만
+    if (kind === "fire" || kind === "ice") return this.floorPatch(x, y, radius, delayMs, durationMs, kind);
     const glob = this.scene.add.image(x1, y1, "poison_glob").setDepth(955);
     this.scene.tweens.add({ targets: glob, x, duration: delayMs });
     this.scene.tweens.add({ targets: glob, y: { from: y1, to: y }, duration: delayMs, ease: (t: number) => t - Math.sin(t * Math.PI) * 0.6 });
@@ -684,6 +686,51 @@ export class Effects {
         this.scene.tweens.add({ targets: pool, alpha: 0, duration: 300, onComplete: () => pool.destroy() });
       });
     });
+  }
+
+  /** 62단계: 불 고리 장판 · 얼음 바닥 (빨강 없이 — 불은 주황·금색) */
+  private floorPatch(x: number, y: number, radius: number, delayMs: number, durationMs: number, kind: "fire" | "ice") {
+    const fire = kind === "fire";
+    const show = () => {
+      const pool = this.scene.add.image(x, y, "poison_puddle").setDisplaySize(radius * 2.2, radius * 1.6).setDepth(4).setAlpha(fire ? 0.8 : 0.7).setTintFill(fire ? 0xffa030 : 0xbfe8ff);
+      const shine = this.scene.add.image(x, y, "glow").setDisplaySize(radius * 2.4, radius * 1.8).setDepth(4).setAlpha(fire ? 0.5 : 0.35).setTint(fire ? 0xffd24a : 0xffffff).setBlendMode(Phaser.BlendModes.ADD);
+      if (!fire) {
+        const rim = this.scene.add.ellipse(x, y, radius * 2, radius * 1.4).setStrokeStyle(2, 0xe8fbff, 0.9).setDepth(4);
+        this.scene.time.delayedCall(durationMs, () => rim.destroy());
+      }
+      const sparks = fire
+        ? this.scene.time.addEvent({
+          delay: 300,
+          repeat: Math.floor(durationMs / 300),
+          callback: () => this.burst(x + (Math.random() - 0.5) * radius, y + (Math.random() - 0.5) * radius * 0.6, { tint: [0xffd24a, 0xffa030], count: 1, speed: [20, 50], lifespan: 500, scale: [1, 0], angle: [250, 290] }),
+        })
+        : undefined;
+      this.scene.tweens.add({ targets: shine, alpha: (fire ? 0.5 : 0.35) * 0.5, duration: 900, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      this.scene.time.delayedCall(durationMs, () => {
+        sparks?.remove();
+        this.scene.tweens.killTweensOf(shine);
+        this.scene.tweens.add({ targets: [pool, shine], alpha: 0, duration: 400, onComplete: () => (pool.destroy(), shine.destroy()) });
+      });
+    };
+    if (delayMs <= 0) show();
+    else this.scene.time.delayedCall(delayMs, show);
+  }
+
+  /** 62단계 덩굴 채찍: 보스에서 뻗는 초록 덩굴 (잠깐 남았다 사라짐) */
+  vineLash(x1: number, y1: number, x2: number, y2: number, width: number) {
+    this.flash(
+      450,
+      (g) => {
+        g.lineStyle(width * 0.7, 0x2f6a2a, 0.55).lineBetween(x1, y1, x2, y2);
+        g.lineStyle(width * 0.35, 0x7fd06a, 0.95).lineBetween(x1, y1, x2, y2);
+      },
+      this.now,
+    );
+    const n = 5;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      this.burst(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, { tint: [0x9fe07a, 0xd8ffb0], count: 2, speed: [20, 70], lifespan: 400, scale: [1, 0] });
+    }
   }
 
   /** 치유 주술사: 초록 고리 + 회복된 몬스터 위 + 표시 */

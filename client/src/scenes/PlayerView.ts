@@ -220,7 +220,9 @@ export class PlayerView {
     if (this.body.flipX !== this.facingRight) {
       this.body.setFlipX(this.facingRight);
       this.placeHat();
+      this.placeCloak();
     }
+    this.updateWhelp();
     if (now < this.attackUntil || now < this.hitUntil) return;
     if (now < this.movingUntil && !this.ghost) {
       this.body.anims.play(animKey(this.spec.base, "walk"), true);
@@ -240,6 +242,7 @@ export class PlayerView {
     // 41단계: 칸 크기가 다른 그림(상자 고양이 112칸 × 0.5)도 같은 크기로
     this.body.setScale(spec.scale);
     this.placeHat();
+    this.placeCloak();
   }
 
   /** 41단계 상자 고양이 "옆으로 비켜서기": 몸이 90도 돌아 얇아졌다가 (ms 동안) 돌아옴 */
@@ -489,6 +492,7 @@ export class PlayerView {
   setGhost(ghost: boolean) {
     this.ghost = ghost;
     this.hat.setVisible(!ghost && !!this.hatKey);
+    this.cloak?.setVisible(!ghost);
     if (ghost) {
       this.container.setAlpha(0.45);
       this.label.setText(`👻 ${this.name}${this.isLocal ? " (나)" : ""}`);
@@ -610,7 +614,62 @@ export class PlayerView {
     return this.speech?.visible ? this.speech.text : "";
   }
 
+  // ── 62단계: 30일 히든 보스 첫 승리 꾸미기 (1 = 별빛 망토 · 2 = 아기 별빛 용) ──
+  private cloak?: Phaser.GameObjects.Image;
+  private whelp?: Phaser.GameObjects.Sprite;
+  private whelpHidden = false;
+  setStarGift(bits: number, whelpHidden: boolean) {
+    const sc = this.scene;
+    const wantCloak = (bits & 1) !== 0 && sc.textures.exists("star_cloak");
+    if (wantCloak && !this.cloak) {
+      this.cloak = sc.add.image(0, 0, "star_cloak").setOrigin(0.5, 0.15);
+      this.container.addAt(this.cloak, this.container.getIndex(this.body));
+      this.placeCloak();
+    } else if (!wantCloak && this.cloak) {
+      this.cloak.destroy();
+      this.cloak = undefined;
+    }
+    this.whelpHidden = whelpHidden;
+    const wantWhelp = (bits & 2) !== 0 && sc.textures.exists("star_whelp");
+    if (wantWhelp && !this.whelp) {
+      if (!sc.anims.exists("star_whelp_fly")) sc.anims.create({ key: "star_whelp_fly", frames: sc.anims.generateFrameNumbers("star_whelp", { start: 0, end: 3 }), frameRate: 6, repeat: -1 });
+      this.whelp = sc.add.sprite(this.container.x + 30, this.container.y - 30, "star_whelp", 0).setScale(0.62);
+      this.whelp.play("star_whelp_fly");
+    } else if (!wantWhelp && this.whelp) {
+      this.whelp.destroy();
+      this.whelp = undefined;
+    }
+    this.whelp?.setVisible(!whelpHidden && !this.ghost);
+  }
+
+  get starGiftShown() {
+    return (this.cloak?.visible ? 1 : 0) | (this.whelp?.visible ? 2 : 0);
+  }
+
+  private placeCloak() {
+    if (!this.cloak) return;
+    const h = Math.abs(this.spec.top);
+    this.cloak.setDisplaySize(h * 0.78, h * 0.78).setPosition(this.facingRight ? -3 : 3, this.spec.top * 0.62).setFlipX(this.facingRight);
+    this.cloak.setVisible(!this.ghost);
+  }
+
+  /** 아기 별빛 용: 주인 어깨 뒤에서 천천히 따라오며 둥실둥실 */
+  private updateWhelp() {
+    const w = this.whelp;
+    if (!w) return;
+    w.setVisible(!this.whelpHidden && !this.ghost);
+    const tx = this.container.x + (this.facingRight ? -34 : 34);
+    const ty = this.container.y + this.spec.top * 0.9 + Math.sin(this.scene.time.now / 520) * 4;
+    if (Math.hypot(tx - w.x, ty - w.y) > 600) w.setPosition(tx, ty);
+    else w.setPosition(w.x + (tx - w.x) * 0.12, w.y + (ty - w.y) * 0.12);
+    w.setFlipX(this.facingRight);
+    w.setDepth(this.container.depth + 0.00002);
+  }
+
   destroy() {
+    this.cloak = undefined;
+    this.whelp?.destroy();
+    this.whelp = undefined;
     this.speechTimer?.remove();
     this.safeTween?.stop();
     this.tauntTween?.stop();

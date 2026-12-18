@@ -398,7 +398,7 @@ function watchReveal() {
     await P.keyboard.press('KeyQ'); await sleep(700);
     ai = await info(P);
     const g1 = ai.allies[0];
-    check('모서리 수호자 그림: 화난 고추 · 50% (체력 · 피해) · 구역 없음', ai.allies.length === 1 && g1.kind === 'fire_guardian' && g1.power === 0.5
+    check('모서리 수호자 그림: 불꽃 불새 · 50% (체력 · 피해) · 구역 없음', ai.allies.length === 1 && g1.kind === 'fire_guardian' && g1.power === 0.5
       && g1.maxHp === Math.max(1, Math.round(g1.base * 0.5)) && g1.damage === Math.max(1, Math.round(MONSTERS.fire_guardian.damage * 0.5)) && g1.zone === false, JSON.stringify(g1));
     const gv = await P.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v ? v.allyLabel?.text : null; }, g1.id);
     check('모서리 수호자 그림 이름표', gv === `🎨 그림 ${MONSTERS.fire_guardian.name}`, String(gv));

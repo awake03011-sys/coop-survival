@@ -57,6 +57,9 @@ export function preloadAssets(scene: Phaser.Scene) {
   for (const [key, url] of Object.entries(ASSET_FILES)) scene.load.image(key, url);
   for (const [key, url] of Object.entries(ORE_ART_FILES)) scene.load.image(key, url);
   preloadSprites(scene);
+  // 62단계: 30일 히든 보스 첫 승리 꾸미기 (망토 · 아기 용 4장)
+  scene.load.image("star_cloak", "assets/sprites/extras/star_cloak.png");
+  scene.load.spritesheet("star_whelp", "assets/sprites/extras/star_whelp.png", { frameWidth: 64, frameHeight: 64 });
   // 17단계 모험 모드: 지역 바닥(지역 6줄 × 변형 4칸) · 장식 · 지역 나무 · 순간이동 돌 · 몬스터 진지
   scene.load.image("adv_ground", "assets/adventure/ground.png");
   scene.load.spritesheet("adv_props", "assets/adventure/props.png", { frameWidth: 32, frameHeight: 32 });

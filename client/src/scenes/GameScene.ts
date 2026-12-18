@@ -116,6 +116,7 @@ import type {
   InspireEvent,
   BlastEvent,
   BossCastEvent,
+  BossGimmickEvent,
   BossDefeatedEvent,
   BossSpawnEvent,
   BuildErrorEvent,
@@ -174,7 +175,7 @@ import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { getSettings, isSoftScreen, onSettingsChange, spaceIsAttack, updateSettings } from "../settings";
-import { sendSavedPetHidden } from "../petHide";
+import { savedMyPetHidden, sendSavedPetHidden } from "../petHide";
 import { createTextures, GRASS_VARIANTS, HD_FIELD_SCALE, preloadAssets } from "../assets";
 import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
@@ -212,6 +213,7 @@ import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
 import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
 import { placeHint } from "../ui/placeHint";
+import { SkyDimView } from "./SkyDimView";
 import { SkyDragonView } from "./SkyDragonView";
 import { showFoxTaunt } from "../ui/foxTaunt";
 import { saveSkyRecord } from "../progress/endlessBest";
@@ -275,6 +277,14 @@ const PINCH_TOGETHER_MS = 250;
 interface HarvestFxLog { nodeId: string; swingAt: number; fxAt: number; serverAt?: number; predicted: boolean; undone?: boolean }
 interface HarvestPred { nodeId: string; view: ResourceView; fired: boolean; firedAt: number; confirmed?: HarvestEvent; text?: Phaser.GameObjects.Text; label: string; log: HarvestFxLog }
 
+/** 62단계: 수호자 기믹으로 막혔을 때 보이는 글 (빨강 없이) */
+const GIM_HIT_TEXT: Record<NonNullable<MonsterHitEvent["gim"]>, string> = {
+  shell: "❄️ 등껍질!", dark: "🌑 어둠 속 — 빛을 비춰요", fake: "🌿 가짜!", air: "☁️ 하늘 위", fire: "🔥 화로 보호막",
+};
+const GIM_HIT_COLOR: Record<NonNullable<MonsterHitEvent["gim"]>, string> = {
+  shell: "#bfe8ff", dark: "#d8c8ff", fake: "#d8ffb0", air: "#fff2c0", fire: "#ffd27a",
+};
+
 export class GameScene extends Phaser.Scene {
   private players = new Map<string, PlayerView>();
   private botViews = new Map<string, PlayerView>();
@@ -312,6 +322,8 @@ export class GameScene extends Phaser.Scene {
   private effects!: Effects;
   /** 56단계: 히든 보스 화면 */
   private skyView?: SkyDragonView;
+  /** 62단계: 30일 히든 보스 무대 (소용돌이 · 별과 성운 무대) */
+  private dimView?: SkyDimView;
   private painterFx!: PainterFx;
   /** 42단계 그림 복권: 오늘 남은 장수 (긁은 뒤 서버가 알려 줌) */
   private lottoLeft?: number;
@@ -690,9 +702,11 @@ export class GameScene extends Phaser.Scene {
     this.updatePainter(time, now);
     this.effects.update(this.time.now);
     this.skyView?.update(this.time.now);
+    this.dimView?.update(this.time.now);
     this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
-    const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
+    // 62단계: 별빛 무대에는 밤이 없음
+    const darkness = this.world.arena ? 0 : NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
     // 28단계: 화면 안 몬스터가 많으면(몰이·밤 웨이브) 그림자를 빼서 가볍게 (CROWD.liteOn ↑ 켜짐, liteOff ↓ 꺼짐)
     let onScreen = 0;
     this.monsters.forEach((m) => {
@@ -1210,6 +1224,32 @@ export class GameScene extends Phaser.Scene {
         this.effects.ring(e.x, e.y, 90, vol2, 3);
         sfx.bossRoar(vol * 0.6);
         break;
+      // ── 62단계 수호자 전용 ──
+      case "dive": {
+        // 불새 급강하: 내려앉을 자리 노란 원 + 불 고리 자리 (얇은 고리)
+        const at = e.spots?.[0] ?? { x: e.x, y: e.y };
+        this.effects.warnCircle(at.x, at.y, e.radius ?? 100, e.delayMs ?? 1200, fxc);
+        if (e.ring) this.effects.warnRing(at.x, at.y, e.ring - 24, e.ring + 24, e.delayMs ?? 1200, vol2);
+        this.effects.burst(e.x, e.y, { texture: "spark", tint: [0xffd24a, 0xfff1a8], count: 14, speed: [40, 160], lifespan: 600, scale: [1.4, 0], angle: [240, 300] });
+        break;
+      }
+      case "icefloor":
+        view?.windup(400);
+        for (const sp of e.spots ?? []) this.effects.warnCircle(sp.x, sp.y, e.radius ?? 70, e.delayMs ?? 800, fxc);
+        break;
+      case "vines":
+        view?.windup(e.delayMs ?? 1000);
+        for (const l of e.lines ?? []) {
+          const dx = l.x2 - l.x1;
+          const dy = l.y2 - l.y1;
+          const len = Math.hypot(dx, dy) || 1;
+          this.effects.warnLine(l.x1, l.y1, dx / len, dy / len, len, e.width ?? 40, e.delayMs ?? 1000, fxc);
+        }
+        break;
+      case "clones":
+        for (const sp of e.spots ?? []) this.effects.burst(sp.x, sp.y, { texture: "puff", tint: [0xb98aff, 0x9fe07a], count: 12, speed: [30, 110], lifespan: 600, scale: [1.6, 0] });
+        this.floatText(e.x, e.y - 90, "🌿 진짜는 하나! 그림자를 찾아요", true, "#d8ffb0");
+        break;
       case "blink": {
         const to = e.spots?.[0];
         this.effects.burst(e.x, e.y, { texture: "puff", tint: 0x8a3aff, count: 12, speed: [30, 100], lifespan: 500, scale: [1, 2] });
@@ -1661,6 +1701,8 @@ export class GameScene extends Phaser.Scene {
           if (pet.owner === sessionId) this.pets.get(key)?.setDeco(isPetDecoId(d) ? PET_DECOS[d].icon : "");
         });
       });
+      // 62단계: 30일 히든 보스 첫 승리 꾸미기 (망토 · 아기 용 — 아기 용은 펫 숨기기 설정을 따름)
+      $(player).listen("starGift", (g: number) => view.setStarGift(g ?? 0, this.whelpHidden(sessionId)));
       $(player).listen("hat", (hat: string) => {
         const def = isHatId(hat) ? (HATS[hat] as { image: string; tint?: number }) : undefined;
         view.setHat(def?.image ?? "", def?.tint);
@@ -1924,11 +1966,15 @@ export class GameScene extends Phaser.Scene {
       $(m).listen("fan", (f: number) => {
         if (f) view.setFan();
       });
-      if (m.kind === "shield") $(m).listen("face", (face: number) => view.setFace(face));
+      if (m.kind === "shield" || m.kind === "frost_guardian") $(m).listen("face", (face: number) => view.setFace(face));
       if (MONSTERS[m.kind as MonsterKind]?.boss) {
         $(m).listen("phase", (phase: number) => view.setPhase(phase));
         $(m).listen("invuln", (on: boolean) => view.setInvuln(on));
       }
+      // 62단계: 수호자 기믹 (화로 · 등껍질 · 어둠) · 불새 급강하 · 가짜 분신도 진짜처럼 화남 그림
+      if (m.kind === "fire_guardian" || m.kind === "frost_guardian" || m.kind === "shadow_guardian") $(m).listen("gim", (v: number) => view.setGim(v ?? 0));
+      if (m.kind === "fire_guardian") $(m).listen("air", (on: boolean) => view.setAir(!!on));
+      if (m.kind === "venom_clone") $(m).listen("phase", (phase: number) => view.setPhase(phase));
       // 둥지 몹은 "처음 본 몬스터" 알림 생략 (경고 배너가 대신)
       if ((m.nest ?? -1) < 0 && !mdef?.structure && !mdef?.rival && !mdef?.secret && m.look !== "lurk" && !m.ally) this.introduceMonster(m.kind as MonsterKind);
       $(m).onChange(() => {
@@ -1954,6 +2000,9 @@ export class GameScene extends Phaser.Scene {
         view.setDeco(deco && isPetDecoId(deco) ? PET_DECOS[deco].icon : "");
         // 44단계: 숨긴 펫 (주인이 숨김 · 설정 "다른 사람 펫도 숨기기")
         view.setHidden(this.petHiddenFor(pet));
+        // 62단계: 아기 별빛 용도 같이 숨김/보임
+        const gift = this.room.state.players.get(pet.owner)?.starGift;
+        if (gift) this.players.get(pet.owner)?.setStarGift(gift, this.whelpHidden(pet.owner));
         if (mine) this.updatePetBadge(pet.kind);
       };
       refresh();
@@ -2267,6 +2316,20 @@ export class GameScene extends Phaser.Scene {
       myPos: () => (this.localView ? { x: this.localView.container.x, y: this.localView.container.y } : null),
       myId: () => this.room.sessionId,
     });
+    this.dimView = new SkyDimView(this, this.room, {
+      setArena: (a) => {
+        this.world.arena = a;
+        if (!a) this.cameras.main.setBounds(0, 0, this.room.state.mapWidth, this.room.state.mapHeight);
+        // 무대에 있는 동안 작은 지도는 의미가 없어 숨김
+        const mm = document.getElementById("minimap");
+        if (mm) mm.style.visibility = a ? "hidden" : "";
+      },
+      announce: (t, sub) => showAnnounce(t, sub ?? ""),
+    });
+    this.room.onMessage("skyGift", (e: { text: string }) => {
+      sfx.victory();
+      showToast(e.text, 5000);
+    });
     this.room.onMessage("skyFox", (e: { kind: FoxTauntKind; line: number; cheer?: number }) => showFoxTaunt(e.kind, e.line, e.cheer));
     this.room.onMessage("skyWin", (e: { cycle: number; day: number }) => {
       sfx.victory();
@@ -2280,6 +2343,20 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("bossStun", (e: { id: string; ms: number; x: number; y: number }) => {
       this.floatText(e.x, e.y - 70, "💫 기절! 지금 공격하세요", true, "#ffe27a");
       this.effects.burst(e.x, e.y - 40, { texture: "spark", tint: [0xffe27a, 0xffffff], count: 10, speed: [30, 90], lifespan: 700, scale: [1, 0] });
+    });
+    // 62단계: 수호자 기믹 알림 (화로 · 등껍질 · 분신 · 어둠)
+    this.room.onMessage("bossGimmick", (e: BossGimmickEvent) => {
+      const good = e.kind === "brazierAll" || e.kind === "shellBreak" || e.kind === "caught";
+      this.floatText(e.x, e.y - 80, e.text, true, good ? "#ffe27a" : e.kind === "dark" ? "#d8c8ff" : "#fff2c0");
+      const me = this.localView?.container;
+      if (good && me && Math.hypot(me.x - e.x, me.y - e.y) < 900) showToast(e.text);
+      if (e.kind === "shellBreak") this.effects.burst(e.x, e.y - 20, { texture: "spark", tint: [0xbfe8ff, 0xffffff], count: 24, speed: [80, 240], lifespan: 800, scale: [1.6, 0] });
+      if (e.kind === "brazierOut" || e.kind === "brazierAll") this.effects.burst(e.x, e.y - 20, { texture: "puff", tint: [0xd8d0c8, 0xffffff], count: 10, speed: [20, 80], lifespan: 900, scale: [1.6, 0] });
+    });
+    // 62단계 덩굴 채찍: 선을 따라 초록 덩굴이 휙
+    this.room.onMessage("vineLash", (e: { id: string; lines: { x1: number; y1: number; x2: number; y2: number }[]; width: number }) => {
+      for (const l of e.lines) this.effects.vineLash(l.x1, l.y1, l.x2, l.y2, e.width);
+      sfx.explosion(this.hearVolume(e.lines[0]?.x1 ?? 0, e.lines[0]?.y1 ?? 0) * 0.5);
     });
     this.room.onMessage("bossShield", (e: { id: string; on: boolean; x: number; y: number; n?: number }) => {
       this.floatText(e.x, e.y - 70, e.on ? `🛡️ 보호막! 부하 ${e.n ?? ""}마리를 먼저 잡아요` : "🛡️ 보호막이 벗겨졌어요!", true, e.on ? "#9ad0ff" : "#ffe27a");
@@ -2433,7 +2510,20 @@ export class GameScene extends Phaser.Scene {
         }
         return;
       }
-      if (e.blocked) {
+      // 62단계 수호자 기믹으로 막힘: 까닭을 짧게 (같은 보스는 0.35초에 한 번)
+      if (e.gim) {
+        const now = this.time.now;
+        if (now - (this.gimFxAt.get(e.id) ?? -Infinity) > 350) {
+          this.gimFxAt.set(e.id, now);
+          this.floatText(view.x, view.y - 50 - big, GIM_HIT_TEXT[e.gim], mine, GIM_HIT_COLOR[e.gim]);
+        }
+        if (e.gim === "shell" && e.damage > 0) this.damageNumber(view.x + 14, view.y - 22 - big, e.damage, "#bfe8ff", mine);
+        if (e.gim !== "fire") {
+          this.effects.burst(view.x, view.y, { texture: "spark", tint: [0xffffff, 0xfff2a8], count: 2, speed: [60, 140], lifespan: 200, scale: [0.8, 0.2] });
+          if (e.gim === "fake") this.effects.burst(view.x, view.y, { texture: "puff", tint: [0xb98aff, 0x9fe07a], count: 14, speed: [40, 140], lifespan: 600, scale: [1.6, 0] });
+          return;
+        }
+      } else if (e.blocked) {
         this.effects.blocked(view.x, view.y);
         if (mine) this.floatText(view.x, view.y - 38, "🛡️ 막음!", true, "#c8d0e0");
       }
@@ -2462,7 +2552,7 @@ export class GameScene extends Phaser.Scene {
 
     // ── 8-B: 특수 몹 / 지원 건물 ──
     this.room.onMessage("poison", (e: PoisonEvent) => {
-      this.effects.poison(e.x1, e.y1, e.x, e.y, e.radius, e.delayMs, e.durationMs);
+      this.effects.poison(e.x1, e.y1, e.x, e.y, e.radius, e.delayMs, e.durationMs, e.kind);
       sfx.enemyShoot(this.hearVolume(e.x1, e.y1) * 0.6);
     });
     this.room.onMessage("monsterHeal", (e: MonsterHealEvent) => {
@@ -3947,6 +4037,7 @@ export class GameScene extends Phaser.Scene {
       free: mv ? true : this.hasFreeTicket(this.selectedKind),
       builderCls: this.localPlayer?.cls,
       skyActive: this.skyFighting(),
+      arena: this.world.arena ?? null,
     });
   }
 
@@ -4555,6 +4646,8 @@ export class GameScene extends Phaser.Scene {
   private nestWarnKey = "";
   /** 39-3단계: 💫 방어막 효과 (몬스터마다 너무 자주 안 그리게) · 그린 수 (테스트) */
   private zoneFxAt = new Map<string, number>();
+  /** 62단계: 수호자 기믹으로 막힌 글 (보스마다 잠깐 한 번) */
+  private gimFxAt = new Map<string, number>();
   zoneFxCount = 0;
 
   /** 둥지 바닥 무늬 + 이름, 가운데 제단 */
@@ -5610,6 +5703,13 @@ export class GameScene extends Phaser.Scene {
 
   /** 44단계: 이 펫을 내 화면에서 숨길지 */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private whelpHidden(owner: string): boolean {
+    let hid = owner === this.room.sessionId && !!savedMyPetHidden();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.pets.forEach((pet: any) => pet.owner === owner && pet.hidden && (hid = true));
+    return hid || (owner !== this.room.sessionId && getSettings().hideOtherPets);
+  }
+
   private petHiddenFor(pet: any): boolean {
     return !!pet.hidden || (pet.owner !== this.room.sessionId && getSettings().hideOtherPets);
   }
@@ -5617,6 +5717,8 @@ export class GameScene extends Phaser.Scene {
   private applyPetHidden() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.pets.forEach((pet: any, key: string) => this.pets.get(key)?.setHidden(this.petHiddenFor(pet)));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.players.forEach((p: any, id: string) => p.starGift && this.players.get(id)?.setStarGift(p.starGift, this.whelpHidden(id)));
   }
 
   /**

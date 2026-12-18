@@ -241,7 +241,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   check('둥지 근처: 경고 표시', await vis(A, '#nest-warning') && (await txt(A, '#nest-warning')).includes('화염'), await txt(A, '#nest-warning'));
   await dbg(A, { action: 'tp', x: 480 + 260, y: 480 }); await sleep(800);
   check('둥지 안: 강한 경고', await A.evaluate(() => document.getElementById('nest-warning').classList.contains('inside')));
-  check('둥지 근처: 수호자 체력바', await vis(A, '#boss-bar') && (await txt(A, '#boss-name')).includes('화난 고추'), await txt(A, '#boss-name'));
+  check('둥지 근처: 수호자 체력바', await vis(A, '#boss-bar') && (await txt(A, '#boss-name')).includes('불꽃 불새'), await txt(A, '#boss-name'));
   await sleep(2500);
   await A.screenshot({ path: SHOT + 's9_fire_nest.png' });
   const gFar = async () => { const g = (await allMon(A)).find(m => m.kind === 'fire_guardian'); return { d: Math.hypot(g.x - 480, g.y - 480), hp: g.hp, maxHp: g.maxHp }; };
@@ -284,7 +284,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   check('큰 보상: 금 +20 수정 +10 철 +30', r1.gold - r0.gold === 20 && r1.crystal - r0.crystal === 10 && r1.iron - r0.iron === 30, `금 +${r1.gold - r0.gold} 수정 +${r1.crystal - r0.crystal} 철 +${r1.iron - r0.iron}`);
   check('처치 보너스 +40', (await me(A)).kills - k0 >= 40, `+${(await me(A)).kills - k0}`);
   check('HUD 핵 표시 💠 1/4', (await txt(A, '#cores')).includes('1/4'));
-  check('처치 안내', (await txt(A, '#announce')).includes('화난 고추 처치'), await txt(A, '#announce'));
+  check('처치 안내', (await txt(A, '#announce')).includes('불꽃 불새 처치'), await txt(A, '#announce'));
   check('능력 선택 2번', await A.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return q.perkOptions.length > 0 && q.perkPending + 1 >= 2; }));
   await A.screenshot({ path: SHOT + 's9_guardian_down.png' });
   await A.locator('#minimap').click(); await sleep(400);

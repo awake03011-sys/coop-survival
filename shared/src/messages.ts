@@ -57,6 +57,8 @@ export interface MonsterHitEvent {
   blocked?: boolean;
   /** 39-3단계: 보스 구역 밖에서 때려서 막힘 (피해 0, 💫 방어막) */
   zone?: boolean;
+  /** 62단계 수호자 기믹으로 막힘: shell 거북 등껍질 · dark 어둠 속 마법사 · fake 가짜 분신 · air 하늘의 불새 · fire 화로 보호막 */
+  gim?: "shell" | "dark" | "fake" | "air" | "fire";
 }
 export interface MonsterAttackEvent {
   id: string;
@@ -141,6 +143,9 @@ export interface BossCastEvent {
   rings?: number[];
   width?: number;
   stepMs?: number;
+  /** 62단계 덩굴 채찍: 선분들 (보스 → 끝) · 급강하 불 고리 반경 */
+  lines?: { x1: number; y1: number; x2: number; y2: number }[];
+  ring?: number;
   /** 55단계: 장판 안전지대 반경 (spots = 안전지대) · 부채꼴 각도(도) · 탄 수 · 원형 탄막의 틈(탄 수)과 그 방향(라디안) */
   safeRadius?: number;
   spread?: number;
@@ -166,6 +171,16 @@ export interface PoisonEvent {
   radius: number;
   delayMs: number;
   durationMs: number;
+  /** 62단계: 장판 종류 (없으면 독) — fire 불 고리 · ice 미끄러운 얼음 바닥 */
+  kind?: "venom" | "fire" | "ice";
+}
+/** 62단계 수호자 기믹 알림 (화로 꺼짐 · 등껍질 깨짐 · 분신 들킴 · 어둠 속) */
+export interface BossGimmickEvent {
+  id: string;
+  kind: "brazierOut" | "brazierAll" | "brazierRelit" | "shellBreak" | "caught" | "fake" | "dark" | "lit";
+  text: string;
+  x: number;
+  y: number;
 }
 /** 치유 주술사가 주변 몬스터 회복 */
 export interface MonsterHealEvent {

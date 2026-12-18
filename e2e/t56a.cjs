@@ -101,7 +101,8 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
 
     // 한가운데: 등장
     await dbg(A, { action: 'skipPhase', ms: half - 100 });
-    await waitFor(async () => (await sky(A)).stage > 0, 3000);
+    // 62단계: 소용돌이(3.2초) 뒤 무대에서 등장
+    await waitFor(async () => (await sky(A)).stage > 0, 7000);
     let s = await sky(A);
     const arr = await msgs(A, 'skyArrive');
     check('① 밤 한가운데 등장 (1회차)', s.stage === 1 && s.cycle === 1 && arr.length === 1 && arr[0].introMs === SKY.introMs, JSON.stringify({ s, arr }));

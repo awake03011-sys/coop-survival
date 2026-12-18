@@ -43,6 +43,11 @@ const LOOKS: Record<string, { eyeX: number; eyeY: number; wobbleMs: number; wobb
   overlord: { eyeX: 0, eyeY: -34, wobbleMs: 420, wobbleDeg: 1.5, eyeScale: 2.4 },
 };
 
+/** 62단계: 수호자 그림 이름 (체력 50% 아래는 <이름>_rage) */
+const GUARDIAN_LOOK: Partial<Record<string, string>> = {
+  fire_guardian: "fire_guardian", frost_guardian: "frost_guardian", venom_guardian: "venom_guardian", shadow_guardian: "shadow_guardian", venom_clone: "venom_guardian",
+};
+
 /** 끝판왕 페이즈별 몸 색 / 크기 */
 const PHASE_LOOK = [
   { tint: 0xffffff, scale: 1 },
@@ -135,7 +140,7 @@ export class MonsterView {
       this.body = scene.add.sprite(0, 0, "zombie");
       this.teamColor = rival?.color ?? (this.rivalKey ? RIVALS[this.rivalKey as keyof typeof RIVALS].tint : 0xffffff);
       this.setRivalLook(rival?.look ?? "", rival?.lv ?? 1);
-    } else if (this.structure) {
+    } else if (this.structure && !(sprite && scene.textures.exists(animKey(sprite.base, "walk")))) {
       // 17단계: 몬스터 진지 (움직이지 않음, 깃발만 펄럭)
       this.body = scene.add.sprite(0, 26, "adv_camp", 0).setOrigin(0.5, 0.78).setScale(1.5);
       this.baseScale = 1.5;
@@ -153,14 +158,14 @@ export class MonsterView {
         this.body = parts.body.setTexture(key).setOrigin(0.5).setScale(1);
       } else this.body = scene.add.sprite(0, 0, key);
     }
-    this.topY = this.rivalBuilding ? (kind === "rv_hall" ? -40 : -22) : this.structure ? -88 : sprite ? sprite.top - 6 : -r - 8;
-    const barW = this.boss ? 24 : this.rivalBuilding ? (kind === "rv_hall" ? 60 : 28) : this.structure ? 100 : Math.max(24, r * 2);
+    this.topY = this.rivalBuilding ? (kind === "rv_hall" ? -40 : -22) : this.structure && !this.sprite ? -88 : sprite ? sprite.top - 6 : -r - 8;
+    const barW = this.boss ? 24 : this.rivalBuilding ? (kind === "rv_hall" ? 60 : 28) : this.structure && !this.sprite ? 100 : Math.max(24, r * 2);
     this.bar = parts ? parts.bar.reset(barW, 0xff8aa8) : new HealthBar(scene, 0, this.topY, barW, 0xff8aa8);
     this.bar.set(1);
     // AI 마을 건물: 다치기 전에는 체력바를 숨김 (벽이 많아서)
     if (this.rivalBuilding) this.showBar(false);
-    // 보스는 화면 위 큰 체력바로 표시
-    if (this.boss) this.bar.setOwnerVisible(false);
+    // 보스는 화면 위 큰 체력바로 표시 (62단계: 덩굴 여왕의 가짜 분신도 진짜처럼)
+    if (this.boss || kind === "venom_clone") this.bar.setOwnerVisible(false);
     // 36단계: 움직이는 보통 몬스터의 체력바는 컨테이너 밖 한 층(위)에 모아 그림 → 체력바끼리 한 번에 묶여 그려짐
     //         (몬스터 그림 사이사이에 끼어 있으면 폰에서는 몬스터마다 그리기 호출이 2번씩 늘어남)
     this.floatBar = !this.boss && !this.rivalBuilding && !this.structure;
@@ -187,7 +192,7 @@ export class MonsterView {
     if (this.flying) this.body.setY(-FLY_HEIGHT);
     if (this.aiCls && sprite) this.makeAiLook(rival?.color ?? 0xffffff, rival?.lv ?? 1, sprite);
     // 보스: 부드러운 별빛 후광. 밤의 어둠 위에 그려서 어두울수록 진하게 번짐
-    if (this.boss) {
+    if (this.boss || kind === "venom_clone") {
       this.halo = scene.add.image(x, y, "glow").setTint(BOSS_HALO).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 6.5, r * 6.5).setAlpha(0.25).setDepth(938);
       scene.tweens.add({ targets: this.halo, scale: this.halo.scale * 1.12, duration: 700, yoyo: true, repeat: -1, ease: "Sine.InOut" });
     }
@@ -329,7 +334,9 @@ export class MonsterView {
     }
     if (this.shieldFx) return;
     const r = MONSTERS[this.kind].radius * ELITE.sizeMul + 10;
-    this.shieldFx = this.scene.add.circle(0, -r * 0.35, r).setStrokeStyle(3, 0x9ad0ff, 0.95).setFillStyle(0x6fb6ff, 0.22);
+    // 62단계: 불새 화로 보호막은 주황빛 (빨강 없이)
+    const fire = this.kind === "fire_guardian";
+    this.shieldFx = this.scene.add.circle(0, -r * 0.35, r).setStrokeStyle(3, fire ? 0xffd27a : 0x9ad0ff, 0.95).setFillStyle(fire ? 0xffb347 : 0x6fb6ff, 0.22);
     this.container.add(this.shieldFx);
     this.scene.tweens.add({ targets: this.shieldFx, alpha: { from: 1, to: 0.6 }, duration: 900, yoyo: true, repeat: -1, ease: "Sine.InOut" }); // 55단계: 천천히
   }
@@ -552,9 +559,11 @@ export class MonsterView {
 
     let wobble = 0;
     const sp = this.sprite;
-    if (this.structure) {
+    if (this.structure && !sp) {
       // 진지: 가만히
     } else if (sp && !this.burrowed) {
+      // 62단계: 수호자마다 움직임이 다름 (불새 = 둥실 · 거북 = 뒤뚱 · 덩굴 = 살랑 · 마법사 = 떠다님)
+      if (this.guardianMove) this.guardianMotion(now, moved || t < this.movingUntil);
       this.animate(t);
       // 그림은 모두 왼쪽을 봄 → 오른쪽으로 갈 때 뒤집기
       this.body.setFlipX(this.facingRight);
@@ -585,6 +594,7 @@ export class MonsterView {
       this.darkness = darkness;
       if (t >= this.flashUntil) this.applyTint();
     }
+    if (this.gimFace) this.gimFace.setRotation(this.faceAngle ?? 0);
     if (this.halo) this.halo.setPosition(x, y + this.body.y - MONSTERS[this.kind].radius * 0.5).setAlpha((0.18 + darkness * 0.35) * this.container.alpha);
     // 요새 건물: 처음 자리 잡고 나타나기가 끝나면 다음부터 가벼운 길로
     if (this.rivalBuilding && !this.settled && this.container.alpha >= 1) this.settled = true;
@@ -613,7 +623,7 @@ export class MonsterView {
 
   /** 엘리트·페이즈까지 곱한 지금 배율 */
   private currentScale() {
-    const phaseMul = this.phase > 0 && this.kind !== "moon" ? PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].scale : 1;
+    const phaseMul = this.phase > 0 && GUARDIAN_LOOK[this.kind] ? 1.08 : this.phase > 0 && this.kind !== "moon" ? PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].scale : 1;
     return this.baseScale * (this.elite ? ELITE.sizeMul : 1) * phaseMul;
   }
 
@@ -893,6 +903,100 @@ export class MonsterView {
     this.applyTint();
   }
 
+  // ───────────────────────── 62단계: 수호자 모습 · 기믹 ─────────────────────────
+
+  private get guardianMove() {
+    return !!GUARDIAN_LOOK[this.kind] || this.kind === "venom_clone";
+  }
+  private airOn = false;
+  private airTween?: Phaser.Tweens.Tween;
+  /** 걷는 모양: 몸 높이 · 기울기 (하늘에 뜬 불새는 airY 만큼 더 위) */
+  private airY = 0;
+  private guardianMotion(now: number, moving: boolean) {
+    const k = this.kind === "venom_clone" ? "venom_guardian" : this.kind;
+    let y = 0;
+    let ang = 0;
+    if (k === "fire_guardian") y = -16 + Math.sin(now / 260) * 6;
+    else if (k === "shadow_guardian") y = -10 + Math.sin(now / 420) * 5;
+    else if (k === "frost_guardian") ang = moving ? Math.sin(now / 260) * 4 : 0;
+    else if (k === "venom_guardian") ang = Math.sin(now / 640) * 4;
+    this.body.setY(y + this.airY);
+    this.body.setAngle(ang);
+  }
+
+  /** 불새 급강하: 하늘로 날아오름 (그림자만 남음) → 내려꽂힘 */
+  setAir(on: boolean) {
+    if (on === this.airOn) return;
+    this.airOn = on;
+    this.airTween?.stop();
+    if (on) this.airTween = this.scene.tweens.add({ targets: this, airY: -260, duration: 650, ease: "Quad.In" });
+    else this.airTween = this.scene.tweens.add({ targets: this, airY: 0, duration: 180, ease: "Quad.In" });
+    this.scene.tweens.add({ targets: this.body, alpha: on ? 0.25 : 1, duration: on ? 650 : 160 });
+  }
+
+  private gimTag?: Phaser.GameObjects.Text;
+  private gimRing?: Phaser.GameObjects.Image;
+  private gimFace?: Phaser.GameObjects.Image;
+  private gimHaze?: Phaser.GameObjects.Image;
+  /** 테스트·확인용: 기믹 표시 글 */
+  gimText = "";
+  /** 기믹 상태 (서버 schema.gim): 불새 = 타는 화로 수 · 거북 = 등껍질 % · 마법사 = 1 어둠 / 2 빛 */
+  setGim(v: number) {
+    const r = MONSTERS[this.kind].radius;
+    let text = "";
+    if (this.kind === "fire_guardian") text = v > 0 ? `🔥 화로 ${v}개` : "";
+    else if (this.kind === "frost_guardian") {
+      text = v > 0 ? `❄️ 등껍질 ${v}%` : "";
+      if (v > 0 && !this.gimRing) {
+        const rr = Math.round(r * 1.25);
+        this.gimRing = this.scene.add.image(0, -r * 0.3, ringTexture(this.scene, `ice_shell_${rr}`, rr * 2 + 10, rr * 2 + 10, (g, cx, cy) => {
+          g.lineStyle(6, 0x8fd8ff, 0.35).strokeCircle(cx, cy, rr);
+          g.lineStyle(2.5, 0xe8fbff, 0.9).strokeCircle(cx, cy, rr);
+        }));
+        this.container.addAt(this.gimRing, 0);
+        // 머리(약점) 쪽 표시: 노란 화살표 모양 부채꼴 (바라보는 쪽으로 돎)
+        const fr = Math.round(r * 1.6);
+        this.gimFace = this.scene.add.image(0, r * 0.2, ringTexture(this.scene, `turtle_head_${fr}`, fr * 2 + 8, fr * 2 + 8, (g, cx, cy) => {
+          g.fillStyle(0xffe066, 0.28);
+          g.slice(cx, cy, fr, -0.55, 0.55, false).fillPath();
+          g.lineStyle(2, 0xffe066, 0.85);
+          g.beginPath().arc(cx, cy, fr, -0.55, 0.55).strokePath();
+        }));
+        this.container.addAt(this.gimFace, 0);
+      }
+      if (this.gimRing) this.gimRing.setAlpha(0.35 + (v / 100) * 0.65);
+      if (v <= 0 && this.gimRing) {
+        const ring = this.gimRing;
+        const face = this.gimFace;
+        this.gimRing = undefined;
+        this.gimFace = undefined;
+        this.scene.tweens.add({ targets: [ring, face], alpha: 0, scale: 1.4, duration: 500, onComplete: () => (ring.destroy(), face?.destroy()) });
+      }
+    } else if (this.kind === "shadow_guardian") {
+      const dark = v === 1;
+      text = dark ? "🌑 어둠 속 (안 맞음)" : v === 2 ? "💡 빛 안!" : "";
+      if (!this.gimHaze) {
+        this.gimHaze = this.scene.add.image(0, -r * 0.6, "glow").setTint(0x2a1a5a).setDisplaySize(r * 5, r * 5).setAlpha(0);
+        this.container.addAt(this.gimHaze, 0);
+      }
+      this.scene.tweens.add({ targets: this.gimHaze, alpha: dark ? 0.75 : 0, duration: 600 });
+      this.scene.tweens.add({ targets: this.body, alpha: dark ? 0.55 : 1, duration: 600 });
+    }
+    if (text === this.gimText) return;
+    this.gimText = text;
+    if (!text) {
+      this.gimTag?.setVisible(false);
+      return;
+    }
+    if (!this.gimTag) {
+      this.gimTag = this.scene.add
+        .text(0, this.topY - 10, "", { fontSize: "13px", fontStyle: "bold", color: "#fff3c4", stroke: "#3a2a50", strokeThickness: 4 })
+        .setOrigin(0.5, 1);
+      this.container.add(this.gimTag);
+    }
+    this.gimTag.setText(text).setVisible(true);
+  }
+
   private phase = 0;
   private phaseAura?: Phaser.GameObjects.Image;
   /** 끝판왕 페이즈: 커지고 색이 바뀌며 뒤에 붉은/보랏빛 후광 */
@@ -905,6 +1009,28 @@ export class MonsterView {
       this.actionUntil = 0;
       this.body.anims.play(animKey(this.sprite.base, "walk"));
       if (this.halo) this.halo.setTint(phase >= 2 ? 0xff7050 : phase === 1 ? 0xffd070 : 0xfff2b0);
+      return;
+    }
+    // 62단계: 수호자는 체력 50% 아래에서 다른 그림 (화남) + 금빛 후광 (붉은색 없이 · 천천히)
+    if (GUARDIAN_LOOK[this.kind] && this.sprite) {
+      this.phase = phase;
+      const art = GUARDIAN_LOOK[this.kind]!;
+      const base = phase > 0 ? `${art}_rage` : art;
+      if (this.scene.textures.exists(animKey(base, "walk"))) {
+        this.sprite = { ...this.sprite, base };
+        this.actionUntil = 0;
+        this.body.anims.play(animKey(base, "walk"));
+      }
+      this.scene.tweens.killTweensOf(this.body);
+      this.squashing = false;
+      this.scene.tweens.add({ targets: this.body, scale: (phase > 0 ? 1.08 : 1) * this.baseScale, duration: 700, ease: "Back.Out" });
+      if (phase > 0 && !this.phaseAura) {
+        const r = MONSTERS[this.kind].radius;
+        this.phaseAura = this.scene.add.image(0, -r * 0.4, "glow").setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(r * 5, r * 5).setTint(0xffd24a).setAlpha(0.7);
+        this.container.addAt(this.phaseAura, 0);
+        this.scene.tweens.add({ targets: this.phaseAura, alpha: 0.4, duration: 1400, yoyo: true, repeat: -1, ease: "Sine.InOut" });
+      }
+      this.applyTint();
       return;
     }
     this.phase = phase;
@@ -939,7 +1065,7 @@ export class MonsterView {
 
   private applyTint() {
     let tint = this.baseTint;
-    if (this.phase > 0 && this.kind !== "moon") tint = PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].tint;
+    if (this.phase > 0 && this.kind !== "moon" && !GUARDIAN_LOOK[this.kind]) tint = PHASE_LOOK[Math.min(this.phase, PHASE_LOOK.length - 1)].tint;
     else if (this.slowed) tint = 0x8ab8ff;
     else if (this.elite) tint = 0xffe0a0;
     // 밤에는 포근한 남색으로 살짝 (무섭지 않게 최대 60%)
@@ -954,6 +1080,8 @@ export class MonsterView {
     if (this.hunterTag) this.scene.tweens.killTweensOf(this.hunterTag[0]);
     if (this.aura) this.scene.tweens.killTweensOf([this.aura, this.ring]);
     if (this.phaseAura) this.scene.tweens.killTweensOf(this.phaseAura);
+    this.airTween?.stop();
+    if (this.gimHaze) this.scene.tweens.killTweensOf(this.gimHaze);
     if (this.invulnFx) this.scene.tweens.killTweensOf(this.invulnFx);
     if (this.halo) {
       this.scene.tweens.killTweensOf(this.halo);

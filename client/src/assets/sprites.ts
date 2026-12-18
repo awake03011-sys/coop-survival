@@ -36,8 +36,10 @@ export const HIDDEN_ART = ["proj_tteok"] as const;
 /** 47단계: 직업 카드 · 해금 연출에 쓰는 큰 그림 (assets/sprites/players/<키>_portrait.png, 128x128) */
 export const portraitUrl = (cls: string) => `assets/sprites/players/${cls}_portrait.png`;
 export const PORTRAIT_CLASSES = ["warrior", "hunter", "builder", "gatherer", "unicorn", "moonbunny"] as const;
-const MONSTER_ART = ["zombie", "wolf", "skeleton", "troll", "bomb_bat", "mole", "spider", "shield", "shaman", "slime", "giant_bat"] as const;
-const BOSS_ART = ["golem", "lich", "fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian", "overlord"] as const;
+const MONSTER_ART = ["zombie", "wolf", "skeleton", "troll", "bomb_bat", "mole", "spider", "shield", "shaman", "slime", "giant_bat", "fire_brazier"] as const;
+/** 62단계: 수호자 4마리는 체력 50% 아래(화남)에서 다른 그림 (<보스>_rage_walk …) */
+export const GUARDIAN_RAGE_ART = ["fire_guardian_rage", "frost_guardian_rage", "venom_guardian_rage", "shadow_guardian_rage"] as const;
+const BOSS_ART = ["golem", "lich", "fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian", "overlord", ...GUARDIAN_RAGE_ART] as const;
 
 export type SheetState = "walk" | "attack" | "hit";
 const STATES: { state: SheetState; frames: number; frameRate: number; repeat: number }[] = [
@@ -95,6 +97,8 @@ for (const kind of Object.keys(MONSTERS)) {
   if (!boss && !(MONSTER_ART as readonly string[]).includes(base)) continue;
   MONSTER_SPRITES[kind] = boss ? makeSmooth(base, "boss", (r * 2.9) / 95) : makeSmooth(base, "monster", (r * 2.6) / 45);
 }
+// 62단계: 가시덩굴 여왕의 가짜 분신 = 진짜와 똑같은 그림 (그림자만 없음)
+MONSTER_SPRITES.venom_clone = MONSTER_SPRITES.venom_guardian;
 // 25단계: 최종 보스 잠꾸러기 달님 (224x224 칸, 페이즈마다 moon_p1~p3)
 MONSTER_SPRITES.moon = makeSmooth("moon_p1", "moon", 0.95);
 /** 달님 기술 그림 (24x24, 광선은 32x16 조각) */

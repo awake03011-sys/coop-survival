@@ -648,6 +648,27 @@ export class BotSystem {
     return "";
   }
 
+  /** 62-3단계 운영자: 싸움 봇(호위·화살)을 (x, y) 둘레로 바로 옮김 — 옮긴 수 */
+  warpFighters(x: number, y: number): number {
+    let n = 0;
+    for (const [id, b] of this.list) {
+      if (b.dead || (b.role !== "guard" && b.role !== "archer")) continue;
+      const r = this.rt.get(id);
+      if (!r) continue;
+      const a = (n * 2.4) % (Math.PI * 2);
+      r.x = x + Math.cos(a) * 40;
+      r.y = y + Math.sin(a) * 40;
+      b.x = Math.round(r.x);
+      b.y = Math.round(r.y);
+      r.goal = undefined;
+      r.step = undefined;
+      r.pathKey = "";
+      r.thinkAt = 0;
+      n++;
+    }
+    return n;
+  }
+
   /** 디버그: 봇 상태 한눈에 */
   debugInfo() {
     const bots: Record<string, unknown>[] = [];
