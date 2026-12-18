@@ -7704,3 +7704,20 @@ body.touch .ftaunt-bubble {
   left: 25%;
 }
 #admin-panel .admin-table tr.on td { background: rgba(255, 216, 74, 0.25); font-weight: 700; }
+
+/* 64단계: 직업 고르기 화면의 보조 직업 줄 */
+.class-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; margin: 2px 0 2px; }
+.class-sub .cs-label { font-size: 12px; color: #ffe6a8; margin-right: 2px; }
+.class-sub button { min-width: 34px; height: 30px; padding: 0 6px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(0, 0, 0, 0.3); color: #fff; font-size: 16px; cursor: pointer; }
+.class-sub button[data-sub=""] { font-size: 12px; }
+.class-sub button.on { border-color: #ffd56a; background: rgba(255, 200, 90, 0.28); box-shadow: 0 0 0 2px rgba(255, 213, 106, 0.35); }
+.cs-hint { display: block; text-align: center; font-size: 11px; opacity: 0.7; margin-bottom: 4px; }
+
+/* 64단계: [직업 바꾸기] — 혼자일 때만 · 쿨타임/바꾸는 중은 은은하게 (빨강·깜빡임 없음) */
+#btn-swap-class { position: relative; width: 52px; height: 52px; font-size: 22px; border-color: #b9d8ff !important; }
+#btn-swap-class small { position: absolute; bottom: -15px; left: 50%; transform: translateX(-50%); font-size: 10px; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+#btn-swap-class .cd-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: bold; text-shadow: 0 1px 2px #000; pointer-events: none; }
+#btn-swap-class.cooling .icon { opacity: 0.35; }
+#btn-swap-class.swapping { background: rgba(120, 170, 255, 0.35) !important; }
+body.touch #controls #btn-swap-class { position: absolute; right: calc(152px * var(--tap-k)); bottom: calc(130px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
+body.touch #controls #btn-swap-class small { bottom: -12px; font-size: calc(9px * var(--tap-k)); }

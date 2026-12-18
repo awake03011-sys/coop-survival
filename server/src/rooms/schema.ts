@@ -40,6 +40,12 @@ export class Player extends Schema {
   @type("string") cls = "warrior";
   /** 접속 직후 아직 직업을 고르는 중 (이때는 직업을 바꿀 수 있음) */
   @type("boolean") picking = true;
+  /** 64단계: 보조 직업 ("" = 없음) · 혼자일 때 [직업 바꾸기]로 cls 와 맞바꿈 */
+  @type("string") cls2 = "";
+  /** 64단계: 지금 보조 직업으로 바꿔 쓰는 중 (cls 가 원래 보조 직업) */
+  @type("boolean") onSub = false;
+  /** 64단계: 직업 바꾸는 동작 중 (싸우는 중이면 3초) */
+  @type("boolean") swapping = false;
   /** 45단계: 결투에 져서 어질어질 (5초 기절, 💫) */
   @type("boolean") dazed = false;
   /** 낮에 "준비 완료" (전원이 누르면 바로 밤) */

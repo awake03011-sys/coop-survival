@@ -100,6 +100,7 @@ import {
   formatStock,
   isBuildingKind,
   isClassId,
+  CLASS_SWAP,
   MAP_SIZE,
   MAP_TILES,
   OLD_MAP_TILES,
@@ -323,6 +324,11 @@ type PlayerRuntime = {
   skyUntil?: number;
   /** 61단계 전사: 거인의 분노 끝 · 최대 체력 배율 · 근접 배율 · 다음 주변 피해 / 회오리 연속 명중 · 마지막 시각 · 다음 쿨타임 감소 */
   giantUntil?: number;
+  /** 64단계 직업 2개: 마지막으로 맞은 시각 (싸우는 중 판단) · 다시 바꿀 수 있는 시각 · 바꾸기 끝나는 시각 · 직업마다 쿨타임 */
+  hurtAt?: number;
+  swapReadyAt?: number;
+  swapAt?: number;
+  cdStore?: Record<string, { s1: number; s2: number; s3: number; s4: number; g: number; night: number }>;
   giantHpMul?: number;
   giantMeleeMul?: number;
   giantTickAt?: number;
@@ -911,6 +917,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("endlessFinish", (client) => void this.handleEndlessFinish(client));
     this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
+    this.onMessage("swapClass", (client) => this.handleSwapClass(client));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
     // 61단계: 궁극기 (R) — 옛 이름 skill3 · skill4 도 같은 곳으로
@@ -1204,6 +1211,7 @@ export class GameRoom extends Room<GameState> {
     this.updateMasterDrops(now);
     this.updateArrowRains(now);
     this.updateGiants(now);
+    this.updateSwaps(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     prof.start("players");
@@ -2638,6 +2646,7 @@ export class GameRoom extends Room<GameState> {
     if (!p || p.dead || this.state.gameOver) return;
     const rt = this.runtime.get(sessionId);
     if (rt?.god && !dbgKill) return;
+    if (rt) rt.hurtAt = this.gameTime;
     // 25단계 모험 스릴: 마을에서 멀수록 몬스터 피해가 크게 (먼 지역은 3~4대면 쓰러짐)
     if (this.adv && !dbgKill && !opts.raw) amount = thrillDamage(amount, dangerAt(this.adv.geo, p.x, p.y), p.maxHp, this.state.difficulty);
     // 위험 지형(늪·화산)은 방어·회피로 줄지 않음 (보호막은 그대로)
@@ -3553,6 +3562,16 @@ export class GameRoom extends Room<GameState> {
     }
     if (swap) rt.hiddenSwap = undefined;
     const fresh = player.picking;
+    // 64단계: 처음 고를 때 보조 직업도 (없거나 같은 직업이면 보조 없음)
+    if (fresh) {
+      const cls2 = (msg as { cls2?: unknown } | null)?.cls2;
+      player.cls2 = isClassId(cls2) && cls2 !== cls && this.classOpen(cls2, player) ? cls2 : "";
+      player.onSub = false;
+      player.swapping = false;
+      rt.cdStore = undefined;
+      rt.swapAt = undefined;
+      rt.swapReadyAt = undefined;
+    } else if (swap && player.cls2 === cls) player.cls2 = "";
     player.cls = cls;
     player.picking = false;
     rt.lvBonus = levelBonus(cls, player.lv);
@@ -3930,6 +3949,114 @@ export class GameRoom extends Room<GameState> {
         if (d <= r + m.radius) ids.push({ id, dx: (dx / (d || 1)) * 0.3, dy: (dy / (d || 1)) * 0.3 });
       });
       for (const h of ids) this.hitMonster(sid, rt, h.id, dmg, h.dx, h.dy);
+    });
+  }
+
+  // ───────── 64단계: 직업 2개 (주 + 보조) · 혼자일 때만 바꾸기 ─────────
+
+  /** 사람이 혼자인 판인가 (도우미 봇·AI 는 세지 않음) */
+  private soloRun(): boolean {
+    return this.state.players.size === 1;
+  }
+
+  /** 싸우는 중인가: 최근에 맞았거나 때렸거나, 가까이에 몬스터가 있으면 */
+  private inFight(p: Player, rt: PlayerRuntime): boolean {
+    const now = this.gameTime;
+    if (now - (rt.hurtAt ?? -Infinity) < CLASS_SWAP.fightMs) return true;
+    if (rt.lastAttackAt > 0 && now - rt.lastAttackAt < CLASS_SWAP.fightMs && this.monsters.countNear(p.x, p.y, CLASS_SWAP.fightRadius * 1.5) > 0) return true;
+    return this.monsters.countNear(p.x, p.y, CLASS_SWAP.fightRadius) > 0;
+  }
+
+  /** [직업 바꾸기] — 싸우는 중이 아니면 바로, 싸우는 중이면 3초 동안 바꾸는 동작 */
+  private handleSwapClass(client: Client) {
+    const sid = client.sessionId;
+    const p = this.state.players.get(sid);
+    const rt = this.runtime.get(sid);
+    if (!p || !rt) return;
+    const err = (reason: string) => client.send("swapError", { reason });
+    if (!p.cls2) return err("보조 직업이 없어요");
+    if (!this.soloRun()) return err("여럿이 하는 판에서는 주 직업만 쓸 수 있어요");
+    if (p.picking || p.dead || this.state.gameOver) return err("지금은 바꿀 수 없어요");
+    if (p.swapping) return;
+    const now = this.gameTime;
+    if (now < (rt.swapReadyAt ?? 0)) return err(`${Math.ceil(((rt.swapReadyAt ?? 0) - now) / 1000)}초 뒤에 바꿀 수 있어요`);
+    if (this.inFight(p, rt)) {
+      p.swapping = true;
+      rt.swapAt = now + CLASS_SWAP.channelMs;
+      client.send("swapStart", { ms: CLASS_SWAP.channelMs });
+      return;
+    }
+    this.doSwap(sid, p, rt);
+  }
+
+  /** 바꾸는 동작 (3초) 끝 · 쓰러지거나 둘이 되면 취소 */
+  private updateSwaps(now: number) {
+    const solo = this.soloRun();
+    this.runtime.forEach((rt, sid) => {
+      const p = this.state.players.get(sid);
+      if (!p) return;
+      // 사람이 2명 이상이면 주 직업으로 돌아감
+      if (!solo && (p.onSub || p.swapping)) {
+        p.swapping = false;
+        rt.swapAt = undefined;
+        if (p.onSub) this.doSwap(sid, p, rt, true);
+        return;
+      }
+      if (!p.swapping) return;
+      if (p.dead || this.state.gameOver) {
+        p.swapping = false;
+        rt.swapAt = undefined;
+        this.clients.find((c) => c.sessionId === sid)?.send("swapError", { reason: "직업 바꾸기가 멈췄어요" });
+        return;
+      }
+      if (now >= (rt.swapAt ?? 0)) {
+        p.swapping = false;
+        rt.swapAt = undefined;
+        this.doSwap(sid, p, rt);
+      }
+    });
+  }
+
+  /** 지금 직업 ↔ 다른 직업 (체력 비율 유지 · 스킬 쿨타임은 직업마다 따로) · forced = 여럿이 되어 주 직업으로 */
+  private doSwap(sid: string, p: Player, rt: PlayerRuntime, forced = false) {
+    const now = this.gameTime;
+    const from = p.cls;
+    const to = p.cls2;
+    if (!isClassId(to)) return;
+    const store = (rt.cdStore ??= {});
+    store[from] = { s1: rt.skillReadyAt, s2: rt.skill2ReadyAt ?? 0, s3: rt.skill3ReadyAt ?? 0, s4: rt.skill4ReadyAt ?? 0, g: p.ultGauge, night: rt.skill3NightDay ?? -1 };
+    const ratio = p.maxHp > 0 ? p.hp / p.maxHp : 1;
+    // 지금 직업에만 있는 효과는 끝 (거인의 분노 · 풍요의 손)
+    if (rt.giantUntil !== undefined) {
+      rt.giantUntil = undefined;
+      p.giant = false;
+    }
+    rt.bountyUntil = undefined;
+    p.cls = to;
+    p.cls2 = from;
+    p.onSub = !p.onSub;
+    const got = store[to];
+    rt.skillReadyAt = got?.s1 ?? 0;
+    rt.skill2ReadyAt = got?.s2 ?? 0;
+    rt.skill3ReadyAt = got?.s3 ?? 0;
+    rt.skill4ReadyAt = got?.s4 ?? 0;
+    rt.skill3NightDay = got?.night ?? -1;
+    p.ultGauge = got ? got.g : classOf(to).ult?.gauge ?? 0;
+    rt.lvBonus = levelBonus(to, p.lv);
+    this.gear.checkClass(sid, to);
+    p.dashMax = this.dashLimits(p, rt).max;
+    p.dashCharges = Math.min(p.dashCharges, p.dashMax);
+    this.updateNightReady();
+    this.refreshMaxHp(p, rt);
+    if (!p.dead) p.hp = Math.max(1, Math.min(p.maxHp, Math.round(p.maxHp * ratio)));
+    if (!forced) rt.swapReadyAt = now + CLASS_SWAP.cooldownMs;
+    this.bots.syncTeam();
+    const left = (t: number) => Math.max(0, Math.round(t - now));
+    this.clients.find((c) => c.sessionId === sid)?.send("classSwapped", {
+      cls: to, other: from, onSub: p.onSub, forced,
+      cd: left(rt.swapReadyAt ?? 0), cdTotal: CLASS_SWAP.cooldownMs,
+      ready: [left(rt.skillReadyAt), left(rt.skill2ReadyAt ?? 0), left(rt.skill3ReadyAt ?? 0), left(rt.skill4ReadyAt ?? 0)],
+      night: rt.skill3NightDay ?? -1,
     });
   }
 
@@ -6375,6 +6502,7 @@ export class GameRoom extends Room<GameState> {
         this.adminTouch();
         // 숨은 친구도 해금 없이 시험 (이 판에서만 · 기록에는 안 남음)
         p.cls = cls;
+        if (p.cls2 === cls) p.cls2 = "";
         p.picking = false;
         rt.lvBonus = levelBonus(cls, p.lv);
         this.gear.checkClass(client.sessionId, cls);
@@ -6387,6 +6515,41 @@ export class GameRoom extends Room<GameState> {
         this.refreshMaxHp(p, rt);
         this.bots.syncTeam();
         return done(`${classOf(cls).icon} ${classOf(cls).name}(으)로 바꿨어요`);
+      }
+      // 64단계: 직업 2개 시험 (보조 직업 정하기 · 바로 바꾸기 · 바꾸기 쿨타임 0)
+      case "setSub": {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt) return fail("나를 찾을 수 없어요");
+        const cls = m.cls === "" ? "" : m.cls;
+        if (cls !== "" && !isClassId(cls)) return fail("직업을 골라 주세요");
+        if (cls === p.cls) return fail("지금 직업과 다른 직업을 골라 주세요");
+        this.adminTouch();
+        p.cls2 = cls;
+        if (!cls) p.onSub = false;
+        p.swapping = false;
+        rt.swapAt = undefined;
+        return done(cls ? `보조 직업: ${classOf(cls).icon} ${classOf(cls).name}` : "보조 직업을 뺐어요");
+      }
+      case "swapNow": {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt) return fail("나를 찾을 수 없어요");
+        if (!isClassId(p.cls2)) return fail("보조 직업이 없어요 (먼저 보조 직업을 정해 주세요)");
+        if (p.dead || p.picking) return fail("지금은 못 바꿔요");
+        this.adminTouch();
+        p.swapping = false;
+        rt.swapAt = undefined;
+        this.doSwap(client.sessionId, p, rt);
+        return done(`${classOf(p.cls).icon} ${classOf(p.cls).name}(으)로 바꿨어요 (${p.onSub ? "보조" : "주"} 직업)`);
+      }
+      case "swapCd": {
+        const rt = this.runtime.get(client.sessionId);
+        if (!rt) return fail("나를 찾을 수 없어요");
+        this.adminTouch();
+        rt.swapReadyAt = 0;
+        client.send("classSwapCd", { cd: 0 });
+        return done("직업 바꾸기 쿨타임을 0으로");
       }
       case "pet": {
         const p = this.state.players.get(client.sessionId);
@@ -8305,7 +8468,9 @@ export class GameRoom extends Room<GameState> {
     return {
       pid: rt.pid,
       name: p.name,
-      cls: p.cls,
+      // 64단계: 주 직업 · 보조 직업 (보조로 바꿔 쓰던 중이어도 주 직업이 cls)
+      cls: p.onSub ? p.cls2 : p.cls,
+      cls2: (p.onSub ? p.cls : p.cls2) || undefined,
       perks: Array.from(p.perks),
       perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
@@ -8583,6 +8748,10 @@ export class GameRoom extends Room<GameState> {
   /** 다시 들어온 팀원 되살리기 */
   private restorePlayer(sessionId: string, p: Player, rt: PlayerRuntime, saved: SavedPlayer) {
     if (isClassId(saved.cls) && this.classOpen(saved.cls, p)) p.cls = saved.cls;
+    // 64단계: 보조 직업도 기억 (주 직업으로 시작)
+    p.cls2 = isClassId(saved.cls2) && saved.cls2 !== p.cls && this.classOpen(saved.cls2, p) ? saved.cls2 : "";
+    p.onSub = false;
+    p.swapping = false;
     p.picking = false;
     p.perks.clear();
     // 17단계: 능력을 정리해서 순서가 바뀜 → 옛 저장(perkVer 없음)은 옛 순서에서 옮김

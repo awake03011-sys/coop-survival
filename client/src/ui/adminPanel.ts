@@ -245,10 +245,14 @@ function paneHtml(): string {
       <div class="admin-form">
         <label>직업<select id="admin-cls">${classes}</select></label>
         <button type="button" data-op="setClass">🔄 직업 바꾸기</button>
+        <label>보조 직업<select id="admin-cls2"><option value="">없음</option>${classes}</select></label>
+        <button type="button" data-op="setSub">🎒 보조 직업 정하기</button>
+        <button type="button" data-op="swapNow">🔁 주↔보조 바로 바꾸기</button>
+        <button type="button" data-op="swapCd">⏱️ 직업 바꾸기 쿨타임 0</button>
         <label>펫<select id="admin-pet">${pets}</select></label>
         <button type="button" data-op="pet">🐾 펫 받기</button>
       </div>
-      <p class="admin-hint">숨은 친구도 해금 없이 시험할 수 있어요 (이 판에서만)</p>
+      <p class="admin-hint">숨은 친구도 해금 없이 시험할 수 있어요 (이 판에서만) · 직업 2개 바꾸기는 혼자인 판에서만 (운영자 바로 바꾸기는 여럿이어도 됨)</p>
     </section>
     <section data-pane="town" hidden>
       <div class="admin-grid">
@@ -380,6 +384,7 @@ function ensurePanel(): HTMLElement {
     if (op === "guardCast") msg.p = val("admin-guard-cast");
     if (op === "guardGim") msg.g = b.dataset.g;
     if (op === "setClass") msg.cls = val("admin-cls");
+    if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");
     if (op === "altar") msg.to = b.dataset.to;
     if (op === "mystery") msg.roll = val("admin-mystery");

@@ -44,6 +44,17 @@ export function lastClass(): ClassId {
   }
 }
 
+/** 64단계: 지난번 보조 직업 ("" = 없음) */
+const KEY_SUB = "coop-survival.class2";
+function lastSub(): ClassId | "" {
+  try {
+    const v = window.localStorage.getItem(KEY_SUB);
+    return isClassId(v) ? v : "";
+  } catch {
+    return "";
+  }
+}
+
 function remember(cls: ClassId) {
   try {
     window.localStorage.setItem(KEY, cls);
@@ -72,9 +83,49 @@ export function setupClassPicker(room: Room) {
   const cards = $id("class-cards");
   const row = $id("gameover-class");
 
+  // 64단계: 보조 직업 (주 직업 카드를 누르기 전에 고름 · 혼자 할 때 [직업 바꾸기]로 바꿔 씀)
+  let sub: ClassId | "" = lastSub();
+  const subRow = document.createElement("div");
+  subRow.id = "class-sub";
+  subRow.className = "class-sub";
+  const subLabel = document.createElement("span");
+  subLabel.className = "cs-label";
+  subLabel.textContent = "🎒 보조 직업:";
+  subLabel.title = "혼자 할 때 화면의 [직업 바꾸기]로 주 직업과 바꿔 쓸 수 있어요 (여럿이 하는 판은 주 직업만)";
+  subRow.append(subLabel);
+  const subChips = new Map<string, HTMLButtonElement>();
+  const markSub = () => subChips.forEach((b, k) => b.classList.toggle("on", k === sub));
+  const addSubChip = (id: ClassId | "") => {
+    if (subChips.has(id)) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.sub = id;
+    b.textContent = id ? CLASSES[id].icon : "없음";
+    b.title = id ? `${CLASSES[id].name} (보조 직업)` : "보조 직업 없이";
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      sub = id;
+      try {
+        window.localStorage.setItem(KEY_SUB, id);
+      } catch {
+        // 저장 못 해도 괜찮음
+      }
+      markSub();
+    });
+    subRow.append(b);
+    subChips.set(id, b);
+    markSub();
+  };
+  const subHint = document.createElement("small");
+  subHint.className = "cs-hint";
+  subHint.textContent = "고른 뒤 아래에서 주 직업을 누르면 시작";
+  cards.before(subRow);
+  subRow.after(subHint);
+
   const choose = (cls: ClassId) => {
     remember(cls);
-    room.send("chooseClass", { cls });
+    const cls2 = sub && sub !== cls && canPick(sub) ? sub : undefined;
+    room.send("chooseClass", cls2 ? { cls, cls2 } : { cls });
   };
 
   // 41단계: 작은 카드 (아이콘 · 이름 · 한 줄) — 자세한 설명은 아래 칸에 펼침
@@ -326,11 +377,14 @@ export function setupClassPicker(room: Room) {
     rowButtons.set(id, btn);
   };
   for (const id of CLASS_IDS) if (canPick(id)) addRowButton(id);
+  addSubChip("");
+  for (const id of CLASS_IDS) if (canPick(id)) addSubChip(id);
 
   /** 해금되면 직업 칸·다음 판 버튼에 히든 친구 추가 */
   const showHidden = (cls: ClassId, fresh: boolean) => {
     addCard(cls, fresh);
     addRowButton(cls);
+    addSubChip(cls);
   };
 
   // 39-4단계: 게임 중에 숨은 친구가 나타나면 직업 칸을 다시 열어 한 번만 그 친구로 바꿀 수 있게
