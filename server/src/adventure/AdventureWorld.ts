@@ -453,7 +453,7 @@ export class AdventureWorld {
         h.enterAt = now;
         continue;
       }
-      if (now - h.enterAt < H.appearMs / (d === "nightmare" ? 2 : d === "easy" ? 0.6 : 1)) continue;
+      if (now - h.enterAt < H.appearMs / (d === "hell" ? 2.4 : d === "nightmare" ? 2 : d === "easy" ? 0.6 : 1)) continue;
       const tgt = here[Math.floor(Math.random() * here.length)];
       let spot: { x: number; y: number } | null = null;
       for (let i = 0; i < 10 && !spot; i++) {

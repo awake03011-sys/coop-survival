@@ -375,6 +375,7 @@ export const DUEL_STAGE = {
     normal: { count: 1, every: 1, think: 0.85, aggr: 1.2, dmg: 1.1 },
     hard: { count: 1.35, every: 0.8, think: 0.75, aggr: 1.35, dmg: 1.25 },
     nightmare: { count: 1.6, every: 0.7, think: 0.65, aggr: 1.5, dmg: 1.4 },
+    hell: { count: 1.8, every: 0.62, think: 0.58, aggr: 1.7, dmg: 1.6 },
   } as Record<string, { count: number; every: number; think: number; aggr: number; dmg: number }>,
 };
 

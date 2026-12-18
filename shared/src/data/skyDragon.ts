@@ -6,7 +6,7 @@
 // - 59단계: 처음 보면 절망할 만큼 압도적. 그래도 모든 공격은 노란 예고가 있고, 대시 타이밍(대시 무적)이면 피함.
 //   가만히 있으면 반드시 맞음. 대시 쿨타임 안에 두 번 대시가 꼭 필요한 순간은 만들지 않음
 // - 서버는 몸 3개(머리 · 앞발 둘)와 공격 판정만. 불꽃 입자는 화면(클라이언트)에서만
-import type { MonsterKind } from "./difficulty";
+import { partyBoost, type MonsterKind } from "./difficulty";
 
 export type SkyPattern = "paws" | "breath" | "meteor" | "roar";
 export type SkyPart = "head" | "pawL" | "pawR";
@@ -191,12 +191,13 @@ export function skyGrowth(cycle: number): number {
 export function skyHp(players: number, diffHpMul: number, cycle: number): number {
   const n = Math.max(1, players);
   const mul = n > 1 ? SKY.hpMul.team : SKY.hpMul.solo;
-  return Math.round(SKY.baseHp * (1 + SKY.hpPerPlayer * (n - 1)) * mul * diffHpMul * skyGrowth(cycle));
+  // 63단계: 인원별 세기 (혼자 ×1.2 … 4명 ×1.3)
+  return Math.round(SKY.baseHp * (1 + SKY.hpPerPlayer * (n - 1)) * mul * diffHpMul * skyGrowth(cycle) * partyBoost(n).hp);
 }
 
 /** 피해 배율 (사람 수 · 맵 난이도 피해 배율 · 몇 번째) */
 export function skyDamageMul(players: number, diffDmgMul: number, cycle: number): number {
-  return (players > 1 ? SKY.dmgMul.team : SKY.dmgMul.solo) * diffDmgMul * skyGrowth(cycle);
+  return (players > 1 ? SKY.dmgMul.team : SKY.dmgMul.solo) * diffDmgMul * skyGrowth(cycle) * partyBoost(players).dmg;
 }
 
 /** 사람 · 봇이 한 번 맞을 때 최대 체력의 비율 (맵 난이도 피해 배율 · 몇 번째) */

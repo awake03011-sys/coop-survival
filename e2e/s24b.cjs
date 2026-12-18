@@ -28,7 +28,7 @@ const mons = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     // ── 데이터 ──
     const G = DF.GAME_DIFFICULTIES;
     check('악몽은 어려움보다 위 (수·체력·피해)', G.nightmare && G.nightmare.countMul > G.hard.countMul && G.nightmare.hpMul > G.hard.hpMul && G.nightmare.damageMul > G.hard.damageMul, JSON.stringify(G.nightmare));
-    check('난이도 4개 (쉬움·보통·어려움·악몽 순서)', DF.GAME_DIFFICULTY_IDS.join() === 'easy,normal,hard,nightmare');
+    check('난이도 5개 (쉬움·보통·어려움·악몽·헬 순서 — 63단계 헬)', DF.GAME_DIFFICULTY_IDS.join() === 'easy,normal,hard,nightmare,hell');
     const w1 = DF.waveFor(5, 2, 'hard'), w2 = DF.waveFor(5, 2, 'nightmare');
     check('악몽 웨이브가 어려움보다 많고 튼튼함', w2.hpMultiplier > w1.hpMultiplier && JSON.stringify(w2).length > 0, `${w1.hpMultiplier}→${w2.hpMultiplier}`);
 
@@ -37,11 +37,11 @@ const mons = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     await T.goto(BASE + '?debug=1');
     await T.waitForSelector('#title-diff .diff-btn');
     const surv = await T.evaluate(() => ({ n: document.querySelectorAll('#title-diff .diff-btn').length, vis: !document.getElementById('title-diff').hidden && document.getElementById('title-diff').offsetParent !== null, rb: !!document.getElementById('title-rebirth')?.offsetParent }));
-    check('타이틀(생존): 난이도 버튼 4개 + 환생 적용 체크', surv.n === 4 && surv.vis && surv.rb, JSON.stringify(surv));
+    check('타이틀(생존): 난이도 버튼 5개 (63단계 헬) + 환생 적용 체크', surv.n === 5 && surv.vis && surv.rb, JSON.stringify(surv));
     await T.evaluate(() => { for (const b of document.querySelectorAll('#title-mode button')) if (b.textContent.includes('모험')) b.click(); });
     await sleep(200);
     const advT = await T.evaluate(() => ({ n: document.querySelectorAll('#title-diff .diff-btn').length, vis: document.getElementById('title-diff').offsetParent !== null, create: document.getElementById('title-create').textContent, rb: !!document.getElementById('title-rebirth')?.offsetParent }));
-    check('타이틀(모험): 새 세계도 난이도 고름 + 환생 적용 체크', advT.n === 4 && advT.vis && advT.rb && advT.create.includes('새 세계'), JSON.stringify(advT));
+    check('타이틀(모험): 새 세계도 난이도 고름 + 환생 적용 체크', advT.n === 5 && advT.vis && advT.rb && advT.create.includes('새 세계'), JSON.stringify(advT));
     await T.click('#title-diff .diff-btn[data-diff="nightmare"]');
     await T.screenshot({ path: OUT + 'title_adv_nightmare.png' });
     // 실제로 새 세계 만들기 → 악몽 세계
@@ -77,7 +77,7 @@ const mons = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     await dbg(A, { action: 'suicide' }); await sleep(800);
     a = await S(A);
     const gd = await A.evaluate(() => ({ hidden: document.getElementById('gameover-diff').hidden, n: document.querySelectorAll('#gameover-diff-btns .diff-btn').length, on: document.querySelector('#gameover-diff-btns .diff-btn.on')?.dataset.diff }));
-    check('끝난 화면: 다음 판 난이도 4개 (지금 난이도 선택됨)', a.over && !gd.hidden && gd.n === 4 && gd.on === 'nightmare', JSON.stringify([a, gd]));
+    check('끝난 화면: 다음 판 난이도 5개 (63단계 헬) (지금 난이도 선택됨)', a.over && !gd.hidden && gd.n === 5 && gd.on === 'nightmare', JSON.stringify([a, gd]));
     await A.click('#gameover-diff-btns .diff-btn[data-diff="easy"]'); await sleep(400);
     a = await S(A);
     const on2 = await A.evaluate(() => document.querySelector('#gameover-diff-btns .diff-btn.on')?.dataset.diff);

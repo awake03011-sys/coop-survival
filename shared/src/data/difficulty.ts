@@ -195,10 +195,25 @@ function perPlayers(table: readonly number[], playerCount: number) {
   return table[Math.min(n, table.length) - 1];
 }
 
+/**
+ * 63단계: 인원별 세기 올리기 (1명, 2명, 3명, 4명) — 혼자 ×1.2 · 4명 ×1.3, 2·3명은 그 사이.
+ * 몹 수는 렉 때문에 늘리지 않고 (DIFFICULTY.players.countMul · maxAlive 그대로) 체력·공격력에만 곱한다.
+ * 밤 몹 · 밤 보스 · 무한 보스 (waveFor) / 수호자 · 최종 보스 (MonsterSystem) / 30일 히든 보스 (skyHp · skyDamageMul) 모두.
+ */
+export const PARTY_BOOST = {
+  hpMul: [1.2, 1.23, 1.27, 1.3],
+  damageMul: [1.2, 1.23, 1.27, 1.3],
+};
+
+/** 63단계: n명일 때 더 곱하는 체력 · 공격력 배율 */
+export function partyBoost(playerCount: number): { hp: number; dmg: number } {
+  return { hp: perPlayers(PARTY_BOOST.hpMul, playerCount), dmg: perPlayers(PARTY_BOOST.damageMul, playerCount) };
+}
+
 /** n일차 밤: 몬스터 수 / 체력·공격·속도 배율 / 종류 비율 / 엘리트 확률 / 대규모 습격 수 */
 // ───────────────────────── 15단계: 난이도 선택 (방 만들 때) ─────────────────────────
 // 밤 몬스터 수·체력·피해 배율. 보스·수호자·끝판왕도 hpMul / damageMul 을 함께 받는다.
-export type GameDifficulty = "easy" | "normal" | "hard" | "nightmare";
+export type GameDifficulty = "easy" | "normal" | "hard" | "nightmare" | "hell";
 
 // prettier-ignore
 export const GAME_DIFFICULTIES: Record<GameDifficulty, { name: string; icon: string; description: string; countMul: number; hpMul: number; damageMul: number }> = {
@@ -207,6 +222,8 @@ export const GAME_DIFFICULTIES: Record<GameDifficulty, { name: string; icon: str
   hard:   { name: "어려움", icon: "🔥", description: "몬스터가 더 많고 튼튼하고 아파요",                         countMul: 1.4,  hpMul: 1.4, damageMul: 1.35 },
   // 21단계: 어려움보다 위
   nightmare: { name: "악몽", icon: "💀", description: "어려움보다 훨씬 많고 단단하고 아파요 (환생을 많이 한 팀에게)", countMul: 1.8, hpMul: 1.9, damageMul: 1.7 },
+  // 63단계: 악몽보다 한 단계 위 (몹 수는 maxAlive 를 넘지 않으니 렉은 같고, 체력·공격력이 더 오름)
+  hell: { name: "헬", icon: "☄️", description: "악몽보다 한 단계 위 — 더 많고 단단하고 아파요 · 배고픔·건설도 느려요 (환생 점수 더 많이)", countMul: 2.1, hpMul: 2.5, damageMul: 2.1 },
 };
 export const GAME_DIFFICULTY_IDS = Object.keys(GAME_DIFFICULTIES) as GameDifficulty[];
 
@@ -224,7 +241,7 @@ export const NIGHT_SWARM_BONUS = {
   /** 몬스터 수 × mul */
   mul: 1.1,
   /** 그리고 + flat 마리 (낮 몰이가 많던 어려움·악몽은 더) */
-  flat: { easy: 6, normal: 10, hard: 16, nightmare: 20 } as Record<GameDifficulty, number>,
+  flat: { easy: 6, normal: 10, hard: 16, nightmare: 20, hell: 24 } as Record<GameDifficulty, number>,
 };
 
 export function waveFor(day: number, playerCount: number, difficulty: GameDifficulty = "normal") {
@@ -236,8 +253,9 @@ export function waveFor(day: number, playerCount: number, difficulty: GameDiffic
   // 34단계: 낮 몰이를 없앤 만큼 밤 웨이브를 조금 늘림 (2일차부터: ×mul + 난이도별 flat)
   const nb = NIGHT_SWARM_BONUS;
   const count = day >= nb.fromDay ? Math.round(baseCount * countMul * nb.mul + (nb.flat[difficulty] ?? nb.flat.normal)) : Math.round(baseCount * countMul);
-  const hpMultiplier = (1 + D.hp.linear * d + D.hp.quad * d * d) * perPlayers(D.players.hpMul, playerCount) * G.hpMul;
-  const damageMultiplier = (1 + D.damage.linear * d + D.damage.quad * d * d) * G.damageMul;
+  const pb = partyBoost(playerCount);
+  const hpMultiplier = (1 + D.hp.linear * d + D.hp.quad * d * d) * perPlayers(D.players.hpMul, playerCount) * G.hpMul * pb.hp;
+  const damageMultiplier = (1 + D.damage.linear * d + D.damage.quad * d * d) * G.damageMul * pb.dmg;
   const speedMultiplier = Math.min(D.speed.max, 1 + D.speed.perDay * d);
   const eliteChance = Math.min(D.eliteChance.max, D.eliteChance.base + D.eliteChance.perDay * d);
   const raidCount = Math.max(Math.round(D.raid.min * countMul), Math.round(count * D.raid.countFrac));
@@ -579,6 +597,7 @@ export const GUARDIAN_DIFF: Record<string, { hpMul: number; damageMul: number; e
   normal: { hpMul: 1, damageMul: 1, everyMul: 1, tempoMul: 1, mix: 0 },
   hard: { hpMul: 1.25, damageMul: 1.15, everyMul: 0.85, tempoMul: 0.9, mix: 0.3 },
   nightmare: { hpMul: 1.6, damageMul: 1.35, everyMul: 0.7, tempoMul: 0.8, mix: 0.5 },
+  hell: { hpMul: 2, damageMul: 1.6, everyMul: 0.6, tempoMul: 0.72, mix: 0.65 },
 };
 
 /** 55단계 소환형 보스 보호막: 부른 졸개가 살아 있는 동안 받는 피해 배율 (0 = 전혀 안 들어감) */

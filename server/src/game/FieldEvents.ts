@@ -11,7 +11,7 @@ import { MonsterSystem } from "./MonsterSystem";
  * 몬스터 수는 이벤트마다 태그로 세고, 몰이는 한꺼번에 살아 있는 수에 상한 (렉 방지).
  */
 
-type Diff = "easy" | "normal" | "hard" | "nightmare";
+type Diff = "easy" | "normal" | "hard" | "nightmare" | "hell";
 
 export interface FieldEventContext {
   state: GameState;
@@ -177,7 +177,7 @@ export class FieldEvents {
       this.survSwarmNextFrac = SWARM.survivalAfterFrac + Math.random() * 0.2;
     }
     // 34단계: 생존 모드는 낮 몰이 없음 (몰이는 밤 웨이브로만)
-    const want = !SWARM.survivalDay || d.dayNum < SWARM.survivalFromDay ? 0 : this.ctx.difficulty() === "hard" || this.ctx.difficulty() === "nightmare" ? 2 : 1;
+    const want = !SWARM.survivalDay || d.dayNum < SWARM.survivalFromDay ? 0 : this.ctx.difficulty() === "hard" || this.ctx.difficulty() === "nightmare" || this.ctx.difficulty() === "hell" ? 2 : 1;
     if (this.survSwarmN < want && d.frac >= this.survSwarmNextFrac && d.leftMs > SWARM.warnMs + SWARM.durationMs + SWARM.survivalMinLeftMs && !this.has("swarm")) {
       this.survSwarmN++;
       this.survSwarmNextFrac = d.frac + 0.3;

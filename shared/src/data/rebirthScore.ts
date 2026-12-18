@@ -24,7 +24,7 @@ export const REBIRTH_SCORE = {
   /** 보스(일반 보스 · 수호자) 한 마리마다 모두에게 */
   perBoss: 5,
   /** 난이도 배율 (같이 할 때 점수를 줄이지 않도록 쉬움·보통은 1) */
-  difficultyMul: { easy: 1, normal: 1, hard: 1.2, nightmare: 1.4 } as Record<GameDifficulty, number>,
+  difficultyMul: { easy: 1, normal: 1, hard: 1.2, nightmare: 1.4, hell: 1.7 } as Record<GameDifficulty, number>,
 } as const;
 
 /** 인원 보정: n명일 때 밤 몬스터가 혼자일 때의 몇 배인가 */

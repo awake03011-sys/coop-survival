@@ -84,7 +84,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   await P.goto(BASE + '?debug=1');
   await P.waitForSelector('#title:not([hidden]) .diff-btn', { timeout: 10000 });
   const diffBtns = await P.evaluate(() => [...document.querySelectorAll('.diff-btn')].map(b => b.dataset.diff + ':' + b.textContent));
-  check('타이틀에 쉬움/보통/어려움 (+21단계 악몽)', diffBtns.length === 4 && ['쉬움', '보통', '어려움', '악몽'].every(t => diffBtns.some(x => x.includes(t))), diffBtns.join(' | '));
+  check('타이틀에 쉬움/보통/어려움 (+21단계 악몽 · 63단계 헬)', diffBtns.length === 5 && ['쉬움', '보통', '어려움', '악몽', '헬'].every(t => diffBtns.some(x => x.includes(t))), diffBtns.join(' | '));
   await P.click('.diff-btn[data-diff="hard"]');
   check('어려움 고르면 설명 + 기억', (await txt(P, '#title-diff-note')).length > 3 && (await P.evaluate(() => localStorage.getItem('coop-survival.difficulty'))) === 'hard', await txt(P, '#title-diff-note'));
   await P.click('.diff-btn[data-diff="easy"]');

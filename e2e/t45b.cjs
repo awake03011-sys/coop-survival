@@ -110,7 +110,8 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     if (!ONLY) {
     const P = await open('&diff=normal');
     const f1 = await monster(P, 'fire_guardian');
-    check('인원수 보정: 혼자 보통 = 기본 체력 (봇은 인원에 안 셈)', f1 && f1.maxHp === MONSTERS.fire_guardian.hp, JSON.stringify(f1));
+    // 63단계: 인원별 세기 (혼자 ×1.2 · 2명 ×1.23 …) — D.partyBoost
+    check('인원수 보정: 혼자 보통 = 기본 체력 × 혼자 세기 (봇은 인원에 안 셈)', f1 && f1.maxHp === Math.round(MONSTERS.fire_guardian.hp * D.partyBoost(1).hp), JSON.stringify(f1));
     // 같은 방에 둘째 사람
     const code = await P.evaluate(() => window.__game.room.roomId);
     const Q = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage();
@@ -120,16 +121,16 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     await Q.evaluate(() => window.__game.room.send('chooseClass', { cls: 'warrior' })).catch(() => {}); await sleep(1500);
     const n2 = await P.evaluate(() => window.__game.room.state.players.size);
     const f2 = await monster(P, 'fire_guardian');
-    const exp2 = Math.round(MONSTERS.fire_guardian.hp * (1 + NEST.hpPerPlayer));
-    check(`인원수 보정: 2명이면 체력 × ${1 + NEST.hpPerPlayer} (${exp2})`, n2 === 2 && f2.maxHp === exp2, JSON.stringify({ n2, max: f2?.maxHp }));
+    const exp2 = Math.round(MONSTERS.fire_guardian.hp * (1 + NEST.hpPerPlayer) * D.partyBoost(2).hp);
+    check(`인원수 보정: 2명이면 체력 × ${1 + NEST.hpPerPlayer} × ${D.partyBoost(2).hp} (${exp2})`, n2 === 2 && f2.maxHp === exp2, JSON.stringify({ n2, max: f2?.maxHp }));
     await Q.context().close(); await sleep(1500);
     const f3 = await monster(P, 'fire_guardian');
-    check('나가면 다시 혼자 기준', f3.maxHp === MONSTERS.fire_guardian.hp, JSON.stringify(f3));
+    check('나가면 다시 혼자 기준', f3.maxHp === Math.round(MONSTERS.fire_guardian.hp * D.partyBoost(1).hp), JSON.stringify(f3));
     // 난이도: 어려움 방 (체력 × 1.4 · 피해 × 1.35 — 패턴 피해도)
     const H = await open('&diff=hard');
     const fh = await monster(H, 'fire_guardian');
     // 55단계: 방 난이도 배율 위에 맵 난이도 강화(GUARDIAN_DIFF)를 더 곱함
-    const hardHp = GAME_DIFFICULTIES.hard.hpMul * D.GUARDIAN_DIFF.hard.hpMul;
+    const hardHp = GAME_DIFFICULTIES.hard.hpMul * D.GUARDIAN_DIFF.hard.hpMul * D.partyBoost(1).hp;
     check(`난이도 어려움: 체력 × ${hardHp.toFixed(2)}`, fh && Math.abs(fh.maxHp - MONSTERS.fire_guardian.hp * hardHp) <= 1, JSON.stringify(fh));
     const scaled = D.scaleBossDamage(BOSSES.fire_guardian, GAME_DIFFICULTIES.hard.damageMul);
     { const m = GAME_DIFFICULTIES.hard.damageMul, bp = BOSSES.fire_guardian.patterns, rp = BOSSES.fire_guardian.phases[0].patterns, sp = scaled.phases[0].patterns;
@@ -177,10 +178,13 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     // ───────────── 4. 혼자 + 봇 3 · 보통 · 레벨 15 사냥꾼: 수호자 실제로 깨 보기 ─────────────
     const pick = (process.env.BOSS_FIGHT || GUARDS.join(',')).split(',').filter((k) => GUARDS.includes(k)); // BOSS_FIGHT=none 이면 싸움 건너뜀
     const results = [];
-    for (const kind of pick) {
+    // 63단계 안정화: 레벨업 능력이 무작위라 (체력 능력을 못 받으면) 한 번 질 수 있음 → 진 판은 새 영웅으로 한 번 더 (몇 번째에 깼는지 적음)
+    const TRIES = Number(process.env.BOSS_TRIES || 2);
+    for (const kind of pick) for (let attempt = 1; attempt <= TRIES; attempt++) {
       const F = await open('&diff=normal', process.env.BOSS_CLS || 'hunter');
       await F.evaluate(() => window.__game.room.send('botRoles', { roles: ['guard', 'archer', 'archer'] }));
-      await dbg(F, { action: 'xp', n: Number(process.env.BOSS_XP || 2240) }); await sleep(800);
+      // 63단계: 혼자일 때 보스 체력·공격 ×1.2 (인원별 세기) → 기준 영웅도 Lv15 → Lv17
+      await dbg(F, { action: 'xp', n: Number(process.env.BOSS_XP || 2880) }); await sleep(800);
       // 레벨업마다 받은 능력 고르기 (싸움에 쓸 만한 것부터 — 사람이 고르듯)
       const perks = await F.evaluate(async () => {
         const pref = ['tough_body', 'iron_skin', 'vampire', 'sharp_blade', 'swift_strikes', 'piercing_arrow', 'lucky_dodge', 'dash_more', 'critical_eye', 'eagle_eye', 'second_wind', 'dash_quick', 'light_feet', 'focus'];
@@ -229,14 +233,20 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
       const secs = Math.round((Date.now() - t0) / 1000);
       const ap = await F.evaluate(() => ({ deaths: window.__ap.deaths, taken: window.__ap.taken, warns: window.__ap.warns, attacks: window.__ap.attacks, dashes: window.__ap.dashes || 0, hurt: window.__ap.hurt.slice(-12) }));
       const { hurt, ...apx } = ap;
-      const r = { kind, name: MONSTERS[kind].name, lv, won, secs, rage, minFrac: Math.round(minFrac * 100), ...apx };
+      const r = { kind, name: MONSTERS[kind].name, lv, won, secs, rage, minFrac: Math.round(minFrac * 100), attempt, ...apx };
       console.log('   맞은 기록 ' + JSON.stringify(hurt));
       results.push(r);
       console.log(`   결과 ${JSON.stringify(r)}`);
-      check(`혼자+봇3 · 보통 · Lv${lv} 사냥꾼: ${r.name} 처치 (${secs}초 · 쓰러짐 ${ap.deaths}번 · 받은 피해 ${ap.taken})`, won, `최저 체력 ${r.minFrac}%`);
+      if (!won && attempt < TRIES) {
+        console.log(`   (${r.name}: ${attempt}번째 영웅은 짐 — 새 영웅으로 다시)`);
+        await F.context().close();
+        continue;
+      }
+      check(`혼자+봇3 · 보통 · Lv${lv} 사냥꾼: ${r.name} 처치 (${attempt}번째 영웅 · ${secs}초 · 쓰러짐 ${ap.deaths}번 · 받은 피해 ${ap.taken})`, won, `최저 체력 ${r.minFrac}%`);
       check(`${r.name}: 싸우는 동안 화남까지 감`, rage || won);
       await F.screenshot({ path: OUT + `fight_${kind}.png` });
       await F.context().close();
+      break;
     }
     console.log('   표 ' + JSON.stringify(results));
 

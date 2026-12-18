@@ -358,7 +358,7 @@ export function rivalHallTile(key: RivalKey, mapTiles: number): { tx: number; ty
   return { tx: Math.round(c + Math.sin(a) * r), ty: Math.round(c - Math.cos(a) * r) };
 }
 
-/** 22단계 생존 모드 (악몽 전용): 12시 꼬마용 마을 */
+/** 22단계 생존 모드 (악몽 · 63단계 헬): 12시 꼬마용 마을 */
 export const SURVIVAL_RIVAL = {
   key: "dragon" as RivalKey,
   /** 맵 위쪽 가운데: 촌장 집 칸 (맵 위에서 tyFromTop 칸) */
@@ -367,6 +367,8 @@ export const SURVIVAL_RIVAL = {
   multStart: 2,
   multEnd: 8,
   rampDays: 7,
+  /** 63단계: 헬은 더 세게 (1일차 multStart → rampDays 일차 multEnd). 요새 모양은 악몽과 같게 (multEnd 기준 — 건물 수가 늘면 렉) */
+  hell: { multStart: 3, multEnd: 10 },
   /** 생존 맵은 하루가 짧아서 더 빨리 자람 (1분 포인트 배율) */
   incomeMul: 3,
   /** 쓰러진 AI 플레이어가 본부에서 다시 나오는 시간 (무한 부활) */
@@ -380,11 +382,18 @@ export const SURVIVAL_RIVAL = {
   rewardXp: 300,
 };
 
-/** 생존 모드 꼬마용 마을의 그날 세기 (1일차 ×2 → 7일차 ×8) */
-export function survivalRivalMult(day: number): number {
+/** 생존 모드 꼬마용 마을이 나오는 난이도 (악몽 · 헬) */
+export function hasSurvivalRival(difficulty: string): boolean {
+  return difficulty === "nightmare" || difficulty === "hell";
+}
+
+/** 생존 모드 꼬마용 마을의 그날 세기 (악몽: 1일차 ×2 → 7일차 ×8 · 헬: ×3 → ×10) */
+export function survivalRivalMult(day: number, difficulty = "nightmare"): number {
   const s = SURVIVAL_RIVAL;
+  const a = difficulty === "hell" ? s.hell.multStart : s.multStart;
+  const b = difficulty === "hell" ? s.hell.multEnd : s.multEnd;
   const t = Math.max(0, Math.min(1, (day - 1) / (s.rampDays - 1)));
-  return Math.round((s.multStart + (s.multEnd - s.multStart) * t) * 10) / 10;
+  return Math.round((a + (b - a) * t) * 10) / 10;
 }
 
 /** 끝판왕 경쟁 표시: AI 마을의 성장 정도 (0~100) — 지은 건물 · 업그레이드 · 세기 */

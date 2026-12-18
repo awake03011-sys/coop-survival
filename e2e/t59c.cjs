@@ -27,6 +27,21 @@ const msgs = (p, t) => p.evaluate((t) => window.__m.filter(m => m.t === t).map(m
 const me = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { x: q.x, y: q.y, hp: q.hp, max: q.maxHp, dead: q.dead, chilled: q.chilled }; });
 const waitFor = async (fn, ms = 8000, step = 150) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await sleep(step); } return false; };
 const errors = [];
+// 63단계 안정화: 무적은 켜기/끄기를 정해서 (번갈아 누르기 X) · 검사 사이마다 회복 + 무적 + 보스 확인
+const god = (p, on) => dbg(p, { action: 'god', on });
+const guard = async (p, tag) => {
+  await god(p, true); await dbg(p, { action: 'heal' });
+  const st = await p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { dead: q.dead, over: r.state.gameOver, stage: r.state.run.sky.stage }; });
+  if (st.dead || st.over || st.stage !== 2) {
+    console.log(`  (${tag}: 쓰러짐/보스 없음 ${JSON.stringify(st)} → 보스 다시 부름)`);
+    await waitFor(async () => !(await p.evaluate(() => window.__game.room.state.gameOver)), 20000, 500);
+    await god(p, true); await dbg(p, { action: 'heal' });
+    await info(p, { spawn: 1, quick: true });
+    await waitFor(async () => (await sky(p)).stage === 2, 8000);
+  }
+  await info(p, { hold: true });
+  await sleep(200);
+};
 
 async function open(browser, name, url) {
   const p = await (await browser.newContext({ viewport: { width: 1280, height: 820 } })).newPage();
@@ -57,7 +72,7 @@ async function open(browser, name, url) {
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
   try {
     // ① 데이터
-    check('① 체력: 최종 보스의 5배 (혼자 2배 · 60단계)', SKY.hpMul.team === 5 && SKY.hpMul.solo === 2 && SD.skyHp(1, 1, 1) === SKY.baseHp * 2);
+    check('① 체력: 최종 보스의 5배 (혼자 2배 · 60단계 · 63단계 인원별 ×1.2)', SKY.hpMul.team === 5 && SKY.hpMul.solo === 2 && SD.skyHp(1, 1, 1) === Math.round(SKY.baseHp * 2 * require(D + 'difficulty.js').partyBoost(1).hp));
     const hits = [SKY.paws.hit, SKY.breath.hit, SKY.meteor.hit, SKY.roar.hit];
     check('① 맞으면 최대 체력의 30~40%', hits.every(h => h >= 0.3 && h <= 0.4), JSON.stringify(hits));
     check('① 맵 난이도 배율도 (악몽은 더 아픔 · 최대 90%)', SD.skyHitFrac(0.35, 1.7, 1) > 0.35 && SD.skyHitFrac(0.4, 1.7, 3) <= SKY.maxHitFrac);
@@ -133,22 +148,25 @@ async function open(browser, name, url) {
     await A.screenshot({ path: OUT + 'dodge.png' });
 
     // ③ 추적 앞발: 걸어서 계속 움직이면 안 맞음
-    await dbg(A, { action: 'heal' });
-    await dbg(A, { action: 'god' }); // 맞으면 숫자(hits)만 늘게
+    await guard(A, '③ 앞발'); // 맞으면 숫자(hits)만 늘게
     m0 = await me(A);
     await dbg(A, { action: 'tp', x: m0.x - 560, y: m0.y + 120 }); await sleep(600);
     si = await info(A);
     const h0 = si.hits;
     let n0 = (await msgs(A, 'skyCast')).length;
     await A.evaluate(() => { const r = window.__game.room; window.__pw = []; r.onMessage('skyPaw', (e) => { const q = r.state.players.get(r.sessionId); window.__pw.push([e.x, e.y, Math.round(q.x), Math.round(q.y)]); }); });
-    await info(A, { cast: 'paws' });
+    const tr0 = (await info(A, { cast: 'paws' })).tracks;
     const start = await me(A);
     let lastTrack = null;
+    // 63단계 안정화: 그림자는 앞발 자리에서 출발해 나를 쫓아옴 — 그림자 쪽으로 걸어가면 멈춘 그림자 안으로 들어가 버림
+    //   (늘 같은 자리에서 맞아 실패하던 원인) → 그림자 반대쪽으로 걸음 (사람이 피하는 그대로)
+    const tx0 = tr0.length ? tr0.reduce((a, t) => a + t.x, 0) / tr0.length : start.x - 1;
+    const dir = start.x >= tx0 ? 1 : -1;
     // 실제 걷기 빠르기 (180px/초) 로 — 페이지 안에서 30ms 마다 지난 시간만큼 옮김
     await A.evaluate(([x, y, walk]) => {
       const r = window.__game.room; const t0 = performance.now();
       window.__walk = setInterval(() => r.send('debug', { action: 'tp', x: x + ((performance.now() - t0) / 1000) * walk, y }), 30);
-    }, [start.x, start.y, walk]);
+    }, [start.x, start.y, walk * dir]);
     await sleep(1200);
     lastTrack = (await info(A)).tracks.filter(t => t.target);
     await sleep(5300);
@@ -165,7 +183,7 @@ async function open(browser, name, url) {
     const pawOut = pwMe.every(([x, y, mx, my]) => Math.hypot(x - mx, y - my) > SKY.paws.radius + 6.5);
     const ring1 = Math.round(150 * SKY.paws.ringHit);
     check('③ 계속 걸으면 앞발 · 충격파에 안 맞음', pwMe.length >= 3 && pawOut && si.hits - h0 <= ring1, `hits ${h0} → ${si.hits} ${JSON.stringify(pwMe)}`);
-    await dbg(A, { action: 'god' }); // 무적 끔
+    await god(A, false); // 무적 끔
     // 갈라진 땅: 밟으면 느려짐
     const pw = (await msgs(A, 'skyPaw')).slice(-1)[0];
     check('③ 내려찍은 자리에 갈라진 땅 자국 (몇 초)', pw.crackMs === SKY.paws.crackMs && pw.crackR === SKY.paws.crackR, JSON.stringify(pw));
@@ -178,6 +196,8 @@ async function open(browser, name, url) {
     await waitFor(async () => (await msgs(A, 'skyPaw')).length > np, 4000, 50);
     m1 = await me(A);
     const lostP = (m0.hp - m1.hp) / m0.max;
+    // 앞발은 4~6번 번갈아 내려찍음 — 첫 한 대만 재고 바로 무적 (가만히 다 맞으면 쓰러져 판이 끝남)
+    await god(A, true); await dbg(A, { action: 'heal' });
     check('③ 가만히 있으면 앞발에 맞음 (약 35%)', lostP >= 0.3 && lostP <= 0.4, `${(lostP * 100).toFixed(1)}%`);
     // 갈라진 땅: 이 자리를 밟고 있으면 느려짐
     await sleep(200);
@@ -185,8 +205,8 @@ async function open(browser, name, url) {
     check('③ 갈라진 땅 자국이 남음', si.cracks >= 1, String(si.cracks));
     check('③ 갈라진 땅을 밟으면 느려짐', (await me(A)).chilled === true);
     await A.screenshot({ path: OUT + 'cracks.png' });
-    await dbg(A, { action: 'god' }); // 여기부터 무적 (판이 끝나지 않게)
-    await waitFor(async () => { const k = await info(A); return k.tracks.length === 0; }, 9000, 400);
+    await waitFor(async () => { const k = await info(A); return k.tracks.length === 0 && !k.paws.L.ground && !k.paws.R.ground; }, 9000, 400);
+    await guard(A, '④ 브레스');
 
     // ④ 별빛 브레스 + ⑥ 카메라
     await sleep(500);
@@ -233,6 +253,7 @@ async function open(browser, name, url) {
     check('⑥ 카메라는 내 캐릭터를 따라감', camMe < 40, camMe.toFixed(1));
 
     // ④ 분노: X자 브레스 (두 줄)
+    await guard(A, '④ X자');
     n0 = (await msgs(A, 'skyCast')).length;
     await info(A, { cast: 'x' });
     await sleep(1400);
@@ -242,9 +263,10 @@ async function open(browser, name, url) {
     await sleep(1600);
 
     // ⑤ 별의 포효
+    await guard(A, '⑤ 포효');
     si = await info(A, { frac: 0.69 });
     check('⑤ 체력 70% 아래 → 다음 공격은 포효', si.pendingRoar === true && si.roarsDone === 1, JSON.stringify({ p: si.pendingRoar, d: si.roarsDone }));
-    await dbg(A, { action: 'god' }); // 무적 끔 (원 안이면 안 맞는지)
+    await god(A, false); // 무적 끔 (원 안이면 안 맞는지)
     await dbg(A, { action: 'heal' }); await sleep(300);
     n0 = (await msgs(A, 'skyCast')).length;
     m0 = await me(A);
@@ -269,12 +291,13 @@ async function open(browser, name, url) {
     await sleep(1500);
     await info(A, { cast: 'roar' });
     const ro2 = (await msgs(A, 'skyCast')).slice(n0).find(e => e.p === 'roar');
+    await dbg(A, { action: 'heal' }); await sleep(100);
     const p2 = await me(A);
     const out = ro2.safe.every(([x, y]) => Math.hypot(x - p2.x, y - p2.y) > SKY.roar.safeR + 10);
     await sleep(2000 + 1200);
     const p3 = await me(A);
     check('⑤ 원 밖에 서 있으면 맞음 (약 40%)', !out || (p2.hp - p3.hp) / p2.max >= 0.35, `${out} ${p2.hp} → ${p3.hp}`);
-    await dbg(A, { action: 'god' }); await dbg(A, { action: 'heal' });
+    await guard(A, '⑦ 밝아짐');
 
     // ⑦ 밝아짐 1초에 2번 이하 · 부드러운 화면이면 흔들림 작게
     const fl = await A.evaluate(async () => {
@@ -295,6 +318,7 @@ async function open(browser, name, url) {
     check('⑦ 부드러운 화면을 끄면 흔들림 중간', sh2.length === 1 && sh2[0] > 0.004, JSON.stringify(sh2));
 
     // ④ 브레스끼리는 대시 쿨타임보다 멀리 (분노 페이즈에서 저절로 20초)
+    await guard(A, '④ 분노');
     await A.evaluate(() => (window.__m = window.__m.filter(m => m.t !== 'skyCast')));
     await info(A, { frac: 0.2, hold: false });
     await sleep(22000);

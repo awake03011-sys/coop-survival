@@ -2,7 +2,7 @@
 // 몰이 이벤트 (사방에서 30초) · 정예 특성 (디아블로식) · 연속 처치 콤보 · 필드 이벤트 (별똥별 · 저주받은 상자).
 // 모험 모드 위주, 생존에는 몰이 · 정예 특성 · 콤보 · 저주받은 상자를 낮에. 수치는 모두 여기서.
 
-type Diff = "easy" | "normal" | "hard" | "nightmare";
+type Diff = "easy" | "normal" | "hard" | "nightmare" | "hell";
 
 // ── 정예 특성 ──
 export type AffixKey = "fast" | "explode" | "split" | "shield" | "vamp" | "frost";
@@ -104,9 +104,9 @@ export const SWARM = {
   /** 이 간격마다 한 무리 (사방 중 한 곳) */
   burstEveryMs: 1100,
   /** 한 무리 마리 수 (난이도) */
-  burst: { easy: 2, normal: 3, hard: 4, nightmare: 5 } as Record<Diff, number>,
+  burst: { easy: 2, normal: 3, hard: 4, nightmare: 5, hell: 5 } as Record<Diff, number>,
   /** 몰이 몬스터가 한꺼번에 살아 있을 수 있는 최대 (렉 방지) */
-  maxAlive: { easy: 30, normal: 40, hard: 50, nightmare: 60 } as Record<Diff, number>,
+  maxAlive: { easy: 30, normal: 40, hard: 50, nightmare: 60, hell: 60 } as Record<Diff, number>,
   /** 나오는 거리 (px, 화면 밖) */
   spawnMin: 620,
   spawnMax: 760,
@@ -115,7 +115,7 @@ export const SWARM = {
   /** 모험: 들판에 있으면 이 간격으로 (난이도마다 나눔) */
   advEveryMs: 7 * 60_000,
   advFirstMs: 4 * 60_000,
-  advEveryDiv: { easy: 0.7, normal: 1, hard: 1.3, nightmare: 1.6 } as Record<Diff, number>,
+  advEveryDiv: { easy: 0.7, normal: 1, hard: 1.3, nightmare: 1.6, hell: 1.9 } as Record<Diff, number>,
   /** 모험: 마을에서 이만큼(위험도) 넘게 나가 있어야 */
   advMinDanger: 0.1,
   /** 생존: 이 날부터 낮에 하루 한 번 (어려움·악몽은 두 번).
