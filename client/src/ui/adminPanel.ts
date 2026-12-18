@@ -187,6 +187,12 @@ function paneHtml(): string {
         <button type="button" data-op="skyDust">✨ 별가루 놓기</button>
         <button type="button" data-op="skyBallista">🌠 노포 바로 짓기</button>
       </div>
+      <p class="admin-hint">🌌 30일 히든 보스 무대 (위에서 [30일 히든 보스]를 불러 무대로 간 뒤)</p>
+      <div class="admin-grid">
+        <button type="button" data-op="skyDimWin">🏆 무대에서 바로 이기기</button>
+        <button type="button" data-op="skyDimLose">💫 무대에서 모두 쓰러지기</button>
+        <button type="button" data-op="skyGift">🧣 첫 승리 꾸미기 켜기/끄기</button>
+      </div>
     </section>
     <section data-pane="mob" hidden>
       <div class="admin-form">

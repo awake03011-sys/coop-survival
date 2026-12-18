@@ -5,6 +5,7 @@ import type { GameClearEvent } from "../../../shared/src/messages";
 import { classOf, HUNGER } from "../../../shared/src/constants";
 import { resIcon, setRich } from "./resIcons";
 import { endlessBossMul, endlessDay, endlessScale } from "../../../shared/src/data/endless";
+import { SKY_DIM } from "../../../shared/src/data/skyDragon";
 import { goTitle } from "./saveGame";
 
 const $id = (id: string) => document.getElementById(id)!;
@@ -329,10 +330,14 @@ export function setupHud(room: Room) {
     $id("gameover").classList.toggle("endless-over", endlessOver);
     // 55단계: 제단이 부서져서 짐
     const altarLost = !win && state.run?.lost === "altar";
-    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : endlessOver ? `♾️ 무한 ${n}일 버팀` : altarLost ? "제단이 부서졌어요" : "전멸했어요";
+    // 62단계: 별빛 무대에서 모두 쓰러짐
+    const skyLost = !win && state.run?.lost === "sky";
+    $id("gameover-title").textContent = win ? "🏆 게임 클리어!" : skyLost ? `🌌 ${SKY_DIM.lostText} · 무한 ${n}일` : endlessOver ? `♾️ 무한 ${n}일 버팀` : altarLost ? "제단이 부서졌어요" : "전멸했어요";
     $id("gameover-day").textContent = win
       ? "천둥 먹구름 왕을 쓰러뜨렸어요!"
-      : endlessOver
+      : skyLost
+        ? `별빛 무대에서 모두 쓰러졌어요 · 그때까지 쌓인 무한 점수는 받아요 (${state.day}일차)`
+        : endlessOver
         ? `최종 보스를 이긴 뒤 무한 ${n}일째 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"} (${state.day}일차)`
         : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"}`;
     $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : endlessOver ? "버틴 무한 날 " : "생존한 날 ";

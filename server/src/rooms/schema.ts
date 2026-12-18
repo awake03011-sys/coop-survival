@@ -8,6 +8,8 @@ export class Player extends Schema {
   @type("string") name = "";
   /** 56단계: 칭호 (이름 위, 서버가 기록을 보고 붙임) */
   @type("string") title = "";
+  /** 62단계: 30일 히든 보스 첫 승리 보상 (영구) — 1 별빛 망토 · 2 아기 별빛 용 */
+  @type("uint8") starGift = 0;
   /** 서버가 마지막으로 처리한 입력 번호 (클라이언트 예측 보정용) */
   @type("uint32") lastSeq = 0;
   @type("uint16") hp = 100;
@@ -199,6 +201,11 @@ export class SkyState extends Schema {
   @type("boolean") pawRDown = false;
   /** 두 앞발이 쓰러져 머리가 내려와 약해짐 */
   @type("boolean") weak = false;
+  /** 62단계 우주 차원: 0 없음 · 1 빨려 들어가는 중 · 2 차원에서 싸움 · 3 돌아가는 중 · 무대 가운데 · 반지름 */
+  @type("uint8") dim = 0;
+  @type("number") dimX = 0;
+  @type("number") dimY = 0;
+  @type("uint16") dimR = 0;
 }
 
 /** 17단계 모험 모드: 몬스터 진지 · 순간이동 돌 (자리는 세계 씨앗으로 정해짐) */
@@ -372,7 +379,7 @@ export class RunInfo extends Schema {
   /** 55단계: 제단 체력 (생존 모드만, 0 = 모험 모드) */
   @type("uint32") altarHp = 0;
   @type("uint32") altarMax = 0;
-  /** 55단계: 진 까닭 ("dead" 모두 쓰러짐 · "altar" 제단이 부서짐 · "" 아직/이김) */
+  /** 55단계: 진 까닭 ("dead" 모두 쓰러짐 · "altar" 제단이 부서짐 · 62단계 "sky" 우주 차원에서 모두 쓰러짐 · "" 아직/이김) */
   @type("string") lost = "";
   /** 55단계: 방장 (세션 id) — 끝난 뒤 [다시 시작]/[타이틀로] 고르기 · 강퇴. 방장이 나가면 다음 사람 */
   @type("string") host = "";

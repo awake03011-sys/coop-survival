@@ -2520,6 +2520,14 @@ export class MonsterSystem {
     return { dealt, killed };
   }
 
+  /** 62단계 우주 차원: 마을 몬스터는 모두 멈춤 — 판정 칸만 새로 (용 몸은 무대에 있음) */
+  frozenTick() {
+    this.grid.clear();
+    this.monsters.forEach((m) => this.grid.insert(m));
+    this.flushShots();
+    this.flushAttacks();
+  }
+
   update(dtMs: number, now: number) {
     this.updateInner(dtMs, now);
     this.flushShots();

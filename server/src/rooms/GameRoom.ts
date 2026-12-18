@@ -255,7 +255,7 @@ import { transferCodes } from "../save/IdLink";
 import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
 import { REBIRTH_SCORE } from "../../../shared/src/data/rebirthScore";
 import { SkyDragon } from "../game/SkyDragon";
-import { FOX_TAUNT, SKY, skyCycle, skyReward, type FoxTauntKind, type SkyPattern } from "../../../shared/src/data/skyDragon";
+import { FOX_TAUNT, SKY, SKY_DIM, skyCycle, skyDimCenter, skyDimReward, type FoxTauntKind, type SkyPattern } from "../../../shared/src/data/skyDragon";
 
 // 헷갈리는 글자(0/O, 1/I)는 제외
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -429,6 +429,8 @@ export class GameRoom extends Room<GameState> {
   private sky!: SkyDragon;
   private skyDone = 0;
   private skyFox = 0;
+  /** 62단계: 우주 차원 (없으면 마을에서 평소대로) — 들어가기 전 자리는 사람마다 */
+  private dim: { stage: 1 | 2 | 3; until: number; cycle: number; homes: Map<string, { x: number; y: number }>; opts: { frac?: number; quick?: boolean; mul?: number }; win: boolean } | null = null;
   /** 22단계: AI 라이벌 마을 (모험 모드 6곳 · 생존 악몽 1곳) */
   private rivals?: RivalSystem;
   /** 맵 한 변 (px / 타일). 모험 모드는 훨씬 큼 */
@@ -1094,6 +1096,15 @@ export class GameRoom extends Room<GameState> {
     this.syncHost();
     this.runtime.set(client.sessionId, rt);
     this.grantSafe(client.sessionId);
+    // 62단계: 별빛 무대 중이면 무대로 · 소용돌이 중이면 같이 감
+    if (this.dim) {
+      this.dimPlaceJoiner(client.sessionId);
+      this.clock.setTimeout(() => {
+        if (!this.clients.some((c) => c === client) || !this.dim) return;
+        const sk = this.state.run.sky;
+        client.send("skyDim", { stage: this.dim.stage, ms: Math.max(0, this.dim.until - this.gameTime), x: sk.dimX, y: sk.dimY, r: sk.dimR, join: true });
+      }, 900);
+    }
     // 27단계: 장비 — 이어하기면 저장한 것, 생존 모드면 브라우저에 저장된 것 (환생 끄고 시작한 방은 장비도 끔)
     if (back?.gear) this.gear.load(client.sessionId, back.gear, player.cls);
     else if (!this.adv && !this.state.noRebirth) this.gear.load(client.sessionId, options?.gear, player.cls);
@@ -1181,6 +1192,8 @@ export class GameRoom extends Room<GameState> {
     if (this.duels.active) return this.duels.tick(TICK_MS);
     this.gameTime += TICK_MS;
     const now = this.gameTime;
+    // 62단계: 우주 차원 — 마을(몹 · 습격 · 배고픔 · 건설 · 날짜 · 밤 시간)은 멈추고 차원 싸움만 돎
+    if (this.dim) return this.updateDim(now);
     this.duels.syncGloves();
     this.updateSafe();
     this.updateDark(now);
@@ -1190,6 +1203,15 @@ export class GameRoom extends Room<GameState> {
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     prof.start("players");
+    this.movePlayers(now);
+    prof.stop("players");
+    // 2) 끝남 → 55단계: 자동 새 판 없음 (방장이 [다시 시작] / [타이틀로])
+    if (this.state.gameOver) return;
+    this.updateAfterPlayers(now);
+  }
+
+  /** 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한) */
+  private movePlayers(now: number) {
     this.state.players.forEach((player, sessionId) => {
       const rt = this.runtime.get(sessionId);
       if (!rt) return;
@@ -1228,11 +1250,10 @@ export class GameRoom extends Room<GameState> {
       rt.buffMul = player.dead ? 1 : this.structures.buffAt(player.x, player.y);
       player.buffed = rt.buffMul > 1;
     });
+  }
 
-    prof.stop("players");
-    // 2) 끝남 → 55단계: 자동 새 판 없음 (방장이 [다시 시작] / [타이틀로])
-    if (this.state.gameOver) return;
-
+  /** 이동 뒤 나머지 (오라 · 낮밤 · 몹 · 건물 · 회복 · 자원) */
+  private updateAfterPlayers(now: number) {
     // 2.5) 13-B 유니콘 반짝이 오라: 1초마다 주변 동료(본인 포함) 체력 3~5 회복
     if (now - this.lastAuraAt >= 1000) {
       this.lastAuraAt = now;
@@ -1443,6 +1464,7 @@ export class GameRoom extends Room<GameState> {
   private newGame() {
     this.state.adminUsed = false; // 55-12단계: 새 판은 깨끗하게
     this.sky.reset();
+    if (this.dim) this.dimRestore(this.dim, false);
     this.skyDone = 0;
     this.skyFox = 0;
     this.monsters.clearAll();
@@ -1898,8 +1920,14 @@ export class GameRoom extends Room<GameState> {
       this.foxTaunt("lose");
       this.sky.reset();
     }
+    // 62단계: 우주 차원에서 모두 쓰러짐 → 판이 끝남 (원래 자리로만 옮겨 둠 · 그때까지 쌓인 무한 점수는 받음)
+    const inDim = !!this.dim;
+    if (this.dim) {
+      this.dimRestore(this.dim, false);
+      this.broadcast("skyDim", { stage: 0, win: false });
+    }
     this.state.gameOver = true;
-    this.state.run.lost = why;
+    this.state.run.lost = inDim ? "sky" : why;
     this.flushAllAch();
     this.state.victory = false;
     this.state.dawnVote = false;
@@ -2006,8 +2034,9 @@ export class GameRoom extends Room<GameState> {
       damageBuilding: (id: string, amount: number) => this.damageBuilding(id, amount),
       anyBuildingIdAt: (tx: number, ty: number) => this.occupancy.get(`${tx},${ty}`)?.id,
       forEachBuilding: (cb: (id: string, tx: number, ty: number) => void) => this.state.buildings.forEach((b, id) => cb(id, b.tx, b.ty)),
-      botTargets: () => this.bots.targets(),
-      altar: () => (!this.adv && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
+      // 62단계: 우주 차원엔 봇 · 제단이 없음 (마을에 남아 멈춰 있음)
+      botTargets: () => (this.dim ? [] : this.bots.targets()),
+      altar: () => (!this.adv && !this.dim && this.state.run.altarHp > 0 && !this.state.gameOver ? ALTAR : null),
       difficulty: () => {
         const d = difficultyOf(this.state.difficulty);
         return { hpMul: d.hpMul, damageMul: d.damageMul };
@@ -2042,7 +2071,7 @@ export class GameRoom extends Room<GameState> {
     if (this.skyResume && this.state.players.size > 0 && !this.state.gameOver) {
       const r = this.skyResume;
       this.skyResume = undefined;
-      if (!this.sky.active) this.sky.spawn(r.cycle, { frac: r.frac, quick: true });
+      if (!this.sky.active && !this.dim) this.enterDim(r.cycle, { frac: r.frac, quick: true });
       return;
     }
     if (this.state.gameOver || this.state.endlessFrom <= 0 || this.state.phase !== "night" || this.sky.active) return;
@@ -2053,11 +2082,150 @@ export class GameRoom extends Room<GameState> {
       this.skyFox = cycle;
       this.foxTaunt("intro");
     }
-    if (this.state.phaseLeft <= at) {
+    if (this.state.phaseLeft <= at && !this.dim) {
       this.skyDone = cycle;
-      this.sky.spawn(cycle);
-      console.log(`[room ${this.roomId}] day ${this.state.day}: hidden boss #${cycle} arrives (hp ${Math.round(this.sky.max)})`);
+      // 62단계: 소용돌이 → 우주 차원에서 싸움
+      this.enterDim(cycle);
+      console.log(`[room ${this.roomId}] day ${this.state.day}: hidden boss #${cycle} — into the space stage`);
     }
+  }
+
+  // ───────────────────────── 62단계: 우주 차원 ─────────────────────────
+
+  /** 소용돌이 시작 → swirlInMs 뒤 모두 무대로 (그동안 마을은 멈춤 · 아무도 못 움직임) */
+  private enterDim(cycle: number, opts: { frac?: number; quick?: boolean; mul?: number } = {}) {
+    if (this.dim || this.adv || this.state.gameOver) return;
+    const homes = new Map<string, { x: number; y: number }>();
+    this.state.players.forEach((p, id) => homes.set(id, { x: p.x, y: p.y }));
+    const ms = opts.quick ? Math.round(SKY_DIM.swirlInMs / 2) : SKY_DIM.swirlInMs;
+    this.dim = { stage: 1, until: this.gameTime + ms, cycle, homes, opts, win: false };
+    const c = skyDimCenter(MAP_SIZE);
+    const sk = this.state.run.sky;
+    sk.dim = 1;
+    sk.dimX = c.x;
+    sk.dimY = c.y;
+    sk.dimR = c.r;
+    // 마을에 떨어진 별가루 · 들고 있던 것 정리
+    this.state.players.forEach((p) => (p.starDust = 0));
+    this.broadcast("skyDim", { stage: 1, ms });
+  }
+
+  /** 우주 차원 한 틱 */
+  private updateDim(now: number) {
+    const d = this.dim!;
+    if (d.stage !== 2) {
+      // 소용돌이 중: 입력은 받은 걸로만 (화면이 기다리지 않게)
+      this.state.players.forEach((p, id) => {
+        const rt = this.runtime.get(id);
+        if (!rt) return;
+        const last = rt.queue[rt.queue.length - 1];
+        if (last) p.lastSeq = last.seq;
+        rt.queue.length = 0;
+      });
+      this.monsters.frozenTick();
+      if (now >= d.until) {
+        if (d.stage === 1) this.dimArrive();
+        else this.dimReturn();
+      }
+      return;
+    }
+    this.updateSafe();
+    // 별빛 무대: 밤 어둠 규칙 없음
+    this.state.players.forEach((p) => p.dark && (p.dark = false));
+    this.updateArrowRains(now);
+    this.updateGiants(now);
+    prof.start("players");
+    this.movePlayers(now);
+    prof.stop("players");
+    if (this.state.gameOver) return;
+    this.monsters.frozenTick();
+    this.sky.update(TICK_MS);
+    // 보스가 사라졌는데(운영자 · 오류) 아직 무대면 돌아감
+    if (this.dim?.stage === 2 && !this.sky.active) this.dimLeave(false);
+    this.updateBallistas(now);
+    this.structures.update(TICK_MS, now, true);
+  }
+
+  /** 소용돌이 끝 → 모두 무대 가운데에 둥글게 · 용 등장 */
+  private dimArrive() {
+    const d = this.dim!;
+    const c = skyDimCenter(MAP_SIZE);
+    this.world.arena = { x: c.x, y: c.y, r: c.r };
+    d.stage = 2;
+    const ids = [...this.state.players.keys()];
+    ids.forEach((id, i) => {
+      const p = this.state.players.get(id)!;
+      if (!d.homes.has(id)) d.homes.set(id, { x: p.x, y: p.y });
+      const a = (i / Math.max(1, ids.length)) * Math.PI * 2 + Math.PI / 2;
+      p.x = Math.round(c.x + Math.cos(a) * SKY_DIM.spawnR);
+      p.y = Math.round(c.y + Math.sin(a) * SKY_DIM.spawnR);
+    });
+    this.state.run.sky.dim = 2;
+    this.sky.spawn(d.cycle, d.opts);
+    this.broadcast("skyDim", { stage: 2, x: c.x, y: c.y, r: c.r });
+    console.log(`[room ${this.roomId}] space stage: hidden boss #${d.cycle} (hp ${Math.round(this.sky.max)})`);
+  }
+
+  /** 늦게 들어온 사람: 싸우는 중이면 무대로 (돌아갈 자리는 들어온 자리) */
+  private dimPlaceJoiner(id: string) {
+    const d = this.dim;
+    const p = this.state.players.get(id);
+    if (!d || !p) return;
+    d.homes.set(id, { x: p.x, y: p.y });
+    if (d.stage !== 2 || !this.world.arena) return;
+    const a = Math.random() * Math.PI * 2;
+    p.x = Math.round(this.world.arena.x + Math.cos(a) * SKY_DIM.spawnR);
+    p.y = Math.round(this.world.arena.y + Math.sin(a) * SKY_DIM.spawnR);
+  }
+
+  /** 이김 (또는 운영자가 보스를 없앰) → 소용돌이로 돌아감 */
+  private dimLeave(win: boolean) {
+    const d = this.dim;
+    if (!d || d.stage === 3) return;
+    d.stage = 3;
+    d.win = win;
+    d.until = this.gameTime + SKY_DIM.swirlOutMs;
+    this.state.run.sky.dim = 3;
+    this.broadcast("skyDim", { stage: 3, ms: SKY_DIM.swirlOutMs, win });
+  }
+
+  /** 원래 자리로 · 쓰러졌던 사람도 일어남 · 무대의 노포는 사라짐 → 마을이 다시 돎 */
+  private dimReturn() {
+    const d = this.dim;
+    if (!d) return;
+    this.dimRestore(d, true);
+    this.broadcast("skyDim", { stage: 0, win: d.win });
+    void this.saveGame("dawn").catch(() => undefined);
+  }
+
+  private dimRestore(d: NonNullable<GameRoom["dim"]>, revive: boolean) {
+    this.dim = null;
+    this.world.arena = null;
+    const sk = this.state.run.sky;
+    sk.dim = 0;
+    this.state.players.forEach((p, id) => {
+      const h = d.homes.get(id) ?? this.structures.spawnPointFor(id, p) ?? { x: ALTAR.x, y: ALTAR.y + 120 };
+      p.x = Math.round(h.x);
+      p.y = Math.round(h.y);
+      p.starDust = 0;
+      const rt = this.runtime.get(id);
+      if (rt) rt.queue.length = 0;
+      if (revive && p.dead) {
+        p.dead = false;
+        p.hp = p.maxHp;
+      }
+      if (revive) {
+        this.grantSafe(id);
+        if (rt) rt.safeUntil = Math.max(rt.safeUntil ?? 0, this.gameTime + SKY_DIM.backSafeMs);
+      }
+      this.unstick(p);
+    });
+    // 무대 위 별 사냥 노포는 무대와 함께 사라짐
+    const gone: string[] = [];
+    this.state.buildings.forEach((b, id) => {
+      if (BUILDINGS[b.kind as BuildingKind]?.skyOnly) gone.push(id);
+    });
+    for (const id of gone) this.removeBuilding(id);
   }
 
   /** 여우신사 대사 (모두 같은 줄) */
@@ -2073,14 +2241,16 @@ export class GameRoom extends Room<GameState> {
     console.log(`[room ${this.roomId}] hidden boss #${cycle} defeated on endless day ${n}`);
     this.foxTaunt("win");
     this.broadcast("skyWin", { cycle, day: n });
-    void this.saveGame("dawn").catch(() => undefined);
+    // 62단계: 소용돌이로 원래 자리에 돌아감 (돌아간 뒤 저장)
+    if (this.dim) this.dimLeave(true);
+    else void this.saveGame("dawn").catch(() => undefined);
     if (this.state.adminUsed) {
       this.broadcast("notice", { text: "🛠 운영자 기능을 쓴 판이라 환생 점수·업적·기록이 없어요" });
       return;
     }
     const runId = this.runId;
     const diffMul = REBIRTH_SCORE.difficultyMul[this.state.difficulty as GameDifficulty] ?? 1;
-    const base = skyReward(diffMul, cycle);
+
     const clients = [...this.clients];
     void (async () => {
       const done = new Set<string>();
@@ -2095,10 +2265,16 @@ export class GameRoom extends Room<GameState> {
           continue;
         }
         p.title = SKY.title;
+        // 62단계: 처음 이기면 별빛 망토 · 아기 별빛 용 (영구 — 이긴 기록이 곧 보상) · 두 번째부터는 큰 환생 포인트
+        if (got.first) {
+          p.starGift = 3;
+          client.send("skyGift", { text: SKY_DIM.firstText });
+        }
+        const base = skyDimReward(diffMul, cycle, got.first);
         const r: RebirthReward = {
           rewardId: `sky-${runId}-${cycle}-${rt.pid}`,
           survivedDays: 0, kills: 0, base, catchUp: 0, total: base, myLevel: p.level, teamAverage: p.level,
-          bonus: `${SKY.name} 처치 (${cycle}번째)`,
+          bonus: `${SKY.name} 처치 (${cycle}번째${got.first ? "" : ` · ${got.record.wins}번째 승리 ×${SKY_DIM.repeatMul}`})`,
         };
         if (classOf(p.cls).hidden) {
           r.hiddenBonus = hiddenBonusOf(r.total);
@@ -2117,6 +2293,7 @@ export class GameRoom extends Room<GameState> {
     const p = this.state.players.get(client.sessionId);
     if (!rec || !p) return;
     p.title = SKY.title;
+    p.starGift = 3;
     client.send("skyRecord", { ...rec, first: false, title: SKY.title });
   }
 
@@ -5396,12 +5573,28 @@ export class GameRoom extends Room<GameState> {
       }
     } else if (action === "sky") {
       // 56단계 히든 보스 테스트: { action: "sky", spawn: 1 } · { cast: "sweep" } · { hold: true } · { frac: 0.4 } · { ground: "L", x, y } · { reset: true }
-      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown; dust?: unknown; carry?: unknown };
-      if (o.reset === true) this.sky.reset();
+      // 62단계: { dim: true } 와 함께 spawn → 진짜처럼 별빛 무대로 · { win: true } 바로 이기기
+      const o = msg as { spawn?: unknown; cast?: unknown; hold?: unknown; frac?: unknown; ground?: unknown; x?: unknown; y?: unknown; reset?: unknown; quick?: unknown; dust?: unknown; carry?: unknown; dim?: unknown; win?: unknown };
+      if (o.reset === true) {
+        this.sky.reset();
+        if (this.dim) {
+          this.dimRestore(this.dim, true);
+          this.broadcast("skyDim", { stage: 0, win: false });
+        }
+      }
       if (typeof o.spawn === "number" && o.spawn >= 1 && o.spawn < 100 && !this.adv) {
         this.skyDone = Math.max(this.skyDone, Math.floor(o.spawn));
-        this.sky.spawn(Math.floor(o.spawn), { quick: o.quick === true });
+        if (o.dim === true) this.enterDim(Math.floor(o.spawn), { quick: o.quick === true });
+        else {
+          // 무대 소용돌이 중이면 먼저 마을로 (옛 테스트: 마을에서 바로 부르기)
+          if (this.dim) {
+            this.dimRestore(this.dim, true);
+            this.broadcast("skyDim", { stage: 0, win: false });
+          }
+          this.sky.spawn(Math.floor(o.spawn), { quick: o.quick === true });
+        }
       }
+      if (o.win === true) this.sky.forceWin();
       if (typeof o.hold === "boolean") this.sky.hold = o.hold;
       if (typeof o.frac === "number" && Number.isFinite(o.frac)) this.sky.setFrac(o.frac);
       if (typeof o.cast === "string" && ["paws", "breath", "x", "meteor", "roar"].includes(o.cast)) this.sky.forceCast(o.cast as SkyPattern | "x");
@@ -5539,8 +5732,12 @@ export class GameRoom extends Room<GameState> {
         const home = this.state.monsters.get(id)?.nest ?? -1;
         if (nest === true ? home >= 0 : typeof nest === "number" ? home === nest : home < 0) ids.push(id);
       });
+      // 62단계: 별빛 무대(맵 밖)에 있는 몬스터도
+      const ar = this.world.arena;
+      if (ar) this.monsters.forEachNear(ar.x, ar.y, ar.r + 600, (id) => void (!ids.includes(id) && ids.push(id)));
       // id 를 주면 그 몬스터만 (15단계 길들이기 테스트)
       const only = (msg as { id?: unknown }).id;
+      if (typeof only === "string" && !ids.includes(only) && this.state.monsters.has(only)) ids.push(only);
       // 39-3단계: by 를 주면 그 공격자(봇 id · 건물 id · 플레이어)로 때림 → 보스 구역 검사. 안 주면 구역 검사 없이
       const by = (msg as { by?: unknown }).by;
       this.monsters.zoneBypass = typeof by !== "string";
@@ -5660,7 +5857,11 @@ export class GameRoom extends Room<GameState> {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const tx = cx + dx;
           const ty = cy + dy;
-          if (tx < 0 || ty < 0 || tx >= this.mapTiles || ty >= this.mapTiles) continue;
+          const ar = this.world.arena;
+          if (ar) {
+            // 62단계: 별빛 무대 위 (맵 밖 좌표) — 무대 원 안만
+            if (Math.hypot((tx + 0.5) * TILE_SIZE - ar.x, (ty + 0.5) * TILE_SIZE - ar.y) > ar.r - TILE_SIZE) continue;
+          } else if (tx < 0 || ty < 0 || tx >= this.mapTiles || ty >= this.mapTiles) continue;
           if (this.occupancy.has(`${tx},${ty}`) || isAltarTile(tx, ty)) continue;
           if ([...this.state.players.values()].some((p) => !p.dead && circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty))) continue;
           spot = { tx, ty };
@@ -5868,11 +6069,13 @@ export class GameRoom extends Room<GameState> {
         const near = { x: me.x, y: me.y - 300 };
         const tag = `세기 ×${mul} · 체력 ${Math.round(hp * 100)}%`;
         if (which === "sky") {
-          if (this.sky.active) return fail("이미 와 있어요 ([보스 모두 없애기] 뒤에 다시)");
+          if (this.sky.active || this.dim) return fail("이미 와 있어요 ([보스 모두 없애기] 뒤에 다시)");
           this.adminTouch();
           const cycle = Math.max(1, this.skyDone || 1);
-          this.sky.spawn(cycle, { quick: true, mul, frac: hp });
-          return done(`30일 히든 보스를 불렀어요 (${tag})`);
+          // 62단계: 진짜처럼 여우신사 도발 → 소용돌이 → 별빛 무대
+          this.foxTaunt("intro");
+          this.enterDim(cycle, { quick: true, mul, frac: hp });
+          return done(`30일 히든 보스 무대로 가요 (${tag})`);
         }
         if (which === "duel1" || which === "duel2") {
           if (me.cls !== "gentfox") return fail("여우신사만 결투해요 — [나] 탭에서 여우신사로 바꾼 뒤 눌러 주세요");
@@ -5950,6 +6153,34 @@ export class GameRoom extends Room<GameState> {
         if (!id) return fail("옆에 빈칸이 없어요");
         return done("🌠 별 사냥 노포를 바로 지었어요", { id });
       }
+      case "skyDimWin": {
+        // 62단계: 별빛 무대에서 바로 이기기 (돌아가는 소용돌이 · 첫 승리 보상 확인용 — 운영자 판이라 실제 보상은 없음)
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (!this.dim || this.dim.stage !== 2 || this.sky.stage !== 2) return fail("먼저 30일 히든 보스 무대로 가 주세요 (등장 연출 뒤)");
+        this.adminTouch();
+        this.sky.forceWin();
+        return done("🌌 히든 보스를 이겼어요 — 원래 자리로 돌아가요");
+      }
+      case "skyDimLose": {
+        // 62단계: 별빛 무대에서 모두 쓰러짐 → 판 끝 (무한 점수는 지급 · 운영자 판이라 0)
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (!this.dim || this.dim.stage !== 2) return fail("먼저 30일 히든 보스 무대로 가 주세요 (등장 연출 뒤)");
+        this.adminTouch();
+        this.state.players.forEach((p) => {
+          p.hp = 0;
+          p.dead = true;
+        });
+        this.checkGameOver();
+        return done("💫 모두 쓰러졌어요 — 판이 끝나요");
+      }
+      case "skyGift": {
+        // 62단계: 첫 승리 꾸미기(망토 · 아기 용)를 이 판에서만 켜고 끄기 (저장 안 됨)
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        this.adminTouch();
+        me.starGift = me.starGift ? 0 : 3;
+        return done(me.starGift ? "🧣 망토 · 🐉 아기 용을 켰어요 (이 판에서만)" : "망토 · 아기 용을 껐어요");
+      }
       case "bossWall": {
         // 62-2단계: 가장 가까운 수호자 보스 곁(둥지 쪽)에 돌벽 — 보스가 구역 안 건물을 부수는지 시험
         if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
@@ -6005,6 +6236,8 @@ export class GameRoom extends Room<GameState> {
         for (const id of ids) this.monsters.removeOne(id);
         const sky = this.sky.active;
         if (sky) this.sky.reset();
+        // 62단계: 우주 차원이었으면 보상 없이 소용돌이로 돌아감
+        if (this.dim) this.dimLeave(false);
         return ids.length || sky ? done(`보스 ${ids.length + (sky ? 1 : 0)}마리를 없앴어요`) : fail("살아 있는 보스가 없어요");
       }
       // ───────── [몹] ─────────
@@ -6095,6 +6328,7 @@ export class GameRoom extends Room<GameState> {
         const x = Number(m.x);
         const y = Number(m.y);
         if (!p || p.dead) return fail("지금은 할 수 없어요");
+        if (this.dim) return fail("별빛 무대에서는 순간이동할 수 없어요");
         if (!Number.isFinite(x) || !Number.isFinite(y)) return fail("갈 곳을 눌러 주세요");
         this.adminTouch();
         p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, x));
@@ -6294,6 +6528,7 @@ export class GameRoom extends Room<GameState> {
       free,
       builderCls: player.cls,
       skyActive: this.sky.stage === 2,
+      arena: this.world.arena ?? null,
     });
     if (error) {
       client.send("buildError", { reason: error });
@@ -8038,8 +8273,8 @@ export class GameRoom extends Room<GameState> {
       kills: p.kills,
       direct: rt.directKills || undefined,
       hunger: p.hunger,
-      x: Math.round(p.x),
-      y: Math.round(p.y),
+      x: Math.round(this.dim?.homes.get(sessionId)?.x ?? p.x),
+      y: Math.round(this.dim?.homes.get(sessionId)?.y ?? p.y),
       hp: p.dead ? p.maxHp : p.hp,
       secondLife: p.secondLife,
       lv: p.lv,
@@ -8267,8 +8502,9 @@ export class GameRoom extends Room<GameState> {
     if (this.state.endlessFrom > 0 && data.endless?.pts && typeof data.endless.pts === "object") {
       for (const [pid, v] of Object.entries(data.endless.pts)) if (isPlayerId(pid) && Number.isFinite(v)) this.clearPts.set(pid, Math.max(0, Math.floor(v)));
     }
-    // 56단계: 히든 보스 — 나온 등장 번호 · 싸우던 중이면 남은 체력으로 다시
+    // 56단계: 히든 보스 — 나온 등장 번호 · 싸우던 중이면 남은 체력으로 다시 (62단계: 우주 차원으로 다시 들어감)
     this.sky.reset();
+    if (this.dim) this.dimRestore(this.dim, false);
     this.skyDone = this.state.endlessFrom > 0 ? Math.max(0, Math.floor(Number(data.endless?.sky) || 0)) : 0;
     this.skyFox = this.skyDone;
     const skyNow = this.state.endlessFrom > 0 && Array.isArray(data.endless?.skyNow) ? data.endless.skyNow : null;

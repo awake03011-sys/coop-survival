@@ -279,6 +279,15 @@ export class SkyDragon {
     return this.stage > 0 ? { cycle: this.cycle, frac: Math.round((this.hp / Math.max(1, this.max)) * 10000) / 10000 } : undefined;
   }
 
+  /** 62단계 운영자: 바로 이기기 */
+  forceWin() {
+    if (this.stage !== 2) return;
+    const head = this.head;
+    this.win();
+    // 맞아서 쓰러진 게 아니라 몸이 남아 있음 → 같이 지움
+    if (head) this.ctx.monsters.removeOne(head);
+  }
+
   private win() {
     const cycle = this.cycle;
     this.head = ""; // MonsterSystem 이 몸을 지움

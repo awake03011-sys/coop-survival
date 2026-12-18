@@ -242,3 +242,45 @@ export const FOX_TAUNT = {
 };
 
 export type FoxTauntKind = "intro" | "win" | "lose";
+
+// ───────────────────────── 62단계: 우주 차원 (별빛 용과 싸우는 곳) ─────────────────────────
+// - 여우신사 도발 → 모두가 소용돌이에 빨려 들어감 → 마을(맵) 오른쪽 바깥 멀리 있는 별과 성운의 둥근 무대로
+// - 차원에 있는 동안 마을은 멈춤 (몹 · 습격 · 배고픔 · 건설 · 날짜 · 밤 시간)
+// - 이기면 소용돌이로 원래 자리에 돌아가 무한 생존이 이어짐 · 모두 쓰러지면 판이 끝남 (그때까지 쌓인 무한 점수는 받음)
+// - 별가루 · 별 사냥 노포는 차원에서도 똑같이 (노포는 무대 위에 지음)
+
+/** dim 단계: 0 없음 · 1 빨려 들어가는 중 · 2 차원에서 싸움 · 3 돌아가는 중 */
+export type SkyDimStage = 0 | 1 | 2 | 3;
+
+export const SKY_DIM = {
+  /** 무대 가운데: 맵 오른쪽 끝에서 이만큼 바깥 (마을이 화면에 절대 안 보이게) · 무대 반지름 */
+  gap: 3000,
+  radius: 1000,
+  /** 빨려 들어감 · 돌아감 (ms) · 부드러운 화면이면 화면만 짧게 */
+  swirlInMs: 3200,
+  swirlOutMs: 3200,
+  softSwirlMs: 1400,
+  /** 들어가자마자: 사람들이 가운데에서 이만큼 둥글게 */
+  spawnR: 220,
+  /** 돌아오면 원래 자리에서 잠깐 무적 (ms) */
+  backSafeMs: 3000,
+  /** 졌을 때 결과 화면 */
+  lostText: "별빛 용에게 쓰러짐",
+  /** 두 번째 승리부터: 환생 포인트 × */
+  repeatMul: 2.5,
+  /** 첫 승리 보상 (영구 · 서버 저장) */
+  cloakName: "별빛 망토",
+  petName: "아기 별빛 용",
+  firstText: "🎁 첫 승리 보상: 🧣 별빛 망토 · 🐉 아기 별빛 용 (영원히 내 것)",
+} as const;
+
+/** 우주 차원 무대 가운데 (생존 맵 크기 mapPx 기준) */
+export function skyDimCenter(mapPx: number): { x: number; y: number; r: number } {
+  return { x: mapPx + SKY_DIM.gap, y: Math.round(mapPx / 2), r: SKY_DIM.radius };
+}
+
+/** 이긴 보상 — 두 번째 승리부터 크게 (그 사람이 처음 이긴 게 아니면 × repeatMul) */
+export function skyDimReward(diffMul: number, cycle: number, first: boolean): number {
+  const base = skyReward(diffMul, cycle);
+  return first ? base : Math.round(base * SKY_DIM.repeatMul);
+}

@@ -271,9 +271,16 @@ export class Structures {
     return !!s && (s.progress < 1 || s.schema.hp < s.schema.maxHp);
   }
 
-  update(dtMs: number, now = Date.now()) {
+  update(dtMs: number, now = Date.now(), skyOnly = false) {
     const dt = dtMs / 1000;
     const day = this.ctx.state.phase === "day";
+    // 62단계 우주 차원: 마을 건물은 모두 멈추고 무대 위 별 사냥 노포만 지어짐 (짓는 차례도 기다리지 않음)
+    if (skyOnly) {
+      this.list.forEach((s) => {
+        if (s.def.skyOnly && s.progress < 1) this.advance(s, s.buildRate * dt);
+      });
+      return;
+    }
     this.queueTimer -= dtMs;
     if (this.queueTimer <= 0) {
       this.queueTimer = 250;

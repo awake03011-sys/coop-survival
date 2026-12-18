@@ -175,7 +175,7 @@ import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { getSettings, isSoftScreen, onSettingsChange, spaceIsAttack, updateSettings } from "../settings";
-import { sendSavedPetHidden } from "../petHide";
+import { savedMyPetHidden, sendSavedPetHidden } from "../petHide";
 import { createTextures, GRASS_VARIANTS, HD_FIELD_SCALE, preloadAssets } from "../assets";
 import { rivalFlagKey, rivalHallKey } from "../assets/sprites";
 import { AdventureView } from "../adventure/AdventureView";
@@ -213,6 +213,7 @@ import { collection } from "../progress/collection";
 import { setHatChangeHandler } from "../ui/collectionPanel";
 import { closeBlueprints, isBlueprintsOpen, myOwnedBots, openRolePicker, parseQueue, setBlueprintPlacer, setupPartyList, updatePartyList, type BlueprintPlaceRequest } from "../ui/blueprintPanel";
 import { placeHint } from "../ui/placeHint";
+import { SkyDimView } from "./SkyDimView";
 import { SkyDragonView } from "./SkyDragonView";
 import { showFoxTaunt } from "../ui/foxTaunt";
 import { saveSkyRecord } from "../progress/endlessBest";
@@ -321,6 +322,8 @@ export class GameScene extends Phaser.Scene {
   private effects!: Effects;
   /** 56단계: 히든 보스 화면 */
   private skyView?: SkyDragonView;
+  /** 62단계: 30일 히든 보스 무대 (소용돌이 · 별과 성운 무대) */
+  private dimView?: SkyDimView;
   private painterFx!: PainterFx;
   /** 42단계 그림 복권: 오늘 남은 장수 (긁은 뒤 서버가 알려 줌) */
   private lottoLeft?: number;
@@ -699,9 +702,11 @@ export class GameScene extends Phaser.Scene {
     this.updatePainter(time, now);
     this.effects.update(this.time.now);
     this.skyView?.update(this.time.now);
+    this.dimView?.update(this.time.now);
     this.dmgNumbers.update(this.time.now);
     const s = this.room.state;
-    const darkness = NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
+    // 62단계: 별빛 무대에는 밤이 없음
+    const darkness = this.world.arena ? 0 : NightOverlay.darkness(s.phase, s.phaseLeft, s.phaseDuration);
     // 28단계: 화면 안 몬스터가 많으면(몰이·밤 웨이브) 그림자를 빼서 가볍게 (CROWD.liteOn ↑ 켜짐, liteOff ↓ 꺼짐)
     let onScreen = 0;
     this.monsters.forEach((m) => {
@@ -1696,6 +1701,8 @@ export class GameScene extends Phaser.Scene {
           if (pet.owner === sessionId) this.pets.get(key)?.setDeco(isPetDecoId(d) ? PET_DECOS[d].icon : "");
         });
       });
+      // 62단계: 30일 히든 보스 첫 승리 꾸미기 (망토 · 아기 용 — 아기 용은 펫 숨기기 설정을 따름)
+      $(player).listen("starGift", (g: number) => view.setStarGift(g ?? 0, this.whelpHidden(sessionId)));
       $(player).listen("hat", (hat: string) => {
         const def = isHatId(hat) ? (HATS[hat] as { image: string; tint?: number }) : undefined;
         view.setHat(def?.image ?? "", def?.tint);
@@ -1993,6 +2000,9 @@ export class GameScene extends Phaser.Scene {
         view.setDeco(deco && isPetDecoId(deco) ? PET_DECOS[deco].icon : "");
         // 44단계: 숨긴 펫 (주인이 숨김 · 설정 "다른 사람 펫도 숨기기")
         view.setHidden(this.petHiddenFor(pet));
+        // 62단계: 아기 별빛 용도 같이 숨김/보임
+        const gift = this.room.state.players.get(pet.owner)?.starGift;
+        if (gift) this.players.get(pet.owner)?.setStarGift(gift, this.whelpHidden(pet.owner));
         if (mine) this.updatePetBadge(pet.kind);
       };
       refresh();
@@ -2305,6 +2315,20 @@ export class GameScene extends Phaser.Scene {
       },
       myPos: () => (this.localView ? { x: this.localView.container.x, y: this.localView.container.y } : null),
       myId: () => this.room.sessionId,
+    });
+    this.dimView = new SkyDimView(this, this.room, {
+      setArena: (a) => {
+        this.world.arena = a;
+        if (!a) this.cameras.main.setBounds(0, 0, this.room.state.mapWidth, this.room.state.mapHeight);
+        // 무대에 있는 동안 작은 지도는 의미가 없어 숨김
+        const mm = document.getElementById("minimap");
+        if (mm) mm.style.visibility = a ? "hidden" : "";
+      },
+      announce: (t, sub) => showAnnounce(t, sub ?? ""),
+    });
+    this.room.onMessage("skyGift", (e: { text: string }) => {
+      sfx.victory();
+      showToast(e.text, 5000);
     });
     this.room.onMessage("skyFox", (e: { kind: FoxTauntKind; line: number; cheer?: number }) => showFoxTaunt(e.kind, e.line, e.cheer));
     this.room.onMessage("skyWin", (e: { cycle: number; day: number }) => {
@@ -4013,6 +4037,7 @@ export class GameScene extends Phaser.Scene {
       free: mv ? true : this.hasFreeTicket(this.selectedKind),
       builderCls: this.localPlayer?.cls,
       skyActive: this.skyFighting(),
+      arena: this.world.arena ?? null,
     });
   }
 
@@ -5678,6 +5703,13 @@ export class GameScene extends Phaser.Scene {
 
   /** 44단계: 이 펫을 내 화면에서 숨길지 */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private whelpHidden(owner: string): boolean {
+    let hid = owner === this.room.sessionId && !!savedMyPetHidden();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.pets.forEach((pet: any) => pet.owner === owner && pet.hidden && (hid = true));
+    return hid || (owner !== this.room.sessionId && getSettings().hideOtherPets);
+  }
+
   private petHiddenFor(pet: any): boolean {
     return !!pet.hidden || (pet.owner !== this.room.sessionId && getSettings().hideOtherPets);
   }
@@ -5685,6 +5717,8 @@ export class GameScene extends Phaser.Scene {
   private applyPetHidden() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.room.state.pets.forEach((pet: any, key: string) => this.pets.get(key)?.setHidden(this.petHiddenFor(pet)));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    this.room.state.players.forEach((p: any, id: string) => p.starGift && this.players.get(id)?.setStarGift(p.starGift, this.whelpHidden(id)));
   }
 
   /**

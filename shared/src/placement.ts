@@ -39,6 +39,8 @@ export interface PlacementContext {
   builderCls?: string;
   /** 60단계: 하늘에 30일 히든 보스가 나와 있음 (별 사냥 노포) */
   skyActive?: boolean;
+  /** 62단계: 우주 차원 무대 (있으면 맵 안 대신 무대 안 · 별 사냥 노포만) */
+  arena?: { x: number; y: number; r: number } | null;
   /** 18단계: 꾸미기 설치권으로 공짜로 지음 (재료 검사 안 함) */
   free?: boolean;
 }
@@ -71,10 +73,19 @@ export function subjectParticle(word: string): string {
 
 /** 설치 가능 여부. 가능하면 null, 아니면 이유(한국어)를 돌려준다. 서버/클라이언트 공용. */
 export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ctx: PlacementContext): string | null {
-  if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= (ctx.mapTiles ?? MAP_TILES) || ty >= (ctx.mapTiles ?? MAP_TILES)) {
+  const def = BUILDINGS[kind];
+  // 62단계 우주 차원: 둥근 무대 위에 별 사냥 노포만 (맵 밖 자리)
+  if (ctx.arena) {
+    if (!def.skyOnly) return "우주 차원에서는 별 사냥 노포만 지을 수 있어요";
+    if (!Number.isInteger(tx) || !Number.isInteger(ty)) return "무대 밖에는 지을 수 없어요";
+    for (const t of buildingTiles(kind, tx, ty)) {
+      const x = (t.tx + 0.5) * TILE_SIZE;
+      const y = (t.ty + 0.5) * TILE_SIZE;
+      if (Math.hypot(x - ctx.arena.x, y - ctx.arena.y) > ctx.arena.r - TILE_SIZE) return "무대 밖에는 지을 수 없어요";
+    }
+  } else if (!Number.isInteger(tx) || !Number.isInteger(ty) || tx < 0 || ty < 0 || tx >= (ctx.mapTiles ?? MAP_TILES) || ty >= (ctx.mapTiles ?? MAP_TILES)) {
     return "맵 밖에는 지을 수 없어요";
   }
-  const def = BUILDINGS[kind];
   if (def.adventureOnly && !ctx.adventure) return `${def.name}은(는) 모험 모드에서만 지을 수 있어요`;
   if (def.unique && ctx.hasKind?.(kind)) return `${def.name}은(는) 하나만 지을 수 있어요`;
   // 42단계: 직업 전용 건물 (그림 복권 이젤 = 숨은 화가)
@@ -84,7 +95,7 @@ export function validatePlacement(kind: BuildingKind, tx: number, ty: number, ct
   const tiles = buildingTiles(kind, tx, ty);
   const limit = ctx.mapTiles ?? MAP_TILES;
   for (const t of tiles) {
-    if (t.tx >= limit || t.ty >= limit) return "맵 밖에는 지을 수 없어요";
+    if (!ctx.arena && (t.tx >= limit || t.ty >= limit)) return "맵 밖에는 지을 수 없어요";
     const zone = ctx.zoneCheck?.(t.tx, t.ty);
     if (zone) return zone;
   }
