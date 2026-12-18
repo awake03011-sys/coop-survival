@@ -5,6 +5,7 @@ import {
   BuildingKind,
   BUILDING_HELP,
   BUILDINGS,
+  buildTimeOf,
   buildingsIn,
   formatStock,
   Stock,
@@ -42,6 +43,9 @@ export interface BuildCostInfo {
   completed: ReadonlySet<string>;
   /** 18단계: 꾸미기 설치권 (건물 종류 → 개수) */
   tickets?: Record<string, number>;
+  /** 61단계: 맵 난이도 (건설 시간 배율) · 직업 건설 속도 */
+  difficulty?: string;
+  buildSpeedMul?: number;
 }
 
 /**
@@ -224,7 +228,8 @@ export class Controls {
     this.info.textContent = "";
     const head = document.createElement("span");
     head.className = "info-text";
-    head.textContent = `${def.icon} ${def.name} · ${def.description} · `;
+    const secs = buildTimeOf(this.selected, info.difficulty) / Math.max(0.1, info.buildSpeedMul ?? 1);
+    head.textContent = `${def.icon} ${def.name} · ${def.description} · ⏱ ${secs < 10 ? secs.toFixed(1).replace(/\.0$/, "") : Math.round(secs)}초 · `;
     this.info.append(head);
     if (lock) this.info.append(`🔒 ${lock}`);
     else if ((tickets[this.selected] ?? 0) > 0) this.info.append(`🎟️ 꾸미기 설치권으로 공짜 (${tickets[this.selected]}장)`);

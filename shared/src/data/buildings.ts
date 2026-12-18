@@ -71,7 +71,11 @@ export interface BuildingDef {
   description: string;
   cost: Partial<Stock>;
   maxHp: number;
-  /** 다 짓는 데 걸리는 시간(초). 짓는 동안에는 기능이 꺼져 있고 체력도 낮다 */
+  /**
+   * 다 짓는 데 걸리는 시간(초, 보통 난이도). 짓는 동안에는 기능이 꺼져 있고 체력도 낮다.
+   * 61단계: 스타크래프트 SCV 건설 시간의 절반쯤 — 벽·작은 건물 5~8 · 보급/창고류 10 · 포탑 9~12 · 생산 20~23 · 큰 건물 30~35.
+   * 맵 난이도 배율은 BUILD_TIME_MUL (건설 봇 · 배치도도 같은 시간)
+   */
   buildTime: number;
   requires?: BuildingKind[];
   passable?: { player?: boolean; monster?: boolean };
@@ -141,249 +145,249 @@ export const BUILDINGS: Record<BuildingKind, BuildingDef> = {
   // ── 벽 ──
   wood_wall: {
     name: "나무 벽", icon: "🚧", category: "defense", description: "기본 벽",
-    cost: { wood: 5 }, maxHp: 150, buildTime: 1.5,
+    cost: { wood: 5 }, maxHp: 150, buildTime: 5,
   },
   stone_wall: {
     name: "돌 벽", icon: "🧱", category: "defense", description: "튼튼한 벽",
-    cost: { stone: 5 }, maxHp: 400, buildTime: 2.5,
+    cost: { stone: 5 }, maxHp: 400, buildTime: 7,
   },
   door: {
     name: "문", icon: "🚪", category: "defense", description: "플레이어만 통과",
-    cost: { wood: 8 }, maxHp: 150, buildTime: 2, passable: { player: true },
+    cost: { wood: 8 }, maxHp: 150, buildTime: 6, passable: { player: true },
   },
   iron_wall: {
     name: "철 벽", icon: "⛓️", category: "defense", description: "아주 튼튼한 벽",
-    cost: { iron: 3, stone: 2 }, maxHp: 900, buildTime: 4, requires: ["furnace"],
+    cost: { iron: 3, stone: 2 }, maxHp: 900, buildTime: 8, requires: ["furnace"],
   },
   barricade: {
     name: "바리케이드", icon: "⚠️", category: "defense", description: "싸고 빨리 짓지만 약함 (급할 때)",
-    cost: { wood: 2 }, maxHp: 70, buildTime: 0.6,
+    cost: { wood: 2 }, maxHp: 70, buildTime: 5,
   },
   spike_wall: {
     name: "가시 벽", icon: "🌵", category: "defense", description: "닿은 몬스터에게 피해 (0.7초마다 8)",
-    cost: { wood: 6, stone: 6 }, maxHp: 320, buildTime: 3, requires: ["workbench"],
+    cost: { wood: 6, stone: 6 }, maxHp: 320, buildTime: 7, requires: ["workbench"],
     thorns: { damage: 8, intervalMs: 700, reach: 10 },
   },
   gold_wall: {
     name: "금 벽", icon: "🏰", category: "defense", description: "가장 튼튼한 벽 (보스도 오래 버팀)",
-    cost: { gold: 3, stone: 6 }, maxHp: 1800, buildTime: 5, requires: ["blacksmith"],
+    cost: { gold: 3, stone: 6 }, maxHp: 1800, buildTime: 8, requires: ["blacksmith"],
   },
 
   // ── 함정 · 포탑 ──
   spike_trap: {
     name: "가시 함정", icon: "📌", category: "trap", description: "밟은 몬스터에게 피해",
-    cost: { wood: 6, stone: 3 }, maxHp: 120, buildTime: 2, requires: ["workbench"],
+    cost: { wood: 6, stone: 3 }, maxHp: 120, buildTime: 6, requires: ["workbench"],
     passable: { player: true, monster: true },
     trap: { damage: 12, cooldownMs: 800, wear: 4 },
   },
   slow_trap: {
     name: "감속 함정", icon: "🕸️", category: "trap", description: "밟은 몬스터 60% 감속 (1.5초)",
-    cost: { wood: 6, copper: 2 }, maxHp: 160, buildTime: 2, requires: ["furnace"],
+    cost: { wood: 6, copper: 2 }, maxHp: 160, buildTime: 6, requires: ["furnace"],
     passable: { player: true, monster: true },
     trap: { damage: 0, cooldownMs: 300, wear: 1, slow: { mul: 0.4, ms: 1500 } },
   },
   explosive_trap: {
     name: "폭발 함정", icon: "💣", category: "trap", description: "밟으면 폭발 (주변 피해 70, 1회용)",
-    cost: { copper: 3, stone: 5, gold: 1 }, maxHp: 60, buildTime: 2, requires: ["blacksmith"],
+    cost: { copper: 3, stone: 5, gold: 1 }, maxHp: 60, buildTime: 7, requires: ["blacksmith"],
     passable: { player: true, monster: true },
     trap: { damage: 70, cooldownMs: 0, wear: 0, explode: { radius: 80 } },
   },
   arrow_turret: {
     name: "화살 포탑", icon: "🏹", category: "trap", description: "자동으로 화살 발사",
-    cost: { wood: 15, iron: 4 }, maxHp: 250, buildTime: 5, requires: ["workbench"],
+    cost: { wood: 15, iron: 4 }, maxHp: 250, buildTime: 9, requires: ["workbench"],
     turret: { range: 230, damage: 9, cooldownMs: 900, projectile: "arrow" },
   },
   cannon_turret: {
     name: "대포 포탑", icon: "💥", category: "trap", description: "느리지만 범위 피해",
-    cost: { iron: 8, copper: 6, stone: 10 }, maxHp: 400, buildTime: 6, requires: ["blacksmith"],
+    cost: { iron: 8, copper: 6, stone: 10 }, maxHp: 400, buildTime: 11, requires: ["blacksmith"],
     turret: { range: 250, damage: 32, cooldownMs: 2400, projectile: "cannon", splash: 60 },
   },
   flame_turret: {
     name: "화염 포탑", icon: "🌋", category: "trap", description: "가까운 몬스터 모두를 태움 (범위 115)",
-    cost: { iron: 5, copper: 4, stone: 8 }, maxHp: 320, buildTime: 5, requires: ["furnace"], light: 120,
+    cost: { iron: 5, copper: 4, stone: 8 }, maxHp: 320, buildTime: 10, requires: ["furnace"], light: 120,
     aura: { range: 115, damage: 7, intervalMs: 500 },
   },
   frost_turret: {
     name: "얼음 포탑", icon: "❄️", category: "trap", description: "맞은 몬스터 50% 감속 (2초)",
-    cost: { iron: 4, copper: 5, stone: 6 }, maxHp: 280, buildTime: 5, requires: ["furnace"],
+    cost: { iron: 4, copper: 5, stone: 6 }, maxHp: 280, buildTime: 10, requires: ["furnace"],
     turret: { range: 220, damage: 6, cooldownMs: 1000, projectile: "frost", slow: { mul: 0.5, ms: 2000 } },
   },
   magic_turret: {
     name: "마법 포탑", icon: "🔮", category: "trap", description: "번개가 3마리에게 튐",
-    cost: { crystal: 4, gold: 2, copper: 4 }, maxHp: 350, buildTime: 6, requires: ["blacksmith"],
+    cost: { crystal: 4, gold: 2, copper: 4 }, maxHp: 350, buildTime: 12, requires: ["blacksmith"],
     turret: { range: 280, damage: 16, cooldownMs: 1100, projectile: "magic", chain: { count: 3, range: 120 } },
   },
 
   // ── 생산 ──
   workbench: {
     name: "작업대", icon: "🛠️", category: "production", description: "2단계 건물이 열림",
-    cost: { wood: 20, stone: 5 }, maxHp: 200, buildTime: 4,
+    cost: { wood: 20, stone: 5 }, maxHp: 200, buildTime: 20,
   },
   furnace: {
     name: "화로", icon: "♨️", category: "production", description: "광석 제련 (철·구리·금·수정), 3단계 열림",
-    cost: { stone: 20 }, maxHp: 300, buildTime: 4, requires: ["workbench"], light: 110,
+    cost: { stone: 20 }, maxHp: 300, buildTime: 21, requires: ["workbench"], light: 110,
     smelter: true,
   },
   farm: {
     name: "농장", icon: "🌾", category: "production", description: "낮에 식량 1 (5초)",
-    cost: { wood: 10 }, maxHp: 80, buildTime: 3, requires: ["workbench"], passable: { player: true },
+    cost: { wood: 10 }, maxHp: 80, buildTime: 10, requires: ["workbench"], passable: { player: true },
     production: { intervalMs: 5000, gives: { food: 1 }, dayOnly: true },
   },
   storage: {
     name: "창고", icon: "📦", category: "production", description: "자원 보관량 +100",
-    cost: { wood: 25, stone: 10 }, maxHp: 250, buildTime: 4, storage: 100,
+    cost: { wood: 25, stone: 10 }, maxHp: 250, buildTime: 10, storage: 100,
   },
   blacksmith: {
     name: "대장간", icon: "⚒️", category: "production", description: "근처에서 팀 무기 강화 (E), 4단계 열림",
-    cost: { stone: 20, iron: 8, copper: 4 }, maxHp: 350, buildTime: 5, requires: ["furnace"], light: 90,
+    cost: { stone: 20, iron: 8, copper: 4 }, maxHp: 350, buildTime: 23, requires: ["furnace"], light: 90,
     forge: true,
   },
   auto_harvester: {
     name: "자동 채집기", icon: "⚙️", category: "production", description: "공격은 안 해요 · 주변 자원을 3초마다 1씩 캠",
-    cost: { wood: 10, iron: 6, copper: 4 }, maxHp: 200, buildTime: 5, requires: ["furnace"],
+    cost: { wood: 10, iron: 6, copper: 4 }, maxHp: 200, buildTime: 21, requires: ["furnace"],
     harvester: { radius: 110, intervalMs: 3000, amount: 1 },
   },
 
   well: {
     name: "우물", icon: "⛲", category: "production", description: "주변 농장 생산 1.6배 + 밤에도 생산",
-    cost: { stone: 12, wood: 6 }, maxHp: 220, buildTime: 4, requires: ["workbench"],
+    cost: { stone: 12, wood: 6 }, maxHp: 220, buildTime: 10, requires: ["workbench"],
     boost: { radius: 160, mul: 1.6, night: true },
   },
   teleport_pad: {
     name: "텔레포트 패드", icon: "🌀", category: "production", description: "지은 순서대로 2개씩 연결, 올라서면 이동",
-    cost: { crystal: 1, copper: 4, stone: 6 }, maxHp: 200, buildTime: 4, requires: ["blacksmith"],
+    cost: { crystal: 1, copper: 4, stone: 6 }, maxHp: 200, buildTime: 22, requires: ["blacksmith"],
     passable: { player: true, monster: true }, light: 70,
     teleport: { cooldownMs: 1500 },
   },
 
   shop: {
     name: "상점", icon: "🏪", category: "production", description: "알파카 상인이 와요 · 코인으로 사고팔기 (가까이서 E)",
-    cost: { wood: 30, stone: 20 }, maxHp: 600, buildTime: 4, size: 2, adventureOnly: true, unique: true, light: 140,
+    cost: { wood: 30, stone: 20 }, maxHp: 600, buildTime: 32, size: 2, adventureOnly: true, unique: true, light: 140,
   },
 
   // 42단계: 숨은 화가 전용 · 한 판에 하나 — 누구나 가까이서 "긁기" (한 사람 하루 3장, 게임 안 재료로만)
   easel: {
     name: "그림 복권 이젤", icon: "🎨", category: "production", description: "숨은 화가만 · 하나만 · 가까이서 긁기 (한 사람 하루 3장)",
-    cost: { wood: 20, stone: 10 }, maxHp: 300, buildTime: 3, unique: true, classOnly: "painter", lottery: true, movable: true,
+    cost: { wood: 20, stone: 10 }, maxHp: 300, buildTime: 20, unique: true, classOnly: "painter", lottery: true, movable: true,
   },
 
   // 60단계: 30일 히든 보스가 나와 있는 동안만 — 머리를 자동으로 겨눔 (쏘는 법은 SKY.ballista)
   sky_ballista: {
     name: "별 사냥 노포", icon: "🌠", category: "trap", description: "용이 나와 있을 때만 · 용 머리를 자동으로 겨눔 · 별가루를 넣으면 큰 화살",
-    cost: { wood: 30, stone: 20 }, maxHp: 500, buildTime: 6, skyOnly: true,
+    cost: { wood: 30, stone: 20 }, maxHp: 500, buildTime: 12, skyOnly: true,
   },
 
   // ── 생존 · 지원 ──
   deco_flowerbed: {
     name: "꽃밭", icon: "🌷", category: "decor", description: "기능 없음 · 예쁜 꽃밭 (지나갈 수 있음)",
-    cost: { wood: 3 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+    cost: { wood: 3 }, maxHp: 40, buildTime: 5, passable: { player: true, monster: true },
   },
   deco_fountain: {
     name: "분수", icon: "⛲", category: "decor", description: "기능 없음 · 졸졸 흐르는 분수",
-    cost: { stone: 5 }, maxHp: 80, buildTime: 1,
+    cost: { stone: 5 }, maxHp: 80, buildTime: 6,
   },
   deco_flag: {
     name: "깃발", icon: "🚩", category: "decor", description: "기능 없음 · 펄럭이는 깃발 (지나갈 수 있음)",
-    cost: { wood: 2 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+    cost: { wood: 2 }, maxHp: 40, buildTime: 5, passable: { player: true, monster: true },
   },
   deco_lanterns: {
     name: "등불 줄", icon: "🏮", category: "decor", description: "기능 없음 · 반짝이는 등불 장식 (지나갈 수 있음)",
-    cost: { wood: 3 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+    cost: { wood: 3 }, maxHp: 40, buildTime: 5, passable: { player: true, monster: true },
   },
   // 19단계: 꾸미기 8종 (그네는 앉으면 흔들림 · 오리 연못 · 우체통은 하루 한 번 편지 · 가로등은 밤에 빛)
   deco_bench: {
     name: "쿠션 벤치", icon: "💺", category: "decor", description: "분홍 쿠션 벤치 (지나갈 수 있음)",
-    cost: { wood: 6 }, maxHp: 60, buildTime: 1, passable: { player: true, monster: true },
+    cost: { wood: 6 }, maxHp: 60, buildTime: 5, passable: { player: true, monster: true },
   },
   deco_swing: {
     name: "그네", icon: "🎠", category: "decor", description: "올라서면 흔들흔들 (지나갈 수 있음)",
-    cost: { wood: 10 }, maxHp: 60, buildTime: 1.5, passable: { player: true, monster: true },
+    cost: { wood: 10 }, maxHp: 60, buildTime: 6, passable: { player: true, monster: true },
   },
   deco_picnic: {
     name: "피크닉 돗자리", icon: "🧺", category: "decor", description: "맛있는 소풍 돗자리 (지나갈 수 있음)",
-    cost: { wood: 4, food: 4 }, maxHp: 40, buildTime: 1, passable: { player: true, monster: true },
+    cost: { wood: 4, food: 4 }, maxHp: 40, buildTime: 5, passable: { player: true, monster: true },
   },
   deco_mailbox: {
     name: "우체통", icon: "📮", category: "decor", description: "하루에 한 번 편지(작은 선물)가 와요",
-    cost: { wood: 6, stone: 2 }, maxHp: 80, buildTime: 1.5, unique: true,
+    cost: { wood: 6, stone: 2 }, maxHp: 80, buildTime: 6, unique: true,
   },
   deco_lamp: {
     name: "가로등", icon: "🏮", category: "decor", description: "밤에 은은하게 빛나요",
-    cost: { stone: 6, wood: 2 }, maxHp: 80, buildTime: 1.5, light: 200,
+    cost: { stone: 6, wood: 2 }, maxHp: 80, buildTime: 6, light: 200,
   },
   deco_flower_arch: {
     name: "꽃 아치", icon: "💐", category: "decor", description: "알록달록 꽃 아치 (지나갈 수 있음)",
-    cost: { wood: 8, food: 2 }, maxHp: 60, buildTime: 1.5, passable: { player: true, monster: true },
+    cost: { wood: 8, food: 2 }, maxHp: 60, buildTime: 6, passable: { player: true, monster: true },
   },
   deco_duck_pond: {
     name: "오리 연못", icon: "🐤", category: "decor", description: "아기 오리가 헤엄쳐요",
-    cost: { stone: 10 }, maxHp: 100, buildTime: 2,
+    cost: { stone: 10 }, maxHp: 100, buildTime: 7,
   },
   deco_rainbow: {
     name: "무지개 구름", icon: "🌈", category: "decor", description: "반짝이는 무지개 (지나갈 수 있음)",
-    cost: { wood: 10, stone: 10 }, maxHp: 80, buildTime: 2, passable: { player: true, monster: true },
+    cost: { wood: 10, stone: 10 }, maxHp: 80, buildTime: 7, passable: { player: true, monster: true },
   },
   // 19단계 펫 마당 (21단계: 생존 모드에서도): 펫 집이 있으면 펫을 여러 마리 키우고, 쉬는 펫이 집 근처에서 놂
   pet_house: {
     name: "펫 집", icon: "🏠", category: "decor", description: "펫 마당 · 펫을 여러 마리 키워요 (데리고 다닐 펫 바꾸기)",
-    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 3, size: 2, unique: true,
+    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 30, size: 2, unique: true,
   },
   fence_h: {
     name: "울타리 (가로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 세로",
-    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5,
+    cost: { wood: 2 }, maxHp: 80, buildTime: 5,
   },
   fence_v: {
     name: "울타리 (세로)", icon: "🚧", category: "decor", description: "펫 마당 울타리 · 돌리면 가로",
-    cost: { wood: 2 }, maxHp: 80, buildTime: 0.5,
+    cost: { wood: 2 }, maxHp: 80, buildTime: 5,
   },
   fence_gate: {
     name: "울타리 문", icon: "🚪", category: "decor", description: "사람만 지나가는 울타리 문",
-    cost: { wood: 4 }, maxHp: 100, buildTime: 1, passable: { player: true },
+    cost: { wood: 4 }, maxHp: 100, buildTime: 5, passable: { player: true },
   },
   bowl_food: {
     name: "밥그릇", icon: "🥣", category: "decor", description: "펫 쿠키를 넣으면 쉬는 펫 기분·경험치 UP",
-    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 0.5, passable: { player: true, monster: true },
+    cost: { wood: 2, stone: 2 }, maxHp: 40, buildTime: 5, passable: { player: true, monster: true },
   },
   bowl_water: {
     name: "물그릇", icon: "💧", category: "decor", description: "근처 펫 기분이 천천히 내려가요",
-    cost: { stone: 3 }, maxHp: 40, buildTime: 0.5, passable: { player: true, monster: true },
+    cost: { stone: 3 }, maxHp: 40, buildTime: 5, passable: { player: true, monster: true },
   },
   campfire: {
     name: "모닥불", icon: "🔥", category: "survival", description: "넓게 밝힘",
-    cost: { wood: 10 }, maxHp: 60, buildTime: 1, light: 420,
+    cost: { wood: 10 }, maxHp: 60, buildTime: 5, light: 420,
   },
   bed: {
     name: "침대", icon: "🛏️", category: "survival", description: "아침에 여기서 부활",
-    cost: { wood: 15 }, maxHp: 100, buildTime: 3, passable: { player: true }, spawnPoint: true,
+    cost: { wood: 15 }, maxHp: 100, buildTime: 6, passable: { player: true }, spawnPoint: true,
   },
   healer: {
     name: "치료소", icon: "💚", category: "survival", description: "주변 체력 회복 (초당 4)",
-    cost: { wood: 20, stone: 10, food: 10 }, maxHp: 200, buildTime: 4, requires: ["workbench"],
+    cost: { wood: 20, stone: 10, food: 10 }, maxHp: 200, buildTime: 10, requires: ["workbench"],
     heal: { radius: 110, perSec: 4 },
   },
   watchtower: {
     name: "감시탑", icon: "🗼", category: "survival", description: "근처에 서면 시야가 넓어짐",
-    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 4, requires: ["workbench"], light: 160,
+    cost: { wood: 25, stone: 10 }, maxHp: 300, buildTime: 10, requires: ["workbench"], light: 160,
     vision: { radius: 96, zoom: 0.68 },
   },
   heal_totem: {
     name: "회복 토템", icon: "🗿", category: "survival", description: "주변 회복 (초당 2) + 독 면역",
-    cost: { wood: 15, stone: 10, food: 5 }, maxHp: 220, buildTime: 4, requires: ["workbench"], light: 80,
+    cost: { wood: 15, stone: 10, food: 5 }, maxHp: 220, buildTime: 10, requires: ["workbench"], light: 80,
     heal: { radius: 140, perSec: 2 }, cleanse: true,
   },
   repair_workshop: {
     name: "수리 로봇 작업장", icon: "🤖", category: "survival", description: "주변 건물 자동 수리 (2초마다 30, 재료 소모 없음)",
-    cost: { iron: 6, copper: 5, stone: 10 }, maxHp: 260, buildTime: 5, requires: ["furnace"],
+    cost: { iron: 6, copper: 5, stone: 10 }, maxHp: 260, buildTime: 22, requires: ["furnace"],
     repairer: { radius: 200, amount: 30, intervalMs: 2000 },
   },
   war_banner: {
     name: "버프 깃발", icon: "🚩", category: "survival", description: "주변 플레이어 공격력 +25%",
-    cost: { gold: 2, copper: 4, wood: 10 }, maxHp: 200, buildTime: 4, requires: ["blacksmith"],
+    cost: { gold: 2, copper: 4, wood: 10 }, maxHp: 200, buildTime: 10, requires: ["blacksmith"],
     buff: { radius: 150, damageMul: 1.25 },
   },
   lamp_tower: {
     name: "조명탑", icon: "💡", category: "survival", description: "모닥불보다 훨씬 넓게 밝힘",
-    cost: { stone: 8, iron: 3, copper: 3 }, maxHp: 220, buildTime: 4, requires: ["furnace"], light: 680,
+    cost: { stone: 8, iron: 3, copper: 3 }, maxHp: 220, buildTime: 10, requires: ["furnace"], light: 680,
   },
 };
 
@@ -583,3 +587,11 @@ export function keepsMerged(kind: string): boolean {
 
 /** 화로에서 고를 수 있는 광석 ("" = 있는 것 번갈아) */
 export const FURNACE_ORES = ["", "ore", "copper_ore", "gold_ore", "crystal_ore"] as const;
+
+/** 61단계: 맵 난이도별 건설 시간 배율 (쉬움 ×0.8 · 보통 ×1 · 어려움 ×1.2 · 악몽 ×1.4 · 헬 ×1.6 — 헬은 63단계에서 생김, 자리만) */
+export const BUILD_TIME_MUL: Record<string, number> = { easy: 0.8, normal: 1, hard: 1.2, nightmare: 1.4, hell: 1.6 };
+
+/** 61단계: 이 난이도에서 다 짓는 시간 (초, 건설 속도 보너스 전) */
+export function buildTimeOf(kind: BuildingKind, difficulty?: string): number {
+  return BUILDINGS[kind].buildTime * (BUILD_TIME_MUL[difficulty ?? "normal"] ?? 1);
+}

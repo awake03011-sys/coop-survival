@@ -770,6 +770,8 @@ export class GameScene extends Phaser.Scene {
       classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
       tickets: this.freeTickets(),
+      difficulty: this.room.state.difficulty,
+      buildSpeedMul: cls.buildSpeedMul,
     });
     // 61단계: Q 스킬1 · X 스킬2 · R 궁극기 (폰은 궁극기 버튼이 큼)
     for (const slot of [1, 2, 3] as const) this.controls.setSkillSlot(slot, this.slotView(slot));

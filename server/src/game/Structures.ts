@@ -3,6 +3,7 @@ import {
   BuildingDef,
   BuildingKind,
   BUILDINGS,
+  buildTimeOf,
   CONSTRUCTION_START_HP,
   levelStats,
   UPGRADE_MAX_LEVEL,
@@ -112,7 +113,8 @@ export class Structures {
       cx: (schema.tx + 0.5) * TILE_SIZE,
       cy: (schema.ty + 0.5) * TILE_SIZE,
       progress: 0,
-      buildRate: buildSpeedMul / Math.max(0.1, def.buildTime),
+      // 61단계: 맵 난이도 배율 (쉬움 ×0.8 … 악몽 ×1.4)
+      buildRate: buildSpeedMul / Math.max(0.1, buildTimeOf(schema.kind as BuildingKind, this.ctx.state.difficulty)),
       timer: 0,
       hpFrac: 0,
       recipe: -1,
