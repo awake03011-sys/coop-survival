@@ -145,7 +145,8 @@ const STAR_RAIN: SkillDef = {
 /** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
 const UNICORN: ClassDef = {
     name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발 · 개인 봇(산 봇)도 데려옴",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: -20, // 64단계: 받는 피해 -50% 라 맨 몸 체력은 가장 낮게 (실제로 버티는 양은 160 쯤)
+    meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     beam: { range: 280, damage: 9 },
     aura: { radius: 150, healMin: 3, healMax: 5 },
     damageTakenMul: 0.5,
@@ -166,7 +167,8 @@ const UNICORN: ClassDef = {
 export const CLASSES: Record<ClassId, ClassDef> = {
   warrior: {
     name: "전사", icon: "🗡️", description: "체력 +50, 근접 피해 ×1.5",
-    hpBonus: 50, meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 60, // 64단계: 가장 높게 (50 → 60)
+    meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     // 61단계 Q 가시 함성 강화: 끌어오기 + 받는 피해 -50% + 5초 동안 이동 속도 +30%
     skill: {
       id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고 받는 피해 -50% · 이동 속도 +30% (보스는 잠깐만)",
@@ -185,7 +187,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
   hunter: {
     name: "사냥꾼", icon: "🏹", description: "활로 멀리서 공격, 사냥 식량 ×2",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 2,
+    hpBonus: 15, // 64단계: 0 → 15
+    meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 2,
     bow: { range: 300, damage: 10 },
     skill: {
       id: "volley", name: "화살 세례", icon: "🎯", description: "조준 방향으로 화살 7발",
@@ -204,7 +207,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
   builder: {
     name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×1.5, 5곳 동시 건설, 건물 수리",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 1.5, huntFoodMul: 1,
+    hpBonus: 30, // 64단계: 전사 다음 (0 → 30)
+    meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 1.5, huntFoodMul: 1,
     parallelBuilds: 5,
     repair: { amount: 25, woodCost: 1 },
     skill: {
@@ -223,7 +227,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
   gatherer: {
     name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩 · 새총",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 15, // 64단계: 0 → 15
+    meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     canCook: true,
     // 61단계 새총: 사냥꾼 활(사거리 300 · 10)보다 조금 약하게
     bow: { range: 260, damage: 9, kind: "pebble" },
@@ -248,6 +253,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     ...UNICORN,
     name: "아기 달토끼", icon: "🐰",
     description: "유니콘의 모든 능력 + 달토끼 능력 · 떡 던지기(맞은 몬스터 느려짐, 아군은 체력 조금) · 보름달 점프(순간이동 + 주변 몬스터 재우기)",
+    hpBonus: -10, // 64단계: 유니콘(-20)보다 조금 높게 (받는 피해 -50% 그대로)
     beam: undefined,
     tteok: { range: 260, damage: 9, slowMul: 0.5, slowMs: 2000, allyHeal: 4 },
     hidden: true,
@@ -271,7 +277,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     name: "상자 고양이", icon: "📦",
     description: "2D 세상에 잘못 들어온 3D 친구 · 3D 냥냥펀치(20% 확률로 적이 1초 멍해짐) · 처음 다가온 적은 \"이게 뭐지?\" 하고 1초 멍해짐 · 3D라서 몬스터 투사체가 30% 확률로 비껴 지나감 · 체력 +30",
     short: "3D 냥냥펀치 · 차원 발 내려찍기 · 시점 비틀기 · 깜짝 상자",
-    hpBonus: 30, meleeMul: 1.35, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 35, // 64단계: 30 → 35 (근접 숨은 친구)
+    meleeMul: 1.35, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     punch: { dazeChance: 0.2, dazeMs: 1000 },
     puzzle: { radius: 90, dazeMs: 1000 },
     gearLike: "warrior",
@@ -300,7 +307,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     name: "숨은 화가", icon: "🎨",
     description: "공격은 못 해요(붓 휘두르는 시늉만) · 몸 주변 무지개 액자 안의 적은 물감 범벅이 되어 계속 피해 · 그림으로 보스를 불러 우리 편으로 · 체력 +20",
     short: "액자 테두리 · 그림 소환 · 오늘의 영감 · 복권 이젤",
-    hpBonus: 20, meleeMul: 0, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 15, // 64단계: 20 → 15 (직접 안 싸움)
+    meleeMul: 0, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     speedMul: 1.05,
     noAttack: true,
     paintFrame: true,
@@ -329,7 +337,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     name: "여우신사", icon: "🎩",
     description: "지목(원거리 약한 공격) — 맞은 적에 👉 5초, 그동안 모두가 주는 피해 +40% (한 번에 5마리) · 신사의 품격으로 아군 버프 · 반짝 인사로 몬스터 멈춤 + 팬 한 마리 · 🤵 집사 봇 · 가까운 봇 지휘 · 상점 할인 · 체력 +10",
     short: "지목 👉 · 신사의 품격 · 반짝 인사 · 티타임",
-    hpBonus: 10, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 15, // 64단계: 10 → 15
+    meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     speedMul: 1.05,
     foxPoint: true,
     gearLike: "hunter",
