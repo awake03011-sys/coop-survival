@@ -12,6 +12,8 @@ export type MonsterKind =
   | "golem" | "lich"
   // 9단계: 네 모서리 수호자 + 끝판왕 (data/guardians.ts)
   | "fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian" | "overlord"
+  // 62단계: 수호자 기믹 (불새 화로 · 덩굴 여왕 가짜 분신)
+  | "fire_brazier" | "venom_clone"
   // 17단계 모험 모드: 몬스터 진지 (움직이지 않는 건물 — 부수면 정복)
   | "camp"
   // 22단계: AI 라이벌 마을 주민 (마을마다 그림) · 기지 건물 (움직이지 않음, 기존 건물 그림에 마을 색)
@@ -102,10 +104,14 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   golem: { name: "바위곰 대왕", radius: 30, speed: 46, hp: 1200, damage: 22, buildingDamage: 60, attackCooldownMs: 1200, food: 40, knockback: 0, boss: true },
   lich:  { name: "마녀 고양이", radius: 22, speed: 60, hp: 900,  damage: 14, buildingDamage: 25, attackCooldownMs: 1000, food: 30, knockback: 2, boss: true },
   // ── 9단계: 수호자 (둥지를 지킴, 체력은 날짜와 무관하게 고정 × 인원수 보정) ──
-  fire_guardian:   { name: "화난 고추", radius: 34, speed: 70, hp: 14000, damage: 48, buildingDamage: 120, attackCooldownMs: 1100, food: 60, knockback: 0, boss: true },
-  frost_guardian:  { name: "눈사람 대장", radius: 32, speed: 62, hp: 13000, damage: 42, buildingDamage: 100, attackCooldownMs: 1200, food: 60, knockback: 0, boss: true },
-  venom_guardian:  { name: "독버섯 여왕", radius: 32, speed: 74, hp: 12000, damage: 40, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
-  shadow_guardian: { name: "밤 부엉이", radius: 30, speed: 82, hp: 13000, damage: 45, buildingDamage: 100, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  // 62단계: 네 수호자 모습·크기·움직임이 완전히 다름 (불새 · 거북 · 덩굴 · 마법사)
+  fire_guardian:   { name: "불꽃 불새", radius: 38, speed: 92, hp: 14000, damage: 46, buildingDamage: 120, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  frost_guardian:  { name: "얼음 거북 대장", radius: 42, speed: 40, hp: 16000, damage: 52, buildingDamage: 140, attackCooldownMs: 1500, food: 60, knockback: 0, boss: true },
+  venom_guardian:  { name: "가시덩굴 여왕", radius: 36, speed: 52, hp: 12000, damage: 40, buildingDamage: 100, attackCooldownMs: 1100, food: 60, knockback: 0, boss: true },
+  shadow_guardian: { name: "그림자 마법사", radius: 24, speed: 96, hp: 11000, damage: 40, buildingDamage: 90, attackCooldownMs: 1000, food: 60, knockback: 0, boss: true },
+  // 62단계 수호자 기믹: 불새 둥지의 화로 (다 끄면 보호막이 벗겨짐) · 덩굴 여왕의 가짜 분신 (그림자가 없음)
+  fire_brazier:    { name: "불꽃 화로", radius: 22, speed: 0, hp: 1400, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true },
+  venom_clone:     { name: "가시덩굴 여왕", radius: 36, speed: 0, hp: 1, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true },
   // ── 9단계: 끝판왕 (제단에서 소환, 3페이즈) ──
   camp: { name: "몬스터 진지", radius: 46, speed: 0, hp: 1000, damage: 0, buildingDamage: 0, attackCooldownMs: 60000, food: 0, knockback: 0, structure: true },
   // 22단계 AI 라이벌 마을 (체력·피해는 RivalSystem 이 마을 세기로 다시 정함 — data/rivals.ts)
@@ -361,6 +367,15 @@ export type BossPattern =
   // ── 9단계 ──
   /** 독 웅덩이: range 안 플레이어 발밑마다 (+ 주변 extra 개) delayMs 뒤 독 장판 */
   | { id: "puddles"; name: string; range: number; extra: number; radius: number; dps: number; durationMs: number; delayMs: number }
+  // ── 62단계 수호자 전용 ──
+  /** 급강하: 하늘로 날아올라(맞지 않음) 대상 자리에 내려꽂힘 → 둘레 피해 + 불 고리(ringCount 개 장판) */
+  | { id: "dive"; name: string; radius: number; damage: number; delayMs: number; buildingDamage: number; ringRadius: number; ringCount: number; ringPuddle: number; ringDps: number; ringMs: number }
+  /** 얼음 바닥: 플레이어 발밑(+extra) 에 미끄러운 얼음판 (피해 없음, 위에서는 미끄러짐) */
+  | { id: "icefloor"; name: string; range: number; extra: number; radius: number; delayMs: number; durationMs: number }
+  /** 덩굴 채찍: 보스에서 count 갈래 직선 (길이 length, 폭 width) — delayMs 뒤 피해 + rootMs 동안 묶임(느려짐) */
+  | { id: "vines"; name: string; count: number; length: number; width: number; damage: number; delayMs: number; rootMs: number }
+  /** 분신: 똑같이 생긴 가짜 count 개와 자리를 섞음 (진짜만 그림자). 가짜를 때리면 터져 독, 진짜를 때리면 들킴 */
+  | { id: "clones"; name: string; count: number; distance: number; durationMs: number; puddleRadius: number; puddleDps: number; puddleMs: number; caughtStunMs: number }
   /** 나선 탄막: arms 갈래로 intervalMs 마다 쏘며 turn 라디안씩 돎 */
   | { id: "spiral"; name: string; arms: number; waves: number; intervalMs: number; turn: number; damage: number; speed: number; range: number }
   /** 고리 파동: 보스 중심에서 바깥으로 퍼지는 고리 (rings 개, 고리 사이 gap, 두께 width, stepMs 간격) */
@@ -445,41 +460,45 @@ Object.assign(BOSSES, {
   // 45-2단계: 기술 3개씩 더 · 간격(쿨타임) 약 35% 짧게 · 체력 50% 아래 "화남" (GUARDIAN_RAGE 표)
   // 55단계: 수호자마다 성격이 다른 기술 2~3개 (돌진형 · 원거리형 · 장판형 · 소환형) + 체력 50% 아래 하나 더 (GUARDIAN_RAGE_EXTRA)
   //        모든 기술은 노란 표시로 미리 알려 줌 · 맵 난이도에 따른 강화는 GUARDIAN_DIFF
-  // 불 = 돌진형: 일직선 돌진 → 벽(나무·바위·건물·둥지 구역 끝)에 부딪히면 잠깐 기절 (공격 기회)
+  // 62단계: 네 수호자가 완전히 다른 보스 — 기술 3개 + 고유 기믹 1개 (GUARDIAN_GIMMICK) + 체력 50% 아래 모습이 바뀜
+  // 불새 = 하늘형: 하늘에서 급강하해 불 고리를 남김 · 기믹: 둥지 둘레 화로 3개를 다 꺼야 보호막이 벗겨짐
   fire_guardian: {
-    patternEveryMs: [2000, 2800], hpMul: 1, engage: 520,
+    patternEveryMs: [2100, 2900], hpMul: 1, engage: 560,
     patterns: [
-      { id: "charge", name: "불꽃 돌진", speed: 460, durationMs: 1300, damage: 50, windupMs: 800, buildingDamage: 400, stunMs: 2200, fx: "fire" },
-      { id: "charge", name: "연속 돌진", speed: 520, durationMs: 900, damage: 45, windupMs: 650, buildingDamage: 300, stunMs: 1600, fx: "fire" },
-      { id: "slam", name: "화염 폭발", radius: 150, damage: 55, delayMs: 1100, buildingDamage: 300, fx: "fire" },
+      { id: "dive", name: "불새 급강하", radius: 110, damage: 52, delayMs: 1300, buildingDamage: 260, ringRadius: 150, ringCount: 8, ringPuddle: 34, ringDps: 26, ringMs: 4500, fx: "fire" },
+      { id: "fan", name: "불꽃 깃털", count: 7, spread: 80, damage: 26, speed: 320, range: 520, waves: 3, intervalMs: 420, fx: "fire" },
+      { id: "boulders", name: "화염 운석", count: 5, radius: 58, damage: 42, delayMs: 1300, range: 560, fx: "fire" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
-  // 얼음 = 원거리형: 부채꼴 · 원형 탄막, 엇갈린 틈으로 피함
+  // 거북 = 단단한 탱커: 느리지만 등껍질 회전 · 얼음 바닥(미끄러짐) · 기믹: 등껍질 얼음을 다 깨기 전엔 머리(앞)만 약점
   frost_guardian: {
-    patternEveryMs: [2000, 2900], hpMul: 1, engage: 560,
+    patternEveryMs: [2300, 3200], hpMul: 1, engage: 560,
     patterns: [
-      { id: "fan", name: "얼음 부채", count: 7, spread: 70, damage: 26, speed: 300, range: 520, waves: 3, intervalMs: 420, fx: "ice", chillMs: 2000 },
-      { id: "barrage", name: "눈꽃 고리", count: 24, damage: 24, speed: 260, range: 500, waves: 2, gap: 4, fx: "ice", chillMs: 2500 },
+      { id: "charge", name: "등껍질 회전", speed: 420, durationMs: 1300, damage: 55, windupMs: 900, buildingDamage: 350, stunMs: 1800, fx: "ice", chillMs: 1500 },
+      { id: "icefloor", name: "얼음 바닥", range: 560, extra: 4, radius: 78, delayMs: 900, durationMs: 9000, fx: "ice" },
+      { id: "barrage", name: "눈꽃 고리", count: 22, damage: 24, speed: 240, range: 480, waves: 2, gap: 4, fx: "ice", chillMs: 2500 },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
-  // 독 = 장판형: 바닥 전체에 장판 — 미리 표시된 안전지대로 피해야 함
+  // 덩굴 = 장판·속박형: 덩굴 채찍(묶임) · 독 웅덩이 · 독 늪 · 기믹: 분신 셋 중 그림자가 있는 진짜 찾기
   venom_guardian: {
-    patternEveryMs: [2300, 3200], hpMul: 1, engage: 520,
+    patternEveryMs: [2300, 3200], hpMul: 1, engage: 540,
     patterns: [
+      { id: "vines", name: "덩굴 채찍", count: 5, length: 380, width: 46, damage: 40, delayMs: 1100, rootMs: 1600, fx: "venom" },
+      { id: "puddles", name: "독 웅덩이", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 900, fx: "venom" },
       { id: "zones", name: "독 늪 장판", radius: 400, safe: 3, safeRadius: 70, damage: 60, delayMs: 1900, fx: "venom" },
-      { id: "puddles", name: "독버섯 비", range: 560, extra: 4, radius: 60, dps: 22, durationMs: 6000, delayMs: 900, fx: "venom" },
+      { id: "clones", name: "분신 셋", count: 2, distance: 170, durationMs: 9000, puddleRadius: 64, puddleDps: 24, puddleMs: 5000, caughtStunMs: 2200, fx: "venom" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
-  // 암흑 = 소환형: 부하를 부르면 보호막 — 부하를 다 잡으면 벗겨짐
+  // 마법사 = 순간이동형: 작고 빠름 · 그림자 걸음 · 암흑 구슬 · 그림자 손 · 기믹: 빛이 없는 곳에서는 맞지 않음
   shadow_guardian: {
-    patternEveryMs: [2000, 2800], hpMul: 1, engage: 520,
+    patternEveryMs: [2000, 2800], hpMul: 1, engage: 560,
     patterns: [
-      { id: "summon", name: "밤 친구 소환 (보호막)", kind: "skeleton", count: 4, kinds: ["skeleton", "shaman"], shield: true },
-      { id: "blink", name: "소리 없는 날갯짓", distance: 120 },
-      { id: "slam", name: "밤하늘 손바닥", radius: 140, damage: 50, delayMs: 1100, buildingDamage: 250, fx: "shadow" },
+      { id: "blink", name: "그림자 걸음", distance: 140 },
+      { id: "spiral", name: "암흑 구슬", arms: 4, waves: 10, intervalMs: 240, turn: 0.32, damage: 22, speed: 250, range: 460, fx: "shadow" },
+      { id: "boulders", name: "그림자 손", count: 5, radius: 56, damage: 40, delayMs: 1200, range: 540, fx: "shadow" },
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
@@ -528,11 +547,27 @@ export const GUARDIAN_RAGE = { below: 0.5, name: "💢 화남!", everyMul: 0.8, 
 
 /** 55단계: 체력 50% 아래(화남)에서 하나 더 쓰는 기술 */
 export const GUARDIAN_RAGE_EXTRA: Record<"fire_guardian" | "frost_guardian" | "venom_guardian" | "shadow_guardian", BossPattern & PatternFx> = {
-  fire_guardian: { id: "boulders", name: "화염 운석", count: 6, radius: 62, damage: 45, delayMs: 1300, range: 560, fx: "fire" },
-  frost_guardian: { id: "spiral", name: "눈송이 나선", arms: 4, waves: 10, intervalMs: 240, turn: 0.3, damage: 20, speed: 250, range: 460, fx: "ice", chillMs: 2000 },
+  fire_guardian: { id: "spiral", name: "불꽃 소용돌이", arms: 3, waves: 10, intervalMs: 230, turn: 0.34, damage: 22, speed: 260, range: 460, fx: "fire" },
+  frost_guardian: { id: "nova", name: "서리 파동", rings: 4, gap: 90, width: 36, damage: 40, delayMs: 1000, stepMs: 380, fx: "ice", chillMs: 2500 },
   venom_guardian: { id: "nova", name: "독가루 파동", rings: 4, gap: 88, width: 34, damage: 40, delayMs: 1000, stepMs: 380, fx: "venom" },
-  shadow_guardian: { id: "charge", name: "급강하", speed: 480, durationMs: 900, damage: 50, windupMs: 700, buildingDamage: 300, fx: "shadow" },
+  shadow_guardian: { id: "slam", name: "어둠 폭발", radius: 150, damage: 50, delayMs: 1100, buildingDamage: 250, fx: "shadow" },
 };
+
+/**
+ * 62단계: 수호자 고유 기믹 숫자
+ * - fire: 둥지 둘레 화로 count 개 (dist px). 하나라도 타면 보호막 (받는 피해 × GUARDIAN_SHIELD.takeMul). 다 끄면 relightMs 뒤 다시 붙음
+ * - frost: 등껍질 얼음 = 최대 체력 × shellFrac. 다 깨기 전엔 머리(앞, headDot) 쪽 공격만 체력이 깎이고 나머지는 얼음만 깎임. turnRate = 머리 돌리는 빠르기 (라디안/초)
+ *          얼음 바닥 위에서는 미끄러짐 (slideKeep: 지난 움직임을 얼마나 이어 가나 · slidePush: 밀리는 세기)
+ * - venom: 분신 기술 (BOSSES.venom_guardian 의 "clones") — 진짜만 그림자
+ * - shadow: 빛(조명 건물 · 제단 불꽃 · 무지개빛 · 빛 스킬) 밖에서는 맞지 않음. 스킬을 쓰면 그 둘레 flashRadius 가 flashMs 동안 밝아짐
+ *           litMoveMs 동안 계속 빛 안에 있으면 그림자 걸음으로 빠져나가려 함
+ */
+export const GUARDIAN_GIMMICK = {
+  fire: { count: 3, dist: 240, relightMs: 60000 },
+  frost: { shellFrac: 0.3, headDot: 0.45, turnRate: 1.0, slideKeep: 0.92, slidePush: 0.75 },
+  shadow: { flashRadius: 300, flashMs: 5000, hintGapMs: 3000, litMoveMs: 8000 },
+};
+
 
 /**
  * 55단계: 맵 난이도에 따른 수호자 강화 (기본 난이도 배율 위에 더 곱함)

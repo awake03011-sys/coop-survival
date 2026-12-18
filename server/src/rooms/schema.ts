@@ -283,6 +283,10 @@ export class Monster extends Schema {
   /** 45단계 신사의 결투: 남은 결투 횟수 (-1 = 결투 보스 아님) · 다음 결투까지 기다리는 초 */
   @type("int8") gloves = -1;
   @type("uint8") gloveWait = 0;
+  /** 62단계 수호자 기믹 상태: 불새 = 타는 화로 수 · 거북 = 등껍질 얼음 % · 마법사 = 1 어둠 속(맞지 않음) / 2 빛 안 */
+  @type("uint8") gim = 0;
+  /** 62단계 불새 급강하: 하늘에 떠 있음 (맞지 않음 · 그림자만) */
+  @type("boolean") air = false;
 }
 
 /** 15단계: 펫 (주인 sessionId 로 저장) */

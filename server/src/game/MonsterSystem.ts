@@ -43,6 +43,7 @@ import {
   finalSpawnAt,
   GUARDIAN_DIFF,
   GUARDIAN_SHIELD,
+  GUARDIAN_GIMMICK,
   scaleBossTempo,
   pickFeatured,
   rollKind,
@@ -59,6 +60,7 @@ import {
 } from "../../../shared/src/constants";
 import type {
   BlastEvent,
+  BossGimmickEvent,
   BossCastEvent,
   BossSpawnEvent,
   MonsterAttackEvent,
@@ -111,6 +113,10 @@ export interface MonsterContext {
   onZoneBlocked?(by: string, monsterId: string): void;
   /** 서리: 플레이어를 ms 동안 느리게 */
   chillPlayer(sessionId: string, ms: number): void;
+  /** 62단계 그림자 마법사: (x, y) 가 조명(조명 건물 · 제단 불꽃 · 무지개빛) 안인가 — 낮밤 상관없음 */
+  lightAt?(x: number, y: number): boolean;
+  /** 62단계 얼음 바닥: 플레이어를 (dx, dy) 만큼 밀기 (벽은 못 넘음) */
+  pushPlayer?(sessionId: string, dx: number, dy: number): void;
   /** 24단계 AI 채집가: (cx, cy) 에서 range 안, (x, y) 에서 가장 가까운 살아 있는 자원 */
   aiFindNode?(x: number, y: number, cx: number, cy: number, range: number, skip?: string): { id: string; x: number; y: number; r: number } | null;
   /** AI 채집가가 자원을 한 번 캠 (우리 창고에는 안 들어감). false: 이미 없어짐 */
@@ -168,7 +174,22 @@ type BossAction =
   | { type: "nova"; p: P<"nova">; x: number; y: number; at: number; ring: number }
   // 55단계
   | { type: "fan"; p: P<"fan">; nextAt: number; wavesLeft: number; dx: number; dy: number }
-  | { type: "zones"; p: P<"zones">; at: number; x: number; y: number; safe: { x: number; y: number }[] };
+  | { type: "zones"; p: P<"zones">; at: number; x: number; y: number; safe: { x: number; y: number }[] }
+  // 62단계 수호자 전용
+  | { type: "dive"; p: P<"dive">; at: number; x: number; y: number }
+  | { type: "vines"; p: P<"vines">; at: number; lines: { x1: number; y1: number; x2: number; y2: number }[] }
+  | { type: "clones"; p: P<"clones">; until: number; nextAt: number };
+
+/** 62단계 수호자 고유 기믹 상태 */
+type GuardianGim =
+  /** 불새: 둥지 둘레 화로 (살아 있는 동안 보호막) · 다 꺼진 뒤 다시 붙는 시각 */
+  | { kind: "fire"; braziers: Set<string>; relightAt: number; x: number; y: number }
+  /** 거북: 등껍질 얼음 (0 이 되면 어디든 맞음) */
+  | { kind: "frost"; shell: number; shellMax: number }
+  /** 덩굴 여왕: 지금 나와 있는 가짜 분신 */
+  | { kind: "venom"; clones: Set<string> }
+  /** 마법사: 빛 안에 들어온 시각 (0 = 어둠) · 안내를 마지막으로 보낸 시각 */
+  | { kind: "shadow"; litSince: number; hintAt: number; escape?: boolean };
 
 interface BossRuntime {
   kind: BossKind;
@@ -189,6 +210,8 @@ interface BossRuntime {
   guards?: Set<string>;
   /** 55단계: 맵 난이도 강화 (수호자만) */
   gdiff?: { everyMul: number; mix: number };
+  /** 62단계: 수호자 고유 기믹 (처음 생각할 때 만듦) */
+  gim?: GuardianGim;
 }
 
 /** 둥지 몬스터: 둥지 가운데와 범위 (멀리 따라오지 않음) */
@@ -258,6 +281,10 @@ interface MonsterRuntime {
   mark?: { by: string; until: number; mul: number };
   /** 원거리: 도망치는 중 (너무 가까우면 시작, 사거리 중간쯤까지 벌어지면 멈춤) */
   fleeing?: boolean;
+  /** 62단계: 가짜 분신 · 화로의 주인 보스 id */
+  gimOf?: string;
+  /** 62단계 거북: 머리를 천천히 돌림 (지난번 돈 시각) */
+  faceAt?: number;
   boss?: BossRuntime;
   /** 바라보는 방향 (방패병 정면 판정) */
   faceX: number;
@@ -351,6 +378,8 @@ interface Puddle {
   dps: number;
   at: number;
   until: number;
+  /** 62단계: 불 고리 · 얼음 바닥 (얼음은 피해 없이 미끄러짐) */
+  kind?: "venom" | "fire" | "ice";
 }
 
 /** 방패병이 도는 속도 (라디안/초) */
@@ -2081,6 +2110,21 @@ export class MonsterSystem {
     return best;
   }
 
+  /** 62단계 운영자: 가장 가까운 수호자 (둥지 · 운영자가 부른 것 모두, 우리 편 그림 빼고) */
+  nearestGuardianId(x: number, y: number, kind?: string): string | null {
+    let best: string | null = null;
+    let bd = Infinity;
+    for (const m of this.monsters.values()) {
+      if (!m.boss || m.ally || !isGuardianKind(m.kind) || (kind && m.kind !== kind)) continue;
+      const d = Math.hypot(m.x - x, m.y - y);
+      if (d < bd) {
+        bd = d;
+        best = m.id;
+      }
+    }
+    return best;
+  }
+
   adminBossHalf(): number {
     const ids = this.adminBossIds();
     for (const id of ids) {
@@ -2296,6 +2340,8 @@ export class MonsterSystem {
 
   /** 39-3단계 디버그: 구역 검사 건너뛰기 (nuke 테스트 명령) */
   zoneBypass = false;
+  /** 62단계: 시험용 피해 (debug nuke · 결투 결과 · 운영자 모두 없애기) — 수호자 기믹(보호막·등껍질 등) 무시 */
+  gimBypass = false;
 
   /**
    * 39-3단계: 봇이 이 몬스터를 공격해도 되는가.
@@ -2332,9 +2378,11 @@ export class MonsterSystem {
     const zb = this.zoneBypass;
     const inv = m.invulnUntil;
     this.zoneBypass = true;
+    this.gimBypass = true;
     m.invulnUntil = 0;
     const r = this.damage(id, amount, by, 0, 0);
     this.zoneBypass = zb;
+    this.gimBypass = false;
     if (!r.killed) m.invulnUntil = inv;
     return r;
   }
@@ -2372,6 +2420,20 @@ export class MonsterSystem {
       this.ctx.broadcast("monsterHit", { id, by, damage: 0, killed: false, blocked: true } satisfies MonsterHitEvent);
       return { dealt: 0, killed: false };
     }
+    // 62단계 수호자 기믹 (가짜 분신 · 하늘의 불새 · 거북 등껍질 · 어둠 속 마법사 · 화로 보호막)
+    let gimHit: MonsterHitEvent["gim"];
+    let gimBlocked = false;
+    if (!this.gimBypass && (m.boss?.gim || m.schema.air || m.kind === "venom_clone")) {
+      const gb = this.gimBlock(m, id, by, amount, knockX, knockY);
+      if (gb.blocked && gb.amount <= 0) {
+        this.ctx.broadcast("monsterHit", { id, by, damage: gb.shellHit ?? 0, killed: false, blocked: true, gim: gb.gim } satisfies MonsterHitEvent);
+        if (m.home) m.home.seenAt = this.ctx.now();
+        return { dealt: 0, killed: false };
+      }
+      amount = gb.amount;
+      gimHit = gb.gim;
+      gimBlocked = gb.blocked;
+    }
     // 25단계: 달님 — 진짜 체력은 MoonBoss 가 가짐 (schema.hp 는 0~65000 비율)
     if (m.sink) {
       const amt = Math.max(0, Math.round(amount));
@@ -2398,7 +2460,7 @@ export class MonsterSystem {
       m.rival.hitAt = this.ctx.now();
     }
     // 방패병: 공격이 정면(바라보는 쪽)에서 오면 피해 감소. 넉백 방향 = 공격자 → 몬스터
-    let blocked = false;
+    let blocked = gimBlocked;
     // 26단계: 정예 특성 보호막
     if (m.affix?.shieldOn) {
       blocked = true;
@@ -2416,7 +2478,7 @@ export class MonsterSystem {
     const dealt = Math.min(m.schema.hp, Math.max(0, Math.round(amount)));
     m.schema.hp -= dealt;
     const killed = m.schema.hp === 0;
-    const event: MonsterHitEvent = { id, by, damage: Math.round(amount), killed, crit: crit || undefined, blocked: blocked || undefined };
+    const event: MonsterHitEvent = { id, by, damage: Math.round(amount), killed, crit: crit || undefined, blocked: blocked || undefined, gim: gimHit };
     this.ctx.broadcast("monsterHit", event);
 
     if (killed) {
@@ -2573,6 +2635,7 @@ export class MonsterSystem {
     prof.start("mon.proj");
     this.updateProjectiles(dt, now);
     this.updatePuddles(dtMs, now);
+    this.updateIce(dtMs, now);
     this.updateAffixes(now);
     this.updateHostiles();
     prof.stop("mon.proj");
@@ -2909,7 +2972,7 @@ export class MonsterSystem {
     this.puddles = this.puddles.filter((pd) => now < pd.until);
     const poisoned = new Set<string>();
     for (const pd of this.puddles) {
-      if (now < pd.at) continue;
+      if (now < pd.at || pd.dps <= 0) continue;
       this.ctx.state.players.forEach((p, id) => {
         if (p.dead || poisoned.has(id)) return;
         if (Math.hypot(p.x - pd.x, p.y - pd.y) > pd.radius + PLAYER_RADIUS * 0.5) return;
@@ -2942,6 +3005,12 @@ export class MonsterSystem {
   private face(m: MonsterRuntime, dx: number, dy: number, maxTurn?: number) {
     const d = Math.hypot(dx, dy);
     if (d < 0.001) return;
+    // 62단계 거북: 몸이 무거워 머리를 천천히 돌림 (뒤·옆으로 돌아가 등껍질을 깰 틈)
+    if (m.boss?.gim?.kind === "frost") {
+      const now = this.ctx.now();
+      maxTurn = GUARDIAN_GIMMICK.frost.turnRate * Math.min(0.25, Math.max(0, (now - (m.faceAt ?? now)) / 1000));
+      m.faceAt = now;
+    }
     let ang = Math.atan2(dy, dx);
     if (maxTurn !== undefined) {
       const cur = Math.atan2(m.faceY, m.faceX);
@@ -2952,7 +3021,7 @@ export class MonsterSystem {
     }
     m.faceX = Math.cos(ang);
     m.faceY = Math.sin(ang);
-    if (m.def.shield) m.schema.face = Math.round(((ang + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 256) % 256;
+    if (m.def.shield || m.boss?.gim?.kind === "frost") m.schema.face = Math.round(((ang + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 256) % 256;
   }
 
   // ───────────────────────── 일반 몬스터 ─────────────────────────
@@ -3365,7 +3434,18 @@ export class MonsterSystem {
 
   private thinkBoss(m: MonsterRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const boss = m.boss!;
+    // 62단계: 수호자 고유 기믹 (둥지 수호자 · 운영자가 부른 수호자 모두)
+    if (isGuardianKind(m.kind)) {
+      if (!boss.gim) this.initGimmick(m, boss, now);
+      this.updateGimmick(m, boss, now);
+    }
     const { target, dist } = this.nearestTarget(m, targets);
+    // 62단계 마법사: 빛 안에 오래 있으면 그림자 걸음으로 빠져나감
+    if (boss.gim?.kind === "shadow" && boss.gim.escape) {
+      boss.gim.escape = false;
+      const blink = boss.patterns.find((p) => p.id === "blink");
+      if (blink && !boss.action && targets.length > 0) this.castPattern(m, boss, blink, target, targets, now, 1000);
+    }
     // 55단계 소환형: 보호막을 걸어 준 졸개를 다 잡으면 보호막이 벗겨짐
     if (boss.guards) {
       for (const g of boss.guards) if (!this.monsters.has(g)) boss.guards.delete(g);
@@ -3415,7 +3495,7 @@ export class MonsterSystem {
     this.castPattern(m, boss, p, target, targets, now, lo);
     // 45-2단계 화남: 다른 제자리 패턴 하나를 같이 (돌진·순간이동·소환은 빼고)
     if (boss.mix > 0 && !boss.side && Math.random() < boss.mix) {
-      const others = boss.patterns.filter((q) => q.name !== p.name && q.id !== "charge" && q.id !== "blink" && q.id !== "summon");
+      const others = boss.patterns.filter((q) => q.name !== p.name && q.id !== "charge" && q.id !== "blink" && q.id !== "summon" && q.id !== "dive" && q.id !== "clones");
       const q = others[Math.floor(Math.random() * others.length)];
       if (q) {
         const main = boss.action;
@@ -3556,6 +3636,99 @@ export class MonsterSystem {
         Object.assign(cast, { delayMs: p.delayMs, rings, width: p.width, stepMs: p.stepMs });
         break;
       }
+      // ── 62단계 수호자 전용 ──
+      case "dive": {
+        // 하늘로 날아올라(맞지 않음) 대상 자리에 내려꽂힘 — 둥지 구역 밖으로는 안 나감
+        let x = target.p.x;
+        let y = target.p.y;
+        if (m.home && m.home.nest >= 0) {
+          const d = Math.hypot(x - m.home.x, y - m.home.y);
+          const lim = Math.max(0, m.home.leash - m.def.radius - 10);
+          if (d > lim) {
+            x = m.home.x + ((x - m.home.x) / d) * lim;
+            y = m.home.y + ((y - m.home.y) / d) * lim;
+          }
+        }
+        const pos = moveCircle(x, y, 0, 0, m.def.radius, this.bossWorld);
+        boss.action = { type: "dive", p, at: now + p.delayMs, x: pos.x, y: pos.y };
+        m.schema.air = true;
+        Object.assign(cast, { radius: p.radius, delayMs: p.delayMs, spots: [{ x: Math.round(pos.x), y: Math.round(pos.y) }], ring: p.ringRadius });
+        break;
+      }
+      case "icefloor": {
+        // 플레이어 발밑 + 주변에 미끄러운 얼음판 (피해 없음)
+        const near = targets.filter((t) => Math.hypot(t.p.x - m.x, t.p.y - m.y) <= p.range);
+        const spots: { x: number; y: number }[] = near.map((t) => ({ x: Math.round(t.p.x), y: Math.round(t.p.y) }));
+        for (let i = 0; i < p.extra; i++) {
+          const t = near.length > 0 ? near[i % near.length].p : target.p;
+          const a = Math.random() * Math.PI * 2;
+          const d = 90 + Math.random() * 120;
+          spots.push({ x: Math.round(t.x + Math.cos(a) * d), y: Math.round(t.y + Math.sin(a) * d) });
+        }
+        const at = now + p.delayMs;
+        for (const sp of spots) {
+          this.puddles.push({ x: sp.x, y: sp.y, radius: p.radius, dps: 0, at, until: at + p.durationMs, kind: "ice" });
+          const e: PoisonEvent = { x1: Math.round(m.x), y1: Math.round(m.y), x: sp.x, y: sp.y, radius: p.radius, delayMs: p.delayMs, durationMs: p.durationMs, kind: "ice" };
+          this.ctx.broadcast("poison", e);
+        }
+        Object.assign(cast, { radius: p.radius, delayMs: p.delayMs, spots });
+        break;
+      }
+      case "vines": {
+        // 보스에서 여러 갈래 직선 — 첫 갈래는 대상 쪽
+        const base = Math.atan2(target.p.y - m.y, target.p.x - m.x);
+        const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
+        for (let i = 0; i < p.count; i++) {
+          const a = base + (i / p.count) * Math.PI * 2;
+          lines.push({ x1: Math.round(m.x), y1: Math.round(m.y), x2: Math.round(m.x + Math.cos(a) * p.length), y2: Math.round(m.y + Math.sin(a) * p.length) });
+        }
+        boss.action = { type: "vines", p, at: now + p.delayMs, lines };
+        Object.assign(cast, { delayMs: p.delayMs, lines, width: p.width });
+        break;
+      }
+      case "clones": {
+        // 똑같이 생긴 가짜 count 개와 자리를 섞음 (진짜만 그림자)
+        const g = boss.gim?.kind === "venom" ? boss.gim : undefined;
+        if (!g) break;
+        this.popClones(g);
+        const n = p.count + 1;
+        const base = Math.random() * Math.PI * 2;
+        const spots: { x: number; y: number }[] = [];
+        for (let i = 0; i < n; i++) {
+          const a = base + (i / n) * Math.PI * 2;
+          let x = m.x + Math.cos(a) * p.distance;
+          let y = m.y + Math.sin(a) * p.distance;
+          if (m.home && m.home.nest >= 0) {
+            const d = Math.hypot(x - m.home.x, y - m.home.y);
+            const lim = Math.max(0, m.home.leash - m.def.radius - 10);
+            if (d > lim) {
+              x = m.home.x + ((x - m.home.x) / d) * lim;
+              y = m.home.y + ((y - m.home.y) / d) * lim;
+            }
+          }
+          const q = moveCircle(x, y, 0, 0, m.def.radius, this.bossWorld);
+          spots.push({ x: Math.round(q.x), y: Math.round(q.y) });
+        }
+        const real = Math.floor(Math.random() * n);
+        for (let i = 0; i < n; i++) {
+          if (i === real) continue;
+          const id = this.spawn({ kind: "venom_clone", hp: 1 }, spots[i]);
+          const c = this.monsters.get(id)!;
+          c.gimOf = m.id;
+          c.zone = m.zone;
+          c.schema.hp = m.schema.hp;
+          c.schema.maxHp = m.schema.maxHp;
+          c.schema.nest = m.schema.nest;
+          c.schema.phase = m.schema.phase;
+          g.clones.add(id);
+        }
+        m.x = spots[real].x;
+        m.y = spots[real].y;
+        this.syncPosition(m);
+        boss.action = { type: "clones", p, until: now + p.durationMs, nextAt: now + 1500 };
+        Object.assign(cast, { spots, radius: m.def.radius, delayMs: p.durationMs });
+        break;
+      }
       case "blink": {
         // 가장 멀리 있는 플레이어 근처로 (뒤에 숨은 사람도 노림)
         let far = target;
@@ -3583,6 +3756,62 @@ export class MonsterSystem {
   private runBossAction(m: MonsterRuntime, boss: BossRuntime, targets: { id: string; p: Player }[], dt: number, now: number) {
     const a = boss.action!;
     switch (a.type) {
+      // ── 62단계 수호자 전용 ──
+      case "dive": {
+        if (now < a.at) return;
+        m.x = a.x;
+        m.y = a.y;
+        this.syncPosition(m);
+        m.schema.air = false;
+        this.blast(a.x, a.y, a.p.radius, a.p.damage, "fire", targets, a.p.buildingDamage, true);
+        // 내려앉은 자리 둘레에 불 고리
+        const until = now + a.p.ringMs;
+        for (let i = 0; i < a.p.ringCount; i++) {
+          const ang = (i / a.p.ringCount) * Math.PI * 2;
+          const x = Math.round(a.x + Math.cos(ang) * a.p.ringRadius);
+          const y = Math.round(a.y + Math.sin(ang) * a.p.ringRadius);
+          this.puddles.push({ x, y, radius: a.p.ringPuddle, dps: a.p.ringDps, at: now, until, kind: "fire" });
+          const e: PoisonEvent = { x1: Math.round(a.x), y1: Math.round(a.y), x, y, radius: a.p.ringPuddle, delayMs: 0, durationMs: a.p.ringMs, kind: "fire" };
+          this.ctx.broadcast("poison", e);
+        }
+        boss.action = undefined;
+        return;
+      }
+      case "vines": {
+        if (now < a.at) return;
+        const w = a.p.width / 2 + PLAYER_RADIUS * 0.5;
+        for (const t of targets) {
+          const hit = a.lines.some((l) => segDist(t.p.x, t.p.y, l.x1, l.y1, l.x2, l.y2) <= w);
+          if (!hit) continue;
+          this.ctx.damagePlayer(t.id, a.p.damage);
+          if (!t.id.startsWith("bot:") && t.id !== ALTAR_TARGET_ID) this.ctx.chillPlayer(t.id, a.p.rootMs);
+        }
+        this.ctx.broadcast("vineLash", { id: m.id, lines: a.lines, width: a.p.width });
+        boss.action = undefined;
+        return;
+      }
+      case "clones": {
+        const g = boss.gim?.kind === "venom" ? boss.gim : undefined;
+        if (!g || g.clones.size === 0 || now >= a.until) {
+          if (g) this.popClones(g);
+          boss.action = undefined;
+          return;
+        }
+        // 숨어 있는 동안: 꽃 하나(진짜일 수도 · 가짜일 수도)가 가까운 사람 발밑에 작은 독
+        if (now >= a.nextAt && targets.length > 0) {
+          a.nextAt = now + 1700;
+          const ids = [m.id, ...g.clones];
+          const src = this.monsters.get(ids[Math.floor(Math.random() * ids.length)]) ?? m;
+          const t = targets[Math.floor(Math.random() * targets.length)];
+          if (Math.hypot(t.p.x - src.x, t.p.y - src.y) <= 600) {
+            const r = Math.round(a.p.puddleRadius * 0.8);
+            this.puddles.push({ x: t.p.x, y: t.p.y, radius: r, dps: a.p.puddleDps, at: now + 800, until: now + 800 + a.p.puddleMs, kind: "venom" });
+            const e: PoisonEvent = { x1: Math.round(src.x), y1: Math.round(src.y), x: Math.round(t.p.x), y: Math.round(t.p.y), radius: r, delayMs: 800, durationMs: a.p.puddleMs };
+            this.ctx.broadcast("poison", e);
+          }
+        }
+        return;
+      }
       case "slam":
         if (now < a.at) return;
         this.blast(a.x, a.y, a.p.radius, a.p.damage, a.p.fx ?? "slam", targets, a.p.buildingDamage, false, a.p.chillMs);
@@ -3715,6 +3944,278 @@ export class MonsterSystem {
 
   /** 55단계: 돌진형 보스가 벽에 부딪혀 기절한 횟수 (테스트) */
   stunCount = 0;
+
+  // ───────────────────────── 62단계: 수호자 고유 기믹 ─────────────────────────
+
+  /** 빛 스킬로 밝아진 곳 (그림자 마법사) */
+  private flashes: { x: number; y: number; r: number; until: number }[] = [];
+  /** 얼음 바닥 미끄러짐: 플레이어마다 지난 자리 · 미끄러지는 속도 */
+  private slide = new Map<string, { x: number; y: number; vx: number; vy: number }>();
+
+  private gimText(m: MonsterRuntime, kind: BossGimmickEvent["kind"], text: string) {
+    const e: BossGimmickEvent = { id: m.id, kind, text, x: Math.round(m.x), y: Math.round(m.y) };
+    this.ctx.broadcast("bossGimmick", e);
+  }
+
+  private initGimmick(m: MonsterRuntime, boss: BossRuntime, now: number) {
+    switch (m.kind) {
+      case "fire_guardian": {
+        const c = m.home ?? { x: m.x, y: m.y };
+        boss.gim = { kind: "fire", braziers: new Set(), relightAt: 0, x: c.x, y: c.y };
+        this.lightBraziers(m, boss.gim);
+        break;
+      }
+      case "frost_guardian": {
+        const shellMax = Math.max(1, Math.round(m.schema.maxHp * GUARDIAN_GIMMICK.frost.shellFrac));
+        boss.gim = { kind: "frost", shell: shellMax, shellMax };
+        m.schema.gim = 100;
+        m.schema.face = Math.round(((Math.atan2(m.faceY, m.faceX) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 256) % 256;
+        break;
+      }
+      case "venom_guardian":
+        boss.gim = { kind: "venom", clones: new Set() };
+        break;
+      case "shadow_guardian":
+        boss.gim = { kind: "shadow", litSince: 0, hintAt: 0 };
+        m.schema.gim = this.shadowLit(m.x, m.y, now) ? 2 : 1;
+        break;
+    }
+  }
+
+  /** 불새 화로를 둥지 둘레에 (이미 있는 건 그대로) */
+  private lightBraziers(m: MonsterRuntime, g: Extract<GuardianGim, { kind: "fire" }>) {
+    const G = GUARDIAN_GIMMICK.fire;
+    const hp = Math.min(65000, Math.round(MONSTERS.fire_brazier.hp * (GUARDIAN_DIFF[this.difficulty]?.hpMul ?? 1)));
+    const base = Math.random() * Math.PI * 2;
+    for (let i = g.braziers.size; i < G.count; i++) {
+      const a = base + (i / G.count) * Math.PI * 2;
+      const id = this.spawn({ kind: "fire_brazier", hp }, { x: g.x + Math.cos(a) * G.dist, y: g.y + Math.sin(a) * G.dist });
+      const b = this.monsters.get(id)!;
+      b.gimOf = m.id;
+      b.zone = m.zone;
+      b.schema.nest = m.schema.nest;
+      g.braziers.add(id);
+    }
+    m.schema.gim = g.braziers.size;
+    m.schema.shield = g.braziers.size > 0;
+  }
+
+  private updateGimmick(m: MonsterRuntime, boss: BossRuntime, now: number) {
+    const g = boss.gim;
+    if (!g) return;
+    if (g.kind === "fire") {
+      let out = false;
+      for (const id of g.braziers) if (!this.monsters.has(id)) {
+        g.braziers.delete(id);
+        out = true;
+      }
+      if (out) {
+        m.schema.gim = g.braziers.size;
+        if (g.braziers.size === 0) {
+          m.schema.shield = false;
+          g.relightAt = now + GUARDIAN_GIMMICK.fire.relightMs;
+          this.gimText(m, "brazierAll", "🔥 화로가 모두 꺼졌어요! 불새 보호막이 벗겨졌어요");
+        } else this.gimText(m, "brazierOut", `🔥 화로 하나 꺼짐 — 남은 화로 ${g.braziers.size}개`);
+      }
+      if (g.braziers.size === 0 && g.relightAt > 0 && now >= g.relightAt) {
+        g.relightAt = 0;
+        this.lightBraziers(m, g);
+        this.gimText(m, "brazierRelit", "🔥 불새가 화로에 다시 불을 붙였어요! (보호막)");
+      }
+    } else if (g.kind === "shadow") {
+      const lit = this.shadowLit(m.x, m.y, now);
+      if (lit && !g.litSince) g.litSince = now;
+      if (!lit) g.litSince = 0;
+      const v = lit ? 2 : 1;
+      if (m.schema.gim !== v) m.schema.gim = v;
+      // 빛 안에 오래 있으면 그림자 걸음으로 빠져나가려 함
+      if (lit && now - g.litSince >= GUARDIAN_GIMMICK.shadow.litMoveMs && !boss.action) {
+        g.litSince = now;
+        g.escape = true;
+      }
+    } else if (g.kind === "venom") {
+      for (const id of g.clones) if (!this.monsters.has(id)) g.clones.delete(id);
+    }
+  }
+
+  /** 그림자 마법사가 빛 안인가 (조명 · 빛 스킬로 밝아진 곳) */
+  private shadowLit(x: number, y: number, now: number): boolean {
+    if (this.flashes.length > 0) {
+      this.flashes = this.flashes.filter((f) => now < f.until);
+      if (this.flashes.some((f) => Math.hypot(x - f.x, y - f.y) <= f.r)) return true;
+    }
+    return this.ctx.lightAt?.(x, y) ?? false;
+  }
+
+  /** 62단계: 플레이어가 스킬을 씀 → 둘레가 잠깐 밝아짐 (그림자 마법사가 맞음) */
+  skillFlash(x: number, y: number, r = GUARDIAN_GIMMICK.shadow.flashRadius, ms = GUARDIAN_GIMMICK.shadow.flashMs) {
+    const now = this.ctx.now();
+    this.flashes = this.flashes.filter((f) => now < f.until);
+    if (this.flashes.length >= 40) this.flashes.shift();
+    this.flashes.push({ x, y, r, until: now + ms });
+  }
+
+  /** 가짜 분신 · 진짜를 들킴: 분신을 모두 없앰 */
+  private popClones(g: Extract<GuardianGim, { kind: "venom" }>) {
+    for (const id of g.clones) this.remove(id);
+    g.clones.clear();
+  }
+
+  /** 62단계 기믹에 걸린 공격: 막혔으면 true (피해 0) */
+  private gimBlock(m: MonsterRuntime, id: string, by: string, amount: number, knockX: number, knockY: number): { blocked: boolean; amount: number; gim?: MonsterHitEvent["gim"]; shellHit?: number } {
+    const now = this.ctx.now();
+    // 가짜 분신: 맞으면 터지며 독 웅덩이 (주인 보스의 분신 기술 숫자)
+    if (m.kind === "venom_clone") {
+      const owner = m.gimOf ? this.monsters.get(m.gimOf) : undefined;
+      const a = owner?.boss?.action?.type === "clones" ? owner.boss.action.p : undefined;
+      if (a) {
+        this.puddles.push({ x: m.x, y: m.y, radius: a.puddleRadius, dps: a.puddleDps, at: now + 300, until: now + 300 + a.puddleMs, kind: "venom" });
+        const e: PoisonEvent = { x1: Math.round(m.x), y1: Math.round(m.y), x: Math.round(m.x), y: Math.round(m.y), radius: a.puddleRadius, delayMs: 300, durationMs: a.puddleMs };
+        this.ctx.broadcast("poison", e);
+      }
+      if (owner) this.gimText(m, "fake", "🌿 가짜예요! 그림자가 있는 진짜를 찾아요");
+      if (owner?.boss?.gim?.kind === "venom") owner.boss.gim.clones.delete(id);
+      this.remove(id);
+      return { blocked: true, amount: 0, gim: "fake" };
+    }
+    const boss = m.boss;
+    if (m.schema.air) return { blocked: true, amount: 0, gim: "air" };
+    const g = boss?.gim;
+    if (!g) return { blocked: false, amount };
+    if (g.kind === "frost" && g.shell > 0) {
+      // 공격 방향: 공격자 자리 → 보스 (없으면 넉백 방향). 머리(바라보는 쪽)에서 오면 그대로 맞음
+      let kx = knockX;
+      let ky = knockY;
+      const a = this.ctx.attackerPos?.(by);
+      if (a) {
+        const d = Math.hypot(m.x - a.x, m.y - a.y);
+        if (d > 1) {
+          kx = (m.x - a.x) / d;
+          ky = (m.y - a.y) / d;
+        }
+      }
+      if ((kx !== 0 || ky !== 0) && -(kx * m.faceX + ky * m.faceY) > GUARDIAN_GIMMICK.frost.headDot) return { blocked: false, amount };
+      const hit = Math.min(g.shell, Math.max(0, Math.round(amount)));
+      g.shell -= hit;
+      m.schema.gim = Math.ceil((g.shell / g.shellMax) * 100);
+      if (g.shell <= 0) {
+        m.schema.gim = 0;
+        m.stunUntil = Math.max(m.stunUntil, now + 2500);
+        if (boss) boss.nextPatternAt = Math.max(boss.nextPatternAt, now + 2900);
+        this.gimText(m, "shellBreak", "❄️ 등껍질 얼음이 깨졌어요! 이제 어디를 때려도 맞아요");
+      }
+      return { blocked: true, amount: 0, gim: "shell", shellHit: hit };
+    }
+    if (g.kind === "venom" && g.clones.size > 0 && boss) {
+      // 진짜를 찾음: 분신이 사라지고 잠깐 멈칫
+      this.popClones(g);
+      if (boss.action?.type === "clones") boss.action = undefined;
+      const st = (boss.patterns.find((p) => p.id === "clones") as P<"clones"> | undefined)?.caughtStunMs ?? 2000;
+      m.stunUntil = Math.max(m.stunUntil, now + st);
+      boss.nextPatternAt = Math.max(boss.nextPatternAt, now + st + 600);
+      this.gimText(m, "caught", "🌿 진짜를 찾았어요! 덩굴 여왕이 멈칫해요");
+      return { blocked: false, amount };
+    }
+    if (g.kind === "shadow" && !this.shadowLit(m.x, m.y, now)) {
+      if (now - g.hintAt >= GUARDIAN_GIMMICK.shadow.hintGapMs) {
+        g.hintAt = now;
+        this.gimText(m, "dark", "🌑 어둠 속이라 안 맞아요 — 조명이나 빛 스킬로 비추세요!");
+      }
+      return { blocked: true, amount: 0, gim: "dark" };
+    }
+    if (g.kind === "fire" && g.braziers.size > 0) return { blocked: true, amount: amount * GUARDIAN_SHIELD.takeMul, gim: "fire" };
+    return { blocked: false, amount };
+  }
+
+  /** 얼음 바닥 위 플레이어는 미끄러짐 (지난 움직임을 이어 감) */
+  private updateIce(dtMs: number, now: number) {
+    const push = this.ctx.pushPlayer;
+    const ice = this.puddles.filter((pd) => pd.kind === "ice" && now >= pd.at && now < pd.until);
+    if (ice.length === 0 || !push) {
+      if (this.slide.size > 0) this.slide.clear();
+      return;
+    }
+    const dt = Math.max(0.001, dtMs / 1000);
+    const { slideKeep, slidePush } = GUARDIAN_GIMMICK.frost;
+    this.ctx.state.players.forEach((p, id) => {
+      if (p.dead) return void this.slide.delete(id);
+      const on = ice.some((pd) => Math.hypot(p.x - pd.x, p.y - pd.y) <= pd.radius);
+      const s = this.slide.get(id);
+      if (!on) return void (s && this.slide.delete(id));
+      if (!s) return void this.slide.set(id, { x: p.x, y: p.y, vx: 0, vy: 0 });
+      let mx = (p.x - s.x) / dt;
+      let my = (p.y - s.y) / dt;
+      if (Math.hypot(mx, my) > 700) mx = my = 0; // 순간이동 · 대시는 빼고
+      s.vx = s.vx * slideKeep + mx * (1 - slideKeep);
+      s.vy = s.vy * slideKeep + my * (1 - slideKeep);
+      if (Math.hypot(s.vx, s.vy) > 8) push(id, s.vx * dt * slidePush, s.vy * dt * slidePush);
+      s.x = p.x;
+      s.y = p.y;
+    });
+  }
+
+  /** 62단계 운영자·테스트: 수호자 기믹 상태 */
+  gimInfo(id: string) {
+    const m = this.monsters.get(id);
+    const g = m?.boss?.gim;
+    if (!m || !g) return null;
+    return {
+      kind: g.kind, gim: m.schema.gim, shield: m.schema.shield, air: m.schema.air,
+      braziers: g.kind === "fire" ? [...g.braziers] : undefined,
+      shell: g.kind === "frost" ? g.shell : undefined, shellMax: g.kind === "frost" ? g.shellMax : undefined,
+      clones: g.kind === "venom" ? [...g.clones] : undefined,
+      lit: g.kind === "shadow" ? this.shadowLit(m.x, m.y, this.ctx.now()) : undefined,
+      face: { x: Math.round(m.faceX * 100) / 100, y: Math.round(m.faceY * 100) / 100 },
+      stunned: this.ctx.now() < m.stunUntil, phase: m.schema.phase,
+    };
+  }
+
+  /** 62단계 운영자: 불새 화로 모두 끄기 · 거북 등껍질 깨기 · 덩굴 여왕 분신 부르기 */
+  adminGimmick(op: "brazierOff" | "shellBreak" | "clones", near: { x: number; y: number }): string | null {
+    const kind = op === "brazierOff" ? "fire_guardian" : op === "shellBreak" ? "frost_guardian" : "venom_guardian";
+    let best: MonsterRuntime | undefined;
+    let bd = Infinity;
+    this.monsters.forEach((o) => {
+      if (o.kind !== kind || !o.boss || o.ally) return;
+      const d = Math.hypot(o.x - near.x, o.y - near.y);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    });
+    const m = best;
+    if (!m || !m.boss) return null;
+    const now = this.ctx.now();
+    if (!m.boss.gim) this.initGimmick(m, m.boss, now);
+    const g = m.boss.gim!;
+    if (g.kind === "fire") {
+      for (const id of [...g.braziers]) {
+        const b = this.monsters.get(id);
+        this.remove(id);
+      }
+      this.updateGimmick(m, m.boss, now);
+      return m.id;
+    }
+    if (g.kind === "frost") {
+      g.shell = 1;
+      this.gimBlock(m, m.id, "admin", 1, 0, 0);
+      return m.id;
+    }
+    if (g.kind === "venom") {
+      const p = m.boss.patterns.find((q) => q.id === "clones") ?? (BOSSES.venom_guardian.patterns.find((q) => q.id === "clones") as Pattern | undefined);
+      if (!p) return null;
+      const targets: { id: string; p: Player }[] = [];
+      this.ctx.state.players.forEach((pl, pid) => {
+        if (!pl.dead) targets.push({ id: pid, p: pl });
+      });
+      const target = targets[0] ?? { id: "x", p: { x: m.x + 100, y: m.y } as unknown as Player };
+      m.boss.action = undefined;
+      m.boss.side = undefined;
+      this.castPattern(m, m.boss, p, target, targets, now, 1000);
+      return m.id;
+    }
+    return null;
+  }
 
   /** 55단계 테스트: 보스에게 이 이름의 기술을 지금 쓰게 함 (화남 기술 포함) */
   debugCast(id: string, name: string): boolean {
@@ -4110,6 +4611,14 @@ export class MonsterSystem {
   private remove(id: string) {
     const m = this.monsters.get(id);
     if (m?.affix) this.affixed.delete(m);
+    // 62단계: 수호자가 사라지면 화로 · 분신도 같이
+    const g = m?.boss?.gim;
+    if (g && (g.kind === "fire" || g.kind === "venom")) {
+      const ids = g.kind === "fire" ? g.braziers : g.clones;
+      const list = [...ids];
+      ids.clear();
+      for (const o of list) if (o !== id) this.remove(o);
+    }
     if (m?.tag) {
       const n = (this.tagCount.get(m.tag) ?? 1) - 1;
       if (n > 0) this.tagCount.set(m.tag, n);
@@ -4147,4 +4656,13 @@ function rollAffixesFor(n: number, def: MonsterDef): AffixKey[] {
 const AI_SKILL_ID = { warrior: "whirlwind", hunter: "volley", builder: "mass_repair", gatherer: "heal_aura" } as const;
 function aiSkillDef(cls: AiClass) {
   return skillById(cls, AI_SKILL_ID[cls]) ?? CLASSES[cls].skill;
+}
+
+/** 62단계 덩굴 채찍: 점 (px, py) 에서 선분 (x1,y1)-(x2,y2) 까지 거리 */
+function segDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+  return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
 }

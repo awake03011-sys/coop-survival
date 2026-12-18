@@ -27,6 +27,9 @@ const OLD = {
   hp: { fire_guardian: 14000, frost_guardian: 13000, venom_guardian: 12000, shadow_guardian: 13000, golem: 1200, lich: 900, overlord: 40000 },
   dmg: { fire_guardian: 48, frost_guardian: 42, venom_guardian: 40, shadow_guardian: 45, golem: 22, lich: 14, overlord: 60 },
   moonGap: [700, 560, 420],
+  // 62단계: 네 수호자를 완전히 다르게 다시 만들면서 몸 체력·피해도 새로 정함 (불새 · 거북 · 덩굴 여왕 · 마법사)
+  hp62: { fire_guardian: 14000, frost_guardian: 16000, venom_guardian: 12000, shadow_guardian: 11000 },
+  dmg62: { fire_guardian: 46, frost_guardian: 52, venom_guardian: 40, shadow_guardian: 40 },
   moonSkills: [['star', 'zzz', 'pillow'], ['star', 'zzz', 'pillow', 'crescent', 'meteor'], ['star', 'zzz', 'pillow', 'crescent', 'meteor', 'beam', 'summon']],
 };
 const D_GROUND = D.BOSS_WARN?.ground;
@@ -41,7 +44,9 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
   for (const k of GUARDS) {
     const b = BOSSES[k], o = OLD[k];
     const cut0 = 1 - b.patternEveryMs[0] / o.every[0], cut1 = 1 - b.patternEveryMs[1] / o.every[1];
-    check(`${MONSTERS[k].name}: 기술 ${b.patterns.length}개 (2~3개) · 간격 ${Math.round(cut0 * 100)}%/${Math.round(cut1 * 100)}% 짧게 (45단계보다 길지 않음)`, b.patterns.length >= 2 && b.patterns.length <= 3 && cut0 >= 0.1 && cut1 >= 0.1, JSON.stringify(b.patternEveryMs));
+    // 62단계: 덩굴 여왕의 "분신 셋"은 고유 기믹이라 기술 수에서 뺌 (기술 3개 + 기믹 1개)
+    const nPat = b.patterns.filter((p) => p.id !== 'clones').length;
+    check(`${MONSTERS[k].name}: 기술 ${nPat}개 (2~3개) · 간격 ${Math.round(cut0 * 100)}%/${Math.round(cut1 * 100)}% 짧게 (45단계보다 길지 않음)`, nPat >= 2 && nPat <= 3 && cut0 >= 0.1 && cut1 >= 0.1, JSON.stringify(b.patternEveryMs));
     const ph = b.phases?.[0];
     check(`${MONSTERS[k].name}: 체력 50% 아래 화남 (더 빠름 · 기술 하나 더)`, ph && ph.below === 0.5 && ph.rage && ph.everyMul < 1 && ph.speedMul > 1 && ph.patterns.length === b.patterns.length + 1 && ph.patterns[ph.patterns.length - 1] === D.GUARDIAN_RAGE_EXTRA[k], JSON.stringify({ below: ph?.below, every: ph?.everyMul, speed: ph?.speedMul, n: ph?.patterns.length }));
     check(`${MONSTERS[k].name}: 이름 겹치는 기술 없음 · 모든 공격 패턴에 예고 시간`, new Set(ph.patterns.map((p) => p.name)).size === ph.patterns.length && ph.patterns.every((p) => !('delayMs' in p) || p.delayMs >= 800) && ph.patterns.every((p) => p.id !== 'charge' || p.windupMs >= 600));
@@ -54,9 +59,9 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
   }
   check('끝판왕 천둥 먹구름 왕은 그대로 (이번 요청에 없음)', BOSSES.overlord.patternEveryMs[0] === 2600 && BOSSES.overlord.patterns.length === 3 && BOSSES.overlord.phases.length === 2);
   // 몸 체력·피해는 그대로 → 화가 그림 보스(이 값 × 그림 세기)도 그대로
-  const same = Object.keys(OLD.hp).every((k) => MONSTERS[k].hp === OLD.hp[k] && MONSTERS[k].damage === OLD.dmg[k]);
+  const same = Object.keys(OLD.hp).every((k) => MONSTERS[k].hp === (OLD.hp62[k] ?? OLD.hp[k]) && MONSTERS[k].damage === (OLD.dmg62[k] ?? OLD.dmg[k]));
   check('몸 체력·피해 그대로 → 숨은 화가 그림 보스 세기 그대로 (패턴은 원래 안 씀)', same && PT.PAINT_SUMMON.power === 0.7 && PT.PAINT_SUMMON.guardianPower === 0.5);
-  check('여우신사 결투 보스 세기 그대로 (화난 고추 1100 · 달님 1500 · 생각 380ms)', DU.BOSS_DUEL.fire_guardian.hp === 1100 && DU.BOSS_DUEL.moon.hp === 1500 && DU.BOSS_DUEL.fire_guardian.ai.thinkMs === 380 && DU.BOSS_DUEL.moon.ai.thinkMs === 380);
+  check('여우신사 결투 보스 세기 그대로 (불꽃 불새 1100 · 달님 1500 · 생각 380ms)', DU.BOSS_DUEL.fire_guardian.hp === 1100 && DU.BOSS_DUEL.moon.hp === 1500 && DU.BOSS_DUEL.fire_guardian.ai.thinkMs === 380 && DU.BOSS_DUEL.moon.ai.thinkMs === 380);
   check('예고 색: 노랑 (55단계: 모든 예고 노랑 · 빨강 아님)', !isRedish(BOSS_WARN.ground) && !isRedish(BOSS_WARN.volley) && ((BOSS_WARN.ground >> 8) & 255) > 180 && ((BOSS_WARN.volley >> 8) & 255) > 180 && ((BOSS_WARN.volley >> 16) & 255) > 180, BOSS_WARN.ground.toString(16) + ' / ' + BOSS_WARN.volley.toString(16));
   // 달님
   MOON.phases.forEach((ph, i) => {
@@ -210,6 +215,11 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
         await sleep(1000);
         const m = await monster(F, kind);
         if (!m) { won = true; break; }
+        // 62단계: 불새는 화로 3개가 타는 동안 보호막 (피해 ×0.1) → 화로부터 끔 (사람이 하는 공략 그대로)
+        if (kind === 'fire_guardian') {
+          const br = await monster(F, 'fire_brazier');
+          await F.evaluate(({ t }) => { window.__ap.target = t; }, { t: br ? br.id : m.id });
+        }
         minFrac = Math.min(minFrac, m.hp / m.maxHp);
         if (m.phase >= 1) rage = true;
         // 생존 모드 혼자: 쓰러지면 바로 게임 끝 → 한 번도 안 쓰러지고 깨야 함

@@ -60,7 +60,7 @@ export class DuelScene extends Phaser.Scene {
   private fans = new Map<string, Fan>();
   private fansAt = 0;
   private dimUntil = 0;
-  /** 48단계 부엉이 깃털 소나기: 화면 가장자리 어두움 */
+  /** 48단계 그림자 마법사 어둠 조각 비: 화면 가장자리 어두움 */
   private vg!: Phaser.GameObjects.Graphics;
   private darkUntil = 0;
   private darkMs = 1;
@@ -571,7 +571,7 @@ export class DuelScene extends Phaser.Scene {
     }
   }
 
-  /** 화면 가장자리 어두움 (부엉이) — 가운데는 보이게 */
+  /** 화면 가장자리 어두움 (그림자 마법사) — 가운데는 보이게 */
   private drawDark(time: number) {
     const g = this.vg;
     g.clear();

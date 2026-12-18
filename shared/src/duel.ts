@@ -484,7 +484,7 @@ export class DuelSim {
         f.vy = def.vy;
         f.y = Math.max(f.y, 0.01);
         f.vx = (def.vx ?? 0) * f.face;
-        // 부엉이 덮치기: 상대 쪽으로
+        // 그림자 마법사 덮치기: 상대 쪽으로
         if (def.fx === "dive") f.vx = Math.sign(o.x - f.x || f.face) * (def.vx ?? 0);
       }
       if (def.proj && !f.castDone) {

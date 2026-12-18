@@ -28,6 +28,9 @@ function installAutopilot(opts) {
       case 'nova': (e.rings ?? []).forEach((rr, i) => { const at = t + d + i * (e.stepMs ?? 400); ap.rings.push({ x: e.x, y: e.y, in: rr - (e.width ?? 40) / 2, out: rr + (e.width ?? 40) / 2, from: Math.max(s, at - 500), until: at + 150 }); }); break;
       // 55단계 장판: 둘레 전체가 위험 — 노란 원 안의 연두 안전지대 몇 곳만 무사 (밖으로 나가도 됨)
       case 'zones': ap.zones.push({ x: e.x, y: e.y, r: e.radius ?? 300, safe: e.spots ?? [], sr: e.safeRadius ?? 60, from: s, until: t + d + 200 }); break;
+      // 62단계 수호자: 불새 급강하 (내려꽂는 자리 + 둘레 불 고리) · 덩굴 채찍 (여러 갈래 직선) · 얼음 바닥은 피해 없음
+      case 'dive': for (const p of e.spots ?? []) { addCircle(p.x, p.y, e.radius ?? 110, s, t + d + 200); if (e.ring) ap.rings.push({ x: p.x, y: p.y, in: e.ring - 40, out: e.ring + 40, from: t + d, until: t + d + 2500 }); } break;
+      case 'vines': for (const l of e.lines ?? []) ap.lines.push({ x: l.x1, y: l.y1, a: Math.atan2(l.y2 - l.y1, l.x2 - l.x1), len: Math.hypot(l.x2 - l.x1, l.y2 - l.y1), w: (e.width ?? 40) + 10, from: s, until: t + d + 200 }); break;
       case 'charge': ap.lines.push({ x: e.x, y: e.y, a: Math.atan2(e.dy ?? 0, e.dx ?? 1), len: (e.length ?? 400) + (e.radius ?? 30), w: (e.radius ?? 30) * 2 + 10, from: s, until: t + d + 1300 }); break;
     }
   });

@@ -55,11 +55,18 @@ export function lockReason(kind: BuildingKind, completed: ReadonlySet<string>): 
   return `${names}${objectParticle(names)} 먼저 지어야 해요`;
 }
 
-/** 받침에 따라 을/를 */
-function objectParticle(word: string): string {
+/** 받침에 따라 을/를 (62단계: 운영자 알림에서도 씀) */
+export function objectParticle(word: string): string {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   if (code < 0 || code > 11171) return "을(를)";
   return code % 28 === 0 ? "를" : "을";
+}
+
+/** 받침에 따라 이/가 */
+export function subjectParticle(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return "이(가)";
+  return code % 28 === 0 ? "가" : "이";
 }
 
 /** 설치 가능 여부. 가능하면 null, 아니면 이유(한국어)를 돌려준다. 서버/클라이언트 공용. */

@@ -10,6 +10,10 @@ import {
   ADMIN_FAST_MUL,
   ADMIN_FREEZE_MS,
   ADMIN_SKY_CASTS,
+  ADMIN_GUARD_CASTS,
+  ADMIN_GUARD_GIMS,
+  ADMIN_LIGHT_KIND,
+  type AdminGuardGim,
   ADMIN_SKY_CAST_NAMES,
   ADMIN_MOBS,
   ADMIN_MOB_MAX,
@@ -201,7 +205,7 @@ import type {
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
 import { sanitizeName } from "../../../shared/src/names";
-import { blueprintSpotBlocked, resourcesOnTile, validatePlacement } from "../../../shared/src/placement";
+import { blueprintSpotBlocked, objectParticle, resourcesOnTile, subjectParticle, validatePlacement } from "../../../shared/src/placement";
 import { isAltarTile } from "../../../shared/src/data/guardians";
 import { AdventureWorld, clampTiles, nodeRadius } from "../adventure/AdventureWorld";
 import { MoonBoss, MoonEndingEvent } from "../adventure/MoonBoss";
@@ -551,6 +555,15 @@ export class GameRoom extends Room<GameState> {
       if (!p || !rt || p.dead) return;
       rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
       p.chilled = true;
+    },
+    // 62단계 그림자 마법사: 조명 안 (낮밤 상관없이) · 얼음 바닥 미끄러짐
+    lightAt: (x, y) => this.lightSourceAt(x, y),
+    pushPlayer: (id, dx, dy) => {
+      const p = this.state.players.get(id);
+      if (!p || p.dead) return;
+      const q = moveCircle(p.x, p.y, dx, dy, PLAYER_RADIUS, this.world);
+      p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.x));
+      p.y = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.y));
     },
     // 24단계: AI 채집가
     aiFindNode: (x, y, cx, cy, range, skip) => {
@@ -2256,6 +2269,11 @@ export class GameRoom extends Room<GameState> {
   /** 생존 밤 규칙: 빛(모닥불·조명탑·가로등) 안인가. 모험·낮이면 늘 true */
   private litAt(x: number, y: number): boolean {
     if ((DARKNESS.survivalOnly && this.adv) || this.state.phase !== "night") return true;
+    return this.lightSourceAt(x, y);
+  }
+
+  /** 62단계: 조명(제단 불꽃 · 조명 건물 · 무지개빛) 안인가 — 낮밤과 상관없이 (그림자 마법사) */
+  private lightSourceAt(x: number, y: number): boolean {
     // 50단계: 제단 영원의 불꽃 (생존 모드 · 부서지지 않고 최종 보스가 나와도 그대로)
     if (!this.adv && Math.hypot(x - ALTAR.x, y - ALTAR.y) <= altarFlameRadius(this.state.day) * DARKNESS.lightMul) return true; // 52단계: 화면 빛·범위 원과 같은 값
     let lit = false;
@@ -3476,6 +3494,8 @@ export class GameRoom extends Room<GameState> {
       ax: Math.round(aim.x * 100) / 100, ay: Math.round(aim.y * 100) / 100,
       cooldownMs, slot, night: nightOnce && night ? this.state.day : undefined, ...extra,
     };
+    this.monsters.skillFlash(event.x, event.y);
+    if (event.tx !== undefined && event.ty !== undefined) this.monsters.skillFlash(event.tx, event.ty);
     this.broadcast("skill", event);
   }
 
@@ -3669,6 +3689,8 @@ export class GameRoom extends Room<GameState> {
     const id = this.masterDropId++;
     this.masterDrops.push({ id, sid, x: tx, y: ty, at: now + M.delayMs, boomed: false, until: now + M.delayMs + M.puddleMs, slowAt: 0 });
     const event: SkillEvent = { id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs: M.cooldownMs, slot: 4, tx, ty, dur: M.delayMs, left: M.perRun - rt.skill4Used };
+    this.monsters.skillFlash(event.x, event.y);
+    if (event.tx !== undefined && event.ty !== undefined) this.monsters.skillFlash(event.tx, event.ty);
     this.broadcast("skill", event);
     // 모두의 화면: 화가 눈 컷인 + 무지개 표적 (늦게 온 사람은 masterDrop 으로)
     this.broadcast("masterDrop", { id, by: sid, name: player.name, x: tx, y: ty, ms: M.delayMs });
@@ -3771,6 +3793,8 @@ export class GameRoom extends Room<GameState> {
       ax: Math.round(aim.x * 100) / 100, ay: Math.round(aim.y * 100) / 100,
       cooldownMs: Math.max(0, Math.round((rt.skill3ReadyAt ?? now) - now)), slot, left: rt.skyLeft, ids, dur: Math.max(0, Math.round((rt.skyUntil ?? now) - now)),
     };
+    this.monsters.skillFlash(event.x, event.y);
+    if (event.tx !== undefined && event.ty !== undefined) this.monsters.skillFlash(event.tx, event.ty);
     this.broadcast("skill", event);
   }
 
@@ -5520,8 +5544,11 @@ export class GameRoom extends Room<GameState> {
       // 39-3단계: by 를 주면 그 공격자(봇 id · 건물 id · 플레이어)로 때림 → 보스 구역 검사. 안 주면 구역 검사 없이
       const by = (msg as { by?: unknown }).by;
       this.monsters.zoneBypass = typeof by !== "string";
+      // 62단계: by 없이 때리면 수호자 기믹(화로 보호막 · 등껍질 등)도 무시 (옛 처치 테스트)
+      this.monsters.gimBypass = typeof by !== "string";
       for (const id of ids) if (typeof only !== "string" || id === only) this.monsters.damage(id, amount, typeof by === "string" ? by : client.sessionId, 0, 0);
       this.monsters.zoneBypass = false;
+      this.monsters.gimBypass = false;
     } else if (action === "cores") {
       // { action: "cores", n: 4 } — 수호자의 핵 (끝판왕 소환 테스트)
       const n = Number((msg as { n?: unknown }).n);
@@ -5797,12 +5824,14 @@ export class GameRoom extends Room<GameState> {
         const ids: string[] = [];
         this.monsters.forEachNear(this.mapPx / 2, this.mapPx / 2, this.mapPx * 2, (id) => ids.push(id));
         this.monsters.zoneBypass = true;
+        this.monsters.gimBypass = true;
         // 59-2단계: 최종 보스는 조용히 지움 (쓰러뜨리면 판이 이긴 것으로 끝나 버림)
         for (const id of ids) {
           if (this.monsters.info(id)?.kind === "overlord") this.monsters.removeOne(id);
           else if (!this.monsters.damage(id, 1e9, client.sessionId, 0, 0).killed && this.monsters.info(id)) this.monsters.adminSweep(id); // 61단계: 땅속·길들이는 중이라 안 맞은 몹도 지움
         }
         this.monsters.zoneBypass = false;
+        this.monsters.gimBypass = false;
         return done(`몬스터 ${ids.length}마리를 없앴어요`);
       }
       case "boss": {
@@ -5811,7 +5840,7 @@ export class GameRoom extends Room<GameState> {
         const kind = (this.state.day >= 10 ? "lich" : "golem") as MonsterKind;
         const id = this.monsters.spawnAt(kind, ALTAR.x, ALTAR.y + 360);
         if (id) this.broadcast("bossSpawn", { id, kind });
-        return done(`${MONSTERS[kind].name}를 불렀어요`);
+        return done(`${MONSTERS[kind].name}${objectParticle(MONSTERS[kind].name)} 불렀어요`);
       }
       case "kick": {
         const id = typeof m.id === "string" ? m.id : "";
@@ -5863,10 +5892,13 @@ export class GameRoom extends Room<GameState> {
           const kind: BossKind = which === "endless_golem" ? "golem" : "lich";
           const bm = this.state.endlessFrom > 0 ? Math.max(1, endlessBossMul(endlessDay(this.state.day, this.state.endlessFrom))) : 1;
           this.monsters.adminBoss(kind, near, mul * bm, hp, { endless: true });
-          return done(`무한 모드 ${MONSTERS[kind].name}를 불렀어요 (${tag}${bm > 1 ? ` · 무한 배율 ×${bm.toFixed(2)}` : ""})`);
+          return done(`무한 모드 ${MONSTERS[kind].name}${objectParticle(MONSTERS[kind].name)} 불렀어요 (${tag}${bm > 1 ? ` · 무한 배율 ×${bm.toFixed(2)}` : ""})`);
         }
         this.monsters.adminBoss(which as BossKind, near, mul, hp);
-        return done(`${MONSTERS[which as BossKind].name}를 불렀어요 (${tag})`);
+        {
+          const nm = MONSTERS[which as BossKind].name;
+          return done(`${nm}${objectParticle(nm)} 불렀어요 (${tag})`);
+        }
       }
       case "bossHalf": {
         if (!playing) return fail("지금은 할 수 없어요");
@@ -5930,6 +5962,40 @@ export class GameRoom extends Room<GameState> {
         this.adminTouch();
         const id = this.adminPutBuilding("stone_wall", g.x + Math.cos(a) * 110, g.y + Math.sin(a) * 110, client.sessionId, rt);
         return id ? done(`🧱 ${MONSTERS[g.kind].name} 곁에 돌벽을 놓았어요 (사람이 멀면 보스가 부숴요)`, { id }) : fail("보스 곁에 빈칸이 없어요");
+      }
+      case "guardCast": {
+        // 62단계: 가장 가까운 그 수호자가 고른 기술을 지금 바로 (시험)
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const [kind, name] = String(m.p ?? "").split("|");
+        if (!ADMIN_GUARD_CASTS.some((c) => c.kind === kind && c.name === name)) return fail("기술을 골라 주세요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        const id = this.monsters.nearestGuardianId(me.x, me.y, kind);
+        if (!id) return fail(`${MONSTERS[kind as MonsterKind].name}${subjectParticle(MONSTERS[kind as MonsterKind].name)} 없어요 — 먼저 불러 주세요`);
+        this.adminTouch();
+        return this.monsters.debugCast(id, name) ? done(`${MONSTERS[kind as MonsterKind].name}: ${name}`) : fail("지금은 그 기술을 못 써요");
+      }
+      case "guardGim": {
+        // 62단계: 수호자 기믹 시험 (화로 모두 끄기 · 등껍질 깨기 · 분신 부르기)
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const g = String(m.g);
+        if (!(ADMIN_GUARD_GIMS as readonly string[]).includes(g)) return fail("기믹을 골라 주세요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        this.adminTouch();
+        const id = this.monsters.adminGimmick(g as AdminGuardGim, me);
+        const who = g === "brazierOff" ? "불꽃 불새" : g === "shellBreak" ? "얼음 거북 대장" : "가시덩굴 여왕";
+        if (!id) return fail(`${who}${subjectParticle(who)} 없어요 — 먼저 불러 주세요`);
+        return done(g === "brazierOff" ? "🔥 화로를 모두 껐어요" : g === "shellBreak" ? "❄️ 등껍질 얼음을 깼어요" : "🌿 분신 셋을 불렀어요", { id });
+      }
+      case "guardLight": {
+        // 62단계: 내 옆에 다 지은 조명탑 (그림자 마법사는 빛 안에서만 맞음)
+        if (!playing) return fail("지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!me || !rt || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        const id = this.adminPutBuilding(ADMIN_LIGHT_KIND, me.x, me.y, client.sessionId, rt);
+        return id ? done("💡 내 옆에 조명탑을 놓았어요", { id }) : fail("옆에 빈칸이 없어요");
       }
       case "bossKill": {
         if (!playing) return fail("지금은 할 수 없어요");

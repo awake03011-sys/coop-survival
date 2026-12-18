@@ -1,6 +1,6 @@
 // 48단계: 결투 보스 무대 기술 + 숨은 화가 "명화 낙하"
 //   ① 계산 (서버가 쓰는 DuelSim 그대로): 보스 6종 무대 기술 · 떨어지기 1초 전 그림자 · 피하면 안 맞음 · 얼음 미끄러짐 1초 ·
-//      독 웅덩이 5초 · 부엉이 어둠 2초 · 달님 초승달 칼날 (단계마다 수·속도 증가) · 체력이 줄수록 자주 · 난이도별 양 · 승률
+//      독 웅덩이 5초 · 그림자 마법사 어둠 2초 · 달님 초승달 칼날 (단계마다 수·속도 증가) · 체력이 줄수록 자주 · 난이도별 양 · 승률
 //   ② 결투 화면: 그림자 · 독 웅덩이 그림 (스크린샷)
 //   ③ 명화 낙하: F 키 · 광석 모자람 안내 · 자리 고르기(취소 Esc/우클릭) · 모두의 화면 컷인 · 무지개 표적 원 + 남은 초 ·
 //      10초 뒤 펑 (일반 몬스터 쓰러짐 · 보스 30% · 끝판왕 15% · 아군/봇/건물 안 다침) · 물감 바닥 느려짐 · 쿨타임 3분 · 한 판 5번
@@ -41,7 +41,7 @@ const run = (s, ms) => { for (let t = 0; t < ms; t += 50) s.step(50); };
   const red = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255; return r > 180 && g < 110 && b < 110; };
   check('불꽃 비는 주황·노랑 (빨간색 아님)', typeof fc === 'number' && !red(fc), fc?.toString(16));
   check('독 웅덩이 5초 · 초록·보라', STAGE_HAZARDS.venom_guardian.puddle?.ms === 5000 && STAGE_HAZARDS.venom_guardian.puddle.colors.length === 2);
-  check('얼음 미끄러짐 1초 · 부엉이 어둠 2초', STAGE_HAZARDS.frost_guardian.slip?.ms === 1000 && STAGE_HAZARDS.shadow_guardian.darkMs === 2000);
+  check('얼음 미끄러짐 1초 · 그림자 마법사 어둠 2초', STAGE_HAZARDS.frost_guardian.slip?.ms === 1000 && STAGE_HAZARDS.shadow_guardian.darkMs === 2000);
   check('난이도별 양: 쉬움 < 보통 < 어려움', DUEL_STAGE.diff.easy.count < DUEL_STAGE.diff.normal.count && DUEL_STAGE.diff.normal.count < DUEL_STAGE.diff.hard.count);
 
   {
@@ -84,7 +84,7 @@ const run = (s, ms) => { for (let t = 0; t < ms; t += 50) s.step(50); };
     s.castHazard();
     run(s, 1600);
     const pd = s.snapshot().pd ?? [];
-    check('포자 비: 떨어진 자리에 독 웅덩이 (화면 pd)', s.puddles.length >= 1 && pd.length >= 1, JSON.stringify(pd));
+    check('독가시 비: 떨어진 자리에 독 웅덩이 (화면 pd)', s.puddles.length >= 1 && pd.length >= 1, JSON.stringify(pd));
     s.fox.x = s.puddles[0].x; s.fox.inv = 0;
     const hp = s.fox.hp;
     run(s, 1200);
@@ -96,7 +96,7 @@ const run = (s, ms) => { for (let t = 0; t < ms; t += 50) s.step(50); };
     const s = fightSim('shadow_guardian');
     s.castHazard();
     const dk = s.fx.find(f => f.e === 'dark');
-    check('부엉이 깃털 소나기: 화면 가장자리 어두워짐 2초', dk?.ms === 2000 && s.drops.length >= 5, JSON.stringify(dk));
+    check('그림자 마법사 어둠 조각 비: 화면 가장자리 어두워짐 2초', dk?.ms === 2000 && s.drops.length >= 5, JSON.stringify(dk));
   }
   {
     const s = fightSim('moon');
@@ -259,7 +259,8 @@ const run = (s, ms) => { for (let t = 0; t < ms; t += 50) s.step(50); };
     await dbg(P, { action: 'bots', on: false });
     const tx = pm.x + 260, ty = pm.y;
     const z1 = await spawn(P, 'zombie', 260, 60);
-    const zb = await spawn(P, 'fire_guardian', 300, -40);
+    // 62단계: 불새는 화로 보호막(피해 ×0.1)이 있어서, 기믹 없는 보스(바위곰 대왕)로 30% 를 잼
+    const zb = await spawn(P, 'golem', 300, -40);
     const zf = await spawn(P, 'overlord', 200, 0);
     const zfar = await spawn(P, 'zombie', 260 + 520, 0);
     await dbg(P, { action: 'stunAll', ms: 60000 });

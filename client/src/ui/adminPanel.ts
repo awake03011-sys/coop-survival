@@ -10,6 +10,7 @@ import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
 import {
   ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
+  ADMIN_GUARD_CASTS,
   CLASS_IDS, classOf, GAME_DIFFICULTIES, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
 } from "../../../shared/src/constants";
 import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
@@ -166,6 +167,17 @@ function paneHtml(): string {
         <button type="button" data-op="bossWall">🧱 수호자 곁에 돌벽 놓기</button>
       </div>
       <p class="admin-hint">결투는 여우신사일 때만 — [나] 탭에서 직업을 바꿀 수 있어요</p>
+      <p class="admin-hint">🐉 수호자 4마리 기술 · 기믹 바로 시험 (위에서 수호자를 불러 놓은 뒤 — 가장 가까운 그 수호자가 써요)</p>
+      <div class="admin-form">
+        <label>수호자 기술<select id="admin-guard-cast">${ADMIN_GUARD_CASTS.map((c) => opt(`${c.kind}|${c.name}`, `${MONSTERS[c.kind].name} · ${c.name}`)).join("")}</select></label>
+      </div>
+      <div class="admin-grid">
+        <button type="button" data-op="guardCast">✨ 고른 기술 바로 쓰기</button>
+        <button type="button" data-op="guardGim" data-g="brazierOff">🔥 불새 화로 모두 끄기</button>
+        <button type="button" data-op="guardGim" data-g="shellBreak">❄️ 거북 등껍질 깨기</button>
+        <button type="button" data-op="guardGim" data-g="clones">🌿 덩굴 여왕 분신 부르기</button>
+        <button type="button" data-op="guardLight">💡 내 옆에 조명탑 놓기</button>
+      </div>
       <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
       <div class="admin-grid">
         ${ADMIN_SKY_CASTS.map((p) => `<button type="button" data-op="skyCast" data-p="${p}">${ADMIN_SKY_CAST_NAMES[p]}</button>`).join("")}
@@ -349,6 +361,8 @@ function ensurePanel(): HTMLElement {
     if (op === "mobs") Object.assign(msg, { kind: val("admin-mob"), n: Number(val("admin-mob-n")), at: val("admin-mob-at") });
     if (op === "timeScale") msg.x = Number(b.dataset.x);
     if (op === "skyCast") msg.p = b.dataset.p;
+    if (op === "guardCast") msg.p = val("admin-guard-cast");
+    if (op === "guardGim") msg.g = b.dataset.g;
     if (op === "setClass") msg.cls = val("admin-cls");
     if (op === "pet") msg.kind = val("admin-pet");
     if (op === "altar") msg.to = b.dataset.to;

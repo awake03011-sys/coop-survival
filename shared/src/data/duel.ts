@@ -236,8 +236,8 @@ const shot = (p: DuelProjDef, o: Partial<DuelMoveDef> = {}): DuelMoveDef => base
 /** 보스마다 장풍 1개 + 기술 1~2개 (끝판왕 달님은 필살 "자장가 파동") */
 export const BOSS_DUEL: Record<DuelBossKind, DuelBossDef> = {
   fire_guardian: {
-    name: "화난 고추", hp: 1100, w: 40, h: 120, walk: 200, jumpVy: 760, jumpVx: 220, art: "fire_guardian", frame: 112, scale: 1.25,
-    line: "맵다 매워! 덤벼라~",
+    name: "불꽃 불새", hp: 1100, w: 40, h: 120, walk: 200, jumpVy: 760, jumpVx: 220, art: "fire_guardian", frame: 112, scale: 1.25,
+    line: "삐요오! 하늘은 내 거야~",
     moves: {
       lp: base({ damage: 44, startup: 110, recovery: 220, box: [10, 96, 30, 110] }),
       hp: base({ damage: 82, box: [10, 118, 20, 120] }),
@@ -246,11 +246,11 @@ export const BOSS_DUEL: Record<DuelBossKind, DuelBossDef> = {
       skill2: undefined,
       superMove: undefined,
     },
-    names: { proj: "주황 불꽃 장풍", skill1: "고추 돌진" },
+    names: { proj: "주황 불꽃 장풍", skill1: "불새 돌진" },
     ai: { thinkMs: 380, block: 0.35, shoot: 0.32, skill: 0.22, jump: 0.08, attack: 0.55, projCd: 2200, skillCd: 4200 },
   },
   frost_guardian: {
-    name: "눈사람 대장", hp: 1150, w: 44, h: 120, walk: 170, jumpVy: 700, jumpVx: 200, art: "frost_guardian", frame: 112, scale: 1.25,
+    name: "얼음 거북 대장", hp: 1150, w: 44, h: 120, walk: 170, jumpVy: 700, jumpVx: 200, art: "frost_guardian", frame: 112, scale: 1.25,
     line: "차갑게 식혀 주지!",
     moves: {
       lp: base({ damage: 42, startup: 120, recovery: 230, box: [10, 96, 30, 110] }),
@@ -264,8 +264,8 @@ export const BOSS_DUEL: Record<DuelBossKind, DuelBossDef> = {
     ai: { thinkMs: 420, block: 0.4, shoot: 0.35, skill: 0.2, jump: 0.05, attack: 0.5, projCd: 2200, skillCd: 4400 },
   },
   venom_guardian: {
-    name: "독버섯 여왕", hp: 1050, w: 40, h: 118, walk: 190, jumpVy: 760, jumpVx: 220, art: "venom_guardian", frame: 112, scale: 1.25,
-    line: "포자 파티에 초대할게요~",
+    name: "가시덩굴 여왕", hp: 1050, w: 40, h: 118, walk: 190, jumpVy: 760, jumpVx: 220, art: "venom_guardian", frame: 112, scale: 1.25,
+    line: "덩굴 파티에 초대할게요~",
     moves: {
       lp: base({ damage: 40, startup: 110, recovery: 220, box: [10, 94, 30, 110] }),
       hp: base({ damage: 78, box: [10, 116, 20, 120] }),
@@ -274,12 +274,12 @@ export const BOSS_DUEL: Record<DuelBossKind, DuelBossDef> = {
       skill2: undefined,
       superMove: undefined,
     },
-    names: { proj: "포자 장풍", skill1: "버섯 솟기" },
+    names: { proj: "가시 장풍", skill1: "덩굴 솟기" },
     ai: { thinkMs: 380, block: 0.35, shoot: 0.38, skill: 0.25, jump: 0.08, attack: 0.5, projCd: 2000, skillCd: 3800 },
   },
   shadow_guardian: {
-    name: "밤 부엉이", hp: 1050, w: 38, h: 116, walk: 220, jumpVy: 880, jumpVx: 260, art: "shadow_guardian", frame: 112, scale: 1.25,
-    line: "부엉~ 밤은 내 시간이야!",
+    name: "그림자 마법사", hp: 1050, w: 38, h: 116, walk: 220, jumpVy: 880, jumpVx: 260, art: "shadow_guardian", frame: 112, scale: 1.25,
+    line: "후후… 어둠은 내 시간이야!",
     moves: {
       lp: base({ damage: 40, startup: 100, recovery: 210, box: [10, 94, 30, 110] }),
       hp: base({ damage: 76, box: [10, 116, 20, 120] }),
@@ -288,7 +288,7 @@ export const BOSS_DUEL: Record<DuelBossKind, DuelBossDef> = {
       skill2: undefined,
       superMove: undefined,
     },
-    names: { proj: "깃털 장풍", skill1: "날아서 덮치기" },
+    names: { proj: "암흑 구슬", skill1: "그림자 덮치기" },
     ai: { thinkMs: 340, block: 0.38, shoot: 0.34, skill: 0.26, jump: 0.16, attack: 0.55, projCd: 2000, skillCd: 3600 },
   },
   overlord: {
@@ -345,7 +345,7 @@ export interface StageHazardDef {
   slip?: { ms: number; speed: number };
   /** 포자: 떨어진 자리에 독 웅덩이 (ms · 반쪽 너비 · tickMs 마다 피해) */
   puddle?: { ms: number; w: number; damage: number; tickMs: number; colors: [number, number] };
-  /** 부엉이: 화면 가장자리가 어두워지는 시간 (ms) */
+  /** 그림자 마법사: 화면 가장자리가 어두워지는 시간 (ms) */
   darkMs?: number;
   /** 달님: 옆에서 날아오는 초승달 칼날 (낮게 = 점프로 · 높게 = 앉아서 피함, 막기 가능) */
   blades?: { count: number; speed: number; damage: number; w: number; h: number };
@@ -391,13 +391,13 @@ export const STAGE_HAZARDS: Record<DuelBossKind, StageHazardDef> = {
     slip: { ms: 1000, speed: 300 },
   },
   venom_guardian: {
-    name: "포자 비", icon: "🍄",
+    name: "독가시 비", icon: "🌿",
     drop: { kind: "spore", color: 0x9be36a, damage: 36, w: 24, count: 3 },
     everyFull: 7000, everyLow: 3600,
     puddle: { ms: 5000, w: 40, damage: 5, tickMs: 400, colors: [0x7fd65a, 0xb07cff] },
   },
   shadow_guardian: {
-    name: "깃털 소나기", icon: "🦉",
+    name: "어둠 조각 비", icon: "🌑",
     drop: { kind: "feather", color: 0xb9a3ff, damage: 40, w: 18, count: 7 },
     everyFull: 5500, everyLow: 2600,
     darkMs: 2000,

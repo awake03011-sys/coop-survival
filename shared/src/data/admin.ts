@@ -2,14 +2,14 @@
  * 59-2단계: 운영자 도구 (🛠) 목록·숫자 — 서버와 화면이 같이 씀.
  * 새 기능이 생기면 여기와 운영자 도구에 시험 버튼을 같이 추가한다 (README · CLAUDE.md 규칙).
  */
-import type { MonsterKind } from "./difficulty";
+import { BOSSES, GUARDIAN_RAGE_EXTRA, type MonsterKind } from "./difficulty";
 
 /** [보스] 탭에서 부를 수 있는 보스 */
 export const ADMIN_BOSSES = [
-  { id: "fire_guardian", name: "🔥 화염 둥지 수호자" },
-  { id: "frost_guardian", name: "❄️ 서리 둥지 수호자" },
-  { id: "venom_guardian", name: "☠️ 맹독 둥지 수호자" },
-  { id: "shadow_guardian", name: "🌑 암흑 둥지 수호자" },
+  { id: "fire_guardian", name: "🔥 화염 둥지 · 불꽃 불새" },
+  { id: "frost_guardian", name: "❄️ 서리 둥지 · 얼음 거북 대장" },
+  { id: "venom_guardian", name: "☠️ 맹독 둥지 · 가시덩굴 여왕" },
+  { id: "shadow_guardian", name: "🌑 암흑 둥지 · 그림자 마법사" },
   { id: "final", name: "👑 최종 보스" },
   { id: "sky", name: "🌌 30일 히든 보스" },
   { id: "endless_golem", name: "♾️ 무한 보스 · 바위곰 대왕" },
@@ -53,3 +53,14 @@ export const ADMIN_SKY_CAST_NAMES: Record<(typeof ADMIN_SKY_CASTS)[number], stri
   meteor: "☄️ 별똥 비",
   roar: "🌌 별의 포효",
 };
+
+/** 62단계: 수호자 4마리 기술 바로 쓰기 (운영자 [보스] 탭) — "<보스>|<기술 이름>" (체력 50% 아래 기술 포함) */
+export const ADMIN_GUARDIANS = ["fire_guardian", "frost_guardian", "venom_guardian", "shadow_guardian"] as const;
+export const ADMIN_GUARD_CASTS: { kind: (typeof ADMIN_GUARDIANS)[number]; name: string }[] = ADMIN_GUARDIANS.flatMap((kind) =>
+  [...BOSSES[kind].patterns, GUARDIAN_RAGE_EXTRA[kind]].map((p) => ({ kind, name: p.name })),
+);
+/** 62단계: 수호자 기믹 시험 버튼 */
+export const ADMIN_GUARD_GIMS = ["brazierOff", "shellBreak", "clones"] as const;
+export type AdminGuardGim = (typeof ADMIN_GUARD_GIMS)[number];
+/** 62단계: 그림자 마법사 시험용 조명 (내 옆에 다 지은 조명탑) */
+export const ADMIN_LIGHT_KIND = "lamp_tower";
