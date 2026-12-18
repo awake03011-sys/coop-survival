@@ -5298,9 +5298,10 @@ export class GameRoom extends Room<GameState> {
       const p = this.state.players.get(client.sessionId);
       if (p) p.hunger = Math.max(0, Math.min(HUNGER.max, Math.round(Number((msg as { value?: unknown }).value) || 0)));
     } else if (action === "god") {
-      // 테스트용: 피해 안 받기 켜기/끄기 (suicide 는 그대로 됨)
+      // 테스트용: 피해 안 받기 켜기/끄기 (suicide 는 그대로 됨) · { on: true/false } 면 그대로 정함 (63단계)
       const rt = this.runtime.get(client.sessionId);
-      if (rt) rt.god = !rt.god;
+      const on = (msg as { on?: unknown }).on;
+      if (rt) rt.god = typeof on === "boolean" ? on : !rt.god;
     } else if (action === "bldGod") {
       // { action: "bldGod", on } — 46단계 측정: 건물이 부서지지 않게 (같은 장면을 오래 재기)
       this.bldGod = (msg as { on?: unknown }).on !== false;

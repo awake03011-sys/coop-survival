@@ -242,7 +242,10 @@ const keep = (p) => p.evaluate(() => Object.fromEntries(Object.keys(localStorage
     // 약해진 동안 공격 없음
     const n0 = (await msgs(A, 'skyCast')).length;
     await info(A, { hold: false }); await sleep(2500);
-    check('④ 약해진 동안 공격 안 함', (await msgs(A, 'skyCast')).length === n0);
+    // 63단계 안정화: 테스트 브라우저가 느리면 여기까지 오는 사이 약해짐(8초)이 끝나 공격이 다시 시작됨 → 약해진 동안 온 것만 셈
+    const weakAt = (await msgs(A, 'skyWeak'))[0].at;
+    const castW = (await msgs(A, 'skyCast')).slice(n0).filter(c => c.at < weakAt + SKY.weakMs);
+    check('④ 약해진 동안 공격 안 함', castW.length === 0, JSON.stringify({ casts: castW.map(c => c.p), weak: (await sky(A)).weak }));
 
     // ⑤ 50% 아래: 빨라짐 · 섞임
     await info(A, { frac: 0.4 }); await sleep(300);

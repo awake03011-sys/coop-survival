@@ -56,7 +56,7 @@ const balls = (p) => p.evaluate(() => [...window.__game.room.state.buildings.val
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
   try {
     check('③ 채집가 · 건설가는 용에게 주는 피해 ×2 (다른 직업은 그대로)', SKY.classDamageMul.gatherer === 2 && SKY.classDamageMul.builder === 2 && !SKY.classDamageMul.warrior && !SKY.classDamageMul.hunter);
-    check('③ 체력: 혼자 최종 보스의 2배 · 여럿은 5배', SKY.hpMul.solo === 2 && SKY.hpMul.team === 5 && SD.skyHp(1, 1, 1) === SKY.baseHp * 2 && SD.skyHp(2, 1, 1) > SKY.baseHp * 5);
+    check('③ 체력: 혼자 최종 보스의 2배 · 여럿은 5배', SKY.hpMul.solo === 2 && SKY.hpMul.team === 5 && SD.skyHp(1, 1, 1) === Math.round(SKY.baseHp * 2 * require(D + 'difficulty.js').partyBoost(1).hp) && SD.skyHp(2, 1, 1) > SKY.baseHp * 5);
 
     const A = await open(browser, '균형전사', URL, 'warrior');
     await info(A, { spawn: 1, quick: true });
@@ -64,8 +64,14 @@ const balls = (p) => p.evaluate(() => [...window.__game.room.state.buildings.val
     let si = await info(A, { hold: true });
     check('③ 혼자일 때 체력 = 최종 보스의 2배 (보통)', si.max === SD.skyHp(1, 1, 1), `${si.max} = ${SD.skyHp(1, 1, 1)}`);
     const HINT = '갈라진 땅에서 별가루를 캐서 던지거나, 별 사냥 노포에 넣어 보세요!';
-    const hintOk = await waitFor(async () => (await A.evaluate(() => document.getElementById('sky-hint')?.textContent ?? '')) === HINT, 4000, 100);
-    const hs = await A.evaluate(() => { const e = document.getElementById('sky-hint'); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, h: innerHeight, color: getComputedStyle(e).color }; });
+    // 63단계 안정화: 안내는 등장 연출(화면 시계) 뒤에 나옴 — 테스트 브라우저는 화면이 느려 화면 시계가 늦게 감 → 넉넉히 기다리고,
+    // 보이는 순간 바로 위치·색을 잼 (몇 초 뒤 사라지므로)
+    let hs = null;
+    const hintOk = await waitFor(async () => {
+      hs = await A.evaluate((HINT) => { const e = document.getElementById('sky-hint'); if (!e || e.textContent !== HINT) return null; const r = e.getBoundingClientRect(); return { top: r.top, h: innerHeight, color: getComputedStyle(e).color }; }, HINT);
+      return !!hs;
+    }, 15000, 100);
+    if (!hintOk) console.log('  (안내 못 봄: ' + JSON.stringify(await A.evaluate(() => ({ seen: localStorage.getItem('coop-survival.skyHintSeen'), shown: window.__game.game.scene.getScene('game').skyView?.shown, stage: window.__game.room.state.run.sky.stage }))) + ')');
     check('④ 용이 처음 나오면 화면 아래 작은 안내', hintOk && !!hs && hs.top > hs.h * 0.6 && hs.color === 'rgb(255, 243, 176)', JSON.stringify(hs));
     await A.screenshot({ path: OUT + 'hint.png' });
     const code = await A.evaluate(() => window.__game.room.roomId);
