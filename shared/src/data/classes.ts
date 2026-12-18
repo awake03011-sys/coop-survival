@@ -46,6 +46,9 @@ export interface SkillDef {
   buildBoost?: number;
   /** 61단계 보호막: 건물 최대 체력의 이 비율만큼 피해를 막음 */
   shieldFrac?: number;
+  /** 61단계 풍요의 손: 채집량 배율 · 한 번 칠 때 캐는 횟수 (캐는 속도) */
+  gatherMul?: number;
+  hits?: number;
 }
 
 export interface ClassDef {
@@ -65,7 +68,8 @@ export interface ClassDef {
   /** 몬스터 사냥 시 식량 배율 */
   huntFoodMul: number;
   /** 원거리 활 (사거리 안 몬스터를 쏨) */
-  bow?: { range: number; damage: number };
+  /** 활 (사냥꾼) · 61단계 새총 (채집가, kind "pebble") */
+  bow?: { range: number; damage: number; kind?: "pebble" };
   /** 건물 수리 (공격 버튼으로 내 팀 건물을 때리면 수리, 목재 소모) */
   repair?: { amount: number; woodCost: number };
   /** 61단계: 동시에 지을 수 있는 짓기 자리 수 (없으면 1 · 건축가 5 — 가까운 곳부터) */
@@ -185,12 +189,23 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
   },
   gatherer: {
-    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩",
+    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩 · 새총",
     hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     canCook: true,
+    // 61단계 새총: 사냥꾼 활(사거리 300 · 10)보다 조금 약하게
+    bow: { range: 260, damage: 8, kind: "pebble" },
     skill: {
+      id: "wind_step", name: "바람걸음", icon: "🍃", description: "5초 동안 대시를 1번 더 (잠깐 3번까지)",
+      cooldownMs: 16000, durationMs: 5000,
+    },
+    skill2: {
       id: "heal_aura", name: "약초 치료", icon: "💚", description: "나와 주변 동료 체력 40 회복",
       cooldownMs: 18000, radius: 130, heal: 40,
+    },
+    ult: {
+      // 쿨타임 대신 채집 게이지: 자원을 gauge 개 캐면 다시 쓸 수 있음
+      id: "bounty_hands", name: "풍요의 손", icon: "🌾", description: "10초 동안 채집량 ×3 · 캐는 속도 ×2 (자원 300개를 캐면 다시 충전)",
+      cooldownMs: 0, gauge: 300, durationMs: 10000, gatherMul: 3, hits: 2,
     },
   },
   // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔

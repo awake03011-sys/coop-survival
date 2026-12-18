@@ -2185,6 +2185,9 @@ export class GameScene extends Phaser.Scene {
       if (e.kind === "tteok") {
         this.effects.tteok(e.x1, e.y1, e.x2, e.y2);
         sfx.shoot(vol * 0.5);
+      } else if (e.kind === "pebble") {
+        this.effects.pebble(e.x1, e.y1, e.x2, e.y2);
+        sfx.shoot(vol * 0.6);
       } else if (e.kind === "point") {
         this.effects.point(e.x1, e.y1, e.x2, e.y2);
         sfx.foxPoint(vol * 0.8);
@@ -3342,6 +3345,11 @@ export class GameScene extends Phaser.Scene {
     if (def.id === "masterpiece_drop") return this.trySkill4();
     const now = performance.now();
     if (def.id === "surprise_box" && now < this.boxUntilLocal) return void this.room.send(SLOT_MSG[slot], {});
+    if (def.gauge) {
+      const g = this.localPlayer?.ultGauge ?? 0;
+      if (g < def.gauge) return showToast(`🌾 채집 게이지 ${g}/${def.gauge} — 자원을 더 캐면 쓸 수 있어요`);
+      return void this.room.send(SLOT_MSG[slot], {});
+    }
     const readyAt = this.slotReadyAt(slot);
     const night = this.room.state.phase === "night";
     const ok = def.nightOnce
@@ -3370,6 +3378,12 @@ export class GameScene extends Phaser.Scene {
     if (def.id === "masterpiece_drop") {
       // 48단계 명화 낙하: 다 쓰면 ✖ · 자리 고르는 중이면 켜짐
       return { icon: def.icon, name: def.name, key, left: this.skill4ReadyAt - now, total: this.skill4TotalMs || def.cooldownMs, text: this.skill4Left <= 0 ? "✖" : undefined, on: !!this.mdAim };
+    }
+    if (def.gauge) {
+      // 61단계 채집가 풍요의 손: 쿨타임 대신 채집 게이지 · 쓰는 동안 켜짐
+      const on = now < this.bountyUntilLocal;
+      const g = Math.min(1, (this.localPlayer?.ultGauge ?? 0) / def.gauge);
+      return { icon: def.icon, name: def.name, key, left: 0, total: 1, gauge: on ? 1 : g, on };
     }
     const total = (slot === 1 ? this.skillTotalMs : slot === 2 ? this.skill2TotalMs : this.skill3TotalMs) || def.cooldownMs || 1;
     let left = this.slotReadyAt(slot) - now;
@@ -3488,6 +3502,18 @@ export class GameScene extends Phaser.Scene {
       if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
     }
     if (mine && e.skill === "whirlwind" && !isSoftScreen()) this.shake(160, 0.005);
+    // 61단계 채집가: 바람걸음 · 풍요의 손
+    if (e.skill === "wind_step") {
+      if (pv) this.effects.burst(pv.container.x, pv.container.y + 6, { texture: "spark", tint: [0xd8f5c8, 0xffffff, 0xb8f0d8], count: 10, speed: [30, 100], lifespan: 600, scale: [1, 0] });
+      if (mine) showToast(`🍃 바람걸음: ${Math.round((e.dur ?? 5000) / 1000)}초 동안 대시 한 번 더`);
+    }
+    if (e.skill === "bounty_hands") {
+      if (mine) {
+        this.bountyUntilLocal = performance.now() + (e.dur ?? 10000);
+        showToast(`🌾 풍요의 손: ${Math.round((e.dur ?? 10000) / 1000)}초 동안 채집량 ×3 · 캐는 속도 ×2`);
+      }
+      if (pv) this.effects.burst(pv.container.x, pv.container.y - 10, { texture: "spark", tint: [0xfff2b0, 0xd8f5c8, 0xffe08a], count: 16, speed: [40, 120], lifespan: 800, scale: [1.2, 0] });
+    }
     // 61단계 건축가: 긴급 시공 · 보호막 · 장인의 손길
     if (e.skill === "mass_repair" && mine && (e.left ?? 0) > 0) showToast(`🧰 건물 ${e.left}곳 건설 시간 -20% (${Math.round((e.dur ?? 10000) / 1000)}초)`);
     if (e.skill === "shield_wall" && e.tx !== undefined && e.ty !== undefined) {
@@ -3504,6 +3530,9 @@ export class GameScene extends Phaser.Scene {
    * 61단계: 궁극기 컷인 — 화면 옆에서 초상화 + 이름이 0.9초 동안 미끄러져 들어왔다 나감.
    * 빨강 없음 · 깜빡임 없음 · "부드러운 화면"이면 움직임 없이 살짝 나타났다 사라짐
    */
+  /** 61단계 채집가 풍요의 손: 내가 쓰는 동안 (버튼 켜짐) */
+  private bountyUntilLocal = 0;
+
   private ultCutIn(id: string, cls: string | undefined, def: SkillDef, mine: boolean) {
     const who = this.room.state.players.get(id)?.name ?? "";
     const c = classOf(cls);

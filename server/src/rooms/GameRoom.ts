@@ -307,6 +307,8 @@ type PlayerRuntime = {
   guardMul?: number;
   /** 61단계 채집가 "바람걸음": 대시 +1 끝 시각 */
   windUntil?: number;
+  /** 61단계 채집가 풍요의 손: 이때까지 채집량 ×3 · 캐는 속도 ×2 */
+  bountyUntil?: number;
   /** 디버그: 피해 안 받음 */
   god?: boolean;
   /** 59-2단계 운영자 [나]: 한 방에 쓰러뜨리기 · 스킬 쿨타임 없음 · 배고픔 끄기 */
@@ -2685,7 +2687,7 @@ export class GameRoom extends Room<GameState> {
         const damage = cls.bow.damage + rt.levels.damage + this.bonusDamage(rt);
         const shown = hits.slice(0, n);
         // 화살 그림은 하나 (마지막으로 맞는 몬스터까지 관통)
-        shown.forEach((h, i) => this.fireArrow(client.sessionId, rt, player, h, damage, i === shown.length - 1));
+        shown.forEach((h, i) => this.fireArrow(client.sessionId, rt, player, h, damage, i === shown.length - 1, cls.bow!.kind));
         return;
       }
     }
@@ -3065,9 +3067,9 @@ export class GameRoom extends Room<GameState> {
     return best as { id: string; x: number; y: number; dist: number } | null;
   }
 
-  private fireArrow(by: string, rt: PlayerRuntime, from: { x: number; y: number }, to: { id: string; x: number; y: number }, damage: number, draw = true) {
+  private fireArrow(by: string, rt: PlayerRuntime, from: { x: number; y: number }, to: { id: string; x: number; y: number }, damage: number, draw = true, kind?: ShotEvent["kind"]) {
     if (draw) {
-      const shot: ShotEvent = { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(to.x), y2: Math.round(to.y), by };
+      const shot: ShotEvent = { x1: Math.round(from.x), y1: Math.round(from.y), x2: Math.round(to.x), y2: Math.round(to.y), by, ...(kind ? { kind } : {}) };
       this.broadcast("shot", shot);
     }
     const d = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -3125,8 +3127,15 @@ export class GameRoom extends Room<GameState> {
 
   private harvest(by: string, rt: PlayerRuntime, entry: ResourceEntry, cls: ClassDef, now: number) {
     // 채집량 (환생 × 직업 × 능력 "풍족한 손")
-    const mul = gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather + rt.gear.gather / 100);
-    this.hitNode(entry, by, mul, rt, now, undefined, rt.lvBonus.gatherFlat);
+    let mul = gatherMultiplier(rt.levels.gather) * cls.gatherMul * (1 + rt.perk.gather + rt.gear.gather / 100);
+    // 61단계 채집가 풍요의 손: 채집량 ×3 · 캐는 속도 ×2 (한 번 칠 때 두 번 캠)
+    const bounty = (rt.bountyUntil ?? 0) > now ? cls.ult : undefined;
+    if (bounty) mul *= bounty.gatherMul ?? 3;
+    let got = 0;
+    for (let i = 0; i < (bounty?.hits ?? 1) && entry.node.alive; i++) got += this.hitNode(entry, by, mul, rt, now, undefined, rt.lvBonus.gatherFlat);
+    // 61단계 채집 게이지: 캔 만큼 참 (풍요의 손을 쓰는 동안은 안 참)
+    const gp = this.state.players.get(by);
+    if (gp && cls.ult?.gauge && !bounty && gp.ultGauge < cls.ult.gauge) gp.ultGauge = Math.min(cls.ult.gauge, gp.ultGauge + got);
     // 14단계: 채집 경험치
     this.addXp(by, LEVEL.gatherXp);
     // 능력 "약초 채집": 채집할 때마다 체력 회복
@@ -3236,7 +3245,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 자원 노드를 한 번 캠. mul: 채집량 배율 (소수점은 frac 에 모아 뒀다가 1이 되면 지급) */
-  private hitNode(entry: ResourceEntry, by: string, mul: number, frac: { gatherFrac: number }, now: number, exact?: number, flat = 0) {
+  private hitNode(entry: ResourceEntry, by: string, mul: number, frac: { gatherFrac: number }, now: number, exact?: number, flat = 0): number {
     const { id, node } = entry;
     const def = RESOURCES[node.kind as ResourceKind];
     node.hp = Math.max(0, node.hp - 1);
@@ -3261,6 +3270,7 @@ export class GameRoom extends Room<GameState> {
       this.respawnAt.set(id, now + def.respawnMs);
       this.monsters.markDirty();
     }
+    return got;
   }
 
   /** 24단계: AI 채집가가 자원을 한 번 캠 (우리 창고에는 안 들어감, 노드는 똑같이 줄어듦) */
@@ -3310,6 +3320,8 @@ export class GameRoom extends Room<GameState> {
     player.dashMax = this.dashLimits(player, rt).max;
     player.dashCharges = player.dashMax;
     rt.dashRefillAt = undefined;
+    // 61단계: 채집 게이지는 가득 찬 채로 시작
+    player.ultGauge = classOf(cls).ult?.gauge ?? 0;
     this.updateNightReady();
     this.refreshMaxHp(player, rt);
     if (fresh) player.hp = player.maxHp;
@@ -3398,17 +3410,23 @@ export class GameRoom extends Room<GameState> {
     const readyAt = rt[key] ?? 0;
     const night = this.state.phase === "night";
     const nightOnce = !!skill.nightOnce;
-    const ready = nightOnce
-      ? nightOnceReady({ night, day: this.state.day, usedNightDay: rt.skill3NightDay ?? -1, readyAt: readyAt - 150, now })
-      : now >= readyAt - 150;
+    const gauge = skill.gauge ?? 0;
+    const ready = gauge
+      ? player.ultGauge >= gauge || !!rt.noCd
+      : nightOnce
+        ? nightOnceReady({ night, day: this.state.day, usedNightDay: rt.skill3NightDay ?? -1, readyAt: readyAt - 150, now })
+        : now >= readyAt - 150;
     if (!ready) {
-      const reason = nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((readyAt - now) / 1000)}초 뒤에 쓸 수 있어요`;
+      const reason = gauge
+        ? `채집 게이지 ${player.ultGauge}/${gauge} — 자원을 더 캐면 다시 쓸 수 있어요`
+        : nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((readyAt - now) / 1000)}초 뒤에 쓸 수 있어요`;
       return client.send("skillError", { reason, slot });
     }
     let aim = this.readAim(msg);
     if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
     const extra = this.castAny(client, player, rt, skill, aim, now, msg);
     if (extra === null) return; // 쓸 수 없었음 (이유는 castAny 가 보냄 · 쿨타임 안 듦)
+    if (gauge) player.ultGauge = 0;
     // 능력 "집중" · 환생 "숙련" · 장비: 쿨타임 감소
     const cooldownMs = this.skillCooldownMs(rt, skill.cooldownMs);
     rt[key] = now + cooldownMs;
@@ -3452,6 +3470,20 @@ export class GameRoom extends Room<GameState> {
       case "rainbow_rush":
       case "sparkle_shield":
         return this.castTeamBuff(sid, player, skill, now);
+      case "wind_step": {
+        // 61단계 채집가 "바람걸음": 5초 동안 대시 한 번 더 (최대 3) — 바로 한 칸 채워 줌
+        const dur = skill.durationMs ?? 5000;
+        rt.windUntil = now + dur;
+        player.dashMax = this.dashLimits(player, rt).max;
+        player.dashCharges = Math.min(player.dashMax, player.dashCharges + 1);
+        return { dur };
+      }
+      case "bounty_hands": {
+        // 61단계 채집가 궁극기 "풍요의 손": 10초 동안 채집량 ×3 · 캐는 속도 ×2
+        const dur = skill.durationMs ?? 10000;
+        rt.bountyUntil = now + dur;
+        return { dur };
+      }
       case "mass_repair": {
         // 61단계 건축가 "긴급 시공": 주변 건물 수리 (예전 긴급 보수) + 10초 동안 건설 시간 -20%
         const r = skill.radius ?? 160;
@@ -5795,6 +5827,7 @@ export class GameRoom extends Room<GameState> {
         p.dashCharges = p.dashMax;
         rt.dashRefillAt = undefined;
         rt.skillReadyAt = rt.skill2ReadyAt = rt.skill3ReadyAt = rt.skill4ReadyAt = 0;
+        p.ultGauge = classOf(cls).ult?.gauge ?? 0;
         this.updateNightReady();
         this.refreshMaxHp(p, rt);
         this.bots.syncTeam();

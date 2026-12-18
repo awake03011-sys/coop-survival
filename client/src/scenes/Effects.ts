@@ -209,6 +209,19 @@ export class Effects {
     this.launch("arrow", x1, y1, x2, y2, dist / 0.9, this.now); // 약 900px/s
   }
 
+  /** 61단계 채집가 새총: 작은 돌멩이가 살짝 포물선으로 → 톡 */
+  pebble(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const s = this.launch("orb", x1, y1 - 8, x2, y2 - 6, Math.max(100, dist / 0.85), this.now, {
+      hop: true,
+      rotate: false,
+      end: () => this.burst(x2, y2 - 6, { texture: "spark", tint: [0xd8ccb4, 0xffffff], count: 4, speed: [30, 80], lifespan: 260, scale: [0.8, 0] }),
+    });
+    s.base = 0.55;
+    s.img.setScale(0.55).setTint(0xb8a890);
+  }
+
   /** 39단계 아기 달토끼: 떡이 통통 튀듯 포물선으로 날아가 톡 (NEAREST 12x12 그림을 2배로) */
   tteok(x1: number, y1: number, x2: number, y2: number) {
     if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
@@ -461,6 +474,15 @@ export class Effects {
         // 61단계 유니콘 반짝 방패: 하늘색 방패 반짝
         this.ring(x, y, radius, 0xc8f0ff, 3);
         this.sparkles(x, y, radius * 0.7, 0xc8f0ff, "💠");
+        break;
+      case "wind_step":
+        // 61단계 채집가 바람걸음: 연두 바람 한 겹
+        this.ring(x, y, 70, 0xd8f5c8, 2);
+        break;
+      case "bounty_hands":
+        // 61단계 채집가 풍요의 손: 금빛 들판 물결
+        this.ring(x, y, 120, 0xfff2b0, 3);
+        this.ring(x, y, 80, 0xd8f5c8, 2, 90);
         break;
       case "heal_aura":
         this.ring(x, y, radius, 0x5cff8a, 3);

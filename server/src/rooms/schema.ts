@@ -83,6 +83,8 @@ export class Player extends Schema {
   @type("uint8") unlocked = 0;
   /** 60단계: 든 별가루 (30일 히든 보스가 있을 때만 · 최대 SKY.dust.carryMax) */
   @type("uint8") starDust = 0;
+  /** 61단계 채집가 풍요의 손: 채집 게이지 (가득 = 궁극기 gauge) */
+  @type("uint16") ultGauge = 0;
 }
 
 export class ResourceNode extends Schema {
