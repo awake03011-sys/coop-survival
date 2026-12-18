@@ -2641,6 +2641,9 @@ export class GameRoom extends Room<GameState> {
     if (drt?.teaUntil && this.gameTime < drt.teaUntil && !dbgKill) return;
     const p = this.state.players.get(sessionId);
     if (!p || p.dead || this.state.gameOver) return;
+    // 65단계: 직업을 고르는 중(아직 판에 들어오지 않음)에는 피해 없음 — 입장 무적이 끝난 뒤 고르기 창에 오래 있거나
+    // 범위 공격에 맞아 "들어오기 전에 쓰러진" 상태(체력 가득인데 쓰러짐)가 되던 문제
+    if (p.picking && !dbgKill) return;
     const rt = this.runtime.get(sessionId);
     if (rt?.god && !dbgKill) return;
     if (rt) rt.hurtAt = this.gameTime;

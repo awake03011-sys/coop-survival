@@ -139,7 +139,9 @@ const camZoom = (p) => p.evaluate(() => window.__game.game.scene.getScene('game'
     P.on('pageerror', e => errors.push(dev + ': ' + e.message));
     await P.addInitScript(() => localStorage.setItem('coop-survival.name', '폰'));
     await P.goto(BASE + `?room=${code}&debug=1&quick=1`);
-    await inGame(P); await clean(P);
+    /* 65단계: 5번째 기기(Galaxy S24, 화면 배율 3)는 느린 테스트 환경에서 첫 화면이 20초 넘게 걸릴 때가 있음 → 45초 기다림 */
+    await P.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 45000 });
+    await clean(P);
     await send(P, 'chooseClass', { cls: 'warrior' }); await sleep(500); await clean(P);
     await dbg(P, { action: 'pet', kind: 'pet_cloud', xp: 0 }); await sleep(1500);
     const ov = await overlapsOf(P);
@@ -153,7 +155,8 @@ const camZoom = (p) => p.evaluate(() => window.__game.game.scene.getScene('game'
     check(`${dev} 건설 바가 화면 가운데를 안 가림`, mid);
     await P.screenshot({ path: OUT + file + '_build.png' });
     await P.tap('#btn-build'); await sleep(300);
-    if (!P0) P0 = P; else await c.close();
+    /* 65단계: 방은 4명까지 — 그냥 닫으면 다시 들어올 자리를 잠깐 잡아 둬서 5번째 기기(Galaxy)가 못 들어옴 → 먼저 방을 나감 */
+    if (!P0) P0 = P; else { await P.evaluate(() => window.__game.room.leave(true)).catch(() => {}); await sleep(400); await c.close(); }
   }
 
   // ── 폰: 건설 모드에서 화면 왼쪽도 지을 수 있음 ──
