@@ -85,6 +85,8 @@ export class Player extends Schema {
   @type("uint8") starDust = 0;
   /** 61단계 채집가 풍요의 손: 채집 게이지 (가득 = 궁극기 gauge) */
   @type("uint16") ultGauge = 0;
+  /** 61단계 전사 거인의 분노: 몸이 커짐 (화면 표시) */
+  @type("boolean") giant = false;
 }
 
 export class ResourceNode extends Schema {

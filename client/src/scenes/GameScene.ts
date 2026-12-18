@@ -1670,6 +1670,8 @@ export class GameScene extends Phaser.Scene {
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
       // 42단계: 오늘의 영감 상태 (꼬마 · 낮잠 · 신나는 발걸음 · 미끌미끌)
       $(player).listen("paint", (bits: number) => view.setPaint(bits ?? 0));
+      // 61단계 거인의 분노: 몸이 커짐
+      $(player).listen("giant", (on: boolean) => view.setGiant(!!on, skillById("warrior", "giant_rage")?.scale ?? 1.35));
       // 28단계: 새로 들어옴·부활 무적
       let safeToastPending = false;
       $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
@@ -3510,6 +3512,15 @@ export class GameScene extends Phaser.Scene {
       if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
     }
     if (mine && e.skill === "whirlwind" && !isSoftScreen()) this.shake(160, 0.005);
+    // 61단계 회오리 베기 2타 · 연속 명중
+    if (e.skill === "whirlwind") {
+      const r = def?.radius ?? 95;
+      for (let i = 1; i < (def?.hits ?? 1); i++) this.time.delayedCall(180 * i, () => { const v = this.players.get(e.id); if (v) this.effects.skill("whirlwind", v.container.x, v.container.y, r); });
+      if (mine && (e.left ?? 0) >= 2 && pv) this.floatText(pv.container.x, pv.container.y - 58, `🌀 연속 ${e.left}`, true, "#c8e8ff");
+    }
+    // 61단계 거인의 분노 · 가시 함성 질주
+    if (e.skill === "giant_rage" && mine) showToast(`💪 거인의 분노: ${Math.round((e.dur ?? 20000) / 1000)}초 동안 최대 체력 +50% · 근접 피해 ×1.5 · 주변 피해`);
+    if (e.skill === "thorn_roar" && mine && def?.speedMul) showToast(`🦔 가시 함성: ${Math.round((e.dur ?? 5000) / 1000)}초 동안 받는 피해 -50% · 이동 속도 +30%`);
     // 61단계 채집가: 바람걸음 · 풍요의 손
     if (e.skill === "wind_step") {
       if (pv) this.effects.burst(pv.container.x, pv.container.y + 6, { texture: "spark", tint: [0xd8f5c8, 0xffffff, 0xb8f0d8], count: 10, speed: [30, 100], lifespan: 600, scale: [1, 0] });

@@ -167,14 +167,20 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   warrior: {
     name: "전사", icon: "🗡️", description: "체력 +50, 근접 피해 ×1.5",
     hpBonus: 50, meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    // 61단계 Q 가시 함성 강화: 끌어오기 + 받는 피해 -50% + 5초 동안 이동 속도 +30%
     skill: {
-      id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터 모두에게 큰 피해 + 밀쳐내기",
-      cooldownMs: 8000, radius: 80, damage: 30,
+      id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고 받는 피해 -50% · 이동 속도 +30% (보스는 잠깐만)",
+      cooldownMs: 15000, radius: 220, durationMs: 5000, takenMul: 0.5, bossMs: 1500, speedMul: 1.3,
     },
-    // 36단계: 가시 함성 — 주변 몬스터를 5초 동안 나에게 끌어오고, 그동안 받는 피해 -50%
+    // 61단계 X 회오리 베기 강화: 조금 넓게 · 빠르게 두 번 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦
     skill2: {
-      id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고, 그동안 받는 피해 -50% (보스는 잠깐만)",
-      cooldownMs: 15000, radius: 220, durationMs: 5000, takenMul: 0.5, bossMs: 1500,
+      id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터를 빠르게 두 번 베고 밀쳐냄 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦",
+      cooldownMs: 3500, radius: 95, damage: 20, hits: 2, cdCut: 400, cdCutMax: 1500,
+    },
+    // 61단계 R 거인의 분노: 20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5
+    ult: {
+      id: "giant_rage", name: "거인의 분노", icon: "💪", description: "20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5",
+      cooldownMs: 120000, durationMs: 20000, hpMul: 1.5, meleeMul: 1.5, scale: 1.35, radius: 90, auraDamage: 10, tickMs: 500,
     },
   },
   hunter: {

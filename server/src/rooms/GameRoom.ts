@@ -313,6 +313,14 @@ type PlayerRuntime = {
   skyLeft?: number;
   skyNextAt?: number;
   skyUntil?: number;
+  /** 61단계 전사: 거인의 분노 끝 · 최대 체력 배율 · 근접 배율 · 다음 주변 피해 / 회오리 연속 명중 · 마지막 시각 · 다음 쿨타임 감소 */
+  giantUntil?: number;
+  giantHpMul?: number;
+  giantMeleeMul?: number;
+  giantTickAt?: number;
+  whirlStreak?: number;
+  whirlLastAt?: number;
+  nextCdCut?: number;
   /** 디버그: 피해 안 받음 */
   god?: boolean;
   /** 59-2단계 운영자 [나]: 한 방에 쓰러뜨리기 · 스킬 쿨타임 없음 · 배고픔 끄기 */
@@ -1154,6 +1162,7 @@ export class GameRoom extends Room<GameState> {
     this.updateDark(now);
     this.updateMasterDrops(now);
     this.updateArrowRains(now);
+    this.updateGiants(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     prof.start("players");
@@ -1532,7 +1541,10 @@ export class GameRoom extends Room<GameState> {
 
   /** 최대 체력 = 환생 체력 + 직업 보너스 + 능력 */
   private refreshMaxHp(p: Player, rt: PlayerRuntime) {
-    p.maxHp = maxHpFor(rt.levels.hp) + classOf(p.cls).hpBonus + rt.perk.maxHp + (rt.gear?.hp ?? 0);
+    const base = maxHpFor(rt.levels.hp) + classOf(p.cls).hpBonus + rt.perk.maxHp + (rt.gear?.hp ?? 0);
+    // 61단계 거인의 분노: 최대 체력 +50% (끝나면 원래대로)
+    const giant = (rt.giantUntil ?? 0) > this.gameTime ? (rt.giantHpMul ?? 1) : 1;
+    p.maxHp = Math.round(base * giant);
     p.hp = Math.min(p.hp, p.maxHp);
   }
 
@@ -2709,7 +2721,8 @@ export class GameRoom extends Room<GameState> {
       hits.push({ id, dx: dx / (d || 1), dy: dy / (d || 1) });
     });
     if (hits.length > 0) {
-      const damage = Math.round((damageFor(rt.levels.damage) + this.bonusDamage(rt)) * cls.meleeMul);
+      const giant = (rt.giantUntil ?? 0) > now ? (rt.giantMeleeMul ?? 1) : 1; // 61단계 거인의 분노
+      const damage = Math.round((damageFor(rt.levels.damage) + this.bonusDamage(rt)) * cls.meleeMul * giant);
       for (const h of hits) this.hitMonster(client.sessionId, rt, h.id, damage, h.dx, h.dy);
       // 41단계 상자 고양이 3D 냥냥펀치: 맞은 적이 가끔 멍해짐 ("?")
       if (cls.punch) {
@@ -3434,8 +3447,9 @@ export class GameRoom extends Room<GameState> {
     const extra = this.castAny(client, player, rt, skill, aim, now, msg);
     if (extra === null) return; // 쓸 수 없었음 (이유는 castAny 가 보냄 · 쿨타임 안 듦)
     if (gauge) player.ultGauge = 0;
-    // 능력 "집중" · 환생 "숙련" · 장비: 쿨타임 감소
-    const cooldownMs = this.skillCooldownMs(rt, skill.cooldownMs);
+    // 능력 "집중" · 환생 "숙련" · 장비: 쿨타임 감소 · 61단계 회오리 베기 연속 명중
+    const cooldownMs = Math.max(500, this.skillCooldownMs(rt, skill.cooldownMs) - (rt.nextCdCut ?? 0));
+    rt.nextCdCut = 0;
     rt[key] = now + cooldownMs;
     this.achAdd(rt, "skills", 1);
     if (nightOnce && night) rt.skill3NightDay = this.state.day;
@@ -3460,7 +3474,9 @@ export class GameRoom extends Room<GameState> {
         // 36단계 가시 함성: 주변 몬스터를 끌어오고 받는 피해 감소
         rt.roarSince = now;
         rt.roarUntil = now + (skill.durationMs ?? 5000);
-        return {};
+        // 61단계: 5초 동안 이동 속도 +30% ("질주" 비트 — 서버 · 화면 예측이 같은 배율)
+        if (skill.speedMul) this.setPaint(sid, "rush", skill.durationMs ?? 5000);
+        return { dur: skill.durationMs ?? 5000 };
       case "inspire": {
         // 42단계 숨은 화가 "오늘의 영감": 랜덤 결과 하나 (쿨타임 초기화가 나와도 이 스킬 자신의 쿨타임은 그대로)
         const def = this.castInspire(sid, player, rollInspire());
@@ -3502,6 +3518,19 @@ export class GameRoom extends Room<GameState> {
         const dur = skill.durationMs ?? 10000;
         const n = this.structures.boostNear(player.x, player.y, r, skill.buildBoost ?? 0.2, dur, now);
         return { r, dur, left: n };
+      }
+      case "giant_rage": {
+        // 61단계 전사 궁극기 "거인의 분노": 20초 — 몸이 커짐 · 최대 체력 +50% (늘어난 만큼 채움) · 근접 ×1.5 · 주변 피해
+        const dur = skill.durationMs ?? 20000;
+        const before = player.maxHp;
+        rt.giantUntil = now + dur;
+        rt.giantHpMul = skill.hpMul ?? 1.5;
+        rt.giantMeleeMul = skill.meleeMul ?? 1.5;
+        rt.giantTickAt = now + (skill.tickMs ?? 500);
+        player.giant = true;
+        this.refreshMaxHp(player, rt);
+        player.hp = Math.min(player.maxHp, player.hp + Math.max(0, player.maxHp - before));
+        return { dur, r: skill.radius ?? 90 };
       }
       case "arrow_rain": {
         // 61단계 사냥꾼 "화살비": 조준한 자리 둘레에 3초 동안 (tickMs 마다 범위 피해 + 살짝 느려짐)
@@ -3650,6 +3679,32 @@ export class GameRoom extends Room<GameState> {
       }
     }
     this.arrowRains = this.arrowRains.filter((a) => now <= a.until);
+  }
+
+  /** 61단계 거인의 분노: 주변 적에게 계속 피해 · 끝나면 몸 · 최대 체력 원래대로 */
+  private updateGiants(now: number) {
+    this.runtime.forEach((rt, sid) => {
+      if (rt.giantUntil === undefined) return;
+      const p = this.state.players.get(sid);
+      if (!p) return void (rt.giantUntil = undefined);
+      if (now >= rt.giantUntil || p.dead) {
+        rt.giantUntil = undefined;
+        p.giant = false;
+        this.refreshMaxHp(p, rt);
+        return;
+      }
+      if (now < (rt.giantTickAt ?? 0)) return;
+      const sk = skillById(p.cls, "giant_rage");
+      rt.giantTickAt = now + (sk?.tickMs ?? 500);
+      const r = sk?.radius ?? 90;
+      const dmg = this.skillDamage(rt, sk?.auraDamage ?? 10);
+      const ids: { id: string; dx: number; dy: number }[] = [];
+      this.monsters.forEachNear(p.x, p.y, r + 20, (id, m) => {
+        const dx = m.x - p.x, dy = m.y - p.y, d = Math.hypot(dx, dy);
+        if (d <= r + m.radius) ids.push({ id, dx: (dx / (d || 1)) * 0.3, dy: (dy / (d || 1)) * 0.3 });
+      });
+      for (const h of ids) this.hitMonster(sid, rt, h.id, dmg, h.dx, h.dy);
+    });
   }
 
   /** 스킬 피해 (능력 "스킬 강화" · 환생 직업 숙련 · 레벨 · 보너스) */
@@ -4195,15 +4250,32 @@ export class GameRoom extends Room<GameState> {
         return { flat, dur };
       }
       case "whirlwind": {
+        // 61단계 회오리 베기 강화: 빠르게 두 번 (두 번째는 0.18초 뒤) · 연속으로 맞히면 다음 쿨타임이 조금씩 줄어듦
+        const sid = client.sessionId;
         const radius = skill.radius!;
-        this.monsters.forEachNear(player.x, player.y, radius + 20, (id, m) => {
-          const dx = m.x - player.x;
-          const dy = m.y - player.y;
-          const d = Math.hypot(dx, dy);
-          if (d > radius + m.radius) return;
-          this.hitMonster(client.sessionId, rt, id, Math.round(skill.damage! * (1 + rt.perk.skillPower + rt.levels.class_power * SPECIAL.classPowerPerLv)) + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
-        });
-        break;
+        const dmg = this.skillDamage(rt, skill.damage!);
+        const spin = () => {
+          let n = 0;
+          const p = this.state.players.get(sid);
+          if (!p || p.dead) return 0;
+          this.monsters.forEachNear(p.x, p.y, radius + 20, (id, m) => {
+            const dx = m.x - p.x;
+            const dy = m.y - p.y;
+            const d = Math.hypot(dx, dy);
+            if (d > radius + m.radius) return;
+            this.hitMonster(sid, rt, id, dmg, dx / (d || 1), dy / (d || 1));
+            n++;
+          });
+          return n;
+        };
+        const hit = spin();
+        for (let i = 1; i < (skill.hits ?? 1); i++) this.clock.setTimeout(() => void spin(), 180 * i);
+        if (hit > 0) {
+          rt.whirlStreak = now - (rt.whirlLastAt ?? -1e9) < skill.cooldownMs + 3000 ? (rt.whirlStreak ?? 0) + 1 : 1;
+          rt.whirlLastAt = now;
+        } else rt.whirlStreak = 0;
+        rt.nextCdCut = Math.min(skill.cdCutMax ?? 0, (skill.cdCut ?? 0) * Math.max(0, (rt.whirlStreak ?? 0) - 1));
+        return { left: rt.whirlStreak ?? 0 };
       }
       case "volley": {
         const n = skill.arrows!;

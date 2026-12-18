@@ -281,14 +281,30 @@ export class PlayerView {
 
   private paintBits = 0;
   private paintTag?: Phaser.GameObjects.Text;
+  /** 61단계 전사 거인의 분노: 몸 크기 배율 (1 = 보통) */
+  private giantMul = 1;
+
+  /** 몸 크기: 봇 0.8 · 꼬마 0.62 · 거인 ×giantMul · 낮잠은 기울어짐 — 천천히 바뀜 (깜빡임 없음) */
+  private applyBodyScale() {
+    const tiny = (this.paintBits & 2) !== 0;
+    const nap = (this.paintBits & 8) !== 0;
+    this.scene.tweens.killTweensOf(this.body);
+    this.scene.tweens.add({ targets: this.body, scale: this.spec.scale * (this.isBot ? 0.8 : 1) * (tiny ? 0.62 : 1) * this.giantMul, angle: nap ? 14 : 0, duration: this.giantMul > 1 ? 420 : 260, ease: "Back.Out" });
+  }
+
+  setGiant(on: boolean, mul = 1.35) {
+    const next = on ? mul : 1;
+    if (next === this.giantMul) return;
+    this.giantMul = next;
+    this.applyBodyScale();
+  }
   /** 상태 비트: 꼬마(작아짐) · 낮잠(💤 · 기울어짐) · 신나는 발걸음(👟) · 미끌미끌(💦) */
   setPaint(bits: number) {
     if (bits === this.paintBits) return;
     this.paintBits = bits;
     const tiny = (bits & 2) !== 0;
     const nap = (bits & 8) !== 0;
-    this.scene.tweens.killTweensOf(this.body);
-    this.scene.tweens.add({ targets: this.body, scale: this.spec.scale * (this.isBot ? 0.8 : 1) * (tiny ? 0.62 : 1), angle: nap ? 14 : 0, duration: 260, ease: "Back.Out" });
+    this.applyBodyScale();
     // 43-2단계: 깜짝 상자 (상자 속) · 티타임 (잠깐 무적) · 떡방아 잔치 (빨라짐)
     this.setBoxed((bits & 32) !== 0);
     this.setTea((bits & 64) !== 0);

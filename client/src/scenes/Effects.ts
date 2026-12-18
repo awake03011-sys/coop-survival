@@ -535,11 +535,16 @@ export class Effects {
       case "volley":
         // 화살은 shot 이벤트로 따로 그려짐
         break;
+      case "giant_rage":
+        // 61단계 거인의 분노: 금빛 · 연하늘 물결 (천천히)
+        this.ring(x, y, radius, 0xfff2b0, 3);
+        this.ring(x, y, radius * 0.7, 0xc8e8ff, 2, 120);
+        break;
       case "thorn_roar":
-        // 36단계: 가시 함성 — 주황 물결이 두 번 퍼지고 💢 가 톡톡
-        this.ring(x, y, radius, 0xffb060, 3);
-        this.ring(x, y, radius * 0.55, 0xffe08a, 2, 120);
-        this.sparkles(x, y, radius * 0.7, 0xffb060, "💢");
+        // 36단계: 가시 함성 — 61단계: 부드러운 색 (연보라 · 연노랑) 물결이 두 번 퍼지고 🦔 가 톡톡
+        this.ring(x, y, radius, 0xd8c8ff, 3);
+        this.ring(x, y, radius * 0.55, 0xfff2b0, 2, 120);
+        this.sparkles(x, y, radius * 0.7, 0xd8c8ff, "🦔");
         break;
       case "moon_jump":
         // 39단계 보름달 점프: 내려앉은 자리에 보름달빛 물결 + 별가루
