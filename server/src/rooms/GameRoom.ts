@@ -3448,7 +3448,8 @@ export class GameRoom extends Room<GameState> {
     if (extra === null) return; // 쓸 수 없었음 (이유는 castAny 가 보냄 · 쿨타임 안 듦)
     if (gauge) player.ultGauge = 0;
     // 능력 "집중" · 환생 "숙련" · 장비: 쿨타임 감소 · 61단계 회오리 베기 연속 명중
-    const cooldownMs = Math.max(500, this.skillCooldownMs(rt, skill.cooldownMs) - (rt.nextCdCut ?? 0));
+    // 운영자 "쿨타임 없음": 화면도 바로 다시 누를 수 있게 0 으로 알림
+    const cooldownMs = rt.noCd ? 0 : Math.max(500, this.skillCooldownMs(rt, skill.cooldownMs) - (rt.nextCdCut ?? 0));
     rt.nextCdCut = 0;
     rt[key] = now + cooldownMs;
     this.achAdd(rt, "skills", 1);
@@ -5969,8 +5970,23 @@ export class GameRoom extends Room<GameState> {
         if (op === "fast") p.fast = on;
         else rt[op] = on;
         if (op === "noHunger" && on) p.hunger = HUNGER.max;
-        const label = { oneHit: "한 방에 쓰러뜨리기", noCd: "스킬 쿨타임 없음", noHunger: "배고픔 끄기", fast: "빠른 이동" }[op];
+        const label = { oneHit: "한 방에 쓰러뜨리기", noCd: "쿨타임 없음 (궁극기 포함)", noHunger: "배고픔 끄기", fast: "빠른 이동" }[op];
         return done(`${label} ${on ? "켜짐" : "꺼짐"}`, { flag: op, on });
+      }
+      case "ultCharge": {
+        // 61단계: 궁극기 바로 충전 (쿨타임 · 채집 게이지 · 밤마다 1번 · 하늘 사냥 남은 발)
+        const rt = this.runtime.get(client.sessionId);
+        const p = this.state.players.get(client.sessionId);
+        if (!rt || !p) return fail("내 캐릭터가 없어요");
+        if (!playing) return fail("지금은 할 수 없어요");
+        const ult = skillInSlot(p.cls, 3);
+        if (!ult) return fail("이 직업은 궁극기가 없어요");
+        this.adminTouch();
+        rt.skill3ReadyAt = 0;
+        rt.skill3NightDay = -1;
+        rt.skyLeft = 0;
+        if (ult.gauge) p.ultGauge = ult.gauge;
+        return done(`${ult.icon} ${ult.name} 바로 쓸 수 있어요`);
       }
       case "tp": {
         const p = this.state.players.get(client.sessionId);
@@ -6099,6 +6115,12 @@ export class GameRoom extends Room<GameState> {
       rt.skillReadyAt = rt.skill2ReadyAt = rt.skill3ReadyAt = rt.skill4ReadyAt = 0;
       rt.skill3NightDay = -1;
       rt.skill4Used = 0;
+    });
+    // 61단계: 쿨타임 없음이면 채집 게이지(풍요의 손)도 늘 가득
+    this.state.players.forEach((p, sid) => {
+      if (!this.runtime.get(sid)?.noCd) return;
+      const g = skillInSlot(p.cls, 3)?.gauge ?? 0;
+      if (g && p.ultGauge < g) p.ultGauge = g;
     });
     if (this.adminFrozen && this.gameTime - this.adminFreezeAt >= ADMIN_FREEZE_MS) {
       this.adminFreezeAt = this.gameTime;

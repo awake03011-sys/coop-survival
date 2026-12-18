@@ -2177,6 +2177,16 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    // 61단계 운영자: 궁극기 바로 충전 · 쿨타임 없음 → 화면의 쿨타임 표시도 0
+    this.room.onMessage("adminResult", (e: { op?: string; ok?: boolean; on?: boolean }) => {
+      if (!e.ok) return;
+      if (e.op === "ultCharge" || (e.op === "noCd" && e.on)) {
+        this.skill3ReadyAt = 0;
+        this.skill3NightDay = -1;
+        this.skyLeftLocal = 0;
+      }
+      if (e.op === "noCd" && e.on) this.skillReadyAt = this.skill2ReadyAt = this.skill4ReadyAt = 0;
+    });
     // 61단계 장인의 손길: 금빛 포탑이 일반 몹을 한 방에 — 금빛 반짝
     this.room.onMessage("goldKill", (e: { by: string; id: string }) => {
       const m = this.monsters.get(e.id);
