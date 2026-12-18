@@ -171,7 +171,7 @@ export interface PoisonEvent {
   radius: number;
   delayMs: number;
   durationMs: number;
-  /** 62단계: 장판 종류 (없으면 독) — fire 불 고리 · ice 미끄러운 얼음 바닥 */
+  /** 62단계: 장판 종류 (없으면 독) — fire 불 고리 · ice 얼음 바닥 (위에서는 느려짐) */
   kind?: "venom" | "fire" | "ice";
 }
 /** 62단계 수호자 기믹 알림 (화로 꺼짐 · 등껍질 깨짐 · 분신 들킴 · 어둠 속) */

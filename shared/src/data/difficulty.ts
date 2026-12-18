@@ -388,7 +388,7 @@ export type BossPattern =
   // ── 62단계 수호자 전용 ──
   /** 급강하: 하늘로 날아올라(맞지 않음) 대상 자리에 내려꽂힘 → 둘레 피해 + 불 고리(ringCount 개 장판) */
   | { id: "dive"; name: string; radius: number; damage: number; delayMs: number; buildingDamage: number; ringRadius: number; ringCount: number; ringPuddle: number; ringDps: number; ringMs: number }
-  /** 얼음 바닥: 플레이어 발밑(+extra) 에 미끄러운 얼음판 (피해 없음, 위에서는 미끄러짐) */
+  /** 얼음 바닥: 플레이어 발밑(+extra) 에 얼음판 (피해 없음, 위에서는 느려짐 · 65단계) */
   | { id: "icefloor"; name: string; range: number; extra: number; radius: number; delayMs: number; durationMs: number }
   /** 덩굴 채찍: 보스에서 count 갈래 직선 (길이 length, 폭 width) — delayMs 뒤 피해 + rootMs 동안 묶임(느려짐) */
   | { id: "vines"; name: string; count: number; length: number; width: number; damage: number; delayMs: number; rootMs: number }
@@ -489,7 +489,7 @@ Object.assign(BOSSES, {
     ],
     reward: {}, bonusKills: 0, bonusPerk: false,
   },
-  // 거북 = 단단한 탱커: 느리지만 등껍질 회전 · 얼음 바닥(미끄러짐) · 기믹: 등껍질 얼음을 다 깨기 전엔 머리(앞)만 약점
+  // 거북 = 단단한 탱커: 느리지만 등껍질 회전 · 얼음 바닥(느려짐) · 기믹: 등껍질 얼음을 다 깨기 전엔 머리(앞)만 약점
   frost_guardian: {
     patternEveryMs: [2300, 3200], hpMul: 1, engage: 560,
     patterns: [
@@ -575,14 +575,14 @@ export const GUARDIAN_RAGE_EXTRA: Record<"fire_guardian" | "frost_guardian" | "v
  * 62단계: 수호자 고유 기믹 숫자
  * - fire: 둥지 둘레 화로 count 개 (dist px). 하나라도 타면 보호막 (받는 피해 × GUARDIAN_SHIELD.takeMul). 다 끄면 relightMs 뒤 다시 붙음
  * - frost: 등껍질 얼음 = 최대 체력 × shellFrac. 다 깨기 전엔 머리(앞, headDot) 쪽 공격만 체력이 깎이고 나머지는 얼음만 깎임. turnRate = 머리 돌리는 빠르기 (라디안/초)
- *          얼음 바닥 위에서는 미끄러짐 (slideKeep: 지난 움직임을 얼마나 이어 가나 · slidePush: 밀리는 세기)
+ *          65단계: 얼음 바닥 위에서는 이동 속도 × iceSpeedMul (미끄러짐 대신 느려짐)
  * - venom: 분신 기술 (BOSSES.venom_guardian 의 "clones") — 진짜만 그림자
  * - shadow: 빛(조명 건물 · 제단 불꽃 · 무지개빛 · 빛 스킬) 밖에서는 맞지 않음. 스킬을 쓰면 그 둘레 flashRadius 가 flashMs 동안 밝아짐
  *           litMoveMs 동안 계속 빛 안에 있으면 그림자 걸음으로 빠져나가려 함
  */
 export const GUARDIAN_GIMMICK = {
   fire: { count: 3, dist: 240, relightMs: 60000 },
-  frost: { shellFrac: 0.3, headDot: 0.45, turnRate: 1.0, slideKeep: 0.92, slidePush: 0.75 },
+  frost: { shellFrac: 0.3, headDot: 0.45, turnRate: 1.0, iceSpeedMul: 0.6 },
   shadow: { flashRadius: 300, flashMs: 5000, hintGapMs: 3000, litMoveMs: 8000 },
 };
 

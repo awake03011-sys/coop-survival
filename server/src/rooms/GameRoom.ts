@@ -252,6 +252,7 @@ import { type AchStats, achProgress, emptyAchStats, HIDDEN_ACH_ORDER } from "../
 import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_POO, FOX_TEA, FOX_WAVE, foxPrice } from "../../../shared/src/data/gentfox";
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
+import { GUARDIAN_GIMMICK } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { transferCodes } from "../save/IdLink";
@@ -568,15 +569,8 @@ export class GameRoom extends Room<GameState> {
       rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
       p.chilled = true;
     },
-    // 62단계 그림자 마법사: 조명 안 (낮밤 상관없이) · 얼음 바닥 미끄러짐
+    // 62단계 그림자 마법사: 조명 안 (낮밤 상관없이)
     lightAt: (x, y) => this.lightSourceAt(x, y),
-    pushPlayer: (id, dx, dy) => {
-      const p = this.state.players.get(id);
-      if (!p || p.dead) return;
-      const q = moveCircle(p.x, p.y, dx, dy, PLAYER_RADIUS, this.world);
-      p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.x));
-      p.y = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.y));
-    },
     // 24단계: AI 채집가
     aiFindNode: (x, y, cx, cy, range, skip) => {
       let best: ResourceEntry | null = null;
@@ -1236,7 +1230,7 @@ export class GameRoom extends Room<GameState> {
       }
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
-        const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
+        const chill = (player.chilled && !player.dead ? CHILL_MUL : 1) * (player.onIce && !player.dead ? GUARDIAN_GIMMICK.frost.iceSpeedMul : 1);
         const haste = (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1);
         // 21단계: 대시 (입력에 실려 와서 클라이언트 예측과 같은 틱에 같은 만큼 움직임)
         // 42단계: 오늘의 영감 "낮잠" 중엔 대시도 못 함 (클라이언트 예측도 같음)

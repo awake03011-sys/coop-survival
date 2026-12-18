@@ -116,8 +116,6 @@ export interface MonsterContext {
   chillPlayer(sessionId: string, ms: number): void;
   /** 62단계 그림자 마법사: (x, y) 가 조명(조명 건물 · 제단 불꽃 · 무지개빛) 안인가 — 낮밤 상관없음 */
   lightAt?(x: number, y: number): boolean;
-  /** 62단계 얼음 바닥: 플레이어를 (dx, dy) 만큼 밀기 (벽은 못 넘음) */
-  pushPlayer?(sessionId: string, dx: number, dy: number): void;
   /** 24단계 AI 채집가: (cx, cy) 에서 range 안, (x, y) 에서 가장 가까운 살아 있는 자원 */
   aiFindNode?(x: number, y: number, cx: number, cy: number, range: number, skip?: string): { id: string; x: number; y: number; r: number } | null;
   /** AI 채집가가 자원을 한 번 캠 (우리 창고에는 안 들어감). false: 이미 없어짐 */
@@ -3965,8 +3963,6 @@ export class MonsterSystem {
 
   /** 빛 스킬로 밝아진 곳 (그림자 마법사) */
   private flashes: { x: number; y: number; r: number; until: number }[] = [];
-  /** 얼음 바닥 미끄러짐: 플레이어마다 지난 자리 · 미끄러지는 속도 */
-  private slide = new Map<string, { x: number; y: number; vx: number; vy: number }>();
 
   private gimText(m: MonsterRuntime, kind: BossGimmickEvent["kind"], text: string) {
     const e: BossGimmickEvent = { id: m.id, kind, text, x: Math.round(m.x), y: Math.round(m.y) };
@@ -4143,30 +4139,12 @@ export class MonsterSystem {
     return { blocked: false, amount };
   }
 
-  /** 얼음 바닥 위 플레이어는 미끄러짐 (지난 움직임을 이어 감) */
-  private updateIce(dtMs: number, now: number) {
-    const push = this.ctx.pushPlayer;
+  /** 65단계: 얼음 바닥 위 플레이어는 느려짐 (onIce → 이동 속도 × iceSpeedMul · 화면 예측도 같은 값) */
+  private updateIce(_dtMs: number, now: number) {
     const ice = this.puddles.filter((pd) => pd.kind === "ice" && now >= pd.at && now < pd.until);
-    if (ice.length === 0 || !push) {
-      if (this.slide.size > 0) this.slide.clear();
-      return;
-    }
-    const dt = Math.max(0.001, dtMs / 1000);
-    const { slideKeep, slidePush } = GUARDIAN_GIMMICK.frost;
-    this.ctx.state.players.forEach((p, id) => {
-      if (p.dead) return void this.slide.delete(id);
-      const on = ice.some((pd) => Math.hypot(p.x - pd.x, p.y - pd.y) <= pd.radius);
-      const s = this.slide.get(id);
-      if (!on) return void (s && this.slide.delete(id));
-      if (!s) return void this.slide.set(id, { x: p.x, y: p.y, vx: 0, vy: 0 });
-      let mx = (p.x - s.x) / dt;
-      let my = (p.y - s.y) / dt;
-      if (Math.hypot(mx, my) > 700) mx = my = 0; // 순간이동 · 대시는 빼고
-      s.vx = s.vx * slideKeep + mx * (1 - slideKeep);
-      s.vy = s.vy * slideKeep + my * (1 - slideKeep);
-      if (Math.hypot(s.vx, s.vy) > 8) push(id, s.vx * dt * slidePush, s.vy * dt * slidePush);
-      s.x = p.x;
-      s.y = p.y;
+    this.ctx.state.players.forEach((p) => {
+      const on = !p.dead && ice.length > 0 && ice.some((pd) => Math.hypot(p.x - pd.x, p.y - pd.y) <= pd.radius);
+      if (p.onIce !== on) p.onIce = on;
     });
   }
 
