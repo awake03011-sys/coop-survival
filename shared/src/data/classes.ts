@@ -3,11 +3,15 @@
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
 export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter" | "gentfox";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time" | "masterpiece_drop";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time" | "masterpiece_drop"
+  // 61단계: 모든 직업 스킬 2개 + 궁극기
+  | "rainbow_rush" | "sparkle_shield" | "shield_wall" | "master_touch" | "wind_step" | "bounty_hands" | "arrow_rain" | "sky_hunt" | "giant_rage";
 
 export interface SkillDef {
   id: SkillId;
   name: string;
+  /** 61단계: 쿨타임 대신 "채집 게이지" — 자원을 이만큼 캐면 다시 쓸 수 있음 (채집가 풍요의 손) */
+  gauge?: number;
   icon: string;
   description: string;
   cooldownMs: number;
@@ -98,11 +102,18 @@ export interface ClassDef {
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
-  /** 43-2단계: 세 번째 스킬 (C 키 / 폰 버튼) — 숨은 친구들만 */
-  skill3?: SkillDef;
-  /** 48단계: 네 번째 스킬 (F 키 / 폰 버튼) — 숨은 화가 "명화 낙하" (땅을 찍어서 씀) */
-  skill4?: SkillDef;
+  /**
+   * 61단계: 궁극기 (R 키 / 폰의 큰 버튼) — 모든 직업. 쓰면 짧은 컷인(초상화 + 이름).
+   * (43-2단계 숨은 친구의 세 번째 스킬 · 48단계 화가의 네 번째 스킬이 여기로 옮겨 옴)
+   */
+  ult?: SkillDef;
 }
+
+/** 61단계: 유니콘의 별똥별 비 — 가장 센 스킬이라 궁극기로 (아기 달토끼는 두 번째 스킬로 그대로) */
+const STAR_RAIN: SkillDef = {
+  id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
+  cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
+};
 
 /** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
 const UNICORN: ClassDef = {
@@ -112,10 +123,16 @@ const UNICORN: ClassDef = {
     aura: { radius: 150, healMin: 3, healMax: 5 },
     damageTakenMul: 0.5,
     speedMul: 1.25,
+    // 61단계: 스킬1 · 스킬2 는 새로 (가벼운 지원), 별똥별 비는 궁극기로
     skill: {
-      id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
-      cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
+      id: "rainbow_rush", name: "무지개 질주", icon: "🌈", description: "나와 주변 동료(봇 포함) 5초 동안 이동 속도 +30%",
+      cooldownMs: 14000, radius: 200, durationMs: 5000,
     },
+    skill2: {
+      id: "sparkle_shield", name: "반짝 방패", icon: "💠", description: "나와 주변 동료(봇 포함) 6초 동안 받는 피해 -30%",
+      cooldownMs: 18000, radius: 180, durationMs: 6000, takenMul: 0.7,
+    },
+    ult: STAR_RAIN,
     unicornPowers: true,
 };
 
@@ -177,9 +194,9 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       cooldownMs: 12000, jump: 150, radius: 120, sleepMs: 3000, bossSleepMs: 1000,
     },
     // 유니콘 스킬(별똥별 비)은 두 번째 스킬 키
-    skill2: UNICORN.skill,
-    // 43-2단계: 떡방아 잔치 (값은 data/hiddenPlus.ts TTEOK_PARTY)
-    skill3: {
+    skill2: STAR_RAIN,
+    // 43-2단계: 떡방아 잔치 (값은 data/hiddenPlus.ts TTEOK_PARTY) — 61단계: 궁극기
+    ult: {
       id: "tteok_party", name: "떡방아 잔치", icon: "🍡",
       description: "하늘에서 떡이 우수수! 주변 아군(봇 포함) 배고픔 가득 · 체력 40% 회복 · 10초 동안 이동 속도 +15% (밤마다 1번 · 낮에는 쿨타임 90초)",
       cooldownMs: 90000, nightOnce: true,
@@ -201,13 +218,14 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "고른 자리에 그림자가 커진 뒤 거대한 3D 고양이 발이 \"쿵\" — 넓은 범위 큰 피해 + 1.5초 기절 (보스는 절반, 끝판왕은 피해만)",
       cooldownMs: 14000, castRange: 230, delayMs: 800, radius: 110, damage: 55, stunMs: 1500, bossStunMs: 750,
     },
-    skill2: {
+    // 61단계: 시점 비틀기가 가장 세서 궁극기 · 깜짝 상자는 두 번째 스킬로
+    ult: {
       id: "paper_tilt", name: "시점 비틀기", icon: "🌀",
       description: "3초 동안 세상이 3D로 기울어짐 — 주변 적은 종이처럼 납작하게 넘어져 못 움직이고 받는 피해 +30%",
       cooldownMs: 25000, radius: 240, durationMs: 3000, takenMul: 1.3, bossMs: 1000,
     },
     // 43-2단계: 깜짝 상자 (값은 data/hiddenPlus.ts SURPRISE_BOX)
-    skill3: {
+    skill2: {
       id: "surprise_box", name: "깜짝 상자", icon: "🎁",
       description: "상자 속에 쏙! 4초 동안 몬스터가 나를 못 노려요 (움직일 수 있음 · 무적은 아님). 끝나거나 다시 누르면 \"짠!\" 튀어나와 주변 몬스터를 크게 밀쳐 내요",
       cooldownMs: 20000,
@@ -235,8 +253,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "랜덤으로 하나! 좋은 것 50% · 나쁜 것 15% · 이상한 것 35% (무지개 비 · 별사탕 비 · 고무 오리 …)",
       cooldownMs: 20000,
     },
-    // 48단계: 명화 낙하 (값은 data/painter.ts MASTER_DROP)
-    skill4: {
+    // 48단계: 명화 낙하 (값은 data/painter.ts MASTER_DROP) — 61단계: 궁극기
+    ult: {
       id: "masterpiece_drop", name: "명화 낙하", icon: "🖼️",
       description: "땅을 찍으면 10초 뒤 하늘에서 거대한 물감 통이 펑! 넓은 범위 몬스터에게 아주 큰 피해 (보스 30% · 끝판왕 15%) + 10초 물감 바닥 (몬스터 느려짐) · 재료: 광석 종류마다 1000개 · 한 판 5번",
       cooldownMs: 180000, radius: 350, delayMs: 10000, castRange: 900,
@@ -263,8 +281,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "반짝 손 흔들기 — 주변 몬스터가 3초 동안 같이 손을 흔들며 멈춰요 (보스 1초, 끝판왕은 안 멈춤). 멈춘 몬스터 중 1마리는 \"팬\"이 되어 10초 동안 우리 편으로 싸워요",
       cooldownMs: 22000, radius: 200, durationMs: 3000, bossMs: 1000,
     },
-    // 43-2단계: 티타임 (값은 data/gentfox.ts FOX_TEA)
-    skill3: {
+    // 43-2단계: 티타임 (값은 data/gentfox.ts FOX_TEA) — 61단계: 궁극기
+    ult: {
       id: "tea_time", name: "티타임", icon: "☕",
       description: "차를 따르고 — 주변 아군과 봇이 3초 동안 무적 + 최대 체력의 50% 회복 (밤마다 1번 · 낮에는 쿨타임 60초)",
       cooldownMs: 60000, nightOnce: true,
@@ -293,6 +311,25 @@ export function isClassId(v: unknown): v is ClassId {
 
 export function classOf(id: string | undefined): ClassDef {
   return CLASSES[isClassId(id) ? id : DEFAULT_CLASS];
+}
+
+/** 61단계: 쿨타임 글 (직업 설명용) — "12초" · "2분" · "밤마다 1번 · 낮 90초" · 게이지 */
+export function skillCdText(s: SkillDef): string {
+  const t = (ms: number) => (ms >= 60000 ? `${Math.round((ms / 60000) * 10) / 10}분` : `${Math.round(ms / 100) / 10}초`);
+  if (s.gauge) return `자원 ${s.gauge}개 캐면 다시`;
+  return s.nightOnce ? `밤마다 1번 · 낮 ${t(s.cooldownMs)}` : t(s.cooldownMs);
+}
+
+/** 61단계: 이 직업의 스킬 중 id 가 같은 것 (스킬1 · 스킬2 · 궁극기 어디에 있든) */
+export function skillById(cls: string | undefined, id: SkillId): SkillDef | undefined {
+  const c = classOf(cls);
+  return [c.skill, c.skill2, c.ult].find((s) => s?.id === id);
+}
+
+/** 61단계: 칸 번호 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기) → 그 칸의 스킬 */
+export function skillInSlot(cls: string | undefined, slot: number | undefined): SkillDef | undefined {
+  const c = classOf(cls);
+  return slot === 2 ? c.skill2 : slot === 3 || slot === 4 ? c.ult : c.skill;
 }
 
 /** 39단계: 유니콘 능력 보유 (유니콘 · 아기 달토끼) */

@@ -112,7 +112,9 @@ export function rollInspire(rnd: () => number = Math.random): InspireDef {
 
 /** 플레이어 상태 비트 (schema Player.paint) — 서버 · 클라이언트 예측이 같은 값으로 이동 속도를 계산 */
 /** 43-2단계: tteok 떡방아 잔치 빨라짐 · box 깜짝 상자 속 · tea 티타임 무적 (화면 표시용) */
-export const PAINT_BIT = { happy: 1, tiny: 2, slippery: 4, nap: 8, tteok: 16, box: 32, tea: 64 } as const;
+export const PAINT_BIT = { happy: 1, tiny: 2, slippery: 4, nap: 8, tteok: 16, box: 32, tea: 64, rush: 128 } as const;
+/** 61단계: "질주" 비트 (유니콘 무지개 질주 · 전사 가시 함성) 이동 속도 배율 */
+export const RUSH_SPEED_MUL = 1.3;
 
 /** 상태 비트에 따른 이동 속도 배율 (낮잠이면 0 = 못 움직임) */
 export function paintSpeedMul(bits: number | undefined): number {
@@ -122,6 +124,7 @@ export function paintSpeedMul(bits: number | undefined): number {
   if (b & PAINT_BIT.happy) m *= INSPIRE_BY_ID.happy_feet.speedMul ?? 1;
   if (b & PAINT_BIT.tiny) m *= INSPIRE_BY_ID.tiny.speedMul ?? 1;
   if (b & PAINT_BIT.tteok) m *= TTEOK_PARTY.speedMul;
+  if (b & PAINT_BIT.rush) m *= RUSH_SPEED_MUL;
   return m;
 }
 

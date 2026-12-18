@@ -49,6 +49,8 @@ import {
   blocksMover,
   canPay,
   classOf,
+  skillById,
+  skillInSlot,
   DAY_REGEN_PER_SEC,
   DEFAULT_CLASS,
   EDGE_MARGIN,
@@ -300,6 +302,11 @@ type PlayerRuntime = {
   achD?: AchDelta;
   roarSince?: number;
   roarUntil?: number;
+  /** 61단계 유니콘 "반짝 방패": 받는 피해 배율 · 끝 시각 */
+  guardUntil?: number;
+  guardMul?: number;
+  /** 61단계 채집가 "바람걸음": 대시 +1 끝 시각 */
+  windUntil?: number;
   /** 디버그: 피해 안 받음 */
   god?: boolean;
   /** 59-2단계 운영자 [나]: 한 방에 쓰러뜨리기 · 스킬 쿨타임 없음 · 배고픔 끄기 */
@@ -856,8 +863,10 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
-    this.onMessage("skill3", act((client, msg) => this.handleSkill3(client, msg)));
-    this.onMessage("skill4", act((client, msg) => this.handleSkill4(client, msg)));
+    // 61단계: 궁극기 (R) — 옛 이름 skill3 · skill4 도 같은 곳으로
+    this.onMessage("ult", act((client, msg) => this.useSkillSlot(client, msg, 3)));
+    this.onMessage("skill3", act((client, msg) => this.useSkillSlot(client, msg, 3)));
+    this.onMessage("skill4", act((client, msg) => this.useSkillSlot(client, msg, 3)));
     // 45단계: 신사의 결투 — 신청 · 결투 입력 · 폰 기술 버튼 · 관중 응원
     this.onMessage("duelStart", (client, msg: unknown) => {
       const id = (msg as { id?: unknown } | null)?.id;
@@ -2399,9 +2408,10 @@ export class GameRoom extends Room<GameState> {
     const classMul = classOf(p.cls).damageTakenMul;
     if (!plain && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
     // 36단계: 전사 "가시 함성" 동안 받는 피해 -50%
-    if (!plain && rt?.roarUntil && this.gameTime < rt.roarUntil) amount = Math.max(1, Math.round(amount * (classOf(p.cls).skill2?.takenMul ?? 1)));
+    if (!plain && rt?.roarUntil && this.gameTime < rt.roarUntil) amount = Math.max(1, Math.round(amount * (skillById(p.cls, "thorn_roar")?.takenMul ?? 1)));
     // 43단계: 여우신사 "신사의 품격" 동안 받는 피해 감소
     if (!plain && rt?.graceUntil && this.gameTime < rt.graceUntil) amount = Math.max(1, Math.round(amount * (rt.graceTaken ?? 1)));
+    if (!plain && rt?.guardUntil && this.gameTime < rt.guardUntil) amount = Math.max(1, Math.round(amount * (rt.guardMul ?? 1)));
     // 14단계: 능력 "살랑 피하기" (통째로 피함) / 전사 레벨업 보너스 "방어력" (고정값, 최소 1)
     if (!plain && rt && rt.perk.dodge > 0 && Math.random() < rt.perk.dodge) {
       this.floatAt(p.x, p.y - 30, "🍃 피함!", "#b8ffb0", sessionId);
@@ -2511,14 +2521,15 @@ export class GameRoom extends Room<GameState> {
   /** 최대 충전·쿨타임 (직업 + 능력 + 환생) */
   private dashLimits(player: Player, rt: PlayerRuntime) {
     const rb = this.rebirthDash(rt);
-    const max = dashCharges(player.cls, rt.perk.dashCharge + rb.charge);
+    // 61단계: 모든 직업 최대 2번 (환생 · 능력으로 늘지 않음) · 채집가 "바람걸음" 동안만 +1
+    const max = dashCharges(player.cls, (rt.windUntil ?? 0) > this.gameTime ? 1 : 0);
     const cd = dashCooldown(rt.perk.dashCd + rb.cd + rt.gear.dash / 100);
     return { max, cd };
   }
 
-  /** 환생 스킬의 대시 보너스 (4부에서 채움) */
-  private rebirthDash(rt: PlayerRuntime): { charge: number; cd: number } {
-    return { charge: rt.levels.dash_charge_r * SPECIAL.dashChargePerLv, cd: rt.levels.dash_cd_r * SPECIAL.dashCdPerLv };
+  /** 환생 스킬의 대시 보너스 — 61단계: 쿨타임만 (대시 횟수 +1 은 없어짐) */
+  private rebirthDash(rt: PlayerRuntime): { cd: number } {
+    return { cd: rt.levels.dash_cd_r * SPECIAL.dashCdPerLv };
   }
 
   /** 21단계: 팀에서 가장 높은 환생 레벨 (포탑 정비·초록 손처럼 팀 전체에 쓰이는 것) */
@@ -3357,72 +3368,110 @@ export class GameRoom extends Room<GameState> {
     this.runtime.forEach((rt, sid) => void this.flushAch(sid, rt));
   }
 
-  /** 36단계: 두 번째 스킬 (X) — 전사 "가시 함성": 주변 몬스터를 끌어오고 받는 피해 감소 */
-  private handleSkill2(client: Client, msg?: unknown) {
-    const player = this.state.players.get(client.sessionId);
-    const rt = this.runtime.get(client.sessionId);
-    if (!player || !rt || player.dead || this.state.gameOver) return;
-    const skill = classOf(player.cls).skill2;
-    if (!skill) return;
-    const now = this.gameTime;
-    if (now < (rt.skill2ReadyAt ?? 0) - 150) {
-      return client.send("skillError", { reason: `${Math.ceil(((rt.skill2ReadyAt ?? 0) - now) / 1000)}초 뒤에 쓸 수 있어요` });
-    }
-    let extra: Partial<SkillEvent> = {};
-    if (skill.id === "thorn_roar") {
-      rt.roarSince = now;
-      rt.roarUntil = now + (skill.durationMs ?? 5000);
-    } else if (skill.id === "inspire") {
-      // 42단계 숨은 화가 "오늘의 영감": 랜덤 결과 하나 (쿨타임 초기화가 나와도 이 스킬 자신의 쿨타임은 그대로)
-      const def = this.castInspire(client.sessionId, player, rollInspire());
-      extra = { inspire: def.id };
-    } else {
-      // 39단계: 아기 달토끼의 두 번째 스킬 = 유니콘 스킬 (별똥별 비) 등, 일반 스킬 효과 그대로
-      let aim = this.readAim(msg);
-      if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
-      extra = this.castSkill(client, player, rt, skill, aim, now);
-    }
-    const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
-    rt.skill2ReadyAt = now + cooldownMs;
-    this.achAdd(rt, "skills", 1);
-    const event: SkillEvent = { id: client.sessionId, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 2, ...extra };
-    this.broadcast("skill", event);
-  }
-
   /**
-   * 43-2단계: 세 번째 스킬 (C) — 숨은 친구들만. nightOnce 스킬은 밤마다 1번 (그 밤에 안 썼으면 쿨타임 무시) · 낮에는 쿨타임.
-   * 상자 고양이 "깜짝 상자"는 숨어 있는 동안 다시 누르면 바로 "짠!"
+   * 61단계: 스킬 칸 하나로 합침 — 1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기.
+   * 칸마다 쿨타임만 따로 (skillReadyAt · skill2ReadyAt · skill3ReadyAt). 효과는 스킬 id 로 (castAny).
+   * 밤마다 1번 스킬(떡방아 잔치 · 티타임)은 밤에는 그 밤에 안 썼으면 쿨타임 무시 · 낮에는 쿨타임.
    */
-  private handleSkill3(client: Client, _msg?: unknown) {
+  private useSkillSlot(client: Client, msg: unknown, slot: 1 | 2 | 3) {
     const sid = client.sessionId;
     const player = this.state.players.get(sid);
     const rt = this.runtime.get(sid);
     if (!player || !rt || player.dead || this.state.gameOver) return;
-    const skill = classOf(player.cls).skill3;
+    const skill = skillInSlot(player.cls, slot);
     if (!skill) return;
+    // 48단계 명화 낙하: 땅을 찍어서 · 한 판 5번 · 광석 (따로)
+    if (skill.id === "masterpiece_drop") return this.handleSkill4(client, msg);
     const now = this.gameTime;
+    // 43-2단계 깜짝 상자: 숨어 있는 동안 다시 누르면 바로 "짠!"
     if (skill.id === "surprise_box" && rt.boxUntil && now < rt.boxUntil) return void this.boxPop(sid);
+    const key = slot === 1 ? "skillReadyAt" : slot === 2 ? "skill2ReadyAt" : "skill3ReadyAt";
+    const readyAt = rt[key] ?? 0;
     const night = this.state.phase === "night";
-    const ready = skill.nightOnce
-      ? nightOnceReady({ night, day: this.state.day, usedNightDay: rt.skill3NightDay ?? -1, readyAt: (rt.skill3ReadyAt ?? 0) - 150, now })
-      : now >= (rt.skill3ReadyAt ?? 0) - 150;
+    const nightOnce = !!skill.nightOnce;
+    const ready = nightOnce
+      ? nightOnceReady({ night, day: this.state.day, usedNightDay: rt.skill3NightDay ?? -1, readyAt: readyAt - 150, now })
+      : now >= readyAt - 150;
     if (!ready) {
-      const reason = skill.nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil(((rt.skill3ReadyAt ?? 0) - now) / 1000)}초 뒤에 쓸 수 있어요`;
-      return client.send("skillError", { reason });
+      const reason = nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((readyAt - now) / 1000)}초 뒤에 쓸 수 있어요`;
+      return client.send("skillError", { reason, slot });
     }
-    let extra: Partial<SkillEvent> = {};
-    if (skill.id === "tteok_party") extra = this.castTteokParty(sid, player);
-    else if (skill.id === "surprise_box") {
-      rt.boxUntil = now + SURPRISE_BOX.hideMs;
-      this.setPaint(sid, "box", SURPRISE_BOX.hideMs);
-      extra = { dur: SURPRISE_BOX.hideMs };
-    } else if (skill.id === "tea_time") extra = this.castTeaTime(sid, player);
-    const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
-    rt.skill3ReadyAt = now + cooldownMs;
+    let aim = this.readAim(msg);
+    if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
+    const extra = this.castAny(client, player, rt, skill, aim, now, msg);
+    if (extra === null) return; // 쓸 수 없었음 (이유는 castAny 가 보냄 · 쿨타임 안 듦)
+    // 능력 "집중" · 환생 "숙련" · 장비: 쿨타임 감소
+    const cooldownMs = this.skillCooldownMs(rt, skill.cooldownMs);
+    rt[key] = now + cooldownMs;
     this.achAdd(rt, "skills", 1);
-    if (skill.nightOnce && night) rt.skill3NightDay = this.state.day;
-    const event: SkillEvent = { id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs, slot: 3, night: skill.nightOnce && night ? this.state.day : undefined, ...extra };
+    if (nightOnce && night) rt.skill3NightDay = this.state.day;
+    const event: SkillEvent = {
+      id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y),
+      ax: Math.round(aim.x * 100) / 100, ay: Math.round(aim.y * 100) / 100,
+      cooldownMs, slot, night: nightOnce && night ? this.state.day : undefined, ...extra,
+    };
     this.broadcast("skill", event);
+  }
+
+  /** 스킬 쿨타임 (능력 "집중" · 환생 "숙련" · 장비 쿨타임, 최소 30%) */
+  private skillCooldownMs(rt: PlayerRuntime, base: number): number {
+    return Math.round(base * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
+  }
+
+  /** 61단계: 스킬 효과 (어느 칸이든 id 로). null = 지금은 못 씀 (쿨타임 안 듦) */
+  private castAny(client: Client, player: Player, rt: PlayerRuntime, skill: SkillDef, aim: { x: number; y: number }, now: number, msg: unknown): Partial<SkillEvent> | null {
+    const sid = client.sessionId;
+    switch (skill.id) {
+      case "thorn_roar":
+        // 36단계 가시 함성: 주변 몬스터를 끌어오고 받는 피해 감소
+        rt.roarSince = now;
+        rt.roarUntil = now + (skill.durationMs ?? 5000);
+        return {};
+      case "inspire": {
+        // 42단계 숨은 화가 "오늘의 영감": 랜덤 결과 하나 (쿨타임 초기화가 나와도 이 스킬 자신의 쿨타임은 그대로)
+        const def = this.castInspire(sid, player, rollInspire());
+        return { inspire: def.id };
+      }
+      case "tteok_party":
+        return this.castTteokParty(sid, player);
+      case "surprise_box":
+        rt.boxUntil = now + SURPRISE_BOX.hideMs;
+        this.setPaint(sid, "box", SURPRISE_BOX.hideMs);
+        return { dur: SURPRISE_BOX.hideMs };
+      case "tea_time":
+        return this.castTeaTime(sid, player);
+      case "rainbow_rush":
+      case "sparkle_shield":
+        return this.castTeamBuff(sid, player, skill, now);
+    }
+    return this.castSkill(client, player, rt, skill, aim, now, Number((msg as { d?: unknown } | null)?.d ?? NaN));
+  }
+
+  /**
+   * 61단계 유니콘 스킬1 · 2: 나와 주변 동료(봇 포함)에게 — 무지개 질주(이동 속도) · 반짝 방패(받는 피해 감소)
+   */
+  private castTeamBuff(sid: string, player: Player, skill: SkillDef, now: number): Partial<SkillEvent> {
+    const r = skill.radius ?? 200;
+    const dur = skill.durationMs ?? 5000;
+    const ids: string[] = [];
+    this.state.players.forEach((p, id) => {
+      if (p.dead || Math.hypot(p.x - player.x, p.y - player.y) > r) return;
+      const prt = this.runtime.get(id);
+      if (!prt) return;
+      if (skill.id === "rainbow_rush") this.setPaint(id, "rush", dur);
+      else {
+        prt.guardUntil = now + dur;
+        prt.guardMul = skill.takenMul ?? 0.7;
+      }
+      ids.push(id);
+    });
+    if (skill.id === "sparkle_shield")
+      this.bots.list.forEach((b, id) => {
+        if (b.dead || Math.hypot(b.x - player.x, b.y - player.y) > r) return;
+        this.bots.grace(id, now + dur, skill.takenMul ?? 0.7, 0);
+        ids.push(id);
+      });
+    return { ids, r, dur };
   }
 
   // ───────────────────────── 48단계: 숨은 화가 "명화 낙하" ─────────────────────────
@@ -3437,7 +3486,7 @@ export class GameRoom extends Room<GameState> {
     const player = this.state.players.get(sid);
     const rt = this.runtime.get(sid);
     if (!player || !rt || player.dead || player.picking || this.state.gameOver) return;
-    const skill = classOf(player.cls).skill4;
+    const skill = classOf(player.cls).ult;
     if (!skill || skill.id !== "masterpiece_drop") return;
     const M = MASTER_DROP;
     const m = (msg ?? {}) as { x?: unknown; y?: unknown };
@@ -3857,7 +3906,7 @@ export class GameRoom extends Room<GameState> {
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
       if (p.dead || !rt?.roarUntil || now >= rt.roarUntil) return;
-      const sk = classOf(p.cls).skill2;
+      const sk = skillById(p.cls, "thorn_roar");
       out.push({ id, x: p.x, y: p.y, r: sk?.radius ?? 220, bossChance: 1, bossMs: sk?.bossMs ?? 1500, rollMs: 60_000, since: rt.roarSince ?? now });
     });
     this.monsters.taunts = out;
@@ -4056,34 +4105,11 @@ export class GameRoom extends Room<GameState> {
 
   /** 직업 스킬 (Q) */
   private handleSkill(client: Client, msg: unknown) {
-    const player = this.state.players.get(client.sessionId);
-    const rt = this.runtime.get(client.sessionId);
-    if (!player || !rt || player.dead || this.state.gameOver) return;
-    const now = this.gameTime;
-    if (now < rt.skillReadyAt - 150) {
-      return client.send("skillError", { reason: `${Math.ceil((rt.skillReadyAt - now) / 1000)}초 뒤에 쓸 수 있어요` });
-    }
-    const skill = classOf(player.cls).skill;
-    let aim = this.readAim(msg);
-    if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
+    this.useSkillSlot(client, msg, 1);
+  }
 
-    const extra = this.castSkill(client, player, rt, skill, aim, now, Number((msg as { d?: unknown } | null)?.d ?? NaN));
-    // 능력 "집중": 스킬 쿨타임 감소
-    // + 환생 "숙련"
-    const cooldownMs = Math.round(skill.cooldownMs * Math.max(0.3, 1 - rt.perk.skillCooldown - rt.levels.skill_master * SPECIAL.skillCooldownPerLv - rt.gear.cd / 100));
-    rt.skillReadyAt = now + cooldownMs;
-    this.achAdd(rt, "skills", 1);
-    const event: SkillEvent = {
-      id: client.sessionId,
-      skill: skill.id,
-      x: Math.round(player.x),
-      y: Math.round(player.y),
-      ax: Math.round(aim.x * 100) / 100,
-      ay: Math.round(aim.y * 100) / 100,
-      cooldownMs,
-      ...extra,
-    };
-    this.broadcast("skill", event);
+  private handleSkill2(client: Client, msg?: unknown) {
+    this.useSkillSlot(client, msg, 2);
   }
 
   /** 누구나: 식량(없으면 농작물 2개)으로 회복식 만들기. 채집가는 재료 절반 · 2개씩. crop:true 면 농작물로 */

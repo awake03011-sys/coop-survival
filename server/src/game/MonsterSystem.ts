@@ -51,6 +51,7 @@ import {
   type Wave,
   AI_TEAM,
   CLASSES,
+  skillById,
   type AiClass,
   type AiStats,
   AFFIX,
@@ -1020,7 +1021,7 @@ export class MonsterSystem {
   /** 직업 스킬 (쓰면 true) */
   private aiSkill(m: MonsterRuntime, ai: AiRuntime, t: { id: string; p: Player } | null, dist: number, all: { id: string; p: Player }[], now: number): boolean {
     const st = ai.stats;
-    const skill = CLASSES[ai.cls].skill;
+    const skill = aiSkillDef(ai.cls);
     const r = skill.radius ?? 0;
     let ax = t ? t.p.x - m.x : m.faceX;
     let ay = t ? t.p.y - m.y : m.faceY;
@@ -1270,7 +1271,7 @@ export class MonsterSystem {
       const p = prey;
       const pd = Math.hypot(p.x - m.x, p.y - m.y) || 1;
       this.face(m, p.x - m.x, p.y - m.y);
-      if (ai.cls === "warrior" && now >= ai.skillAt && pd < (CLASSES.warrior.skill.radius ?? 80)) {
+      if (ai.cls === "warrior" && now >= ai.skillAt && pd < (aiSkillDef("warrior").radius ?? 80)) {
         if (this.aiSkill(m, ai, null, pd, all, now)) ai.skillAt = now + st.skillCooldownMs;
         return;
       }
@@ -4097,4 +4098,10 @@ function rollAffixesFor(n: number, def: MonsterDef): AffixKey[] {
   const out: AffixKey[] = [];
   while (out.length < n && can.length > 0) out.push(can.splice(Math.floor(Math.random() * can.length), 1)[0]);
   return out;
+}
+
+/** 61단계: AI 플레이어는 직업의 옛 대표 스킬을 그대로 씀 (사람의 Q · X · R 자리가 바뀌어도) */
+const AI_SKILL_ID = { warrior: "whirlwind", hunter: "volley", builder: "mass_repair", gatherer: "heal_aura" } as const;
+function aiSkillDef(cls: AiClass) {
+  return skillById(cls, AI_SKILL_ID[cls]) ?? CLASSES[cls].skill;
 }

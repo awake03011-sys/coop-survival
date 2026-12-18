@@ -11,6 +11,7 @@ import {
   type HiddenKey,
   hiddenKeyOf,
   isClassId,
+  skillCdText,
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
@@ -266,11 +267,10 @@ export function setupClassPicker(room: Room) {
     const more = document.createElement("span");
     more.className = "c-more";
     add(more, "c-desc", def.description);
-    add(more, "c-skill", `${def.skill.icon} ${def.skill.name} (${def.skill.cooldownMs / 1000}초): ${def.skill.description}`);
-    if (def.skill2) add(more, "c-skill", `${def.skill2.icon} ${def.skill2.name} (두 번째 스킬 · ${def.skill2.cooldownMs / 1000}초): ${def.skill2.description}`);
-    // 43-2단계: 세 번째 스킬 (숨은 친구) · 밤마다 1번
-    if (def.skill3) add(more, "c-skill", `${def.skill3.icon} ${def.skill3.name} (세 번째 스킬 · ${def.skill3.nightOnce ? `밤마다 1번 · 낮 ${def.skill3.cooldownMs / 1000}초` : `${def.skill3.cooldownMs / 1000}초`}): ${def.skill3.description}`);
-    if (def.skill4) add(more, "c-skill", `${def.skill4.icon} ${def.skill4.name} (네 번째 스킬 · ${def.skill4.cooldownMs / 60000}분): ${def.skill4.description}`);
+    // 61단계: 모든 직업 스킬1(Q) · 스킬2(X) · 궁극기(R)
+    add(more, "c-skill", `${def.skill.icon} ${def.skill.name} (Q · ${skillCdText(def.skill)}): ${def.skill.description}`);
+    if (def.skill2) add(more, "c-skill", `${def.skill2.icon} ${def.skill2.name} (X · ${skillCdText(def.skill2)}): ${def.skill2.description}`);
+    if (def.ult) add(more, "c-skill", `${def.ult.icon} ${def.ult.name} (궁극기 R · ${skillCdText(def.ult)}): ${def.ult.description}`);
     if (def.hidden) add(more, "c-desc", `${HIDDEN_BONUS.label}: 이 친구로 끝낸 판은 환생 포인트 +${HIDDEN_BONUS.pct}%`);
     if (def.tteok) add(more, "c-desc", "🍡 떡 던지기: 맞은 몬스터 2초 느려짐 · 아군이 맞으면 체력 조금");
     if (def.puzzle) add(more, "c-desc", "❓ 이게 뭐지?: 처음 다가온 적은 1초 멍해짐 (적마다 한 번) · 🐾 옆으로 비켜서기(대시): 0.6초 무적");

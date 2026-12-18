@@ -165,7 +165,8 @@ export const STATS: Record<StatId, StatDef> = {
     effect: "포탑 피해", value: (lv) => `+${pct(lv * SPECIAL.turretUpPerLv)}` },
   class_power: { name: "직업 스킬 강화", icon: "✨", category: "combat", maxLevel: 3, baseCost: 3, special: "Q 직업 스킬의 피해·회복 증가",
     effect: "스킬 세기", value: (lv) => `+${pct(lv * SPECIAL.classPowerPerLv)}` },
-  dash_charge_r: { name: "대시 한 번 더", icon: "💨", category: "combat", maxLevel: 1, baseCost: 6, special: "대시 충전 +1",
+  // 61단계: 대시는 모든 직업 2번으로 고정 → 더 살 수 없음 (최대 0 · 목록에서 숨김). 이미 산 것은 포인트로 돌려줌 (DASH_CHARGE_REFUND)
+  dash_charge_r: { name: "대시 한 번 더", icon: "💨", category: "combat", maxLevel: 0, baseCost: 6, special: "대시 충전 +1 (61단계에 없어짐 · 산 포인트는 돌려받음)",
     effect: "대시 충전", value: (lv) => `+${lv * SPECIAL.dashChargePerLv}` },
   dash_cd_r: { name: "숨 고르기", icon: "🌬️", category: "combat", maxLevel: 3, baseCost: 2, special: "대시 충전이 빨리 다시 참",
     effect: "대시 쿨타임", value: (lv) => `-${pct(lv * SPECIAL.dashCdPerLv)}` },
@@ -219,10 +220,13 @@ export function emptyLevels(): StatLevels {
   return levels;
 }
 
-/** 이 카테고리의 능력치 (표시 순서) */
+/** 이 카테고리의 능력치 (표시 순서 · 61단계: 없어진 것(최대 0)은 빼고) */
 export function statsIn(category: StatCategory): StatId[] {
-  return STAT_IDS.filter((id) => STATS[id].category === category);
+  return STAT_IDS.filter((id) => STATS[id].category === category && STATS[id].maxLevel > 0);
 }
+
+/** 61단계: 옛 "대시 한 번 더"를 산 사람에게 돌려주는 환생 포인트 (레벨당 · 산 값 그대로) */
+export const DASH_CHARGE_REFUND = 6;
 
 /** 현재 레벨에서 한 단계 올리는 비용 (최대 레벨이면 null) */
 export function nextCost(stat: StatId, level: number, tier = 0): number | null {

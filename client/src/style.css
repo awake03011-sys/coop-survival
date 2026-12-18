@@ -338,46 +338,76 @@ body {
   z-index: 1;
 }
 
-/* 43-2단계: 세 번째 스킬 (숨은 친구) — 두 번째 스킬과 같은 모양, 연보라 테두리 · 켜져 있으면(상자 속) 반짝 */
-#btn-skill3,
-#btn-skill4 {
-  width: 56px;
-  height: 56px;
-  font-size: 24px;
+/* 61단계: 궁극기 (R) — 스킬1 보다 조금 크게 · 금빛 테두리 · 쿨타임은 동그랗게 도는 막 (conic) · 켜져 있으면 은은한 빛 */
+#btn-ult {
+  width: 66px;
+  height: 66px;
+  font-size: 30px;
   overflow: hidden;
-  border-color: #c9b4ff !important;
+  border-radius: 50%;
+  border-color: #ffe08a !important;
+  box-shadow: 0 0 0 2px rgba(255, 233, 168, 0.35);
 }
-#btn-skill3[hidden],
-#btn-skill4[hidden] { display: none !important; }
-#btn-skill3::after,
-#btn-skill4::after {
+#btn-ult[hidden] { display: none !important; }
+#btn-ult::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: calc(var(--cd, 0) * 100%);
-  background: rgba(0, 0, 0, 0.6);
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(0, 0, 0, 0.62) calc(var(--cd, 0) * 360deg), transparent 0);
   pointer-events: none;
 }
-#btn-skill3 .cd-text,
-#btn-skill4 .cd-text {
+#btn-ult .cd-text {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
   text-shadow: 0 1px 3px #000;
   z-index: 1;
 }
-#btn-skill3.on { box-shadow: 0 0 0 3px #ffe9a8, 0 0 14px #ffe9a8; }
-/* 48단계: 네 번째 스킬 (숨은 화가 명화 낙하) — 무지개 테두리 · 자리 고르는 중이면 반짝 */
-#btn-skill4 { border-color: #ffb3e0 !important; }
-#btn-skill4 .cd-text { font-size: 14px; }
-#btn-skill4.on { box-shadow: 0 0 0 3px #ffe066, 0 0 0 6px #9fd8ff, 0 0 16px #ffb3e0; }
+#btn-ult:not(.cooling) { box-shadow: 0 0 0 3px rgba(255, 233, 168, 0.55), 0 0 12px rgba(255, 233, 168, 0.5); }
+#btn-ult.on { box-shadow: 0 0 0 3px #ffe9a8, 0 0 0 6px #9fd8ff, 0 0 16px #ffe9a8; }
 
+/* 61단계: 궁극기 컷인 — 화면 왼쪽에서 초상화 + 이름이 미끄러져 들어왔다 나감 (빨강 · 깜빡임 없음) */
+.ult-cutin {
+  position: fixed;
+  left: 0;
+  top: 30%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 26px 8px 12px;
+  background: linear-gradient(90deg, rgba(40, 34, 70, 0.92), rgba(70, 60, 120, 0.85) 70%, rgba(70, 60, 120, 0));
+  border-top: 2px solid #ffe9a8;
+  border-bottom: 2px solid #c8b8ff;
+  color: #fff;
+  pointer-events: none;
+  animation: ult-in 1.4s ease-out forwards;
+}
+.ult-cutin:not(.mine) { transform: scale(0.8); transform-origin: left center; }
+.ult-cutin .uc-face { width: 58px; height: 58px; border-radius: 50%; overflow: hidden; background: #2a2440; border: 2px solid #ffe9a8; display: flex; align-items: center; justify-content: center; }
+.ult-cutin .uc-face img { width: 100%; height: 100%; object-fit: cover; }
+.ult-cutin .uc-icon { font-size: 34px; }
+.ult-cutin small { display: block; font-size: 12px; opacity: 0.85; }
+.ult-cutin b { font-size: 20px; text-shadow: 0 1px 3px #000; }
+.ult-cutin.soft { animation: ult-fade 1.4s ease-out forwards; }
+@keyframes ult-in {
+  0% { opacity: 0; translate: -60px 0; }
+  15% { opacity: 1; translate: 0 0; }
+  80% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: -30px 0; }
+}
+@keyframes ult-fade {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+body.touch .ult-cutin { top: 18%; }
 
 #btn-skill {
   width: 64px;
@@ -4102,13 +4132,13 @@ body.touch #btn-skill2 {
   height: 46px;
   font-size: 20px;
 }
-body.touch #btn-skill3 {
+body.touch #btn-ult {
   position: absolute;
-  right: 8px;
+  right: 4px;
   bottom: 152px;
-  width: 46px;
-  height: 46px;
-  font-size: 20px;
+  width: 60px;
+  height: 60px;
+  font-size: 26px;
 }
 body.touch #btn-interact {
   right: 80px;
@@ -6168,10 +6198,8 @@ body.touch #controls #btn-skill { right: calc(8px * var(--tap-k)); bottom: calc(
 body.touch #controls #btn-dash { right: calc(72px * var(--tap-k)); bottom: calc(72px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(22px * var(--tap-k)); }
 body.touch #controls #btn-interact { right: calc(98px * var(--tap-k)); bottom: calc(8px * var(--tap-k)); width: max(36px, calc(56px * var(--tap-k))); height: max(36px, calc(56px * var(--tap-k))); font-size: calc(24px * var(--tap-k)); }
 body.touch #controls #btn-skill2 { right: calc(68px * var(--tap-k)); bottom: calc(152px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
-/* 43-2단계: 세 번째 스킬은 스킬1 바로 위 (바깥 줄 맨 위 · 스킬2 와 안 겹침) */
-body.touch #controls #btn-skill3 { right: calc(4px * var(--tap-k)); bottom: calc(162px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
-/* 48단계: 네 번째 스킬(숨은 화가)은 바깥 줄 가운데 (스킬2 와 건설 사이 · 대시 바깥) */
-body.touch #controls #btn-skill4 { right: calc(130px * var(--tap-k)); bottom: calc(130px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
+/* 61단계: 궁극기는 스킬1 바로 위 · 크게 (바깥 줄 맨 위 · 스킬2 와 안 겹침) */
+body.touch #controls #btn-ult { right: 0; bottom: calc(158px * var(--tap-k)); width: max(44px, calc(62px * var(--tap-k))); height: max(44px, calc(62px * var(--tap-k))); font-size: calc(26px * var(--tap-k)); }
 body.touch #controls #btn-build { right: calc(152px * var(--tap-k)); bottom: calc(68px * var(--tap-k)); width: max(36px, calc(50px * var(--tap-k))); height: max(36px, calc(50px * var(--tap-k))); font-size: calc(20px * var(--tap-k)); }
 body.touch #controls #btn-interact small { bottom: -13px; max-width: calc(80px * var(--tap-k)); font-size: calc(10px * var(--tap-k)); }
 body.touch #controls #btn-build small { bottom: -12px; font-size: calc(10px * var(--tap-k)); }
@@ -6209,8 +6237,7 @@ body.touch #build-bar { bottom: calc(226px * var(--tap-k)); }
   body.touch #build-bar { bottom: calc(160px * var(--tap-k)); }
   body.touch.build-open #controls #btn-skill,
   body.touch.build-open #controls #btn-skill2,
-  body.touch.build-open #controls #btn-skill3,
-  body.touch.build-open #controls #btn-skill4 { display: none; }
+  body.touch.build-open #controls #btn-ult { display: none; }
 }
 @media (max-height: 500px) {
   body.touch #build-bar { bottom: calc(6px * var(--tap-k)); }

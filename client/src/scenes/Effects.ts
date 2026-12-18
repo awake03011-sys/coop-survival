@@ -449,7 +449,18 @@ export class Effects {
     switch (id) {
       case "whirlwind":
         this.ring(x, y, radius, 0xffffff, 3);
-        this.ring(x, y, radius * 0.6, 0xff6b6b, 2, 80);
+        this.ring(x, y, radius * 0.6, 0xb8e0ff, 2, 80);
+        break;
+      case "rainbow_rush":
+        // 61단계 유니콘 무지개 질주: 무지개 물결 두 겹
+        this.ring(x, y, radius, 0xffd6f0, 3);
+        this.ring(x, y, radius * 0.7, 0xc8f0ff, 2, 90);
+        this.ring(x, y, radius * 0.45, 0xfff2b0, 2, 180);
+        break;
+      case "sparkle_shield":
+        // 61단계 유니콘 반짝 방패: 하늘색 방패 반짝
+        this.ring(x, y, radius, 0xc8f0ff, 3);
+        this.sparkles(x, y, radius * 0.7, 0xc8f0ff, "💠");
         break;
       case "heal_aura":
         this.ring(x, y, radius, 0x5cff8a, 3);
