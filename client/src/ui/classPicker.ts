@@ -11,10 +11,13 @@ import {
   type HiddenKey,
   hiddenKeyOf,
   isClassId,
-  skillCdText,
+  PLAYER_MAX_HP,
+  skillStatsText,
+  type SkillDef,
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
+import { label as keyLabel } from "../keymap";
 import { type AchStats, achProgress, emptyAchStats, HIDDEN_ACH } from "../../../shared/src/data/achievements";
 import { HIDDEN_BONUS } from "../../../shared/src/data/hiddenPlus";
 
@@ -38,6 +41,17 @@ export function lastClass(): ClassId {
     return isClassId(v) && !CLASSES[v].hidden ? v : DEFAULT_CLASS;
   } catch {
     return DEFAULT_CLASS;
+  }
+}
+
+/** 64단계: 지난번 보조 직업 ("" = 없음) */
+const KEY_SUB = "coop-survival.class2";
+function lastSub(): ClassId | "" {
+  try {
+    const v = window.localStorage.getItem(KEY_SUB);
+    return isClassId(v) ? v : "";
+  } catch {
+    return "";
   }
 }
 
@@ -69,9 +83,49 @@ export function setupClassPicker(room: Room) {
   const cards = $id("class-cards");
   const row = $id("gameover-class");
 
+  // 64단계: 보조 직업 (주 직업 카드를 누르기 전에 고름 · 혼자 할 때 [직업 바꾸기]로 바꿔 씀)
+  let sub: ClassId | "" = lastSub();
+  const subRow = document.createElement("div");
+  subRow.id = "class-sub";
+  subRow.className = "class-sub";
+  const subLabel = document.createElement("span");
+  subLabel.className = "cs-label";
+  subLabel.textContent = "🎒 보조 직업:";
+  subLabel.title = "혼자 할 때 화면의 [직업 바꾸기]로 주 직업과 바꿔 쓸 수 있어요 (여럿이 하는 판은 주 직업만)";
+  subRow.append(subLabel);
+  const subChips = new Map<string, HTMLButtonElement>();
+  const markSub = () => subChips.forEach((b, k) => b.classList.toggle("on", k === sub));
+  const addSubChip = (id: ClassId | "") => {
+    if (subChips.has(id)) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.sub = id;
+    b.textContent = id ? CLASSES[id].icon : "없음";
+    b.title = id ? `${CLASSES[id].name} (보조 직업)` : "보조 직업 없이";
+    b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      sub = id;
+      try {
+        window.localStorage.setItem(KEY_SUB, id);
+      } catch {
+        // 저장 못 해도 괜찮음
+      }
+      markSub();
+    });
+    subRow.append(b);
+    subChips.set(id, b);
+    markSub();
+  };
+  const subHint = document.createElement("small");
+  subHint.className = "cs-hint";
+  subHint.textContent = "고른 뒤 아래에서 주 직업을 누르면 시작";
+  cards.before(subRow);
+  subRow.after(subHint);
+
   const choose = (cls: ClassId) => {
     remember(cls);
-    room.send("chooseClass", { cls });
+    const cls2 = sub && sub !== cls && canPick(sub) ? sub : undefined;
+    room.send("chooseClass", cls2 ? { cls, cls2 } : { cls });
   };
 
   // 41단계: 작은 카드 (아이콘 · 이름 · 한 줄) — 자세한 설명은 아래 칸에 펼침
@@ -267,10 +321,17 @@ export function setupClassPicker(room: Room) {
     const more = document.createElement("span");
     more.className = "c-more";
     add(more, "c-desc", def.description);
-    // 61단계: 모든 직업 스킬1(Q) · 스킬2(X) · 궁극기(R)
-    add(more, "c-skill", `${def.skill.icon} ${def.skill.name} (Q · ${skillCdText(def.skill)}): ${def.skill.description}`);
-    if (def.skill2) add(more, "c-skill", `${def.skill2.icon} ${def.skill2.name} (X · ${skillCdText(def.skill2)}): ${def.skill2.description}`);
-    if (def.ult) add(more, "c-skill", `${def.ult.icon} ${def.ult.name} (궁극기 R · ${skillCdText(def.ult)}): ${def.ult.description}`);
+    // 64단계: 시작 체력 (데이터에서 자동)
+    add(more, "c-stats", `❤️ 시작 최대 체력 ${PLAYER_MAX_HP + def.hpBonus}${def.damageTakenMul && def.damageTakenMul < 1 ? ` · 방어 받는 피해 -${Math.round((1 - def.damageTakenMul) * 100)}%` : ""}`);
+    // 61단계: 모든 직업 스킬1(Q) · 스킬2(E) · 궁극기(R) — 64단계
+    // 64단계: 스킬마다 숫자 한 줄 (shared 데이터에서 바로 · 값을 바꾸면 여기도 바뀜)
+    const skillLine = (sk: SkillDef, key: string) => {
+      add(more, "c-skill", `${sk.icon} ${sk.name} (${key}): ${sk.description}`);
+      add(more, "c-stats", `📊 ${skillStatsText(sk)}`);
+    };
+    skillLine(def.skill, keyLabel("skill"));
+    if (def.skill2) skillLine(def.skill2, keyLabel("skill2"));
+    if (def.ult) skillLine(def.ult, `궁극기 ${keyLabel("ult")}`);
     if (def.hidden) add(more, "c-desc", `${HIDDEN_BONUS.label}: 이 친구로 끝낸 판은 환생 포인트 +${HIDDEN_BONUS.pct}%`);
     if (def.tteok) add(more, "c-desc", "🍡 떡 던지기: 맞은 몬스터 2초 느려짐 · 아군이 맞으면 체력 조금");
     if (def.puzzle) add(more, "c-desc", "❓ 이게 뭐지?: 처음 다가온 적은 1초 멍해짐 (적마다 한 번) · 🐾 옆으로 비켜서기(대시): 0.6초 무적");
@@ -316,11 +377,14 @@ export function setupClassPicker(room: Room) {
     rowButtons.set(id, btn);
   };
   for (const id of CLASS_IDS) if (canPick(id)) addRowButton(id);
+  addSubChip("");
+  for (const id of CLASS_IDS) if (canPick(id)) addSubChip(id);
 
   /** 해금되면 직업 칸·다음 판 버튼에 히든 친구 추가 */
   const showHidden = (cls: ClassId, fresh: boolean) => {
     addCard(cls, fresh);
     addRowButton(cls);
+    addSubChip(cls);
   };
 
   // 39-4단계: 게임 중에 숨은 친구가 나타나면 직업 칸을 다시 열어 한 번만 그 친구로 바꿀 수 있게
@@ -385,18 +449,77 @@ export function setupClassPicker(room: Room) {
     (window as unknown as { __ach?: AchStats }).__ach = achStats;
     if (openId && cardOf.get(openId)?.classList.contains("locked")) showLocked(openId);
   });
-  room.onMessage("achUnlock", (e: { key?: string; cls?: string }) => {
-    const cls: ClassId = isClassId(e.cls) && CLASSES[e.cls].hidden ? e.cls : HIDDEN_OF.moon;
+  // 64단계: 해금 연출 나누기 — 판 도중엔 짧은 한 줄만, 큰 연출은 다음에 직업 고르기 화면을 열 때 한 번
+  const bigReveal = (cls: ClassId) => {
     const key = hiddenKeyOf(cls) ?? "moon";
     const me = room.state.players.get(room.sessionId);
     showToast(`🏆 업적 달성! ${HIDDEN_ACH[key].text} — 숨은 친구 ${CLASSES[cls].icon} ${CLASSES[cls].name} 해금`, 5000);
     playHiddenReveal({
       cls,
       names: me?.name ? [me.name] : [],
-      onSlot: () => {
-        showHidden(cls, true);
-        offerSwap(cls);
-      },
+      onSlot: () => showHidden(cls, true),
+    });
+  };
+  const playPending = () => {
+    const list = takePendingReveals();
+    if (!list.length) return;
+    // 여러 명이면 하나씩 (앞 연출이 끝난 뒤)
+    const next = () => {
+      const cls = list.shift();
+      if (!cls) return;
+      if (isRevealPlaying()) {
+        list.unshift(cls);
+        return void setTimeout(next, 800);
+      }
+      bigReveal(cls);
+      if (list.length) setTimeout(next, 1500);
+    };
+    next();
+  };
+  $(room.state).players.onAdd((player: any, sessionId: string) => {
+    if (sessionId !== room.sessionId) return;
+    $(player).listen("picking", (picking: boolean) => {
+      if (picking) setTimeout(playPending, 400);
     });
   });
+  room.onMessage("achUnlock", (e: { key?: string; cls?: string }) => {
+    const cls: ClassId = isClassId(e.cls) && CLASSES[e.cls].hidden ? e.cls : HIDDEN_OF.moon;
+    const me = room.state.players.get(room.sessionId);
+    if (me?.picking) return bigReveal(cls); // 직업 고르는 화면이면 바로 큰 연출
+    // 판 도중: 싸움을 방해하지 않게 한 줄만 · 직업 칸은 조용히 열어 둠
+    addPendingReveal(cls);
+    showHidden(cls, false);
+    showToast("🎉 새 친구가 해금됐어요!", 2600);
+    (window as unknown as { __unlockLine?: number }).__unlockLine = ((window as unknown as { __unlockLine?: number }).__unlockLine ?? 0) + 1;
+  });
+  void offerSwap;
+}
+
+/** 64단계: 판 도중에 해금한 숨은 친구 — 다음 직업 고르기 화면에서 큰 연출 (브라우저에 기억) */
+const PENDING_REVEAL = "coop-survival.pendingReveal.v1";
+function readPending(): ClassId[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PENDING_REVEAL) ?? "[]");
+    return Array.isArray(v) ? v.filter((c): c is ClassId => isClassId(c) && !!CLASSES[c].hidden) : [];
+  } catch {
+    return [];
+  }
+}
+function addPendingReveal(cls: ClassId) {
+  const list = readPending();
+  if (!list.includes(cls)) list.push(cls);
+  try {
+    localStorage.setItem(PENDING_REVEAL, JSON.stringify(list));
+  } catch {
+    /* 저장 못 하면 연출만 빠짐 */
+  }
+}
+function takePendingReveals(): ClassId[] {
+  const list = readPending();
+  try {
+    localStorage.removeItem(PENDING_REVEAL);
+  } catch {
+    /* 그대로 */
+  }
+  return list;
 }

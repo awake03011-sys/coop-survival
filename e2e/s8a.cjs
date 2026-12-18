@@ -172,7 +172,7 @@ function scanSources() {
   await sleep(500);
   const ms = await monsters(A);
   const normal = ms.find(m => !m.elite && m.kind === 'zombie'), elite = ms.find(m => m.elite);
-  check('엘리트: 체력 2.6배', !!elite && !!normal && elite.maxHp === Math.round(normal.maxHp * 2.6), `${normal?.maxHp} → ${elite?.maxHp}`);
+  check('엘리트: 체력 2.6배', !!elite && !!normal && Math.abs(elite.maxHp - normal.maxHp * 2.6) <= 1.5 /* 64단계: 인원 배율까지 곱한 뒤 한 번 반올림 → ±1 */, `${normal?.maxHp} → ${elite?.maxHp}`);
   const view = await A.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v && { elite: v.elite, aura: !!v.aura, scale: v.body.scaleX / v.baseScale }; /* 35단계: 그림 기본 배율(baseScale) 대비 */ }, elite?.id);
   check('엘리트: 크고(×1.35) 금빛 후광', view?.elite && view.aura && Math.abs(view.scale - 1.35) < 0.03, JSON.stringify(view));
   await A.screenshot({ path: SHOT + 'a8_elite.png' });
@@ -225,7 +225,10 @@ function scanSources() {
   await sleep(300);
   const line5 = log().split('\n').find(l => l.includes(`[room ${code}] day 5 night`));
   console.log('   ', line5);
-  check('5일차: 체력·공격·속도 배율 상승 (공격 ×1.54, 속도 ×1.14)', /dmg x1\.54, speed x1\.14/.test(line5 ?? ''));
+  /* 63단계: 2명 인원 배율이 공격에 더 곱해짐 */
+  const PB2 = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js').PARTY_BOOST.damageMul[1];
+  const dmg5 = (1.54 * PB2).toFixed(2);
+  check(`5일차: 체력·공격·속도 배율 상승 (공격 ×1.54 × 인원 ${PB2} = ×${dmg5}, 속도 ×1.14)`, (line5 ?? '').includes(`dmg x${dmg5}, speed x1.14`), line5);
   await dbg(A, { action: 'nuke' });
   await dbg(A, { action: 'god' }); // A 만 무적 해제
   const hpA = (await me(A)).hp;

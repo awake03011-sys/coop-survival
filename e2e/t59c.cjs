@@ -181,7 +181,7 @@ async function open(browser, name, url) {
     // (테스트 브라우저가 가끔 멈춰 걸음이 끊기면 충격파 한 번은 봐줌)
     const pwMe = (await A.evaluate(() => window.__pw)).filter(([x, y, mx, my]) => Math.hypot(x - mx, y - my) < 400);
     const pawOut = pwMe.every(([x, y, mx, my]) => Math.hypot(x - mx, y - my) > SKY.paws.radius + 6.5);
-    const ring1 = Math.round(150 * SKY.paws.ringHit);
+    const ring1 = Math.round((await me(A)).max * SKY.paws.ringHit); // 64단계: 전사 체력 160
     check('③ 계속 걸으면 앞발 · 충격파에 안 맞음', pwMe.length >= 3 && pawOut && si.hits - h0 <= ring1, `hits ${h0} → ${si.hits} ${JSON.stringify(pwMe)}`);
     await god(A, false); // 무적 끔
     // 갈라진 땅: 밟으면 느려짐
@@ -189,12 +189,18 @@ async function open(browser, name, url) {
     check('③ 내려찍은 자리에 갈라진 땅 자국 (몇 초)', pw.crackMs === SKY.paws.crackMs && pw.crackR === SKY.paws.crackR, JSON.stringify(pw));
     // 가만히 있으면 앞발에 맞음
     await waitFor(async () => { const k = await info(A); return k.tracks.length === 0 && !k.paws.L.ground && !k.paws.R.ground; }, 9000, 400);
-    await dbg(A, { action: 'heal' }); await sleep(200);
+    // 64단계: 걷다가 멀리 가 있으면 그림자가 못 따라옴 → 처음 자리로 돌아가서 가만히
+    await dbg(A, { action: 'tp', x: start.x, y: start.y });
+    await dbg(A, { action: 'heal' }); await sleep(300);
     m0 = await me(A);
     const np = (await msgs(A, 'skyPaw')).length;
     await info(A, { cast: 'paws' });
-    await waitFor(async () => (await msgs(A, 'skyPaw')).length > np, 4000, 50);
+    // 진짜 내려찍기 알림만 (crackMs > 0 · 앞발을 들어 올리는 알림은 0)
+    await waitFor(async () => (await msgs(A, 'skyPaw')).slice(np).some((e) => e.crackMs > 0), 4000, 50);
+    // 64단계: 알림(skyPaw)이 체력 동기화보다 먼저 올 수 있음 → 체력이 줄 때까지 잠깐 기다림
+    await waitFor(async () => (await me(A)).hp < m0.hp, 800, 50);
     m1 = await me(A);
+    if (m1.hp >= m0.hp) console.log('   앞발 자리', JSON.stringify((await msgs(A, 'skyPaw')).slice(-1)[0]), '나', m1.x | 0, m1.y | 0);
     const lostP = (m0.hp - m1.hp) / m0.max;
     // 앞발은 4~6번 번갈아 내려찍음 — 첫 한 대만 재고 바로 무적 (가만히 다 맞으면 쓰러져 판이 끝남)
     await god(A, true); await dbg(A, { action: 'heal' });

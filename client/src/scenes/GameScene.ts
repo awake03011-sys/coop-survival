@@ -33,6 +33,7 @@ import {
   blocksMover,
   canPay,
   classOf,
+  CLASS_SWAP,
   FORGE_RANGE,
   SITE,
   formatStock,
@@ -108,6 +109,7 @@ import {
   GROUP_DOUBLE_MS,
   skillById,
   skillInSlot,
+  skillStatsText,
   type SkillDef,
   type SkillId,
 } from "../../../shared/src/constants";
@@ -340,6 +342,12 @@ export class GameScene extends Phaser.Scene {
   private skill3ReadyAt = 0;
   private skill3TotalMs = 0;
   private skill3NightDay = -1;
+  /** 64단계 직업 2개: [직업 바꾸기] 다시 쓸 수 있는 시각 · 바꾸는 동작이 끝나는 시각 */
+  private swapReadyAt = 0;
+  private swapTotalMs: number = CLASS_SWAP.cooldownMs;
+  private swapEndAt = 0;
+  private swapChannelMs = 0;
+  private lastSwapKey = "";
   /** 48단계: 네 번째 스킬 (숨은 화가 명화 낙하) · 남은 횟수 · 자리 고르는 중 · 떨어지는 중인 물감 통 */
   private skill4ReadyAt = 0;
   private skill4TotalMs = 0;
@@ -787,8 +795,17 @@ export class GameScene extends Phaser.Scene {
       difficulty: this.room.state.difficulty,
       buildSpeedMul: cls.buildSpeedMul,
     });
-    // 61단계: Q 스킬1 · X 스킬2 · R 궁극기 (폰은 궁극기 버튼이 큼)
-    for (const slot of [1, 2, 3] as const) this.controls.setSkillSlot(slot, this.slotView(slot));
+    // 61단계: Q 스킬1 · 스킬2 · R 궁극기 (64단계: 스킬2 X → E) (폰은 궁극기 버튼이 큼)
+    for (const slot of [1, 2, 3] as const) {
+      const v = this.slotView(slot);
+      // 64단계: 버튼 설명에 숫자 (shared 데이터에서 바로)
+      if (v) {
+        const def = skillInSlot(this.localPlayer?.cls, slot);
+        if (def) v.tip = `${def.description}\n📊 ${skillStatsText(def)}`;
+      }
+      this.controls.setSkillSlot(slot, v);
+    }
+    this.updateSwapButton();
     this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
@@ -944,7 +961,7 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  /** 상호작용 안내 (대상 위 "E 상점 열기") + 폰 ✋ 버튼 아이콘 */
+  /** 상호작용 안내 (대상 위 "G 상점 열기") + 폰 ✋ 버튼 아이콘 */
   private updateInteract(time: number) {
     if (time >= this.interactAt) {
       this.interactAt = time + 120;
@@ -971,7 +988,7 @@ export class GameScene extends Phaser.Scene {
     if (it) this.interactLabel.setPosition(it.x, it.y - 40);
   }
 
-  /** E · ✋: 지금 안내된 것 하기 */
+  /** G · ✋ (64단계): 지금 안내된 것 하기 */
   private doInteract() {
     if (!this.canAct) return;
     if (isMenuOpen()) closeMenu();
@@ -1128,7 +1145,7 @@ export class GameScene extends Phaser.Scene {
     const cost = formatStock(next.cost);
     this.controls.setForge(
       `${level + 1}강 ${cost}`,
-      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (E)`,
+      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (${keyLabel("interact")})`,
       canPay(this.stock(), next.cost),
     );
   }
@@ -1713,7 +1730,7 @@ export class GameScene extends Phaser.Scene {
       // 42단계: 오늘의 영감 상태 (꼬마 · 낮잠 · 신나는 발걸음 · 미끌미끌)
       $(player).listen("paint", (bits: number) => view.setPaint(bits ?? 0));
       // 61단계 거인의 분노: 몸이 커짐
-      $(player).listen("giant", (on: boolean) => view.setGiant(!!on, skillById("warrior", "giant_rage")?.scale ?? 1.35));
+      $(player).listen("giant", (on: boolean) => view.setGiant(!!on, skillById("warrior", "giant_rage")?.scale ?? 1.35, skillById("warrior", "giant_rage")?.radius ?? 90));
       // 28단계: 새로 들어옴·부활 무적
       let safeToastPending = false;
       $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
@@ -2404,6 +2421,43 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("skill", (e: SkillEvent) => this.onSkillEvent(e));
 
     this.room.onMessage("skillError", (e: BuildErrorEvent) => showToast(e.reason));
+    // 64단계: 직업 2개 — [직업 바꾸기]
+    const swapBtn = document.getElementById("btn-swap-class");
+    swapBtn?.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.room.send("swapClass", {});
+    });
+    this.room.onMessage("swapError", (e: { reason: string }) => {
+      this.swapEndAt = 0;
+      showToast(e.reason);
+    });
+    this.room.onMessage("swapStart", (e: { ms: number }) => {
+      this.swapChannelMs = e.ms;
+      this.swapEndAt = performance.now() + e.ms;
+      showToast(`🔁 싸우는 중이라 ${Math.round(e.ms / 1000)}초 동안 직업을 바꿔요…`, 1800);
+    });
+    this.room.onMessage("classSwapCd", (e: { cd: number }) => (this.swapReadyAt = performance.now() + e.cd));
+    this.room.onMessage("classSwapped", (e: { cls: string; onSub: boolean; forced: boolean; cd: number; cdTotal: number; ready: number[]; night: number }) => {
+      const now = performance.now();
+      this.swapEndAt = 0;
+      this.swapReadyAt = now + e.cd;
+      this.swapTotalMs = e.cdTotal || CLASS_SWAP.cooldownMs;
+      // 스킬 쿨타임은 직업마다 따로 — 서버가 준 이 직업의 남은 시간으로
+      const [r1, r2, r3, r4] = e.ready;
+      this.skillReadyAt = now + (r1 ?? 0);
+      this.skill2ReadyAt = now + (r2 ?? 0);
+      this.skill3ReadyAt = now + (r3 ?? 0);
+      this.skill4ReadyAt = now + (r4 ?? 0);
+      this.skillTotalMs = this.skill2TotalMs = this.skill3TotalMs = 0;
+      this.skill3NightDay = e.night;
+      this.bountyUntilLocal = 0;
+      const c = classOf(e.cls);
+      showToast(e.forced ? `👥 함께하는 사람이 와서 주 직업 ${c.icon} ${c.name}(으)로 돌아왔어요` : `🔁 ${c.icon} ${c.name}(으)로 바꿨어요 (${e.onSub ? "보조" : "주"} 직업)`, 2200);
+      const v = this.players.get(this.room.sessionId);
+      if (v) this.effects.burst(v.container.x, v.container.y - 20, { texture: "spark", tint: [0xb9d8ff, 0xffffff], count: isSoftScreen() ? 6 : 12, speed: [40, 120], lifespan: 600, scale: [1, 0] });
+      (window as unknown as { __swaps?: number }).__swaps = ((window as unknown as { __swaps?: number }).__swaps ?? 0) + 1;
+    });
     // 48단계: 숨은 화가 명화 낙하 (모두의 화면)
     this.room.onMessage("masterDrop", (e: { id: string; by: string; name: string; x: number; y: number; ms: number; late?: boolean }) => this.onMasterDrop(e));
     this.room.onMessage("masterBoom", (e: { id: string; x: number; y: number; r: number; ms: number; hits: number; kills: number }) => this.onMasterBoom(e));
@@ -2720,7 +2774,7 @@ export class GameScene extends Phaser.Scene {
         `${nest?.icon ?? "💠"} ${name} 처치!`,
         `💠 수호자의 핵 ${e.cores}/${FINAL.coresNeeded} · 보상 ${formatStock(e.reward, "+")} · 모두 처치 +${e.bonusKills}${e.perks ? ` · 능력 선택 +${e.perks}` : ""}`,
       );
-      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast("💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 E 로 끝판왕을 소환하세요", 4000));
+      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast(`💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 ${keyLabel("interact")} 로 끝판왕을 소환하세요`, 4000));
     });
     this.room.onMessage("bossPhase", (e: BossPhaseEvent) => {
       const soft = isSoftScreen();
@@ -2871,7 +2925,7 @@ export class GameScene extends Phaser.Scene {
   private dashDotsKey = "";
 
   /** Space · Shift · 폰 대시 버튼: 움직이는 방향 (멈춰 있으면 바라보는 방향) */
-  private tryDash() {
+  private tryDash(free = false) {
     if (!this.canAct || !this.localView || !this.prediction || !this.localPlayer) return;
     if (this.localPlayer.picking) return;
     // 42단계 오늘의 영감 "낮잠": 대시도 못 함 (서버와 같음)
@@ -2879,7 +2933,8 @@ export class GameScene extends Phaser.Scene {
       this.floatText(this.localView.container.x, this.localView.container.y - 40, "💤 쿨쿨…", false, "#c8d8ff");
       return;
     }
-    if ((this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
+    // 64단계: 채집가 바람걸음 = 충전을 안 쓰는 별도 대시
+    if (!free && (this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
       this.floatText(this.localView.container.x, this.localView.container.y - 40, "💨 숨 고르는 중", false, "#b6f0ff");
       return;
     }
@@ -2887,8 +2942,8 @@ export class GameScene extends Phaser.Scene {
     const len = Math.hypot(mv.x, mv.y);
     const dir = len > 0.1 ? { x: mv.x / len, y: mv.y / len } : { x: this.localView.facing.x, y: this.localView.facing.y };
     const dl = Math.hypot(dir.x, dir.y) || 1;
-    if (!this.prediction.startDash({ x: round2(dir.x / dl), y: round2(dir.y / dl) }, dashStepDistance(this.localPlayer.cls))) return;
-    this.dashSpent++;
+    if (!this.prediction.startDash({ x: round2(dir.x / dl), y: round2(dir.y / dl) }, dashStepDistance(this.localPlayer.cls), free)) return;
+    if (!free) this.dashSpent++;
     sfx.click();
     gameEvents.emit("dash", {});
   }
@@ -3438,9 +3493,9 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
+  /** 36단계: 두 번째 스킬 (E / 폰 버튼 · 64단계) */
   /**
-   * 61단계: 스킬 칸 누르기 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향.
+   * 61단계: 스킬 칸 누르기 (1 = Q 스킬1 · 2 = E 스킬2 · 3 = R 궁극기). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향.
    * 밤마다 1번 스킬은 밤에는 그 밤에 안 썼으면 바로 · 깜짝 상자 속이면 다시 눌러 "짠!" · 명화 낙하는 자리 고르기
    */
   private trySlot(slot: 1 | 2 | 3) {
@@ -3452,7 +3507,7 @@ export class GameScene extends Phaser.Scene {
     if (def.id === "surprise_box" && now < this.boxUntilLocal) return void this.room.send(SLOT_MSG[slot], {});
     if (def.gauge) {
       const g = this.localPlayer?.ultGauge ?? 0;
-      if (g < def.gauge) return showToast(`🌾 채집 게이지 ${g}/${def.gauge} — 자원을 더 캐면 쓸 수 있어요`);
+      if (g < def.gauge) return showToast(`🌾 채집 게이지 ${Math.floor((g / def.gauge) * 1000) / 10}% — 더 캐면 쓸 수 있어요`);
       return void this.room.send(SLOT_MSG[slot], {});
     }
     // 61단계 하늘 사냥: 남은 발이 있으면 쿨타임과 상관없이 다음 발
@@ -3471,10 +3526,39 @@ export class GameScene extends Phaser.Scene {
     // 41단계 차원 발 내려찍기: 고른 자리까지의 거리 (마우스 자리 → 가까운 적)
     const d = def.castRange ? this.skillDist() : undefined;
     this.room.send(SLOT_MSG[slot], { ax: round2(aim.x), ay: round2(aim.y), ...(d !== undefined ? { d: Math.round(d) } : {}) });
+    // 64단계 채집가 바람걸음: 누르면 바로 대시 (서버가 스킬을 받은 뒤 이 대시 입력이 감 · 충전을 안 씀)
+    if (def.id === "wind_step") this.tryDash(true);
   }
 
   private slotReadyAt(slot: 1 | 2 | 3): number {
     return slot === 1 ? this.skillReadyAt : slot === 2 ? this.skill2ReadyAt : this.skill3ReadyAt;
+  }
+
+  /** 64단계: [직업 바꾸기] 버튼 — 보조 직업이 있고 사람이 혼자인 판에서만 보임 */
+  private updateSwapButton() {
+    const btn = document.getElementById("btn-swap-class");
+    if (!btn) return;
+    const me = this.localPlayer;
+    const show = !!me && !!me.cls2 && !me.picking && this.room.state.players.size === 1 && !this.room.state.gameOver;
+    const now = performance.now();
+    const channel = !!me?.swapping;
+    const left = channel ? Math.max(0, this.swapEndAt - now) : Math.max(0, this.swapReadyAt - now);
+    const text = !show ? "" : channel ? (left > 0 ? `${Math.ceil(left / 1000)}` : "…") : left > 0 ? `${Math.ceil(left / 1000)}` : "";
+    const other = me?.cls2 ? classOf(me.cls2) : undefined;
+    const key = `${show}|${text}|${channel}|${me?.cls}|${me?.cls2}`;
+    if (key === this.lastSwapKey) return;
+    this.lastSwapKey = key;
+    btn.hidden = !show;
+    if (!show || !me || !other) return;
+    btn.classList.toggle("cooling", !channel && left > 0);
+    btn.classList.toggle("swapping", channel);
+    const icon = btn.querySelector(".icon");
+    if (icon) icon.textContent = other.icon;
+    const cd = btn.querySelector(".cd-text");
+    if (cd) cd.textContent = text;
+    const mine = classOf(me.cls);
+    btn.title = `🔁 직업 바꾸기: ${mine.icon} ${mine.name} → ${other.icon} ${other.name} (${me.onSub ? "주" : "보조"} 직업)\n체력 비율은 그대로 · 스킬 쿨타임은 직업마다 따로 · 쿨타임 ${Math.round(CLASS_SWAP.cooldownMs / 1000)}초 · 싸우는 중에는 ${Math.round(CLASS_SWAP.channelMs / 1000)}초 동안 바꿈`;
+    btn.dataset.cls2 = me.cls2;
   }
 
   /** 61단계: 스킬 칸 버튼에 보일 모습 (없는 칸이면 null) */
@@ -4620,7 +4704,7 @@ export class GameScene extends Phaser.Scene {
   private altarGlow?: Phaser.GameObjects.Arc;
   /** 업그레이드 창이 가리키는 칸 */
   private upgradeTile?: Tile;
-  /** 28단계: E·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
+  /** 28단계: G·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
   private pinnedTile?: Tile;
   /** 28단계: 몬스터가 몰려 그림자를 뺀 상태 */
   private crowdLite = false;
@@ -5046,7 +5130,7 @@ export class GameScene extends Phaser.Scene {
       return false;
     };
     if (!this.canAct || !this.prediction) return false;
-    if (!this.buildMode) return say("건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
+    if (!this.buildMode) return say(`건물 가까이에서 ${keyLabel("interact")} 를 누르면 업그레이드 창이 열려요`);
     const tile = this.upgradeTile ?? this.getTargetTile();
     const target = this.upgradeTarget(tile);
     if (!tile || !target) return say("업그레이드할 건물을 가리키세요");

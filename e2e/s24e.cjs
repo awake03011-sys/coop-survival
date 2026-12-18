@@ -83,7 +83,7 @@ const st = (p) => p.evaluate(() => { const s = window.__game.room.state; return 
     check('철광석만 녹이는 화로는 구리 광석을 안 건드림', c1.copper === c0.copper && c1.copper_ore === c0.copper_ore, JSON.stringify([c0, c1]));
     // 화로 E 창
     await A.evaluate(([x, y]) => window.__game.room.send('debug', { action: 'tp', x, y }), [(fs1[0].tx + 0.5) * 32, (fs1[0].ty + 1.5) * 32]); await sleep(800);
-    await clean(A); await A.bringToFront(); await A.keyboard.press('e'); await sleep(400);
+    await clean(A); await A.bringToFront(); await A.keyboard.press('g'); await sleep(400);
     const panelVis = await A.evaluate(() => { const p = document.getElementById('furnace-panel'); return !!p && !p.hidden; });
     check('화로 가까이에서 E → 화로 창', panelVis);
     await A.click('#furnace-panel button[data-ore="copper_ore"]'); await sleep(400);

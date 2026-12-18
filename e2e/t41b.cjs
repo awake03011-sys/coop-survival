@@ -166,7 +166,9 @@ function watchReveal() {
       const mag = (key) => { const src = g.textures.get(key).source[0]; const prev = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, src.glTexture.webGLTexture); const f = gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER); gl.bindTexture(gl.TEXTURE_2D, prev); return f === gl.LINEAR ? 'LINEAR' : f === gl.NEAREST ? 'NEAREST' : f; };
       return { key: v.spriteKey, filter: mag('boxcat_walk'), bunny: mag('moonbunny_walk'), art: mag('stomp_paw'), sx: v.body?.scaleX ?? null, w: v.body?.width ?? null };
     });
-    check('상자 고양이로 시작 · 체력 +30', m0.cls === 'boxcat' && m0.hp === 130, JSON.stringify(m0));
+    /* 64단계: 직업별 체력은 데이터에서 */
+    const HP0 = require(E2E.ROOT + '/server/dist/shared/src/constants.js').PLAYER_MAX_HP + require(E2E.ROOT + '/server/dist/shared/src/data/classes.js').CLASSES.boxcat.hpBonus;
+    check(`상자 고양이로 시작 · 체력 ${HP0}`, m0.cls === 'boxcat' && m0.hp === HP0, JSON.stringify(m0));
     check('그림: 3D 그림은 LINEAR (47단계부터 달토끼 새 그림도 LINEAR) · 0.5배', look.key === 'boxcat' && look.filter === 'LINEAR' && look.art === 'LINEAR' && look.bunny === 'LINEAR' && (look.w == null || look.w === 112), JSON.stringify(look));
     await P.evaluate(() => { window.__huh = []; window.__game.room.onMessage('huh', (e) => window.__huh.push(e)); });
     await dbg(P, { action: 'god' });

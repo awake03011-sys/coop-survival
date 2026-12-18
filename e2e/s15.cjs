@@ -125,7 +125,7 @@ const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F9
   check('건강한 밤 손님 근처도: "E 길들이기" 안내', await A.evaluate(() => window.__game.game.scene.getScene('game').interact?.key === 'tame'));
   await shot(A, 'tame_button.png');
   let s0 = await stock(A);
-  await A.keyboard.press('KeyE');
+  await A.keyboard.press('KeyG');
   let pa = await waitFor(() => pet(A), 3000);
   let s1 = await stock(A);
   check('E 로 회복식 주기 → 1초 뒤 펫이 됨 (좀비 → 아기 구름)', pa?.kind === 'pet_cloud', JSON.stringify(pa));

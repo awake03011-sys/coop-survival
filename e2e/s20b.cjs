@@ -58,7 +58,7 @@ const clickRow = (p, sel, btnIdx) => p.evaluate(([sel, i]) => { const row = docu
 
   // 멀리서는 안 열림 (V) + 서버도 거절
   await dbg(A, { action: 'tp', x: shopC.x + 600, y: shopC.y + 200 }); await sleep(600);
-  await A.keyboard.press('e'); await sleep(300);
+  await A.keyboard.press('g'); await sleep(300);
   check('멀리서 E: 상점 안 열림 + 안내', !(await vis(A, '#shop-modal')) && (await txt(A, '#toast')).includes('가까이에 할 수 있는 게 없어요'), await txt(A, '#toast'));
   await clearEv(A, 'buildError');
   await send(A, 'shopBuy', { item: 'potion_heal', n: 1 }); await sleep(300);
@@ -67,7 +67,7 @@ const clickRow = (p, sel, btnIdx) => p.evaluate(([sel, i]) => { const row = docu
   // 가까이: V 로 열기
   await dbg(A, { action: 'tp', x: shopC.x + 20, y: shopC.y + 90 }); await sleep(700);
   await clean(A);
-  await A.keyboard.press('e'); await sleep(500);
+  await A.keyboard.press('g'); await sleep(500);
   check('가까이서 E: 상점 창 열림', await vis(A, '#shop-modal'));
   const rows = await A.evaluate(() => [...document.querySelectorAll('#shop-modal .shop-row:not([data-item="meal"])')].map(r => ({ item: r.dataset.item, deal: r.classList.contains('deal'), price: r.querySelector('.shop-price')?.textContent.trim(), icon: getComputedStyle(r.querySelector('.item-ic')).backgroundImage.includes('items.png') })));
   let s = await st(A);

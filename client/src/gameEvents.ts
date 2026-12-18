@@ -15,7 +15,7 @@ export interface GameEventMap {
   dash: Record<string, never>;
   /** 20단계: 큰 메뉴 열림 (Tab · ☰) */
   menu: { open: boolean };
-  /** 20단계: 상호작용 함 (E · ✋) */
+  /** 20단계: 상호작용 함 (G · ✋) */
   interact: { kind: string };
 }
 

@@ -100,6 +100,7 @@ import {
   formatStock,
   isBuildingKind,
   isClassId,
+  CLASS_SWAP,
   MAP_SIZE,
   MAP_TILES,
   OLD_MAP_TILES,
@@ -270,7 +271,7 @@ const MAX_INPUTS_PER_TICK = 3;
 const MAX_QUEUED_INPUTS = 10;
 
 /** 21단계: d = 이번 입력에서 대시 시작 (dx,dy 방향) / b = 대시 중인 입력 */
-type QueuedInput = { seq: number; x: number; y: number; d?: { x: number; y: number }; b?: boolean };
+type QueuedInput = { seq: number; x: number; y: number; d?: { x: number; y: number }; b?: boolean; f?: boolean };
 type PlayerRuntime = {
   /** 36단계: 직접 잡은 수 (환생 점수 내역 · 보스 보너스 처치 빼고) */
   directKills?: number;
@@ -313,6 +314,8 @@ type PlayerRuntime = {
   guardMul?: number;
   /** 61단계 채집가 "바람걸음": 대시 +1 끝 시각 */
   windUntil?: number;
+  /** 64단계 채집가 바람걸음: 이때까지 충전 안 쓰는 대시 한 번 */
+  freeDashUntil?: number;
   /** 61단계 채집가 풍요의 손: 이때까지 채집량 ×3 · 캐는 속도 ×2 */
   bountyUntil?: number;
   /** 61단계 사냥꾼 하늘 사냥: 남은 발 · 다음 발을 쏠 수 있는 시각 · 다 쏠 수 있는 끝 시각 */
@@ -321,6 +324,11 @@ type PlayerRuntime = {
   skyUntil?: number;
   /** 61단계 전사: 거인의 분노 끝 · 최대 체력 배율 · 근접 배율 · 다음 주변 피해 / 회오리 연속 명중 · 마지막 시각 · 다음 쿨타임 감소 */
   giantUntil?: number;
+  /** 64단계 직업 2개: 마지막으로 맞은 시각 (싸우는 중 판단) · 다시 바꿀 수 있는 시각 · 바꾸기 끝나는 시각 · 직업마다 쿨타임 */
+  hurtAt?: number;
+  swapReadyAt?: number;
+  swapAt?: number;
+  cdStore?: Record<string, { s1: number; s2: number; s3: number; s4: number; g: number; night: number }>;
   giantHpMul?: number;
   giantMeleeMul?: number;
   giantTickAt?: number;
@@ -909,6 +917,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("endlessFinish", (client) => void this.handleEndlessFinish(client));
     this.onMessage("nextDifficulty", (client, msg: unknown) => this.handleNextDifficulty(client, msg));
     this.onMessage("chooseClass", (client, msg: unknown) => this.handleChooseClass(client, msg));
+    this.onMessage("swapClass", (client) => this.handleSwapClass(client));
     this.onMessage("skill", act((client, msg) => this.handleSkill(client, msg)));
     this.onMessage("skill2", act((client, msg) => this.handleSkill2(client, msg)));
     // 61단계: 궁극기 (R) — 옛 이름 skill3 · skill4 도 같은 곳으로
@@ -1087,12 +1096,12 @@ export class GameRoom extends Room<GameState> {
     const firstDay = !back && !this.state.gameOver && this.state.day === config.startDay && this.state.phase === "day";
     if (firstDay) {
       this.addStock(startBonusFor(levels.startRes));
-      this.state.meal += levels.lunchbox * SPECIAL.lunchboxPerLv;
+      this.state.meal += Math.round(levels.lunchbox * SPECIAL.lunchboxPerLv);
     }
     // 21단계: 생존 모드 — 브라우저에 저장된 내 펫들 (지난 판·다른 방에서 키운 펫도 데려옴)
     if (!this.adv && !back && !this.pets.has(client.sessionId)) this.carryPets(client.sessionId, player, options?.pets);
     // 21단계 환생 "펫 간식 주머니": 판(세계)에 새로 들어올 때 펫 쿠키
-    if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", levels.pet_cookie * SPECIAL.petCookiePerLv);
+    if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", Math.round(levels.pet_cookie * SPECIAL.petCookiePerLv));
 
     this.state.players.set(client.sessionId, player);
     this.syncHost();
@@ -1202,6 +1211,7 @@ export class GameRoom extends Room<GameState> {
     this.updateMasterDrops(now);
     this.updateArrowRains(now);
     this.updateGiants(now);
+    this.updateSwaps(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     prof.start("players");
@@ -1230,7 +1240,7 @@ export class GameRoom extends Room<GameState> {
         const haste = (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1);
         // 21단계: 대시 (입력에 실려 와서 클라이언트 예측과 같은 틱에 같은 만큼 움직임)
         // 42단계: 오늘의 영감 "낮잠" 중엔 대시도 못 함 (클라이언트 예측도 같음)
-        if (input.d && !(player.paint & PAINT_BIT.nap)) this.startDash(sessionId, player, rt, input.d);
+        if (input.d && !(player.paint & PAINT_BIT.nap)) this.startDash(sessionId, player, rt, input.d, !!input.f);
         let boost: { x: number; y: number } | undefined;
         if ((rt.dashLeft ?? 0) > 0 && (input.b || input.d) && rt.dashDir) {
           const step = dashStepDistance(player.cls);
@@ -1395,7 +1405,7 @@ export class GameRoom extends Room<GameState> {
     // 환생 "밤의 보호막"
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
-      if (rt && !p.dead) p.shield = rt.levels.night_shield * SPECIAL.nightShieldPerLv;
+      if (rt && !p.dead) p.shield = Math.round(rt.levels.night_shield * SPECIAL.nightShieldPerLv);
     });
     // 14단계 15일 엔딩: 15일차 밤이면 끝판왕이 저절로 (아직 안 불렀을 때만, 피해량 3배)
     if (this.state.day >= FINAL.autoDay && this.state.finalState === 0 && !this.state.endlessFrom) {
@@ -1539,8 +1549,8 @@ export class GameRoom extends Room<GameState> {
         rt.padReadyAt = 0;
         rt.onPad = undefined;
         this.addStock(startBonusFor(rt.levels.startRes));
-        if (rt.levels.pet_cookie > 0) this.bagAdd(p, "pet_cookie", rt.levels.pet_cookie * SPECIAL.petCookiePerLv);
-        this.state.meal += rt.levels.lunchbox * SPECIAL.lunchboxPerLv;
+        if (rt.levels.pet_cookie > 0) this.bagAdd(p, "pet_cookie", Math.round(rt.levels.pet_cookie * SPECIAL.petCookiePerLv));
+        this.state.meal += Math.round(rt.levels.lunchbox * SPECIAL.lunchboxPerLv);
         p.secondLife = rt.levels.second_life > 0;
       }
       const spawn = this.findSpawnPoint();
@@ -1691,7 +1701,7 @@ export class GameRoom extends Room<GameState> {
     if (p) this.pets.onOwnerKill(by, x, y, isBossKind(kind) ? "boss" : elite ? "elite" : "normal");
     // 환생 "현상금": 확률로 기본 자원
     const brt = p && this.runtime.get(by);
-    if (brt && brt.levels.bounty > 0 && Math.random() < brt.levels.bounty * SPECIAL.bounty.chancePerLv) {
+    if (brt && brt.levels.bounty > 0 && Math.random() < Math.min(1, brt.levels.bounty * SPECIAL.bounty.chancePerLv)) {
       const res = (["wood", "stone", "ore"] as const)[Math.floor(Math.random() * 3)];
       this.gain({ [res]: SPECIAL.bounty.amount });
     }
@@ -2636,6 +2646,7 @@ export class GameRoom extends Room<GameState> {
     if (!p || p.dead || this.state.gameOver) return;
     const rt = this.runtime.get(sessionId);
     if (rt?.god && !dbgKill) return;
+    if (rt) rt.hurtAt = this.gameTime;
     // 25단계 모험 스릴: 마을에서 멀수록 몬스터 피해가 크게 (먼 지역은 3~4대면 쓰러짐)
     if (this.adv && !dbgKill && !opts.raw) amount = thrillDamage(amount, dangerAt(this.adv.geo, p.x, p.y), p.maxHp, this.state.difficulty);
     // 위험 지형(늪·화산)은 방어·회피로 줄지 않음 (보호막은 그대로)
@@ -2741,7 +2752,7 @@ export class GameRoom extends Room<GameState> {
   private handleInput(client: Client, msg: unknown) {
     const rt = this.runtime.get(client.sessionId);
     if (!rt || typeof msg !== "object" || msg === null) return;
-    const { seq, x, y, d, b } = msg as Record<string, unknown>;
+    const { seq, x, y, d, b, f } = msg as Record<string, unknown>;
     if (typeof seq !== "number" || !Number.isInteger(seq) || seq <= rt.lastQueuedSeq) return;
 
     const v = clampInput(Number(x), Number(y));
@@ -2754,6 +2765,7 @@ export class GameRoom extends Room<GameState> {
       if (len > 0.01) q.d = { x: dir.x / len, y: dir.y / len };
     }
     if (b === true || b === 1) q.b = true;
+    if (q.d && (f === true || f === 1)) q.f = true; // 64단계: 바람걸음 대시
     rt.queue.push(q);
     if (rt.queue.length > MAX_QUEUED_INPUTS) rt.queue.shift(); // 과도한 입력(스피드핵) 방지
   }
@@ -2783,13 +2795,19 @@ export class GameRoom extends Room<GameState> {
     return best;
   }
 
-  private startDash(sessionId: string, player: Player, rt: PlayerRuntime, dir: { x: number; y: number }) {
+  private startDash(sessionId: string, player: Player, rt: PlayerRuntime, dir: { x: number; y: number }, free = false) {
     if (player.dead || this.state.gameOver || player.picking) return;
     if ((rt.dashLeft ?? 0) > 0) return;
-    if (player.dashCharges <= 0) return;
-    const { max, cd } = this.dashLimits(player, rt);
-    if (player.dashCharges >= max) rt.dashRefillAt = this.gameTime + cd;
-    player.dashCharges--;
+    if (free) {
+      // 64단계 채집가 "바람걸음": 스킬을 쓴 직후 한 번 — 충전(2번)은 그대로 둠
+      if (!(rt.freeDashUntil && rt.freeDashUntil > this.gameTime)) return;
+      rt.freeDashUntil = 0;
+    } else {
+      if (player.dashCharges <= 0) return;
+      const { max, cd } = this.dashLimits(player, rt);
+      if (player.dashCharges >= max) rt.dashRefillAt = this.gameTime + cd;
+      player.dashCharges--;
+    }
     rt.dashLeft = DASH.ticks;
     rt.dashDir = dir;
     rt.dashInvulnUntil = this.gameTime + (dashClass(player.cls).invulnMs ?? DASH.invulnMs);
@@ -3367,7 +3385,8 @@ export class GameRoom extends Room<GameState> {
     for (let i = 0; i < (bounty?.hits ?? 1) && entry.node.alive; i++) got += this.hitNode(entry, by, mul, rt, now, undefined, rt.lvBonus.gatherFlat);
     // 61단계 채집 게이지: 캔 만큼 참 (풍요의 손을 쓰는 동안은 안 참)
     const gp = this.state.players.get(by);
-    if (gp && cls.ult?.gauge && !bounty && gp.ultGauge < cls.ult.gauge) gp.ultGauge = Math.min(cls.ult.gauge, gp.ultGauge + got);
+    // 64단계: 캔 자원 수가 아니라 캘 때마다 1칸 (게이지 200 → 0.5%씩)
+    if (gp && cls.ult?.gauge && !bounty && got > 0 && gp.ultGauge < cls.ult.gauge) gp.ultGauge = Math.min(cls.ult.gauge, gp.ultGauge + 1);
     // 14단계: 채집 경험치
     this.addXp(by, LEVEL.gatherXp);
     // 능력 "약초 채집": 채집할 때마다 체력 회복
@@ -3543,6 +3562,16 @@ export class GameRoom extends Room<GameState> {
     }
     if (swap) rt.hiddenSwap = undefined;
     const fresh = player.picking;
+    // 64단계: 처음 고를 때 보조 직업도 (없거나 같은 직업이면 보조 없음)
+    if (fresh) {
+      const cls2 = (msg as { cls2?: unknown } | null)?.cls2;
+      player.cls2 = isClassId(cls2) && cls2 !== cls && this.classOpen(cls2, player) ? cls2 : "";
+      player.onSub = false;
+      player.swapping = false;
+      rt.cdStore = undefined;
+      rt.swapAt = undefined;
+      rt.swapReadyAt = undefined;
+    } else if (swap && player.cls2 === cls) player.cls2 = "";
     player.cls = cls;
     player.picking = false;
     rt.lvBonus = levelBonus(cls, player.lv);
@@ -3622,7 +3651,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /**
-   * 61단계: 스킬 칸 하나로 합침 — 1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기.
+   * 61단계: 스킬 칸 하나로 합침 — 1 = Q 스킬1 · 2 = E 스킬2 (64단계) · 3 = R 궁극기.
    * 칸마다 쿨타임만 따로 (skillReadyAt · skill2ReadyAt · skill3ReadyAt). 효과는 스킬 id 로 (castAny).
    * 밤마다 1번 스킬(떡방아 잔치 · 티타임)은 밤에는 그 밤에 안 썼으면 쿨타임 무시 · 낮에는 쿨타임.
    */
@@ -3652,7 +3681,7 @@ export class GameRoom extends Room<GameState> {
         : now >= readyAt - 150;
     if (!ready) {
       const reason = gauge
-        ? `채집 게이지 ${player.ultGauge}/${gauge} — 자원을 더 캐면 다시 쓸 수 있어요`
+        ? `채집 게이지 ${Math.floor((player.ultGauge / gauge) * 1000) / 10}% — 더 캐면 다시 쓸 수 있어요`
         : nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((readyAt - now) / 1000)}초 뒤에 쓸 수 있어요`;
       return client.send("skillError", { reason, slot });
     }
@@ -3711,12 +3740,9 @@ export class GameRoom extends Room<GameState> {
       case "sparkle_shield":
         return this.castTeamBuff(sid, player, skill, now);
       case "wind_step": {
-        // 61단계 채집가 "바람걸음": 5초 동안 대시 한 번 더 (최대 3) — 바로 한 칸 채워 줌
-        const dur = skill.durationMs ?? 5000;
-        rt.windUntil = now + dur;
-        player.dashMax = this.dashLimits(player, rt).max;
-        player.dashCharges = Math.min(player.dashMax, player.dashCharges + 1);
-        return { dur };
+        // 64단계 채집가 "바람걸음": 누르면 바로 대시 — 대시 충전(2번)을 쓰지 않는 별도 대시 (클라이언트가 곧바로 대시 입력을 보냄)
+        rt.freeDashUntil = this.gameTime + 1500; // 스킬 뒤 대시 입력을 기다리는 시간
+        return { dur: DASH.ticks * TICK_MS };
       }
       case "bounty_hands": {
         // 61단계 채집가 궁극기 "풍요의 손": 10초 동안 채집량 ×3 · 캐는 속도 ×2
@@ -3787,17 +3813,17 @@ export class GameRoom extends Room<GameState> {
         return { tx, ty, r, dur, ids };
       }
       case "master_touch": {
-        // 61단계 건축가 궁극기 "장인의 손길": 조준한 자리(없으면 나)에서 가장 가까운 포탑 — 60초 동안 맞힌 일반 몹 즉사
+        // 61단계 건축가 궁극기 "장인의 손길": 조준한 자리(없으면 나)에서 가장 가까운 포탑 — 맞힌 일반 몹 즉사
+        // 64단계: 60초가 아니라 영구 · 이미 금빛인 포탑은 다시 못 고름
         const range = skill.range ?? 260;
         const d0 = Number((msg as { d?: unknown } | null)?.d ?? NaN);
         const d = Number.isFinite(d0) ? Math.max(0, Math.min(range, d0)) : 0;
-        const dur = skill.durationMs ?? 60000;
-        const t = this.structures.goldTurret(player.x + aim.x * d, player.y + aim.y * d, range, dur, now);
+        const t = this.structures.goldTurret(player.x + aim.x * d, player.y + aim.y * d, range, now);
         if (!t) {
-          client.send("skillError", { reason: "근처에 다 지은 포탑이 없어요", slot: 3 });
+          client.send("skillError", { reason: "근처에 아직 금빛이 아닌 다 지은 포탑이 없어요", slot: 3 });
           return null;
         }
-        return { tx: t.x, ty: t.y, ids: [t.id], dur };
+        return { tx: t.x, ty: t.y, ids: [t.id], dur: 1500 };
       }
     }
     return this.castSkill(client, player, rt, skill, aim, now, Number((msg as { d?: unknown } | null)?.d ?? NaN));
@@ -3923,6 +3949,114 @@ export class GameRoom extends Room<GameState> {
         if (d <= r + m.radius) ids.push({ id, dx: (dx / (d || 1)) * 0.3, dy: (dy / (d || 1)) * 0.3 });
       });
       for (const h of ids) this.hitMonster(sid, rt, h.id, dmg, h.dx, h.dy);
+    });
+  }
+
+  // ───────── 64단계: 직업 2개 (주 + 보조) · 혼자일 때만 바꾸기 ─────────
+
+  /** 사람이 혼자인 판인가 (도우미 봇·AI 는 세지 않음) */
+  private soloRun(): boolean {
+    return this.state.players.size === 1;
+  }
+
+  /** 싸우는 중인가: 최근에 맞았거나 때렸거나, 가까이에 몬스터가 있으면 */
+  private inFight(p: Player, rt: PlayerRuntime): boolean {
+    const now = this.gameTime;
+    if (now - (rt.hurtAt ?? -Infinity) < CLASS_SWAP.fightMs) return true;
+    if (rt.lastAttackAt > 0 && now - rt.lastAttackAt < CLASS_SWAP.fightMs && this.monsters.countNear(p.x, p.y, CLASS_SWAP.fightRadius * 1.5) > 0) return true;
+    return this.monsters.countNear(p.x, p.y, CLASS_SWAP.fightRadius) > 0;
+  }
+
+  /** [직업 바꾸기] — 싸우는 중이 아니면 바로, 싸우는 중이면 3초 동안 바꾸는 동작 */
+  private handleSwapClass(client: Client) {
+    const sid = client.sessionId;
+    const p = this.state.players.get(sid);
+    const rt = this.runtime.get(sid);
+    if (!p || !rt) return;
+    const err = (reason: string) => client.send("swapError", { reason });
+    if (!p.cls2) return err("보조 직업이 없어요");
+    if (!this.soloRun()) return err("여럿이 하는 판에서는 주 직업만 쓸 수 있어요");
+    if (p.picking || p.dead || this.state.gameOver) return err("지금은 바꿀 수 없어요");
+    if (p.swapping) return;
+    const now = this.gameTime;
+    if (now < (rt.swapReadyAt ?? 0)) return err(`${Math.ceil(((rt.swapReadyAt ?? 0) - now) / 1000)}초 뒤에 바꿀 수 있어요`);
+    if (this.inFight(p, rt)) {
+      p.swapping = true;
+      rt.swapAt = now + CLASS_SWAP.channelMs;
+      client.send("swapStart", { ms: CLASS_SWAP.channelMs });
+      return;
+    }
+    this.doSwap(sid, p, rt);
+  }
+
+  /** 바꾸는 동작 (3초) 끝 · 쓰러지거나 둘이 되면 취소 */
+  private updateSwaps(now: number) {
+    const solo = this.soloRun();
+    this.runtime.forEach((rt, sid) => {
+      const p = this.state.players.get(sid);
+      if (!p) return;
+      // 사람이 2명 이상이면 주 직업으로 돌아감
+      if (!solo && (p.onSub || p.swapping)) {
+        p.swapping = false;
+        rt.swapAt = undefined;
+        if (p.onSub) this.doSwap(sid, p, rt, true);
+        return;
+      }
+      if (!p.swapping) return;
+      if (p.dead || this.state.gameOver) {
+        p.swapping = false;
+        rt.swapAt = undefined;
+        this.clients.find((c) => c.sessionId === sid)?.send("swapError", { reason: "직업 바꾸기가 멈췄어요" });
+        return;
+      }
+      if (now >= (rt.swapAt ?? 0)) {
+        p.swapping = false;
+        rt.swapAt = undefined;
+        this.doSwap(sid, p, rt);
+      }
+    });
+  }
+
+  /** 지금 직업 ↔ 다른 직업 (체력 비율 유지 · 스킬 쿨타임은 직업마다 따로) · forced = 여럿이 되어 주 직업으로 */
+  private doSwap(sid: string, p: Player, rt: PlayerRuntime, forced = false) {
+    const now = this.gameTime;
+    const from = p.cls;
+    const to = p.cls2;
+    if (!isClassId(to)) return;
+    const store = (rt.cdStore ??= {});
+    store[from] = { s1: rt.skillReadyAt, s2: rt.skill2ReadyAt ?? 0, s3: rt.skill3ReadyAt ?? 0, s4: rt.skill4ReadyAt ?? 0, g: p.ultGauge, night: rt.skill3NightDay ?? -1 };
+    const ratio = p.maxHp > 0 ? p.hp / p.maxHp : 1;
+    // 지금 직업에만 있는 효과는 끝 (거인의 분노 · 풍요의 손)
+    if (rt.giantUntil !== undefined) {
+      rt.giantUntil = undefined;
+      p.giant = false;
+    }
+    rt.bountyUntil = undefined;
+    p.cls = to;
+    p.cls2 = from;
+    p.onSub = !p.onSub;
+    const got = store[to];
+    rt.skillReadyAt = got?.s1 ?? 0;
+    rt.skill2ReadyAt = got?.s2 ?? 0;
+    rt.skill3ReadyAt = got?.s3 ?? 0;
+    rt.skill4ReadyAt = got?.s4 ?? 0;
+    rt.skill3NightDay = got?.night ?? -1;
+    p.ultGauge = got ? got.g : classOf(to).ult?.gauge ?? 0;
+    rt.lvBonus = levelBonus(to, p.lv);
+    this.gear.checkClass(sid, to);
+    p.dashMax = this.dashLimits(p, rt).max;
+    p.dashCharges = Math.min(p.dashCharges, p.dashMax);
+    this.updateNightReady();
+    this.refreshMaxHp(p, rt);
+    if (!p.dead) p.hp = Math.max(1, Math.min(p.maxHp, Math.round(p.maxHp * ratio)));
+    if (!forced) rt.swapReadyAt = now + CLASS_SWAP.cooldownMs;
+    this.bots.syncTeam();
+    const left = (t: number) => Math.max(0, Math.round(t - now));
+    this.clients.find((c) => c.sessionId === sid)?.send("classSwapped", {
+      cls: to, other: from, onSub: p.onSub, forced,
+      cd: left(rt.swapReadyAt ?? 0), cdTotal: CLASS_SWAP.cooldownMs,
+      ready: [left(rt.skillReadyAt), left(rt.skill2ReadyAt ?? 0), left(rt.skill3ReadyAt ?? 0), left(rt.skill4ReadyAt ?? 0)],
+      night: rt.skill3NightDay ?? -1,
     });
   }
 
@@ -4876,7 +5010,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 우체통 편지: 작은 선물 (모험 모드: 코인·간식·물약 / 생존 모드: 식량) */
-  /** 20단계: 상호작용(E)으로 우체통 편지 받기 (조금 떨어져 있어도) */
+  /** 20단계: 상호작용(G)으로 우체통 편지 받기 (조금 떨어져 있어도) */
   private handleTakeMail(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (!p || p.dead) return;
@@ -6368,6 +6502,7 @@ export class GameRoom extends Room<GameState> {
         this.adminTouch();
         // 숨은 친구도 해금 없이 시험 (이 판에서만 · 기록에는 안 남음)
         p.cls = cls;
+        if (p.cls2 === cls) p.cls2 = "";
         p.picking = false;
         rt.lvBonus = levelBonus(cls, p.lv);
         this.gear.checkClass(client.sessionId, cls);
@@ -6380,6 +6515,41 @@ export class GameRoom extends Room<GameState> {
         this.refreshMaxHp(p, rt);
         this.bots.syncTeam();
         return done(`${classOf(cls).icon} ${classOf(cls).name}(으)로 바꿨어요`);
+      }
+      // 64단계: 직업 2개 시험 (보조 직업 정하기 · 바로 바꾸기 · 바꾸기 쿨타임 0)
+      case "setSub": {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt) return fail("나를 찾을 수 없어요");
+        const cls = m.cls === "" ? "" : m.cls;
+        if (cls !== "" && !isClassId(cls)) return fail("직업을 골라 주세요");
+        if (cls === p.cls) return fail("지금 직업과 다른 직업을 골라 주세요");
+        this.adminTouch();
+        p.cls2 = cls;
+        if (!cls) p.onSub = false;
+        p.swapping = false;
+        rt.swapAt = undefined;
+        return done(cls ? `보조 직업: ${classOf(cls).icon} ${classOf(cls).name}` : "보조 직업을 뺐어요");
+      }
+      case "swapNow": {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt) return fail("나를 찾을 수 없어요");
+        if (!isClassId(p.cls2)) return fail("보조 직업이 없어요 (먼저 보조 직업을 정해 주세요)");
+        if (p.dead || p.picking) return fail("지금은 못 바꿔요");
+        this.adminTouch();
+        p.swapping = false;
+        rt.swapAt = undefined;
+        this.doSwap(client.sessionId, p, rt);
+        return done(`${classOf(p.cls).icon} ${classOf(p.cls).name}(으)로 바꿨어요 (${p.onSub ? "보조" : "주"} 직업)`);
+      }
+      case "swapCd": {
+        const rt = this.runtime.get(client.sessionId);
+        if (!rt) return fail("나를 찾을 수 없어요");
+        this.adminTouch();
+        rt.swapReadyAt = 0;
+        client.send("classSwapCd", { cd: 0 });
+        return done("직업 바꾸기 쿨타임을 0으로");
       }
       case "pet": {
         const p = this.state.players.get(client.sessionId);
@@ -6415,6 +6585,16 @@ export class GameRoom extends Room<GameState> {
           }
         });
         return done(`건물 ${n}개를 최고 레벨(Lv${UPGRADE_MAX_LEVEL})로`);
+      }
+      // 64단계: 장인의 손길(영구 금빛) 다시 시험 — 모든 포탑 금빛 빼기
+      case "goldClear": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        let n = 0;
+        this.state.buildings.forEach((_b, id) => {
+          if (this.structures.isGold(id) && this.structures.setGold(id, false)) n++;
+        });
+        return done(`금빛 포탑 ${n}개를 보통 포탑으로`);
       }
       case "bldHalf":
         if (!playing) return fail("지금은 할 수 없어요");
@@ -8288,7 +8468,9 @@ export class GameRoom extends Room<GameState> {
     return {
       pid: rt.pid,
       name: p.name,
-      cls: p.cls,
+      // 64단계: 주 직업 · 보조 직업 (보조로 바꿔 쓰던 중이어도 주 직업이 cls)
+      cls: p.onSub ? p.cls2 : p.cls,
+      cls2: (p.onSub ? p.cls : p.cls2) || undefined,
       perks: Array.from(p.perks),
       perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
@@ -8362,6 +8544,7 @@ export class GameRoom extends Room<GameState> {
         ...(b.ore ? { ore: b.ore } : {}),
         ...(b.merged ? { merged: b.merged } : {}),
         ...(b.botLock ? { botLock: true } : {}),
+        ...(this.structures.isGold(id) ? { gold: true } : {}),
       })),
       players,
     };
@@ -8478,6 +8661,7 @@ export class GameRoom extends Room<GameState> {
       b.hp = Math.max(1, Math.min(b.maxHp, sb.hp));
       b.owner = sb.owner;
       this.structures.restore(sb.id, b, sb.baseMaxHp || b.maxHp, sb.progress);
+      if (sb.gold === true) this.structures.setGold(sb.id); // 64단계: 장인의 손길은 영구
       // 18단계: 농장에 심어 둔 농작물
       if (sb.kind === "farm" && typeof sb.crop === "string" && sb.crop in CROPS) {
         b.crop = sb.crop;
@@ -8564,6 +8748,10 @@ export class GameRoom extends Room<GameState> {
   /** 다시 들어온 팀원 되살리기 */
   private restorePlayer(sessionId: string, p: Player, rt: PlayerRuntime, saved: SavedPlayer) {
     if (isClassId(saved.cls) && this.classOpen(saved.cls, p)) p.cls = saved.cls;
+    // 64단계: 보조 직업도 기억 (주 직업으로 시작)
+    p.cls2 = isClassId(saved.cls2) && saved.cls2 !== p.cls && this.classOpen(saved.cls2, p) ? saved.cls2 : "";
+    p.onSub = false;
+    p.swapping = false;
     p.picking = false;
     p.perks.clear();
     // 17단계: 능력을 정리해서 순서가 바뀜 → 옛 저장(perkVer 없음)은 옛 순서에서 옮김

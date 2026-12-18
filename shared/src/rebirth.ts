@@ -58,67 +58,88 @@ export const STAT_IDS: StatId[] = [
   "hearty", "fast_learner",
 ];
 
-/** 특수 환생 스킬 수치 (숫자만 바꾸면 밸런스 조정) */
+/**
+ * 64단계: 환생 상점 효과 약 1.5배 (가격 그대로 · 이미 산 레벨도 새 수치로 계산됨).
+ * 기본 능력치(체력·이동속도·공격력·채집량·건설 할인·시작 자원)는 아래 REBIRTH_BASE, 특수 스킬은 SPECIAL.
+ */
+export const REBIRTH_BOOST = 1.5;
+export const REBIRTH_BASE = {
+  /** 체력: 레벨당 최대 체력 (10 → 15) */
+  hpPerLv: 15,
+  /** 이동속도: 레벨당 (3% → 4.5%) */
+  speedPerLv: 0.045,
+  /** 공격력: 레벨당 (1 → 1.5, 반올림) */
+  damagePerLv: 1.5,
+  /** 채집량: 레벨당 (20% → 30%) */
+  gatherPerLv: 0.3,
+  /** 건설 할인: 레벨당 (6% → 9%) · 너무 싸지지 않게 최대 60% */
+  discountPerLv: 0.09,
+  discountMax: 0.6,
+  /** 시작 자원: 레벨당 목재·돌 (10 → 15) */
+  startResPerLv: 15,
+} as const;
+
+/** 특수 환생 스킬 수치 (숫자만 바꾸면 밸런스 조정 · 64단계에 모두 1.5배) */
 export const SPECIAL = {
   /** 보스 피해 +레벨당 */
-  bossDamagePerLv: 0.15,
+  bossDamagePerLv: 0.225,
   /** 직업 스킬 쿨타임 -레벨당 */
-  skillCooldownPerLv: 0.08,
+  skillCooldownPerLv: 0.12,
   /** 처형: 체력 threshold 이하 몬스터에게 피해 +레벨당 */
-  execute: { threshold: 0.3, perLv: 0.25 },
+  execute: { threshold: 0.3, perLv: 0.375 },
   /** 불굴: 쓰러지면 한 판에 한 번 최대 체력 hpFrac 으로 즉시 부활 */
   secondLife: { hpFrac: 0.5 },
   /** 밤의 보호막: 밤마다 레벨당 보호막 (피해를 먼저 흡수) */
-  nightShieldPerLv: 15,
+  nightShieldPerLv: 22.5,
   /** 단단한 몸: 받는 피해 -레벨당 */
-  toughPerLv: 0.04,
+  toughPerLv: 0.06,
   /** 시작 건물: 레벨당 랜덤 완성 건물 1개 (이 목록에서) */
   freeBuildings: ["arrow_turret", "healer", "watchtower", "storage", "workbench", "farm", "spike_wall", "heal_totem"] as BuildingKind[],
   /** 빠른 건설: 건설 속도 +레벨당 */
-  quickBuildPerLv: 0.15,
+  quickBuildPerLv: 0.225,
   /** 튼튼한 건물: 내가 지은 건물 최대 체력 +레벨당 */
-  sturdyPerLv: 0.1,
+  sturdyPerLv: 0.15,
   /** 현상금: 처치 시 레벨당 확률로 목재·돌·철광석 중 하나 amount 개 */
-  bounty: { chancePerLv: 0.25, amount: 2 },
+  bounty: { chancePerLv: 0.375, amount: 2 },
   /** 보물 발견: 채집할 때 레벨당 확률로 희귀 광석 1 (5일차 전 구리광석, 이후 금광석) */
-  treasureChancePerLv: 0.04,
+  treasureChancePerLv: 0.06,
   /** 도시락: 판 시작 회복식 레벨당 */
-  lunchboxPerLv: 2,
+  lunchboxPerLv: 3,
   // ── 21단계 ──
   /** 펫 키우기: 펫 경험치 +레벨당 */
-  petXpPerLv: 0.25,
+  petXpPerLv: 0.375,
   /** 펫 간식 주머니: 판 시작 펫 쿠키 레벨당 */
-  petCookiePerLv: 1,
+  petCookiePerLv: 1.5,
   /** 길들이기 달인: 길들이기 확률 +레벨당 */
-  tamerPerLv: 0.05,
+  tamerPerLv: 0.075,
   /** 반짝 코인: 코인 획득 +레벨당 */
-  coinLuckPerLv: 0.15,
+  coinLuckPerLv: 0.225,
   /** 초록 손: 농작물 자라는 속도 +레벨당 (팀에서 가장 높은 사람 기준) */
-  greenThumbPerLv: 0.2,
+  greenThumbPerLv: 0.3,
   /** 빠른 패드: 텔레포트 패드 대기 시간 -레벨당 */
-  padQuickPerLv: 0.25,
+  padQuickPerLv: 0.375,
   /** 포탑 정비: 포탑 피해 +레벨당 (팀에서 가장 높은 사람 기준) */
-  turretUpPerLv: 0.08,
+  turretUpPerLv: 0.12,
   /** 직업 스킬 강화: 스킬 피해·회복 +레벨당 */
-  classPowerPerLv: 0.1,
+  classPowerPerLv: 0.15,
   /** 대시 한 번 더: 대시 충전 +레벨당 */
   dashChargePerLv: 1,
   /** 숨 고르기: 대시 쿨타임 -레벨당 */
-  dashCdPerLv: 0.08,
+  dashCdPerLv: 0.12,
   /** 든든한 밥: 회복식 회복량 +레벨당 */
-  heartyPerLv: 0.15,
+  heartyPerLv: 0.225,
   /** 빠른 성장: 레벨업 경험치 +레벨당 */
-  fastLearnerPerLv: 0.1,
+  fastLearnerPerLv: 0.15,
 } as const;
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export const STATS: Record<StatId, StatDef> = {
   hp: { name: "체력", icon: "❤️", category: "survival", maxLevel: 10, baseCost: 1, effect: "최대 체력", value: (lv) => `${maxHpFor(lv)}` },
-  speed: { name: "이동속도", icon: "👟", category: "survival", maxLevel: 5, baseCost: 2, effect: "이동속도", value: (lv) => `+${lv * 3}%` },
+  speed: { name: "이동속도", icon: "👟", category: "survival", maxLevel: 5, baseCost: 2, effect: "이동속도", value: (lv) => `+${Math.round(lv * REBIRTH_BASE.speedPerLv * 1000) / 10}%` },
   damage: { name: "공격력", icon: "⚔️", category: "combat", maxLevel: 8, baseCost: 2, effect: "한 번 공격 피해", value: (lv) => `${damageFor(lv)}` },
-  gather: { name: "채집량", icon: "🍀", category: "economy", maxLevel: 5, baseCost: 2, effect: "채집량", value: (lv) => `+${lv * 20}%` },
-  discount: { name: "건설 할인", icon: "🔨", category: "build", maxLevel: 5, baseCost: 2, effect: "건설 비용", value: (lv) => `-${lv * 6}%` },
+  gather: { name: "채집량", icon: "🍀", category: "economy", maxLevel: 5, baseCost: 2, effect: "채집량", value: (lv) => `+${Math.round(lv * REBIRTH_BASE.gatherPerLv * 100)}%` },
+  discount: { name: "건설 할인", icon: "🔨", category: "build", maxLevel: 5, baseCost: 2, effect: "건설 비용", value: (lv) => `-${Math.round(Math.min(REBIRTH_BASE.discountMax, lv * REBIRTH_BASE.discountPerLv) * 100)}%` },
   startRes: { name: "시작 자원", icon: "🎒", category: "economy", maxLevel: 5, baseCost: 1, effect: "판 시작 목재·돌", value: (lv) => `+${startBonusFor(lv)}` },
   // ── 특수: 전투 ──
   boss_slayer: { name: "보스 사냥꾼", icon: "🐉", category: "combat", maxLevel: 3, baseCost: 3, special: "보스에게 주는 피해 증가",
@@ -131,7 +152,7 @@ export const STATS: Record<StatId, StatDef> = {
   second_life: { name: "불굴", icon: "💫", category: "survival", maxLevel: 1, baseCost: 8, special: "쓰러지면 체력 50%로 즉시 부활 (판마다 1회)",
     effect: "즉시 부활", value: (lv) => (lv > 0 ? "1회" : "없음") },
   night_shield: { name: "밤의 보호막", icon: "🛡️", category: "survival", maxLevel: 3, baseCost: 2, special: "밤이 될 때마다 피해를 먼저 막는 보호막",
-    effect: "보호막", value: (lv) => `${lv * SPECIAL.nightShieldPerLv}` },
+    effect: "보호막", value: (lv) => `${Math.round(lv * SPECIAL.nightShieldPerLv)}` },
   tough: { name: "단단한 몸", icon: "⛑️", category: "survival", maxLevel: 3, baseCost: 3, special: "받는 피해 감소",
     effect: "받는 피해", value: (lv) => `-${pct(lv * SPECIAL.toughPerLv)}` },
   // ── 특수: 건설 ──
@@ -147,12 +168,12 @@ export const STATS: Record<StatId, StatDef> = {
   treasure: { name: "보물 발견", icon: "💎", category: "economy", maxLevel: 3, baseCost: 2, special: "채집할 때 확률로 구리·금광석 발견",
     effect: "발견 확률", value: (lv) => pct(lv * SPECIAL.treasureChancePerLv) },
   lunchbox: { name: "도시락", icon: "🍱", category: "economy", maxLevel: 2, baseCost: 2, special: "판 시작 때 회복식을 챙겨 감",
-    effect: "시작 회복식", value: (lv) => `${lv * SPECIAL.lunchboxPerLv}개` },
+    effect: "시작 회복식", value: (lv) => `${Math.round(lv * SPECIAL.lunchboxPerLv)}개` },
   // ── 21단계: 새 환생 스킬 ──
   pet_xp: { name: "펫 키우기", icon: "🐾", category: "pet", maxLevel: 3, baseCost: 2, special: "내 펫이 얻는 경험치 증가",
     effect: "펫 경험치", value: (lv) => `+${pct(lv * SPECIAL.petXpPerLv)}` },
   pet_cookie: { name: "펫 간식 주머니", icon: "🍪", category: "pet", maxLevel: 2, baseCost: 3, special: "판(세계)에 들어갈 때 펫 쿠키를 챙겨 감",
-    effect: "시작 펫 쿠키", value: (lv) => `${lv * SPECIAL.petCookiePerLv}개` },
+    effect: "시작 펫 쿠키", value: (lv) => `${Math.round(lv * SPECIAL.petCookiePerLv)}개` },
   tamer: { name: "길들이기 달인", icon: "💕", category: "pet", maxLevel: 2, baseCost: 3, special: "몬스터를 길들일 확률 증가",
     effect: "길들이기 확률", value: (lv) => `+${pct(lv * SPECIAL.tamerPerLv)}` },
   coin_luck: { name: "반짝 코인", icon: "💲", category: "economy", maxLevel: 3, baseCost: 2, special: "내가 줍는 코인 증가 (모험 모드)",
@@ -279,29 +300,29 @@ export function levelsFromArray(arr: Iterable<number> | undefined): StatLevels {
 // ───────────────────────── 효과 ─────────────────────────
 
 export function maxHpFor(hpLevel: number): number {
-  return PLAYER_MAX_HP + hpLevel * 10;
+  return PLAYER_MAX_HP + hpLevel * REBIRTH_BASE.hpPerLv;
 }
 
 export function speedFor(speedLevel: number): number {
-  return PLAYER_SPEED * (1 + speedLevel * 0.03);
+  return PLAYER_SPEED * (1 + speedLevel * REBIRTH_BASE.speedPerLv);
 }
 
 export function damageFor(damageLevel: number): number {
-  return PLAYER_DAMAGE + damageLevel;
+  return PLAYER_DAMAGE + Math.round(damageLevel * REBIRTH_BASE.damagePerLv);
 }
 
 /** 한 번 때릴 때 채집량 배율 (소수점은 서버가 누적했다가 지급) */
 export function gatherMultiplier(gatherLevel: number): number {
-  return 1 + gatherLevel * 0.2;
+  return 1 + gatherLevel * REBIRTH_BASE.gatherPerLv;
 }
 
 export function startBonusFor(startResLevel: number): number {
-  return startResLevel * 10;
+  return startResLevel * REBIRTH_BASE.startResPerLv;
 }
 
 /** 할인 적용된 건설 비용 (환생 할인 × 직업 배율, 반올림, 최소 1) */
 export function buildCost(kind: BuildingKind, discountLevel = 0, classMul = 1): Partial<Stock> {
-  const mul = (1 - discountLevel * 0.06) * classMul;
+  const mul = (1 - Math.min(REBIRTH_BASE.discountMax, discountLevel * REBIRTH_BASE.discountPerLv)) * classMul;
   const cost: Partial<Stock> = {};
   for (const [id, amount] of Object.entries(BUILDINGS[kind].cost) as [ResourceType, number][]) {
     cost[id] = Math.max(1, Math.round(amount * mul));

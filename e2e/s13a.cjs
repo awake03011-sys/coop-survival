@@ -118,7 +118,7 @@ async function build(p, kind, tx, ty) { await clearEv(p); await send(p, 'build',
   const giveLabel = await A.evaluate(() => { const t = window.__game.game.scene.getScene('game').interactLabel; return t?.visible ? t.text : ''; });
   check('가까이 다친 동료가 있으면 "E … 회복식 건네주기" 안내', giveLabel.includes('회복식 건네주기'), giveLabel);
   await A.screenshot({ path: OUT + 'give_btn.png' });
-  await A.keyboard.press('e'); await sleep(500);
+  await A.keyboard.press('g'); await sleep(500);
   const hpB1 = (await me(B)).hp;
   check('받은 사람 체력 회복 + 회복식 1 감소', hpB1 > hpB0 && (await st(A, 'meal')) === mealBefore - 1, `hp ${hpB0}→${hpB1} meal ${mealBefore}→${await st(A, 'meal')}`);
   check('받은 사람에게 알림', (await ev(B, 'notice')).some(n => n.text.includes('회복식을 건네줬어요')));
@@ -226,8 +226,13 @@ async function build(p, kind, tx, ty) { await clearEv(p); await send(p, 'build',
   const node = await A.evaluate(() => { let best = null; window.__game.room.state.resources.forEach((n) => { if (n.alive && n.kind === 'tree') { const d = Math.hypot(n.x - 1600, n.y - 1500); if (!best || d < best.d) best = { x: n.x, y: n.y, d }; } }); return best; });
   await dbg(A, { action: 'tp', x: node.x - 70, y: node.y }); await sleep(400);
   await dbg(A, { action: 'give', res: { wood: 50, iron: 20, copper: 20 } });
-  const hx = Math.floor((node.x - 70 + 40) / T), hy = Math.floor(node.y / T) + 2;
-  const eh = await build(A, 'auto_harvester', hx, hy);
+  // 64단계: 자원 배치가 무작위라 앞에서 지은 건물과 겹치면 옆 칸 (나무 근처는 그대로)
+  let hx = 0, hy = 0, eh = '';
+  for (const [ox, oy] of [[0, 2], [0, -2], [1, 2], [-1, 2], [1, -2], [-1, -2], [0, 3], [0, -3]]) {
+    hx = Math.floor((node.x - 70 + 40) / T) + ox; hy = Math.floor(node.y / T) + oy;
+    eh = await build(A, 'auto_harvester', hx, hy);
+    if (eh === '') break;
+  }
   await dbg(A, { action: 'finishBuilds' }); await sleep(200);
   const hv = await bAt(A, hx, hy);
   check('자동 채집기 지음', eh === '' && !!hv, eh);

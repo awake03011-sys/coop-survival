@@ -60,7 +60,9 @@ const team = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     let tm = await team(A);
     const res = tm.filter(m => m.kind === 'rv_ai');
     check('늘 실제로 움직임 (멀리 있어도) · AI 플레이어 4명', tm.some(m => m.kind === 'rv_hall') && res.length === 4, `건물 ${tm.length - res.length} · AI ${res.map(r => r.look + ' Lv' + r.lv).join(',')}`);
-    check('1일차 체력 (×2, Lv1): 전사 165 · 나머지 90', res.every(r => r.maxHp === (r.look === 'warrior' ? 165 : 90)), res.map(r => r.look + ':' + r.maxHp).join(','));
+    /* 64단계: 직업별 체력이 바뀌어 기대값은 데이터(aiStats)에서 */
+    const aiHp = (look) => require(E2E.ROOT + '/server/dist/shared/src/data/rivals.js').aiStats(look, 1, [], 2).hp;
+    check(`1일차 체력 (×2, Lv1): 전사 ${aiHp('warrior')} · 건축가 ${aiHp('builder')} · 사냥꾼 ${aiHp('hunter')}`, res.every(r => Math.abs(r.maxHp - aiHp(r.look)) <= 1), res.map(r => r.look + ':' + r.maxHp + '/' + aiHp(r.look)).join(','));
     const red = await A.evaluate((id) => { const v = window.__game.game.scene.getScene('game').monsters.get(id); return v ? { label: v.aiLabel?.text, color: v.aiLabel?.style.color } : null; }, res[0].id);
     check('생존 악몽 AI 팀은 빨강 이름표', red && red.color === '#e84a4a' && red.label.startsWith('AI '), JSON.stringify(red));
     const nodes = await A.evaluate(([x, y]) => { let n = 0; window.__game.room.state.resources.forEach((r) => { if (Math.abs(r.x - x) < 12 * 32 && Math.abs(r.y - y) < 12 * 32) n++; }); return n; }, [D.x, D.y]);

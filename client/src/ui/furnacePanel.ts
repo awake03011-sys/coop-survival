@@ -3,7 +3,7 @@ import { FURNACE_ORES, MERGE, mergeMul, RESOURCE_TYPES, ResourceType, SMELT_RECI
 import { sfx } from "../audio/sfx";
 
 /**
- * 21단계: 화로 창 (화로 가까이에서 E) — 이 화로가 녹일 광석 고르기
+ * 21단계: 화로 창 (화로 가까이에서 G) — 이 화로가 녹일 광석 고르기
  * "" = 있는 광석을 번갈아. 화로를 여러 개 지어서 돌용·구리용처럼 나눌 수 있다 (팀 공용)
  */
 

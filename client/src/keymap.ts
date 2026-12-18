@@ -1,4 +1,4 @@
-import { KEY_ACTION_BY_ID, codeLabel, codesOf, keyClash, RESERVED_CODES, type KeyAction, type KeyBinds } from "../../shared/src/data/hotkeys";
+import { KEY_ACTION_BY_ID, allClashes, codeLabel, codesOf, keyClash, RESERVED_CODES, type KeyAction, type KeyBinds } from "../../shared/src/data/hotkeys";
 
 /**
  * 39단계: 키 설정 — 동작별 키를 브라우저에 저장하고, 게임 전체가 여기서 키를 확인한다.
@@ -19,6 +19,14 @@ function load(): KeyBinds {
         const a = KEY_ACTION_BY_ID[id];
         if (a && !a.fixed && typeof code === "string" && code && !RESERVED_CODES.has(code)) out[id] = code;
       }
+    // 64단계: 기본 키가 바뀌어(스킬2 X → E · 상호작용 E → G …) 예전에 저장한 키와 겹치면, 겹친 저장 키는 기본값으로
+    for (let guard = 0; guard < 50; guard++) {
+      const c = allClashes(out)[0];
+      if (!c) break;
+      const drop = c[0] in out ? c[0] : c[1];
+      if (!(drop in out)) break;
+      delete out[drop];
+    }
     return out;
   } catch {
     return {};

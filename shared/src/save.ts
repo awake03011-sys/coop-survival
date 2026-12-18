@@ -60,12 +60,16 @@ export interface SavedBuilding {
   merged?: number;
   /** 29-2단계: 봇이 건드리지 않기 */
   botLock?: boolean;
+  /** 64단계: 건축가 장인의 손길 (영구 금빛 포탑) */
+  gold?: boolean;
 }
 
 export interface SavedPlayer {
   pid: string;
   name: string;
   cls: string;
+  /** 64단계: 보조 직업 (없으면 보조 없음) */
+  cls2?: string;
   /** 능력 (PERK_IDS 순서의 고른 횟수) */
   perks: number[];
   /** 능력 저장 형식 (없으면 17단계 이전 순서) */

@@ -2,7 +2,8 @@
 //   패시브: 건설 비용 -25% 그대로 · 건설 속도 ×1.5 · 동시에 5곳 (가까운 짓기 자리부터) — 다른 직업은 1곳씩 차례로
 //   Q 긴급 시공: 10초 동안 근처 건물 건설 시간 -20% (+ 예전 긴급 보수처럼 수리) · 쿨 20초
 //   X 보호막: 조준한 곳 근처 건물에 최대 체력 30%만큼 막는 막 (8초) · 쿨 20초
-//   R 장인의 손길: 포탑 하나가 60초 동안 맞힌 일반 몹 즉사 (보스 제외) · 금빛 망치 표시 · 쿨 5분
+//   R 장인의 손길: 포탑 하나가 맞힌 일반 몹 즉사 (보스 제외) · 금빛 망치 표시 · 쿨 5분
+//                  64단계부터 영구 (쓸 때마다 포탑 하나씩 · 이미 금빛인 포탑은 다시 못 고름)
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -94,8 +95,8 @@ async function rates(p, spots, ms = 1000) {
     const bd = C.CLASSES.builder;
     check('데이터: 비용 -25% · 속도 ×1.5 · 5곳 동시', bd.buildCostMul === 0.75 && bd.buildSpeedMul === 1.5 && bd.parallelBuilds === 5, JSON.stringify([bd.buildCostMul, bd.buildSpeedMul, bd.parallelBuilds]));
     check('Q 긴급 시공: 10초 · -20% · 쿨 20초 · 수리 같이', bd.skill.id === 'mass_repair' && bd.skill.name === '긴급 시공' && bd.skill.durationMs === 10000 && bd.skill.buildBoost === 0.2 && bd.skill.cooldownMs === 20000 && bd.skill.repairRatio > 0);
-    check('X 보호막: 30% · 8초 · 쿨 20초', bd.skill2?.id === 'shield_wall' && bd.skill2.shieldFrac === 0.3 && bd.skill2.durationMs === 8000 && bd.skill2.cooldownMs === 20000);
-    check('R 장인의 손길: 60초 · 쿨 5분', bd.ult?.id === 'master_touch' && bd.ult.durationMs === 60000 && bd.ult.cooldownMs === 300000);
+    check('E 보호막: 30% · 8초 · 쿨 20초', bd.skill2?.id === 'shield_wall' && bd.skill2.shieldFrac === 0.3 && bd.skill2.durationMs === 8000 && bd.skill2.cooldownMs === 20000);
+    check('R 장인의 손길: 영구 (지속 시간 없음) · 쿨 5분', bd.ult?.id === 'master_touch' && !bd.ult.durationMs && bd.ult.cooldownMs === 300000);
     check('다른 직업은 1곳씩 (parallelBuilds 없음)', ['warrior', 'hunter', 'gatherer'].every(k => !C.CLASSES[k].parallelBuilds));
 
     // ── 전사: 3곳 놓으면 1곳만 올라가고 나머지는 ⏳
@@ -165,7 +166,7 @@ async function rates(p, spots, ms = 1000) {
     await send(Bd, 'ult', { ax: 0, ay: -1, d: Math.round(Math.hypot((tt + 0.5) * T - a.x, (tty + 0.5) * T - a.y)) }); await sleep(400);
     const tb = await bAt(Bd, tt, tty);
     const ue = (await ev(Bd, 'skill')).find(e => e.skill === 'master_touch');
-    check('R 장인의 손길: 포탑에 금빛 망치 (fx 4) · 60초', !!ue && ue.ids?.[0] === tb?.id && (tb.fx & 4) && ue.dur === 60000 && (await ev(Bd, 'skillError')).length === nE, JSON.stringify({ ue, tb }));
+    check('R 장인의 손길: 포탑에 금빛 망치 (fx 4)', !!ue && ue.ids?.[0] === tb?.id && (tb.fx & 4) && (await ev(Bd, 'skillError')).length === nE, JSON.stringify({ ue, tb }));
     const look = await Bd.evaluate((id) => { const v = window.__game.game.scene.getScene('game').buildings.get(id); return v ? v.fx : -1; }, tb?.id);
     check('화면: 포탑 그림에 금빛 망치', look & 4, `${look}`);
     await Bd.screenshot({ path: OUT + 'gold_turret.png' });
@@ -181,6 +182,14 @@ async function rates(p, spots, ms = 1000) {
     const golem = await Bd.evaluate(() => [...window.__game.room.state.monsters.values()].find(m => m.kind === 'golem'));
     const gk2 = (await ev(Bd, 'goldKill')).length;
     check('보스(바위곰 대왕)는 즉사 안 함', !!golem && golem.hp > golem.maxHp * 0.5 && gk2 === gk.length, JSON.stringify({ hp: golem?.hp, max: golem?.maxHp }));
+    // 64단계: 이미 금빛인 포탑은 다시 못 고름 (쿨타임을 지워도)
+    await dbg(Bd, { action: 'skillReset' });
+    const nE2 = (await ev(Bd, 'skillError')).length;
+    await send(Bd, 'ult', { ax: 0, ay: -1, d: Math.round(Math.hypot((tt + 0.5) * T - a.x, (tty + 0.5) * T - a.y)) }); await sleep(400);
+    const e2 = (await ev(Bd, 'skillError')).slice(nE2);
+    check('이미 금빛인 포탑은 다시 못 고름', e2.length >= 1 && /금빛/.test(e2[0].reason), JSON.stringify(e2));
+    const tb2 = await bAt(Bd, tt, tty);
+    check('금빛 망치가 계속 보임', tb2 && (tb2.fx & 4), JSON.stringify(tb2));
     check('페이지 오류 없음', errors.length === 0, errors.join(' | '));
   } catch (e) {
     fails++; console.log('❌ 예외', e.stack || e);

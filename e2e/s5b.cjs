@@ -58,7 +58,7 @@ const BASE = 'http://localhost:3100/';
   for (const [dx, dy] of [[50, 0], [-50, 0], [0, 50]]) await send(A, 'debug', { action: 'spawn', kind: 'zombie', dx, dy });
   await sleep(150);
   await pop(A, '__hits');
-  await A.keyboard.press('x'); await sleep(600); /* 61단계: 회오리는 X (2타) */
+  await A.keyboard.press('e'); await sleep(600); /* 64단계: 회오리는 E (2타) */
   const aid = (await me(A)).id;
   const ww = (await pop(A, '__hits')).filter(h => h.by === aid);
   check('전사 회오리 베기: 주변 3마리에 10 피해 (61단계 한 번 10 · 2타)', ww.length >= 3 && ww.every(h => h.d === 10), JSON.stringify(ww));
@@ -184,7 +184,7 @@ const BASE = 'http://localhost:3100/';
   await sleep(800);
   const ng = await me(B);
   const ngs = await st(B);
-  check('새 판: 전사 체력 150, 건물/자원 초기화, 보관량 100 (기본 보관량 BASE_STORAGE)', ng.maxHp === 150 && ng.hp === 150 && (await buildings(B)).length === 0 && ngs.cap === 100 && ngs.meal === 0, JSON.stringify({ hp: ng.hp, cap: ngs.cap, meal: ngs.meal }));
+  check('새 판: 전사 체력 160 (64단계), 건물/자원 초기화, 보관량 100 (기본 보관량 BASE_STORAGE)', ng.maxHp === 160 && ng.hp === 160 && (await buildings(B)).length === 0 && ngs.cap === 100 && ngs.meal === 0, JSON.stringify({ hp: ng.hp, cap: ngs.cap, meal: ngs.meal }));
   console.log('page errors:', errors);
   await browser.close();
 })();

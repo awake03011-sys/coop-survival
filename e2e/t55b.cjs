@@ -26,15 +26,16 @@ const isRedish = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c &
     const b = BOSSES[k];
     const ids = b.patterns.map((p) => p.id);
     kindsOf[k] = new Set(ids);
-    check(`${MONSTERS[k].name}: 기술 2~3개 · 이름 겹침 없음`, b.patterns.length >= 2 && b.patterns.length <= 3 && new Set(b.patterns.map((p) => p.name)).size === ids.length && new Set(ids).size >= 2, ids.join(','));
+    check(`${MONSTERS[k].name}: 기술 2~4개 · 이름 겹침 없음 (62단계 차별화로 덩굴 여왕은 4개)`, b.patterns.length >= 2 && b.patterns.length <= 4 && new Set(b.patterns.map((p) => p.name)).size === ids.length && new Set(ids).size >= 2, ids.join(','));
     const ph = b.phases?.[0];
     check(`${MONSTERS[k].name}: 체력 50% 아래 기술 하나 더`, ph && ph.below === 0.5 && ph.patterns.length === b.patterns.length + 1 && ph.patterns.at(-1).name === GUARDIAN_RAGE_EXTRA[k].name, ph?.patterns.map((p) => p.name).join(','));
   }
-  check('성격: 불=돌진(기절) · 얼음=원거리(부채꼴·틈 고리) · 독=장판(안전지대) · 밤=소환(보호막)',
-    BOSSES.fire_guardian.patterns.some((p) => p.id === 'charge' && p.stunMs > 0)
-    && kindsOf.frost_guardian.has('fan') && BOSSES.frost_guardian.patterns.some((p) => p.id === 'barrage' && p.gap > 0)
+  /* 64단계: 62단계 차별화 기준 — 불=급강하·부채꼴 · 얼음=돌진(기절)·틈 고리 · 독=장판(안전지대)·분신 · 밤=순간이동 */
+  check('성격: 불=급강하·부채꼴 · 얼음=돌진(기절)·틈 고리 · 독=장판(안전지대) · 밤=순간이동',
+    kindsOf.fire_guardian.has('dive') && kindsOf.fire_guardian.has('fan')
+    && BOSSES.frost_guardian.patterns.some((p) => p.id === 'charge' && p.stunMs > 0) && BOSSES.frost_guardian.patterns.some((p) => p.id === 'barrage' && p.gap > 0)
     && BOSSES.venom_guardian.patterns.some((p) => p.id === 'zones' && p.safe >= 2 && p.safeRadius >= 50)
-    && BOSSES.shadow_guardian.patterns.some((p) => p.id === 'summon' && p.shield));
+    && kindsOf.shadow_guardian.has('blink'));
   const order = ['easy', 'normal', 'hard', 'nightmare'];
   const inc = (f) => order.every((d, i) => i === 0 || f(GUARDIAN_DIFF[d]) >= f(GUARDIAN_DIFF[order[i - 1]]));
   check('맵 난이도: 체력·공격 ↑ · 기술 간격·빠르기 ↓(빨라짐) · 어려움부터 섞어 씀', inc((g) => g.hpMul) && inc((g) => g.damageMul) && inc((g) => -g.everyMul) && inc((g) => -g.tempoMul) && GUARDIAN_DIFF.hard.mix > 0 && GUARDIAN_DIFF.nightmare.mix > GUARDIAN_DIFF.hard.mix && GUARDIAN_DIFF.normal.mix === 0, JSON.stringify(GUARDIAN_DIFF));
@@ -81,10 +82,11 @@ const isRedish = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c &
     const wx = Math.floor((P.x - 150) / T);
     for (let ty = Math.floor(P.y / T) - 4; ty <= Math.floor(P.y / T) + 4; ty++) await dbg(A, { action: 'putBuilding', kind: 'iron_wall', tx: wx, ty });
     await sleep(300);
-    const fire = await spawnBoss('fire_guardian', 260, 0);
+    /* 64단계: 62단계부터 돌진(기절)은 얼음 거북 대장 */
+    const fire = await spawnBoss('frost_guardian', 260, 0);
     const f0 = await state(fire);
-    check('난이도 반영: 수호자 체력 = 기본 × 난이도 배율', !!f0 && f0.maxHp > 0, JSON.stringify({ hp: f0?.maxHp, base: MONSTERS.fire_guardian.hp }));
-    const chargeName = BOSSES.fire_guardian.patterns.find((p) => p.id === 'charge' && p.stunMs).name;
+    check('난이도 반영: 수호자 체력 = 기본 × 난이도 배율', !!f0 && f0.maxHp > 0, JSON.stringify({ hp: f0?.maxHp, base: MONSTERS.frost_guardian.hp }));
+    const chargeName = BOSSES.frost_guardian.patterns.find((p) => p.id === 'charge' && p.stunMs).name;
     check('돌진 기술 쓰기', await cast(fire, chargeName));
     const stunned = await waitFor(async () => { const s = await state(fire); return s?.stunned ? s : null; }, 5000, 150);
     check('돌진형: 벽에 부딪혀 기절 (💫 공격 기회)', !!stunned && stunned.stunCount > 0 && await g(() => window.__stuns > 0), JSON.stringify(stunned));
@@ -93,11 +95,13 @@ const isRedish = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c &
     await dbg(A, { action: 'nuke' }); await sleep(500);
 
     // ── 원거리형: 부채꼴 · 틈 있는 고리 ──
+    /* 64단계: 62단계부터 부채꼴은 불꽃 불새 · 틈 고리는 얼음 거북 대장 */
     const frost = await spawnBoss('frost_guardian', 260, 0);
-    const fanName = BOSSES.frost_guardian.patterns.find((p) => p.id === 'fan').name;
+    const bird = await spawnBoss('fire_guardian', -260, 0);
+    const fanName = BOSSES.fire_guardian.patterns.find((p) => p.id === 'fan').name;
     const ringName = BOSSES.frost_guardian.patterns.find((p) => p.id === 'barrage').name;
     await g(() => (window.__casts = []));
-    check('부채꼴 · 고리 기술 쓰기', await cast(frost, fanName) && (await sleep(1500), await cast(frost, ringName)));
+    check('부채꼴 · 고리 기술 쓰기', await cast(bird, fanName) && (await sleep(1500), await cast(frost, ringName)));
     await sleep(400);
     const fc = await g(() => window.__casts);
     const fan = fc.find((c) => c.pattern === 'fan'), ring = fc.find((c) => c.pattern === 'barrage');
@@ -140,22 +144,7 @@ const isRedish = (c) => { const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c &
     await dbg(A, { action: 'tp', x: P.x, y: P.y });
     await dbg(A, { action: 'nuke' }); await sleep(500);
 
-    // ── 소환형: 졸개가 살아 있는 동안 보호막 ──
-    const shadow = await spawnBoss('shadow_guardian', 260, 0);
-    const sp = BOSSES.shadow_guardian.patterns.find((p) => p.id === 'summon' && p.shield);
-    await cast(shadow, sp.name);
-    const sh = await waitFor(async () => { const s = await state(shadow); return s?.shield && s.guards > 0 ? s : null; }, 4000, 200);
-    check('소환형: 졸개를 부르면 보호막', !!sh && await g(() => window.__shield.some((e) => e.on)), JSON.stringify(sh));
-    // 보호막 동안 피해가 크게 줄어듦
-    const hpA = (await state(shadow)).hp;
-    await dbg(A, { action: 'nuke', amount: 1000 }); await sleep(600);
-    const sB = await state(shadow);
-    const left = (await monIds()).filter((m) => m.id !== shadow && m.kind !== 'shadow_guardian');
-    check('보호막 동안 받는 피해 줄어듦', !!sB && hpA - sB.hp <= 1000 * GUARDIAN_SHIELD.takeMul + 1, `${hpA} → ${sB?.hp}`);
-    const off = await waitFor(async () => { const s = await state(shadow); return s && !s.shield && s.guards === 0 ? s : null; }, 4000, 200);
-    check('졸개가 모두 쓰러지면 보호막 꺼짐', !!off && await g(() => window.__shield.some((e) => e.on === false)), JSON.stringify({ off, left: left.length }));
-    await A.screenshot({ path: `${OUT}/shadow.png` }).catch(() => {});
-    await dbg(A, { action: 'nuke' }); await sleep(400);
+    /* 64단계: 그림자 마법사 소환·보호막은 62단계에 없어짐 (지금 그림자 마법사 검사는 t62a) */
 
     // ── ③ 끝판왕 ──
     await dbg(A, { action: 'tp', x: AL.x + 40, y: AL.y + 60 }); await sleep(300);

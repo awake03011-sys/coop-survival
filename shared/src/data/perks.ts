@@ -89,6 +89,8 @@ export interface PerkDef {
   effect: Partial<PerkStats>;
   /** 이 직업에게만 나옴 (없으면 모두) */
   classes?: ClassId[];
+  /** 64단계: 없앤 능력 (고를 수 없고, 옛 저장에 있어도 효과 없음) */
+  retired?: boolean;
 }
 
 // prettier-ignore
@@ -98,7 +100,8 @@ export const PERKS: Record<PerkId, PerkDef> = {
   sharp_blade:    { name: "날카로운 날", icon: "🗡️", description: "공격 피해 +3",            maxStacks: 5, effect: { damage: 3 } },
   vampire:        { name: "흡혈",       icon: "🦇", description: "공격으로 준 피해의 8%만큼 체력 회복 (몬스터를 때릴 때)", maxStacks: 3, effect: { lifesteal: 0.08 } },
   master_builder: { name: "숙련 목수",   icon: "🔨", description: "건설 속도 +35%",          maxStacks: 3, effect: { buildSpeed: 0.35 } },
-  herbal_gather:  { name: "약초 채집",   icon: "🌿", description: "자원을 캘 때마다 체력 +2",  maxStacks: 3, effect: { gatherHeal: 2 } },
+  // 64단계: 없앰 (자리만 남김 — 네트워크·저장 순서가 안 바뀌게 · 고를 수 없고 효과도 없음)
+  herbal_gather:  { name: "약초 채집",   icon: "🌿", description: "자원을 캘 때마다 체력 +2",  maxStacks: 0, effect: { gatherHeal: 2 }, retired: true },
   tough_body:     { name: "튼튼한 몸",   icon: "❤️", description: "최대 체력 +20",           maxStacks: 4, effect: { maxHp: 20 } },
   light_feet:     { name: "가벼운 발",   icon: "👟", description: "이동 속도 +7%",           maxStacks: 3, effect: { moveSpeed: 0.07 } },
   lucky_hands:    { name: "풍족한 손",   icon: "🍀", description: "채집량 +30%",             maxStacks: 3, effect: { gather: 0.3 } },
@@ -113,7 +116,8 @@ export const PERKS: Record<PerkId, PerkDef> = {
   piercing_arrow: { name: "관통 화살",   icon: "🏹", description: "화살이 몬스터 1마리 더 관통", maxStacks: 3, effect: { pierce: 1 }, classes: ["hunter"] },
   eagle_eye:      { name: "매의 눈",     icon: "🦅", description: "활 사거리 +15%",           maxStacks: 3, effect: { bowRange: 0.15 }, classes: ["hunter"] },
   whirl_master:   { name: "스킬 달인",   icon: "🌪️", description: "스킬 피해 +25% (회오리)",  maxStacks: 3, effect: { skillPower: 0.25 }, classes: ["warrior"] },
-  healer_heart:   { name: "따뜻한 손길", icon: "💚", description: "약초 치료 회복량 +15",      maxStacks: 3, effect: { skillHeal: 15 }, classes: ["gatherer"] },
+  // 64단계: 없앰 (자리만 남김)
+  healer_heart:   { name: "따뜻한 손길", icon: "💚", description: "약초 치료 회복량 +15",      maxStacks: 0, effect: { skillHeal: 15 }, classes: ["gatherer"], retired: true },
   fix_master:     { name: "튼튼한 수리", icon: "🧰", description: "수리량 +40% (망치 수리·긴급 보수)", maxStacks: 3, effect: { repairPower: 0.4 }, classes: ["builder"] },
   glitter_more:   { name: "반짝반짝",   icon: "✨", description: "오라 회복량 +2",            maxStacks: 3, effect: { auraHeal: 2 }, classes: ["unicorn"] },
   wide_glitter:   { name: "넓은 반짝이", icon: "🌈", description: "반짝이 오라 범위 +20%",     maxStacks: 3, effect: { auraRadius: 0.2 }, classes: ["unicorn"] },
@@ -148,7 +152,7 @@ export function perkStats(stacks: ArrayLike<number> | Iterable<number> | undefin
   let i = 0;
   for (const n of Array.from(stacks as Iterable<number>)) {
     const id = PERK_IDS[i++];
-    if (!id || !n) continue;
+    if (!id || !n || PERKS[id].retired) continue;
     for (const [k, v] of Object.entries(PERKS[id].effect) as [keyof PerkStats, number][]) out[k] += v * n;
   }
   out.armor = Math.min(MAX_ARMOR, out.armor);
@@ -164,7 +168,7 @@ export function perkStats(stacks: ArrayLike<number> | Iterable<number> | undefin
 export function rollPerks(stacks: ArrayLike<number>, cls: string, n = PERK_CHOICES, rnd: () => number = Math.random): PerkId[] {
   const pool = PERK_IDS.filter((id, i) => {
     const def = PERKS[id];
-    if ((stacks[i] ?? 0) >= def.maxStacks) return false;
+    if (def.retired || (stacks[i] ?? 0) >= def.maxStacks) return false;
     // 39단계: 유니콘 전용 능력은 "유니콘 능력 보유" 직업(아기 달토끼)도 받음
     return !def.classes || def.classes.includes(cls as ClassId) || (def.classes.includes("unicorn") && hasUnicornPowers(cls));
   });
@@ -183,7 +187,7 @@ export function migratePerkStacks(saved: number[] | undefined, perkVer: number |
   const out = PERK_IDS.map(() => 0);
   if (!saved) return out;
   if (perkVer === PERK_VERSION) {
-    for (let i = 0; i < out.length; i++) out[i] = Math.max(0, saved[i] ?? 0);
+    for (let i = 0; i < out.length; i++) out[i] = PERKS[PERK_IDS[i]].retired ? 0 : Math.max(0, saved[i] ?? 0);
     return out;
   }
   saved.forEach((n, i) => {

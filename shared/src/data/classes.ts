@@ -127,7 +127,7 @@ export interface ClassDef {
   /** 43단계 여우신사 "지목": 원거리 약한 피해 + 👉 표시 (값은 data/gentfox.ts FOX_POINT) */
   foxPoint?: boolean;
   skill: SkillDef;
-  /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
+  /** 36단계: 두 번째 스킬 (64단계부터 E 키 / 폰 버튼) */
   skill2?: SkillDef;
   /**
    * 61단계: 궁극기 (R 키 / 폰의 큰 버튼) — 모든 직업. 쓰면 짧은 컷인(초상화 + 이름).
@@ -145,7 +145,8 @@ const STAR_RAIN: SkillDef = {
 /** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
 const UNICORN: ClassDef = {
     name: "무지개 유니콘", icon: "🦄", description: "무지개 빔 관통 공격 · 반짝이 오라로 동료 회복 · 받는 피해 -50% · 빠른 발 · 개인 봇(산 봇)도 데려옴",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: -20, // 64단계: 받는 피해 -50% 라 맨 몸 체력은 가장 낮게 (실제로 버티는 양은 160 쯤)
+    meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     beam: { range: 280, damage: 9 },
     aura: { radius: 150, healMin: 3, healMax: 5 },
     damageTakenMul: 0.5,
@@ -153,7 +154,8 @@ const UNICORN: ClassDef = {
     // 61단계: 스킬1 · 스킬2 는 새로 (가벼운 지원), 별똥별 비는 궁극기로
     skill: {
       id: "rainbow_rush", name: "무지개 질주", icon: "🌈", description: "나와 주변 동료(봇 포함) 5초 동안 이동 속도 +30%",
-      cooldownMs: 14000, radius: 200, durationMs: 5000,
+      // speedMul 은 설명 숫자용 (실제 배율은 painter.ts RUSH_SPEED_MUL 과 같게)
+      cooldownMs: 14000, radius: 200, durationMs: 5000, speedMul: 1.3,
     },
     skill2: {
       id: "sparkle_shield", name: "반짝 방패", icon: "💠", description: "나와 주변 동료(봇 포함) 6초 동안 받는 피해 -30%",
@@ -166,7 +168,8 @@ const UNICORN: ClassDef = {
 export const CLASSES: Record<ClassId, ClassDef> = {
   warrior: {
     name: "전사", icon: "🗡️", description: "체력 +50, 근접 피해 ×1.5",
-    hpBonus: 50, meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 60, // 64단계: 가장 높게 (50 → 60)
+    meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     // 61단계 Q 가시 함성 강화: 끌어오기 + 받는 피해 -50% + 5초 동안 이동 속도 +30%
     skill: {
       id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고 받는 피해 -50% · 이동 속도 +30% (보스는 잠깐만)",
@@ -185,7 +188,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
   hunter: {
     name: "사냥꾼", icon: "🏹", description: "활로 멀리서 공격, 사냥 식량 ×2",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 2,
+    hpBonus: 15, // 64단계: 0 → 15
+    meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 2,
     bow: { range: 300, damage: 10 },
     skill: {
       id: "volley", name: "화살 세례", icon: "🎯", description: "조준 방향으로 화살 7발",
@@ -193,7 +197,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
     // 61단계 X 화살비: 조준한 곳 둘레에 3초 동안 화살 (범위 피해 + 살짝 느려짐)
     skill2: {
-      id: "arrow_rain", name: "화살비", icon: "☔", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
+      // 64단계: 아이콘 우산 → 비구름
+      id: "arrow_rain", name: "화살비", icon: "🌧️", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
       cooldownMs: 12000, radius: 110, castRange: 320, durationMs: 3000, tickMs: 500, damage: 14, slowMul: 0.7, slowMs: 700,
     },
     // 61단계 R 하늘 사냥: 조준 방향으로 화면 끝까지 넓은 화살 물결 — 3번까지 (1초 간격)
@@ -204,7 +209,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   },
   builder: {
     name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×1.5, 5곳 동시 건설, 건물 수리",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 1.5, huntFoodMul: 1,
+    hpBonus: 30, // 64단계: 전사 다음 (0 → 30)
+    meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 1.5, huntFoodMul: 1,
     parallelBuilds: 5,
     repair: { amount: 25, woodCost: 1 },
     skill: {
@@ -217,28 +223,31 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       cooldownMs: 20000, radius: 120, castRange: 200, shieldFrac: 0.3, durationMs: 8000,
     },
     ult: {
-      id: "master_touch", name: "장인의 손길", icon: "🏅", description: "포탑 하나가 60초 동안 맞힌 일반 몹을 즉사 (보스 제외 · 범위 포탑은 한 번에 한 마리)",
-      cooldownMs: 300000, range: 260, castRange: 260, durationMs: 60000,
+      // 64단계: 60초가 아니라 영구 (쓸 때마다 포탑 하나 · 이미 금빛인 포탑은 다시 못 고름)
+      id: "master_touch", name: "장인의 손길", icon: "🏅", description: "포탑 하나를 영원히 금빛 포탑으로 — 맞힌 일반 몹 즉사 (보스 제외 · 범위 포탑은 한 번에 한 마리 · 이미 금빛인 포탑은 못 고름)",
+      cooldownMs: 300000, range: 260, castRange: 260,
     },
   },
   gatherer: {
     name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩 · 새총",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 15, // 64단계: 0 → 15
+    meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     canCook: true,
     // 61단계 새총: 사냥꾼 활(사거리 300 · 10)보다 조금 약하게
     bow: { range: 260, damage: 9, kind: "pebble" },
     skill: {
-      id: "wind_step", name: "바람걸음", icon: "🍃", description: "5초 동안 대시를 1번 더 (잠깐 3번까지)",
-      cooldownMs: 16000, durationMs: 5000,
+      // 64단계: 누르면 바로 대시 (대시 충전 2번을 쓰지 않는 별도 대시)
+      id: "wind_step", name: "바람걸음", icon: "🍃", description: "누르면 바로 바람처럼 대시 (대시 충전을 쓰지 않음)",
+      cooldownMs: 16000,
     },
     skill2: {
       id: "heal_aura", name: "약초 치료", icon: "💚", description: "나와 주변 동료 체력 40 회복",
       cooldownMs: 18000, radius: 130, heal: 40,
     },
     ult: {
-      // 쿨타임 대신 채집 게이지: 자원을 gauge 개 캐면 다시 쓸 수 있음
-      id: "bounty_hands", name: "풍요의 손", icon: "🌾", description: "10초 동안 채집량 ×3 · 캐는 속도 ×2 (자원 300개를 캐면 다시 충전)",
-      cooldownMs: 0, gauge: 300, durationMs: 10000, gatherMul: 3, hits: 2,
+      // 쿨타임 대신 채집 게이지: 64단계부터 캘 때마다 1칸 (gauge 200 → 한 번에 0.5%)
+      id: "bounty_hands", name: "풍요의 손", icon: "🌾", description: "10초 동안 채집량 ×3 · 캐는 속도 ×2 (캘 때마다 게이지가 조금씩 참)",
+      cooldownMs: 0, gauge: 200, durationMs: 10000, gatherMul: 3, hits: 2,
     },
   },
   // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔
@@ -248,6 +257,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     ...UNICORN,
     name: "아기 달토끼", icon: "🐰",
     description: "유니콘의 모든 능력 + 달토끼 능력 · 떡 던지기(맞은 몬스터 느려짐, 아군은 체력 조금) · 보름달 점프(순간이동 + 주변 몬스터 재우기)",
+    hpBonus: -10, // 64단계: 유니콘(-20)보다 조금 높게 (받는 피해 -50% 그대로)
     beam: undefined,
     tteok: { range: 260, damage: 9, slowMul: 0.5, slowMs: 2000, allyHeal: 4 },
     hidden: true,
@@ -271,7 +281,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     name: "상자 고양이", icon: "📦",
     description: "2D 세상에 잘못 들어온 3D 친구 · 3D 냥냥펀치(20% 확률로 적이 1초 멍해짐) · 처음 다가온 적은 \"이게 뭐지?\" 하고 1초 멍해짐 · 3D라서 몬스터 투사체가 30% 확률로 비껴 지나감 · 체력 +30",
     short: "3D 냥냥펀치 · 차원 발 내려찍기 · 시점 비틀기 · 깜짝 상자",
-    hpBonus: 30, meleeMul: 1.35, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 35, // 64단계: 30 → 35 (근접 숨은 친구)
+    meleeMul: 1.35, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     punch: { dazeChance: 0.2, dazeMs: 1000 },
     puzzle: { radius: 90, dazeMs: 1000 },
     gearLike: "warrior",
@@ -300,7 +311,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     name: "숨은 화가", icon: "🎨",
     description: "공격은 못 해요(붓 휘두르는 시늉만) · 몸 주변 무지개 액자 안의 적은 물감 범벅이 되어 계속 피해 · 그림으로 보스를 불러 우리 편으로 · 체력 +20",
     short: "액자 테두리 · 그림 소환 · 오늘의 영감 · 복권 이젤",
-    hpBonus: 20, meleeMul: 0, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 15, // 64단계: 20 → 15 (직접 안 싸움)
+    meleeMul: 0, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     speedMul: 1.05,
     noAttack: true,
     paintFrame: true,
@@ -329,7 +341,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     name: "여우신사", icon: "🎩",
     description: "지목(원거리 약한 공격) — 맞은 적에 👉 5초, 그동안 모두가 주는 피해 +40% (한 번에 5마리) · 신사의 품격으로 아군 버프 · 반짝 인사로 몬스터 멈춤 + 팬 한 마리 · 🤵 집사 봇 · 가까운 봇 지휘 · 상점 할인 · 체력 +10",
     short: "지목 👉 · 신사의 품격 · 반짝 인사 · 티타임",
-    hpBonus: 10, meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    hpBonus: 15, // 64단계: 10 → 15
+    meleeMul: 1, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     speedMul: 1.05,
     foxPoint: true,
     gearLike: "hunter",
@@ -369,6 +382,13 @@ export function hiddenKeyOf(id: string | undefined): HiddenKey | undefined {
 }
 export const DEFAULT_CLASS: ClassId = "warrior";
 
+/**
+ * 64단계: 직업 2개 (주 직업 + 보조 직업) · 혼자일 때만 [직업 바꾸기]
+ * cooldownMs: 바꾼 뒤 다시 바꿀 수 있을 때까지 · channelMs: 싸우는 중이면 이만큼 바꾸는 동작
+ * fightMs: 최근 이 시간 안에 맞았거나 때렸으면 싸우는 중 · fightRadius: 이 안에 몬스터가 있으면 싸우는 중
+ */
+export const CLASS_SWAP = { cooldownMs: 30_000, channelMs: 3_000, fightMs: 5_000, fightRadius: 320 } as const;
+
 export function isClassId(v: unknown): v is ClassId {
   return typeof v === "string" && v in CLASSES;
 }
@@ -380,8 +400,44 @@ export function classOf(id: string | undefined): ClassDef {
 /** 61단계: 쿨타임 글 (직업 설명용) — "12초" · "2분" · "밤마다 1번 · 낮 90초" · 게이지 */
 export function skillCdText(s: SkillDef): string {
   const t = (ms: number) => (ms >= 60000 ? `${Math.round((ms / 60000) * 10) / 10}분` : `${Math.round(ms / 100) / 10}초`);
-  if (s.gauge) return `자원 ${s.gauge}개 캐면 다시`;
+  if (s.gauge) return `${s.gauge}번 캐면 다시 (한 번에 ${Math.round(1000 / s.gauge) / 10}%)`;
   return s.nightOnce ? `밤마다 1번 · 낮 ${t(s.cooldownMs)}` : t(s.cooldownMs);
+}
+
+/**
+ * 64단계: 스킬 숫자 설명 — 데이터에서 바로 만들어서, 값을 바꾸면 설명도 같이 바뀜.
+ * 예: "피해 14 · 범위 110 · 지속 3초 · 쿨타임 12초"
+ */
+export function skillStats(s: SkillDef): string[] {
+  const sec = (ms: number) => `${Math.round(ms / 100) / 10}초`;
+  const pct = (m: number) => `${Math.round(Math.abs(m) * 100)}%`;
+  const out: string[] = [];
+  if (s.damage) out.push(`피해 ${s.damage}${s.arrows ? ` × ${s.arrows}발` : ""}${s.tickMs && s.durationMs ? ` (${sec(s.tickMs)}마다)` : ""}`);
+  if (s.auraDamage) out.push(`주변 피해 ${s.auraDamage} (${sec(s.tickMs ?? 500)}마다)`);
+  if (s.heal) out.push(`회복 ${s.heal}`);
+  if (s.repairRatio) out.push(`수리 최대 체력 ${pct(s.repairRatio)}`);
+  if (s.shieldFrac) out.push(`막는 양 건물 체력 ${pct(s.shieldFrac)}`);
+  if (s.takenMul !== undefined && s.takenMul < 1) out.push(`방어 받는 피해 -${pct(1 - s.takenMul)}`);
+  if (s.hpMul && s.hpMul > 1) out.push(`최대 체력 +${pct(s.hpMul - 1)}`);
+  if (s.meleeMul && s.meleeMul > 1) out.push(`근접 피해 ×${s.meleeMul}`);
+  if (s.speedMul && s.speedMul > 1) out.push(`이동 속도 +${pct(s.speedMul - 1)}`);
+  if (s.gatherMul && s.gatherMul > 1) out.push(`채집량 ×${s.gatherMul}`);
+  if (s.buildBoost) out.push(`건설 시간 -${pct(s.buildBoost)}`);
+  if (s.stunMs) out.push(`기절 ${sec(s.stunMs)}`);
+  if (s.sleepMs) out.push(`재우기 ${sec(s.sleepMs)}${s.bossSleepMs ? ` (보스 ${sec(s.bossSleepMs)})` : ""}`);
+  if (s.slowMul && s.slowMul < 1) out.push(`느려짐 -${pct(1 - s.slowMul)}${s.slowMs ? ` ${sec(s.slowMs)}` : ""}`);
+  if (s.shots && s.shots > 1) out.push(`${s.shots}발${s.everyMs ? ` (${sec(s.everyMs)} 간격)` : ""}`);
+  if (s.radius) out.push(`범위 ${s.radius}`);
+  else if (s.range) out.push(`거리 ${s.range}`);
+  if (s.jump) out.push(`이동 거리 ${s.jump}`);
+  if (s.durationMs) out.push(`지속 ${sec(s.durationMs)}`);
+  out.push(s.gauge ? `게이지 ${skillCdText(s)}` : `쿨타임 ${skillCdText(s)}`);
+  return out;
+}
+
+/** 64단계: 숫자 설명 한 줄 */
+export function skillStatsText(s: SkillDef): string {
+  return skillStats(s).join(" · ");
 }
 
 /** 61단계: 이 직업의 스킬 중 id 가 같은 것 (스킬1 · 스킬2 · 궁극기 어디에 있든) */
@@ -390,7 +446,7 @@ export function skillById(cls: string | undefined, id: SkillId): SkillDef | unde
   return [c.skill, c.skill2, c.ult].find((s) => s?.id === id);
 }
 
-/** 61단계: 칸 번호 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기) → 그 칸의 스킬 */
+/** 61단계: 칸 번호 (1 = Q 스킬1 · 2 = E 스킬2 · 3 = R 궁극기) → 그 칸의 스킬 */
 export function skillInSlot(cls: string | undefined, slot: number | undefined): SkillDef | undefined {
   const c = classOf(cls);
   return slot === 2 ? c.skill2 : slot === 3 || slot === 4 ? c.ult : c.skill;

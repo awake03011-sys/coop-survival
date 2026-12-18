@@ -1,8 +1,8 @@
 // 61단계 ③: 채집가
 //   패시브: 채집량 ×1.5 · 새총 기본 공격 (사거리 260, 사냥꾼 활보다 조금 약하게)
-//   Q 바람걸음: 5초 동안 대시 1번 더 (잠깐 3번까지) · 쿨 16초
+//   Q 바람걸음: 64단계부터 누르면 바로 대시 (대시 충전 2번을 쓰지 않는 별도 대시) · 쿨 16초
 //   X 약초 치료: 나와 주변 동료 회복 (그대로)
-//   R 풍요의 손: 10초 동안 채집량 ×3 · 캐는 속도 ×2 — 쿨타임 대신 채집 게이지 (자원 300개)
+//   R 풍요의 손: 10초 동안 채집량 ×3 · 캐는 속도 ×2 — 쿨타임 대신 채집 게이지 (64단계: 캘 때마다 0.5% = 200번)
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -45,9 +45,9 @@ async function open(browser, name, url, cls) {
     // ── 데이터
     const g = C.CLASSES.gatherer, h = C.CLASSES.hunter;
     check('데이터: 새총 사거리 260 · 사냥꾼보다 약함', g.bow?.range === 260 && g.bow.kind === 'pebble' && g.bow.damage < h.bow.damage && g.bow.range < h.bow.range, JSON.stringify(g.bow));
-    check('데이터: Q 바람걸음 (5초 · 쿨 16초)', g.skill.id === 'wind_step' && g.skill.durationMs === 5000 && g.skill.cooldownMs === 16000);
-    check('데이터: X 약초 치료', g.skill2?.id === 'heal_aura');
-    check('데이터: R 풍요의 손 (게이지 300 · 10초 · ×3 · 두 번)', g.ult?.id === 'bounty_hands' && g.ult.gauge === 300 && g.ult.durationMs === 10000 && g.ult.gatherMul === 3 && g.ult.hits === 2);
+    check('데이터: Q 바람걸음 (바로 대시 · 쿨 16초)', g.skill.id === 'wind_step' && !g.skill.durationMs && g.skill.cooldownMs === 16000);
+    check('데이터: E 약초 치료', g.skill2?.id === 'heal_aura');
+    check('데이터: R 풍요의 손 (게이지 200번 = 한 번에 0.5% · 10초 · ×3 · 두 번)', g.ult?.id === 'bounty_hands' && g.ult.gauge === 200 && g.ult.durationMs === 10000 && g.ult.gatherMul === 3 && g.ult.hits === 2);
     check('데이터: 채집량 ×1.5', g.gatherMul === 1.5, `${g.gatherMul}`);
 
     const url = `http://localhost:${PORT}/?debug=1&quick=1`;
@@ -65,28 +65,31 @@ async function open(browser, name, url, cls) {
     // ── Q 바람걸음
     a = await meP(A);
     check('대시 기본 2번', a.dashMax === 2, JSON.stringify(a));
-    await send(A, 'skill', { ax: 1, ay: 0 }); await sleep(300);
+    // 대시가 끝나고 서버가 입력을 따라잡을 때까지 기다림 (s24a 와 같음)
+    const settle = async () => { await sleep(300); await A.waitForFunction(() => { const sc = window.__game.game.scene.getScene('game'); const r = window.__game.room; const q = r.state.players.get(r.sessionId); return sc.prediction && !sc.prediction.dashing && q.lastSeq >= sc.prediction.seq; }, null, { timeout: 4000, polling: 50 }).catch(() => {}); await sleep(150); };
+    await A.mouse.move(1000, 410); // 오른쪽을 바라봄
+    await A.keyboard.press('q'); await settle();
     const q = await meP(A);
     const qe = (await ev(A, 'skill')).find(e => e.skill === 'wind_step');
-    check('Q 바람걸음: 대시 최대 3 · 한 칸 더', !!qe && q.dashMax === 3 && q.dashCharges === 3, JSON.stringify(q));
-    // 세 번 연달아 대시
-    // 대시가 끝나고 서버가 입력을 따라잡을 때까지 기다렸다가 다음 대시 (s24a 와 같음)
-    const settle = async () => { await sleep(300); await A.waitForFunction(() => { const sc = window.__game.game.scene.getScene('game'); const r = window.__game.room; const q = r.state.players.get(r.sessionId); return sc.prediction && !sc.prediction.dashing && q.lastSeq >= sc.prediction.seq; }, null, { timeout: 4000, polling: 50 }).catch(() => {}); await sleep(150); };
-    for (let i = 0; i < 3; i++) { await A.keyboard.press('Shift'); await settle(); }
-    const q2 = await meP(A);
-    check('바람걸음 동안 3번 연달아 대시', q2.dashCharges === 0, JSON.stringify(q2));
+    const moved = Math.hypot(q.x - a.x, q.y - a.y);
+    check('Q 바람걸음: 누르면 바로 대시 (움직임) · 대시 충전 그대로 2', !!qe && moved > 60 && q.dashCharges === 2 && q.dashMax === 2, JSON.stringify({ moved: Math.round(moved), q }));
     await A.screenshot({ path: OUT + 'wind_step.png' });
-    await sleep(5200);
-    const q3 = await meP(A);
-    check('5초 뒤 대시 최대 2로 돌아옴', q3.dashMax === 2 && q3.dashCharges <= 2, JSON.stringify(q3));
+    // 바람걸음 대시와 별개로 보통 대시 2번은 그대로
+    for (let i = 0; i < 2; i++) { await A.keyboard.press('Shift'); await settle(); }
+    const q2 = await meP(A);
+    check('보통 대시 2번은 따로 씀', q2.dashCharges === 0, JSON.stringify(q2));
+    // 쿨타임 중에는 다시 안 나감
+    const nW = (await ev(A, 'skill')).filter(e => e.skill === 'wind_step').length;
+    await A.keyboard.press('q'); await sleep(400);
+    check('쿨타임 중에는 바람걸음이 안 나감', (await ev(A, 'skill')).filter(e => e.skill === 'wind_step').length === nW);
 
-    // ── X 약초 치료
+    // ── E 약초 치료
     await send(A, 'skill2', { ax: 1, ay: 0 }); await sleep(300);
-    check('X 약초 치료', !!(await ev(A, 'skill')).find(e => e.skill === 'heal_aura'));
+    check('E 약초 치료', !!(await ev(A, 'skill')).find(e => e.skill === 'heal_aura'));
 
     // ── R 풍요의 손 · 채집 게이지
     a = await meP(A);
-    check('채집 게이지: 처음부터 가득 (300)', a.ultGauge === 300, `${a.ultGauge}`);
+    check('채집 게이지: 처음부터 가득 (200)', a.ultGauge === 200, `${a.ultGauge}`);
     const findTree = () => A.evaluate(() => {
       const all = []; window.__game.room.state.resources.forEach((n, id) => all.push({ id, x: n.x, y: n.y, kind: n.kind, alive: n.alive }));
       const me = window.__game.room.state.players.get(window.__game.room.sessionId);
@@ -114,7 +117,7 @@ async function open(browser, name, url, cls) {
     };
     const base = await swing(4);
     const g1 = (await meP(A)).ultGauge;
-    check('풍요의 손 전 채집 (게이지는 가득이라 더 안 참)', base > 0 && g1 === 300, `${base} · ${g1}`);
+    check('풍요의 손 전 채집 (게이지는 가득이라 더 안 참)', base > 0 && g1 === 200, `${base} · ${g1}`);
     await send(A, 'ult', { ax: 1, ay: 0 }); await sleep(300);
     const ue = (await ev(A, 'skill')).find(e => e.skill === 'bounty_hands');
     a = await meP(A);
@@ -134,7 +137,7 @@ async function open(browser, name, url, cls) {
     await sleep(Math.max(0, 10500 - 4 * 900));
     await swing(3);
     a = await meP(A);
-    check('풍요의 손이 끝나면 캔 만큼 게이지가 참', a.ultGauge > 0 && a.ultGauge < 300, `${a.ultGauge}`);
+    check('풍요의 손이 끝나면 캔 번만큼 게이지가 참 (한 번에 +1 = 0.5%)', a.ultGauge >= 1 && a.ultGauge <= 3, `${a.ultGauge}`);
     const look = await A.evaluate(() => { const b = document.getElementById('btn-ult'); return b ? b.textContent + '|' + (b.getAttribute('style') || '') : null; });
     check('궁극기 버튼 있음', !!look, `${look}`);
     await A.screenshot({ path: OUT + 'gauge.png' });

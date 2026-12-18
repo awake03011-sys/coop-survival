@@ -27,7 +27,7 @@ const T = 32;
     check(`${ctx}: W A S D 없음`, keys.every(k => !['W', 'A', 'S', 'D'].includes(k)));
   }
   const bld = H.COMMAND_CARD.building.filter(Boolean).map(c => `${lab(c.id)}:${c.id}`).join(' ');
-  check('건물 버튼판: U 업그레이드 · R 수리 · M 옮기기 · G 합치기 · X 철거', ['U:upgrade', 'R:repair', 'M:move', 'G:merge', 'X:demolish'].every(k => bld.includes(k)), bld);
+  check('건물 버튼판: U 업그레이드 · R 수리 · M 옮기기 · H 합치기 (64단계: G→H) · X 철거', ['U:upgrade', 'R:repair', 'M:move', 'H:merge', 'X:demolish'].every(k => bld.includes(k)), bld);
   check('F10 = 게임 메뉴 · F12 = 사진 저장 · F2 · Space = 대시', lab('gameMenu') === 'F10' && lab('screenshot') === 'F12' && lab('camSelf') === 'F2' && lab('dash') === 'Space' && !H.KEY_ACTION_BY_ID.camAlert);
 
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '600' });
@@ -88,7 +88,7 @@ const T = 32;
     s = await scene();
     check('건물 클릭 → 건물 버튼판 (U·R·M·G·X)', s.ctx === 'building' && s.cardCtx === 'building' && s.tile === `${w0.tx},${w0.ty}`, JSON.stringify({ ctx: s.ctx, tile: s.tile, title: s.title }));
     const bbtn = await A.evaluate(() => [...document.querySelectorAll('#cmd-card .cmd-btn')].map(b => `${b.dataset.key}${b.disabled ? '(꺼짐)' : ''}`).join(' '));
-    check('건물 버튼: U R M G X T Tab Esc', ['U', 'R', 'M', 'G', 'X', 'Tab', 'Esc'].every(k => bbtn.includes(k)), bbtn);
+    check('건물 버튼: U R M H X T Tab Esc', ['U', 'R', 'M', 'H', 'X', 'Tab', 'Esc'].every(k => bbtn.includes(k)), bbtn);
     const panelHk = await A.evaluate(() => [...document.querySelectorAll('#upgrade-panel .hk-l')].map(e => e.textContent).join(''));
     check('건물 창 버튼에도 [U] [M] [X] 노란 글자', /U/.test(panelHk) && /X/.test(panelHk), panelHk);
     await A.screenshot({ path: OUT + 'cmd_building.png' });

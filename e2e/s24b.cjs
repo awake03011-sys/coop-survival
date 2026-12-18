@@ -106,7 +106,7 @@ const mons = (p) => p.evaluate(() => { const out = []; window.__game.room.state.
     await send(B, 'chooseClass', { cls: 'warrior' }); await sleep(300); await clean(B);
     let b = await S(B);
     check('환생 끄고 시작한 방: noRebirth', b.noRebirth === true, JSON.stringify(b));
-    check('들어올 때 능력치 0', b.levels.every((v) => v === 0) && b.maxHp === 150, JSON.stringify(b));
+    check('들어올 때 능력치 0', b.levels.every((v) => v === 0) && b.maxHp === 160, JSON.stringify(b));
     await dbg(B, { action: 'suicide' }); await sleep(600);
     await send(B, 'setStats', { levels: { hp: 3, speed: 2 } }); await sleep(400);
     b = await S(B);

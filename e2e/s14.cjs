@@ -221,9 +221,12 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   await dbg(A, { action: 'bossInfo' }); await sleep(300);
   const info = (await ev(A, 'bossInfo')).pop() ?? [];
   const ov = info.find(i => i.kind === 'overlord');
-  check('저절로 온 끝판왕: 몸통 피해 60 → 180 (3배)', ov && ov.damage === 180, JSON.stringify(ov));
+  /* 63단계: 혼자 판 인원 배율(×1.2)이 피해에 더 곱해짐 */
+  const PB1 = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js').PARTY_BOOST.damageMul[0];
+  const near = (v, w) => Math.abs(v - w) <= 1;
+  check(`저절로 온 끝판왕: 몸통 피해 60 → ${Math.round(180 * PB1)} (3배 × 혼자 ${PB1})`, ov && near(ov.damage, 180 * PB1), JSON.stringify(ov));
   const baseOv = require(D + 'difficulty.js').BOSSES.overlord.patterns.map(p => p.damage ?? p.dps ?? 0);
-  check('패턴 피해도 3배', ov && ov.patterns.every((d, i) => d === Math.round(baseOv[i] * 3)), `${baseOv.join(',')} → ${ov?.patterns.join(',')}`);
+  check('패턴 피해도 3배', ov && ov.patterns.every((d, i) => near(d, baseOv[i] * 3 * PB1)), `${baseOv.join(',')} → ${ov?.patterns.join(',')}`);
   check('HUD: 끝판왕 등장!', (await txt(A, '#final-days')).includes('끝판왕 등장'), await txt(A, '#final-days'));
   const ovPos = await A.evaluate(() => { let o; window.__game.room.state.monsters.forEach(m => { if (m.kind === 'overlord') o = { x: m.x, y: m.y }; }); return o; });
   await sleep(BOSS_WAIT);
@@ -248,7 +251,7 @@ const totalXp = (q) => { let t = q.xp; for (let l = 1; l < q.lv; l++) t += xpToN
   await E.waitForFunction(() => { let f = false; window.__game.room.state.monsters.forEach(m => { if (m.kind === 'overlord') f = true; }); return f; }, null, { timeout: 10000 });
   await dbg(E, { action: 'bossInfo' }); await sleep(300);
   const ov2 = ((await ev(E, 'bossInfo')).pop() ?? []).find(i => i.kind === 'overlord');
-  check('핵 4개 제단 소환은 기존 세기 (피해 60)', ov2 && ov2.damage === 60 && ov2.patterns.every((d, i) => d === baseOv[i]), JSON.stringify(ov2));
+  check(`핵 4개 제단 소환은 기존 세기 (피해 60 × 혼자 ${PB1})`, ov2 && near(ov2.damage, 60 * PB1) && ov2.patterns.every((d, i) => near(d, baseOv[i] * PB1)), JSON.stringify(ov2));
   await E.context().close();
 
   // ───────── 9. 판이 끝나면 레벨 초기화 ─────────
