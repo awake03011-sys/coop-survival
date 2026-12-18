@@ -449,18 +449,77 @@ export function setupClassPicker(room: Room) {
     (window as unknown as { __ach?: AchStats }).__ach = achStats;
     if (openId && cardOf.get(openId)?.classList.contains("locked")) showLocked(openId);
   });
-  room.onMessage("achUnlock", (e: { key?: string; cls?: string }) => {
-    const cls: ClassId = isClassId(e.cls) && CLASSES[e.cls].hidden ? e.cls : HIDDEN_OF.moon;
+  // 64단계: 해금 연출 나누기 — 판 도중엔 짧은 한 줄만, 큰 연출은 다음에 직업 고르기 화면을 열 때 한 번
+  const bigReveal = (cls: ClassId) => {
     const key = hiddenKeyOf(cls) ?? "moon";
     const me = room.state.players.get(room.sessionId);
     showToast(`🏆 업적 달성! ${HIDDEN_ACH[key].text} — 숨은 친구 ${CLASSES[cls].icon} ${CLASSES[cls].name} 해금`, 5000);
     playHiddenReveal({
       cls,
       names: me?.name ? [me.name] : [],
-      onSlot: () => {
-        showHidden(cls, true);
-        offerSwap(cls);
-      },
+      onSlot: () => showHidden(cls, true),
+    });
+  };
+  const playPending = () => {
+    const list = takePendingReveals();
+    if (!list.length) return;
+    // 여러 명이면 하나씩 (앞 연출이 끝난 뒤)
+    const next = () => {
+      const cls = list.shift();
+      if (!cls) return;
+      if (isRevealPlaying()) {
+        list.unshift(cls);
+        return void setTimeout(next, 800);
+      }
+      bigReveal(cls);
+      if (list.length) setTimeout(next, 1500);
+    };
+    next();
+  };
+  $(room.state).players.onAdd((player: any, sessionId: string) => {
+    if (sessionId !== room.sessionId) return;
+    $(player).listen("picking", (picking: boolean) => {
+      if (picking) setTimeout(playPending, 400);
     });
   });
+  room.onMessage("achUnlock", (e: { key?: string; cls?: string }) => {
+    const cls: ClassId = isClassId(e.cls) && CLASSES[e.cls].hidden ? e.cls : HIDDEN_OF.moon;
+    const me = room.state.players.get(room.sessionId);
+    if (me?.picking) return bigReveal(cls); // 직업 고르는 화면이면 바로 큰 연출
+    // 판 도중: 싸움을 방해하지 않게 한 줄만 · 직업 칸은 조용히 열어 둠
+    addPendingReveal(cls);
+    showHidden(cls, false);
+    showToast("🎉 새 친구가 해금됐어요!", 2600);
+    (window as unknown as { __unlockLine?: number }).__unlockLine = ((window as unknown as { __unlockLine?: number }).__unlockLine ?? 0) + 1;
+  });
+  void offerSwap;
+}
+
+/** 64단계: 판 도중에 해금한 숨은 친구 — 다음 직업 고르기 화면에서 큰 연출 (브라우저에 기억) */
+const PENDING_REVEAL = "coop-survival.pendingReveal.v1";
+function readPending(): ClassId[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PENDING_REVEAL) ?? "[]");
+    return Array.isArray(v) ? v.filter((c): c is ClassId => isClassId(c) && !!CLASSES[c].hidden) : [];
+  } catch {
+    return [];
+  }
+}
+function addPendingReveal(cls: ClassId) {
+  const list = readPending();
+  if (!list.includes(cls)) list.push(cls);
+  try {
+    localStorage.setItem(PENDING_REVEAL, JSON.stringify(list));
+  } catch {
+    /* 저장 못 하면 연출만 빠짐 */
+  }
+}
+function takePendingReveals(): ClassId[] {
+  const list = readPending();
+  try {
+    localStorage.removeItem(PENDING_REVEAL);
+  } catch {
+    /* 그대로 */
+  }
+  return list;
 }
