@@ -596,6 +596,12 @@ export class GameRoom extends Room<GameState> {
     destroy: (id) => this.removeBuilding(id),
     // 21단계 환생 "포탑 정비" (팀에서 가장 높은 사람 기준)
     turretMul: () => 1 + this.teamBestLevel("turret_up") * SPECIAL.turretUpPerLv,
+    // 61단계: 플레이어가 놓은 짓기 자리는 동시에 1곳 (건축가 5곳 · 가까운 곳부터). 떠난 사람·봇은 제한 없음
+    builderOf: (owner) => {
+      const p = this.state.players.get(owner);
+      if (!p) return null;
+      return { parallel: Math.max(1, classOf(p.cls).parallelBuilds ?? 1), x: p.x, y: p.y };
+    },
     onCompleted: (_kind, id) => {
       this.builtAt.set(id, this.gameTime);
       this.mergeDirty = true;
@@ -2464,6 +2470,9 @@ export class GameRoom extends Room<GameState> {
     // 36단계: 건물 방어력 (업그레이드 레벨마다, 최소 1은 들어감)
     const armor = buildingArmor(b.level);
     if (armor > 0 && amount > 0) amount = Math.max(1, amount - armor);
+    // 61단계 건축가 보호막: 먼저 막음
+    amount = this.structures.absorb(id, amount, this.gameTime);
+    if (amount <= 0) return;
     // 46단계 디버그(성능 재현): 맞기는 그대로 하되 부서지지는 않게 (체력 1 남김)
     b.hp = Math.max(this.bldGod ? 1 : 0, b.hp - amount);
     this.buildingHitAt.set(id, this.gameTime);
@@ -3443,6 +3452,47 @@ export class GameRoom extends Room<GameState> {
       case "rainbow_rush":
       case "sparkle_shield":
         return this.castTeamBuff(sid, player, skill, now);
+      case "mass_repair": {
+        // 61단계 건축가 "긴급 시공": 주변 건물 수리 (예전 긴급 보수) + 10초 동안 건설 시간 -20%
+        const r = skill.radius ?? 160;
+        this.structures.forEachNear(player.x, player.y, r, (st) => {
+          if (this.structures.repair(st.id, st.schema.maxHp * (skill.repairRatio ?? 0.35) * (1 + rt.perk.repairPower))) {
+            this.floatAt(st.cx, st.cy - 20, "🔧", "#7ee0ff");
+          }
+        });
+        const dur = skill.durationMs ?? 10000;
+        const n = this.structures.boostNear(player.x, player.y, r, skill.buildBoost ?? 0.2, dur, now);
+        return { r, dur, left: n };
+      }
+      case "shield_wall": {
+        // 61단계 건축가 "보호막": 조준한 자리(마우스) 근처 건물들 — 최대 체력 30%만큼 피해를 막음 (8초)
+        const range = skill.castRange ?? 200;
+        const d0 = Number((msg as { d?: unknown } | null)?.d ?? NaN);
+        const d = Number.isFinite(d0) ? Math.max(0, Math.min(range, d0)) : range * 0.5;
+        const tx = Math.round(player.x + aim.x * d);
+        const ty = Math.round(player.y + aim.y * d);
+        const r = skill.radius ?? 120;
+        const dur = skill.durationMs ?? 8000;
+        const ids = this.structures.shieldNear(tx, ty, r, skill.shieldFrac ?? 0.3, dur, now);
+        if (!ids.length) {
+          client.send("skillError", { reason: "보호막을 씌울 건물이 근처에 없어요", slot: 2 });
+          return null;
+        }
+        return { tx, ty, r, dur, ids };
+      }
+      case "master_touch": {
+        // 61단계 건축가 궁극기 "장인의 손길": 조준한 자리(없으면 나)에서 가장 가까운 포탑 — 60초 동안 맞힌 일반 몹 즉사
+        const range = skill.range ?? 260;
+        const d0 = Number((msg as { d?: unknown } | null)?.d ?? NaN);
+        const d = Number.isFinite(d0) ? Math.max(0, Math.min(range, d0)) : 0;
+        const dur = skill.durationMs ?? 60000;
+        const t = this.structures.goldTurret(player.x + aim.x * d, player.y + aim.y * d, range, dur, now);
+        if (!t) {
+          client.send("skillError", { reason: "근처에 다 지은 포탑이 없어요", slot: 3 });
+          return null;
+        }
+        return { tx: t.x, ty: t.y, ids: [t.id], dur };
+      }
     }
     return this.castSkill(client, player, rt, skill, aim, now, Number((msg as { d?: unknown } | null)?.d ?? NaN));
   }
@@ -4040,14 +4090,6 @@ export class GameRoom extends Room<GameState> {
             this.broadcast("shot", shot);
           }
         }
-        break;
-      }
-      case "mass_repair": {
-        this.structures.forEachNear(player.x, player.y, skill.radius!, (st) => {
-          if (this.structures.repair(st.id, st.schema.maxHp * skill.repairRatio! * (1 + rt.perk.repairPower))) {
-            this.floatAt(st.cx, st.cy - 20, "🔧", "#7ee0ff");
-          }
-        });
         break;
       }
       case "moon_jump": {
@@ -4942,6 +4984,12 @@ export class GameRoom extends Room<GameState> {
       const e = this.occupancy.get(`${m.tx},${m.ty}`);
       const b = e && this.state.buildings.get(e.id);
       if (b) b.hp = Math.max(1, Math.min(b.maxHp, Math.floor(Number(m.hp) || 1)));
+    }
+    else if (action === "hitBld") {
+      // { action: "hitBld", tx, ty, dmg } — 61단계: 건물에 피해 (보호막 테스트 — 보호막·방어력 거침)
+      const m = msg as { tx?: number; ty?: number; dmg?: number };
+      const e = this.occupancy.get(`${m.tx},${m.ty}`);
+      if (e) this.damageBuilding(e.id, Math.max(1, Math.floor(Number(m.dmg) || 1)));
     }
     else if (action === "coins") {
       // { action: "coins", n } — 18단계: 코인 정하기

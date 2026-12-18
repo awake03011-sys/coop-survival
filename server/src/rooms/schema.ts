@@ -119,6 +119,8 @@ export class Building extends Schema {
   @type("uint8") merged = 0;
   /** 29-2단계: "봇이 건드리지 않기" (수리·업그레이드·합치기에서 빼기) */
   @type("boolean") botLock = false;
+  /** 61단계 표시 비트: 1 짓기 차례 기다림 · 2 보호막 · 4 장인의 손길(금빛 망치) · 8 긴급 시공 */
+  @type("uint8") fx = 0;
 }
 
 /** 18단계: 땅에 떨어진 별사탕 코인 */

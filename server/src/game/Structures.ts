@@ -40,6 +40,10 @@ export interface StructureContext {
   onCompleted(kind: BuildingKind, id: string): void;
   broadcast(type: string, message: unknown): void;
   /**
+   * 61단계: 짓는 사람 (플레이어) — 동시에 지을 수 있는 곳 수와 자리. 플레이어가 아니면(봇·떠남) null = 제한 없음
+   */
+  builderOf?(owner: string): { parallel: number; x: number; y: number } | null;
+  /**
    * 자동 채집기: (x,y) 반경 안 가장 가까운 자원을 한 번 캠 (채집량 ×mul, 소수점은 frac 에 모아 둠). 캤으면 true
    */
   harvestNear(x: number, y: number, radius: number, by: string, amount: number): boolean;
@@ -74,7 +78,20 @@ interface Structure {
   baseMaxHp: number;
   /** 33단계 포탑: 자기를 때린 몬스터 (until 까지 먼저 노림) */
   revenge?: { id: string; until: number };
+  /** 61단계 긴급 시공: until 까지 건설 속도 ×mul */
+  boostUntil?: number;
+  boostMul?: number;
+  /** 61단계 보호막: 남은 막는 양 · 끝나는 시각 */
+  shield?: number;
+  shieldUntil?: number;
+  /** 61단계 장인의 손길: 이때까지 맞힌 일반 몹 즉사 */
+  goldUntil?: number;
+  /** 61단계: 짓기 차례를 기다리는 중 (주인이 동시에 지을 수 있는 곳보다 많이 놓음) */
+  waiting?: boolean;
 }
+
+/** 61단계 건물 표시 비트 (Building.fx) */
+export const BFX = { waiting: 1, shield: 2, gold: 4, boost: 8 } as const;
 
 /**
  * 건물들의 시간에 따른 동작: 건설 진행, 함정, 포탑, 생산(농장/화로), 치료소.
@@ -82,6 +99,7 @@ interface Structure {
  */
 export class Structures {
   private list = new Map<string, Structure>();
+  private queueTimer = 0;
   /** 완성된 건물 종류 (기술 단계 확인용) */
   readonly completed = new Set<string>();
 
@@ -122,6 +140,7 @@ export class Structures {
       baseMaxHp: schema.maxHp,
     };
     this.list.set(id, s);
+    this.queueTimer = 0; // 61단계: 다음 틱에 짓기 차례 다시 정함
     if (instant) this.complete(s);
     else {
       schema.progress = 0;
@@ -255,9 +274,17 @@ export class Structures {
   update(dtMs: number, now = Date.now()) {
     const dt = dtMs / 1000;
     const day = this.ctx.state.phase === "day";
+    this.queueTimer -= dtMs;
+    if (this.queueTimer <= 0) {
+      this.queueTimer = 250;
+      this.refreshQueue();
+      this.refreshFx(now);
+    }
     this.list.forEach((s) => {
       if (s.progress < 1) {
-        this.advance(s, s.buildRate * dt);
+        if (s.waiting) return;
+        const boost = (s.boostUntil ?? 0) > now ? s.boostMul ?? 1 : 1;
+        this.advance(s, s.buildRate * boost * dt);
         return;
       }
       const { def } = s;
@@ -275,6 +302,124 @@ export class Structures {
       else if (def.harvester) this.updateHarvester(s, dtMs);
       else if (def.heal) this.updateHeal(s, dtMs);
     });
+  }
+
+  // ───────────────────────── 61단계: 동시 건설 · 건축가 스킬 ─────────────────────────
+
+  /**
+   * 주인마다 동시에 지을 수 있는 곳만 진행 (보통 1곳 · 건축가 5곳).
+   * 건축가는 자기와 가까운 곳부터, 나머지는 먼저 놓은 곳부터. 봇·떠난 사람 건물은 제한 없음.
+   */
+  private refreshQueue() {
+    const byOwner = new Map<string, Structure[]>();
+    this.list.forEach((s) => {
+      if (s.progress >= 1) {
+        s.waiting = false;
+        return;
+      }
+      const o = s.schema.owner;
+      let arr = byOwner.get(o);
+      if (!arr) byOwner.set(o, (arr = []));
+      arr.push(s);
+    });
+    byOwner.forEach((arr, owner) => {
+      const b = owner ? this.ctx.builderOf?.(owner) : null;
+      if (!b || arr.length <= b.parallel) {
+        for (const s of arr) s.waiting = false;
+        return;
+      }
+      if (b.parallel > 1) {
+        // 가까운 순 (같으면 먼저 놓은 순 — sort 는 안정 정렬)
+        const d = (s: Structure) => Math.hypot(s.cx - b.x, s.cy - b.y);
+        arr.sort((p, q) => d(p) - d(q));
+      }
+      arr.forEach((s, i) => (s.waiting = i >= b.parallel));
+    });
+  }
+
+  /** Building.fx 표시 비트 맞추기 (바뀐 것만 보냄) */
+  private refreshFx(now: number) {
+    this.list.forEach((s) => {
+      if ((s.shieldUntil ?? 0) <= now || (s.shield ?? 0) <= 0) {
+        s.shield = 0;
+        s.shieldUntil = 0;
+      }
+      const fx =
+        (s.waiting && s.progress < 1 ? BFX.waiting : 0) |
+        ((s.shield ?? 0) > 0 ? BFX.shield : 0) |
+        ((s.goldUntil ?? 0) > now ? BFX.gold : 0) |
+        ((s.boostUntil ?? 0) > now && s.progress < 1 ? BFX.boost : 0);
+      if (s.schema.fx !== fx) s.schema.fx = fx;
+    });
+  }
+
+  /** 긴급 시공: (x,y) 반경 안 짓는 중인 건물 ms 동안 건설 시간 -cut (0.2 → 속도 ×1.25). 걸린 건물 수 */
+  boostNear(x: number, y: number, radius: number, cut: number, ms: number, now: number): number {
+    let n = 0;
+    const mul = 1 / Math.max(0.1, 1 - cut);
+    this.list.forEach((s) => {
+      if (s.progress >= 1 || Math.hypot(s.cx - x, s.cy - y) > radius + TILE_SIZE / 2) return;
+      s.boostUntil = now + ms;
+      s.boostMul = mul;
+      n++;
+    });
+    if (n) this.refreshFx(now);
+    return n;
+  }
+
+  /** 보호막: (x,y) 반경 안 건물마다 최대 체력 × frac 만큼 막음. 걸린 건물 id */
+  shieldNear(x: number, y: number, radius: number, frac: number, ms: number, now: number): string[] {
+    const ids: string[] = [];
+    this.list.forEach((s) => {
+      if (Math.hypot(s.cx - x, s.cy - y) > radius + TILE_SIZE / 2) return;
+      s.shield = Math.max(s.shield ?? 0, Math.round(s.schema.maxHp * frac));
+      s.shieldUntil = now + ms;
+      ids.push(s.id);
+    });
+    if (ids.length) this.refreshFx(now);
+    return ids;
+  }
+
+  /** 보호막이 피해를 먼저 받음 → 남은 피해 */
+  absorb(id: string, amount: number, now: number): number {
+    const s = this.list.get(id);
+    if (!s || !s.shield || (s.shieldUntil ?? 0) <= now) return amount;
+    const used = Math.min(s.shield, amount);
+    s.shield -= used;
+    if (s.shield <= 0) this.refreshFx(now);
+    return amount - used;
+  }
+
+  shieldOf(id: string, now: number): number {
+    const s = this.list.get(id);
+    return s && (s.shieldUntil ?? 0) > now ? s.shield ?? 0 : 0;
+  }
+
+  /** 장인의 손길: (x,y) 에서 가장 가까운 완성된 포탑 (range 안). 걸었으면 그 포탑 */
+  goldTurret(x: number, y: number, range: number, ms: number, now: number): { id: string; x: number; y: number } | null {
+    let best: Structure | null = null;
+    let bd = Infinity;
+    this.list.forEach((s) => {
+      if (!s.def.turret || s.progress < 1) return;
+      const d = Math.hypot(s.cx - x, s.cy - y);
+      if (d <= range && d < bd) {
+        bd = d;
+        best = s;
+      }
+    });
+    const b = best as Structure | null;
+    if (!b) return null;
+    b.goldUntil = now + ms;
+    this.refreshFx(now);
+    return { id: b.id, x: Math.round(b.cx), y: Math.round(b.cy) };
+  }
+
+  isGold(id: string, now: number): boolean {
+    return (this.list.get(id)?.goldUntil ?? 0) > now;
+  }
+
+  waitingOf(id: string): boolean {
+    return !!this.list.get(id)?.waiting;
   }
 
   // ───────────────────────── 내부 ─────────────────────────
@@ -496,13 +641,16 @@ export class Structures {
         const d = Math.hypot(m.x - t.x, m.y - t.y);
         if (d <= r + m.radius) hits.push({ id, dx: (m.x - s.cx) / (t.dist || 1), dy: (m.y - s.cy) / (t.dist || 1) });
       });
-      for (const h of hits) this.ctx.monsters.damage(h.id, this.bigDamage(h.id, damage), s.id, h.dx, h.dy);
+      // 61단계 장인의 손길: 범위 포탑은 한 번 쏠 때 맞은 자리 한 마리만 즉사
+      const gold = this.goldKill(s, t.id, now);
+      for (const h of hits) this.ctx.monsters.damage(h.id, h.id === t.id && gold ? gold : this.bigDamage(h.id, damage), s.id, h.dx, h.dy);
       const e: BlastEvent = { x: Math.round(t.x), y: Math.round(t.y), radius: r, kind: "cannon" };
       this.ctx.broadcast("blast", e);
       return;
     }
 
-    this.ctx.monsters.damage(t.id, this.bigDamage(t.id, damage), s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
+    const gold = this.goldKill(s, t.id, now);
+    this.ctx.monsters.damage(t.id, gold || this.bigDamage(t.id, damage), s.id, (t.x - s.cx) / (t.dist || 1), (t.y - s.cy) / (t.dist || 1));
     // 얼음 포탑: 감속
     if (turret.slow) this.ctx.monsters.slow(t.id, turret.slow.mul, turret.slow.ms, now);
     if (turret.chain) {
@@ -529,6 +677,15 @@ export class Structures {
         from = n;
       }
     }
+  }
+
+  /** 61단계 장인의 손길: 금빛 포탑이 일반 몹을 맞히면 즉사 피해 (보스·수호자·AI·히든 보스는 0 = 보통 피해) */
+  private goldKill(s: Structure, id: string, now: number): number {
+    if ((s.goldUntil ?? 0) <= now) return 0;
+    const i = this.ctx.monsters.info(id);
+    if (!i || i.boss || i.ai || i.external) return 0;
+    this.ctx.broadcast("goldKill", { by: s.id, id });
+    return i.maxHp * 4 + 100;
   }
 
   /** 28단계: 보스·수호자·AI 플레이어에게는 더 세게 (TURRET_VS_BIG) */

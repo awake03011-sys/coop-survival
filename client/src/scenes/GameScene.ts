@@ -1834,6 +1834,7 @@ export class GameScene extends Phaser.Scene {
       if (b.kind === "furnace") $(b).listen("ore", (ore: string) => v().setOre(ore || ""));
       // 29-2단계: 봇이 건드리지 않기 (자물쇠)
       $(b).listen("botLock", (on: boolean) => v().setBotLock(!!on));
+      $(b).listen("fx", (fx: number) => v().setFx(fx ?? 0));
       // 옮기기 · 울타리 돌리기(가로↔세로): 그림을 새로
       const remount = () => {
         const old = this.buildings.get(id);
@@ -1846,6 +1847,7 @@ export class GameScene extends Phaser.Scene {
         if (b.merged) nv.setMerged(b.merged);
         if (b.kind === "furnace") nv.setOre(b.ore || "");
         if (b.botLock) nv.setBotLock(true);
+        if (b.fx) nv.setFx(b.fx);
         if (b.kind === "pet_house") this.refreshYard();
       };
       $(b).listen("tx", remount, false);
@@ -2173,6 +2175,11 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    // 61단계 장인의 손길: 금빛 포탑이 일반 몹을 한 방에 — 금빛 반짝
+    this.room.onMessage("goldKill", (e: { by: string; id: string }) => {
+      const m = this.monsters.get(e.id);
+      if (m && this.hearVolume(m.x, m.y) > 0.2) this.effects.burst(m.x, m.y - 10, { texture: "spark", tint: [0xffe08a, 0xffffff], count: 8, speed: [40, 110], lifespan: 450, scale: [1, 0] });
+    });
     this.room.onMessage("shot", (e: ShotEvent) => {
       const vol = this.hearVolume(e.x1, e.y1);
       if (e.kind === "tteok") {
@@ -3481,6 +3488,16 @@ export class GameScene extends Phaser.Scene {
       if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
     }
     if (mine && e.skill === "whirlwind" && !isSoftScreen()) this.shake(160, 0.005);
+    // 61단계 건축가: 긴급 시공 · 보호막 · 장인의 손길
+    if (e.skill === "mass_repair" && mine && (e.left ?? 0) > 0) showToast(`🧰 건물 ${e.left}곳 건설 시간 -20% (${Math.round((e.dur ?? 10000) / 1000)}초)`);
+    if (e.skill === "shield_wall" && e.tx !== undefined && e.ty !== undefined) {
+      this.effects.skill("sparkle_shield", e.tx, e.ty, e.r ?? def?.radius ?? 120);
+      if (mine) showToast(`🔰 건물 ${(e.ids ?? []).length}곳에 보호막 (${Math.round((e.dur ?? 8000) / 1000)}초)`);
+    }
+    if (e.skill === "master_touch" && e.tx !== undefined && e.ty !== undefined) {
+      this.effects.burst(e.tx, e.ty - 20, { texture: "spark", tint: [0xffe08a, 0xfff6d0, 0xffd56a], count: 18, speed: [40, 140], lifespan: 800, scale: [1.2, 0] });
+      if (mine) showToast(`🏅 장인의 손길: 이 포탑이 ${Math.round((e.dur ?? 60000) / 1000)}초 동안 일반 몹을 한 방에!`);
+    }
   }
 
   /**
@@ -4719,7 +4736,7 @@ export class GameScene extends Phaser.Scene {
     const hpFrac = Math.max(0, Math.min(1, (b.hp || 0) / Math.max(1, b.maxHp || 1)));
     const hpCol = hpFrac > 0.6 ? "#6fd36a" : hpFrac > 0.3 ? "#f2c94c" : "#f08a5d";
     lines.push(`<span class="bhp" data-hp="${b.hp}" data-max="${b.maxHp}">❤️ 체력 ${b.hp}/${b.maxHp}<span class="bhp-bar"><span style="width:${Math.round(hpFrac * 100)}%;background:${hpCol}"></span></span></span>`);
-    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%` : ""}</small>`);
+    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%${(b.fx ?? 0) & 1 ? " (⏳ 차례 기다림 — 한 사람이 동시에 1곳, 건축가는 5곳)" : ""}` : ""}${(b.fx ?? 0) & 2 ? " · 🔰 보호막" : ""}${(b.fx ?? 0) & 4 ? " · 🏅 장인의 손길" : ""}</small>`);
     if (!upgradable) {
       lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
     } else if (cost) {

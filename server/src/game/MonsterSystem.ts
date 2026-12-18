@@ -2096,10 +2096,10 @@ export class MonsterSystem {
   }
 
   /** 피해 계산용 정보 (보스 여부, 남은 체력 비율) */
-  info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind; maxHp: number; ai: boolean } | null {
+  info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind; maxHp: number; ai: boolean; external: boolean } | null {
     const m = this.monsters.get(id);
     if (!m) return null;
-    return { boss: !!m.def.boss, hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind, maxHp: m.schema.maxHp, ai: !!m.ai };
+    return { boss: !!m.def.boss || m.kind === "overlord", hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind, maxHp: m.schema.maxHp, ai: !!m.ai, external: !!m.external };
   }
 
   /** 기절 (별똥별 비). 보스는 짧게(30%)만 */

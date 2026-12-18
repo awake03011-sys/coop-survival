@@ -42,6 +42,10 @@ export interface SkillDef {
   bossStunMs?: number;
   /** 43-2단계: 밤마다 1번 (밤에는 그 밤에 안 썼으면 쿨타임과 상관없이 · 낮에는 cooldownMs) */
   nightOnce?: boolean;
+  /** 61단계 긴급 시공: 근처 건물 건설 시간을 이만큼 줄임 (0.2 = -20%) */
+  buildBoost?: number;
+  /** 61단계 보호막: 건물 최대 체력의 이 비율만큼 피해를 막음 */
+  shieldFrac?: number;
 }
 
 export interface ClassDef {
@@ -64,6 +68,8 @@ export interface ClassDef {
   bow?: { range: number; damage: number };
   /** 건물 수리 (공격 버튼으로 내 팀 건물을 때리면 수리, 목재 소모) */
   repair?: { amount: number; woodCost: number };
+  /** 61단계: 동시에 지을 수 있는 짓기 자리 수 (없으면 1 · 건축가 5 — 가까운 곳부터) */
+  parallelBuilds?: number;
   /** 식량으로 회복식 만들기 */
   canCook?: boolean;
   /** 13-B 무지개 빔: 조준 방향 일직선 위 모든 몬스터를 꿰뚫는 원거리 공격 */
@@ -160,12 +166,22 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
   },
   builder: {
-    name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×2.5, 건물 수리",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 2.5, huntFoodMul: 1,
+    name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×1.5, 5곳 동시 건설, 건물 수리",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 1.5, huntFoodMul: 1,
+    parallelBuilds: 5,
     repair: { amount: 25, woodCost: 1 },
     skill: {
-      id: "mass_repair", name: "긴급 보수", icon: "🧰", description: "주변 건물을 최대 체력의 35% 수리",
-      cooldownMs: 20000, radius: 160, repairRatio: 0.35,
+      // 61단계: 예전 "긴급 보수"(수리)에 건설 가속을 합침 — id 는 그대로 (AI 팀·저장 호환)
+      id: "mass_repair", name: "긴급 시공", icon: "🧰", description: "10초 동안 주변 건물 건설 시간 -20% · 최대 체력 35% 수리",
+      cooldownMs: 20000, radius: 160, repairRatio: 0.35, durationMs: 10000, buildBoost: 0.2,
+    },
+    skill2: {
+      id: "shield_wall", name: "보호막", icon: "🔰", description: "조준한 곳 근처 건물에 보호막 (최대 체력 30%만큼 막음 · 8초)",
+      cooldownMs: 20000, radius: 120, castRange: 200, shieldFrac: 0.3, durationMs: 8000,
+    },
+    ult: {
+      id: "master_touch", name: "장인의 손길", icon: "🏅", description: "포탑 하나가 60초 동안 맞힌 일반 몹을 즉사 (보스 제외 · 범위 포탑은 한 번에 한 마리)",
+      cooldownMs: 300000, range: 260, castRange: 260, durationMs: 60000,
     },
   },
   gatherer: {
