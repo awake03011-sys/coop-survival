@@ -15,6 +15,7 @@ import {
   levelStats,
   NEST,
   NESTS,
+  ZONE_LOOT,
   UPGRADE_MAX_LEVEL,
   upgradeCost,
   ATTACK_COOLDOWN_MS,
@@ -140,7 +141,7 @@ import type {
   TameEvent, TameStartEvent,
   EmoteEvent,
   GameClearEvent,
-  GuardianDefeatedEvent,
+  GuardianDefeatedEvent, ZoneBloomEvent,
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
@@ -2770,6 +2771,13 @@ export class GameScene extends Phaser.Scene {
     );
 
     // ── 9단계: 수호자 / 끝판왕 / 업그레이드 / 일시정지 ──
+    // 65단계: 보스 구역에 고급 자원이 솟아남
+    this.room.onMessage("zoneBloom", (e: ZoneBloomEvent) => {
+      const nest = NESTS[e.index];
+      this.effects.zoneBloom(e.nodes, ZONE_LOOT.staggerMs, ZONE_LOOT.bloomMs, isSoftScreen());
+      sfx.twinkle();
+      showToast(`✨ ${nest?.icon ?? ""} ${nest?.name ?? "보스 구역"}에 귀한 자원 ${e.nodes.length}개가 솟아났어요! (금·수정·구리)`, 4000);
+    });
     this.room.onMessage("guardianDefeated", (e: GuardianDefeatedEvent) => {
       collection.add("guardians");
       const nest = NESTS[e.index];

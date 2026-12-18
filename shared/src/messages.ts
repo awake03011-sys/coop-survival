@@ -344,6 +344,14 @@ export interface GuardianDefeatedEvent {
   perks: number;
   cores: number;
 }
+/** 65단계: 보스 구역에 고급 자원이 솟아남 (index: NESTS 순서 · 구역 가운데·반지름 · 새 자원) */
+export interface ZoneBloomEvent {
+  index: number;
+  x: number;
+  y: number;
+  r: number;
+  nodes: { id: string; kind: string; x: number; y: number }[];
+}
 /** 끝판왕 페이즈 전환 */
 export interface BossPhaseEvent {
   id: string;

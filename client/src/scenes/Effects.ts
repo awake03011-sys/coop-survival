@@ -786,6 +786,28 @@ export class Effects {
     });
   }
 
+  /**
+   * 65단계: 보스 구역에 고급 자원이 반짝이며 솟아남 — 자리마다 차례로 (staggerMs) 위로 솟는 빛줄기 + 반짝이
+   * 빨강·빠른 깜빡임 없음 · 부드러운 화면이면 반짝이 수를 줄이고 더 옅게
+   */
+  zoneBloom(nodes: { kind: string; x: number; y: number }[], staggerMs: number, bloomMs: number, soft: boolean) {
+    const tintOf = (k: string) => (k === "gold_vein" ? [0xffe08a, 0xfff6c8] : k === "crystal_node" ? [0x9ae8ff, 0xe0f8ff] : k === "copper_vein" ? [0xf2b27a, 0xffe2c4] : [0xc8f0a8, 0xffffff]);
+    nodes.forEach((n, i) => {
+      this.scene.time.delayedCall(i * staggerMs, () => {
+        if (!this.inView(n.x, n.y)) return;
+        const tint = tintOf(n.kind);
+        // 위로 솟는 빛줄기 (아래에서 위로 늘어났다가 사라짐)
+        const g = this.scene.add.graphics().setDepth(956).setBlendMode(Phaser.BlendModes.ADD);
+        g.fillStyle(tint[0], soft ? 0.25 : 0.45).fillRect(-5, -60, 10, 60);
+        g.fillStyle(tint[1], soft ? 0.2 : 0.35).fillEllipse(0, 0, 34, 12);
+        g.setPosition(n.x, n.y).setScale(1, 0.1);
+        this.scene.tweens.add({ targets: g, scaleY: 1, duration: bloomMs * 0.45, ease: "Sine.easeOut" });
+        this.scene.tweens.add({ targets: g, alpha: 0, delay: bloomMs * 0.45, duration: bloomMs * 0.55, onComplete: () => g.destroy() });
+        this.burst(n.x, n.y, { texture: "spark", tint, count: soft ? 4 : 10, speed: [40, 120], angle: [240, 300], lifespan: bloomMs, scale: [1.2, 0], gravityY: -40 });
+      });
+    });
+  }
+
   /** 17단계: 오라로 회복받은 동료 머리 위 작은 하트 */
   auraHeart(x: number, y: number) {
     const t = this.scene.add

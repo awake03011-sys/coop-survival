@@ -179,6 +179,7 @@ function paneHtml(): string {
         <button type="button" data-op="guardGim" data-g="shellBreak">❄️ 거북 등껍질 깨기</button>
         <button type="button" data-op="guardGim" data-g="clones">🌿 덩굴 여왕 분신 부르기</button>
         <button type="button" data-op="guardLight">💡 내 옆에 조명탑 놓기</button>
+        <button type="button" data-op="zoneBloom">✨ 보스 구역 자원 생기기 (가장 가까운 구역)</button>
       </div>
       <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
       <div class="admin-grid">
