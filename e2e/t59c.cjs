@@ -12,7 +12,7 @@ const crypto = require('crypto');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3595, OUT = E2E.outDir('t59c');
+const PORT = E2E.port(3595), OUT = E2E.outDir('t59c');
 const KEY = 'k' + crypto.randomBytes(12).toString('hex');
 const D = E2E.ROOT + '/server/dist/shared/src/data/';
 const SD = require(D + 'skyDragon.js');

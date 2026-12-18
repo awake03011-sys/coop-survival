@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3419, OUT = E2E.outDir('s47');
+const PORT = E2E.port(3419), OUT = E2E.outDir('s47');
 const NEW6 = ['warrior', 'hunter', 'builder', 'gatherer', 'unicorn', 'moonbunny'];
 const OTHERS = ['painter', 'boxcat', 'gentfox'];
 const src = (f) => fs.readFileSync(path.join(E2E.ROOT, f), 'utf8');

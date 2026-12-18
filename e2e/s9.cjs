@@ -7,7 +7,7 @@ const path = require('path');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const BASE = 'http://localhost:3100/';
+const BASE = `http://localhost:${E2E.port(3100)}/`;
 const SHOT = E2E.outDir();
 const REPO = E2E.ROOT;
 const T = 32;
@@ -49,7 +49,7 @@ const sceneOf = 'window.__game.game.scene.getScene("game")';
 const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game.game.scene.getScene('game').cameras.main; const r = window.__game.game.canvas.getBoundingClientRect(); const sx = r.width / window.__game.game.scale.width; return { x: r.left + ((x - cam.worldView.x) * cam.zoom) * sx, y: r.top + ((y - cam.worldView.y) * cam.zoom) * sx }; }, [x, y]);
 
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60', PAUSE_SECONDS: '8', NO_SPAWN_SAFE: '1' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(E2E.port(3100), { DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60', PAUSE_SECONDS: '8', NO_SPAWN_SAFE: '1' }); // 옛 테스트: 서버를 직접 띄움
   let A, B;
   const collapsePerks = async () => { await sleep(300); for (const p of [A, B]) if (p && !p.isClosed() && await p.isVisible('#perk-later')) { await p.click('#perk-later'); await sleep(200); } };
   const bad = scanSources();

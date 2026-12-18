@@ -4,7 +4,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3395, OUT = E2E.outDir('s39');
+const PORT = E2E.port(3395), OUT = E2E.outDir('s39');
 const cardShown = (p) => p.evaluate(() => { const e = document.getElementById('cmd-card'); return !!e && !e.hidden && e.getClientRects().length > 0; });
 
 (async () => {

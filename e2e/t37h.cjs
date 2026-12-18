@@ -37,8 +37,8 @@ async function open(browser, port, opt, url = '?debug=1&quick=1') {
   const browser = await chromium.launch();
   try {
     // ── 채집 판정 ──
-    await E2E.startServer(3375, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900' });
-    const { ctx, A } = await open(browser, 3375, { viewport: { width: 1280, height: 820 } });
+    await E2E.startServer(E2E.port(3375), { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900' });
+    const { ctx, A } = await open(browser, E2E.port(3375), { viewport: { width: 1280, height: 820 } });
     await dbg(A, { action: 'god' });
     // 주변에 다른 자원이 없는 나무
     const findTree = () => A.evaluate(() => {
@@ -95,8 +95,8 @@ async function open(browser, port, opt, url = '?debug=1&quick=1') {
     const daysTo20 = (d, dayMs) => (H.HUNGER.max - H.HUNGER.alertAt) / H.hungerPerMs(d, dayMs) / dayMs;
     check('55단계 배고픔 빠르기: 쉬움 ×0.8 · 보통 ×1 · 어려움 ×1.3 · 악몽 ×1.6 (하루 길이가 바뀌어도)', [300000, 40000].every(L => ['easy', 'normal', 'hard', 'nightmare'].map(d => Math.round(daysTo20('normal', L) / daysTo20(d, L) * 100) / 100).join(',') === '0.8,1,1.3,1.6') && H.HUNGER.drainMul.hard === 1.3);
     // 서버: 하루 = 20초 + 20초 → 보통은 1초에 1씩
-    await E2E.startServer(3376, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '20', NIGHT_SECONDS: '20' });
-    const { ctx: c2, A: B } = await open(browser, 3376, { viewport: { width: 1280, height: 820 } });
+    await E2E.startServer(E2E.port(3376), { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '20', NIGHT_SECONDS: '20' });
+    const { ctx: c2, A: B } = await open(browser, E2E.port(3376), { viewport: { width: 1280, height: 820 } });
     await dbg(B, { action: 'god' });
     await dbg(B, { action: 'hunger', value: 100 }); await sleep(300);
     const g0 = await B.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).hunger; });
@@ -115,7 +115,7 @@ async function open(browser, port, opt, url = '?debug=1&quick=1') {
     await B.screenshot({ path: OUT + 'hunger_pc.png', clip: { x: 0, y: 0, width: 520, height: 90 } });
     await c2.close();
     // 폰: 체력바와 겹치지 않음 · 아래 능력 줄과도 겹치지 않음
-    const { ctx: c3, A: P } = await open(browser, 3376, { ...devices['iPhone 13'] });
+    const { ctx: c3, A: P } = await open(browser, E2E.port(3376), { ...devices['iPhone 13'] });
     await dbg(P, { action: 'hunger', value: 55 }); await sleep(600);
     await P.evaluate(() => { const r = document.getElementById('perk-row'); r.hidden = false; if (!r.children.length) { const s = document.createElement('span'); s.className = 'perk-chip'; s.textContent = '⚔️'; s.dataset.test = '1'; r.append(s); } });
     await sleep(200);

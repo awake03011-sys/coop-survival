@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3452, OUT = E2E.outDir('s51');
+const PORT = E2E.port(3452), OUT = E2E.outDir('s51');
 
 (async () => {
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1' });

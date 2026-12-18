@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3451, OUT = E2E.outDir('s50b');
+const PORT = E2E.port(3451), OUT = E2E.outDir('s50b');
 const NODES = { ore_vein: 'iron', copper_vein: 'copper', gold_vein: 'gold', crystal_node: 'crystal', rock: 'silver' };
 const NAMES = { ore_vein: '철광석', copper_vein: '구리', gold_vein: '금', crystal_node: '수정', rock: '돌' };
 const ICONS = { stone: 'silver', ore: 'iron', iron: 'iron_bar', copper_ore: 'copper', copper: 'copper_bar', gold_ore: 'gold', gold: 'gold_bar', crystal_ore: 'crystal', crystal: 'crystal_bar' };

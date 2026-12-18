@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3416, OUT = E2E.outDir('s43b');
+const PORT = E2E.port(3416), OUT = E2E.outDir('s43b');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const { CLASSES } = require(D + '/data/classes.js');
 const HP = require(D + '/data/hiddenPlus.js');

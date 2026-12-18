@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3611, OUT = E2E.outDir('t61b');
+const PORT = E2E.port(3611), OUT = E2E.outDir('t61b');
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/classes.js');
 const B = require(E2E.ROOT + '/server/dist/shared/src/data/buildings.js');
 const T = 32;

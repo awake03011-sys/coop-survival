@@ -31,9 +31,9 @@ const mock = http.createServer(async (req, res) => {
 });
 
 (async () => {
-  await new Promise(r => mock.listen(3320, r));
-  const PORT = 3321;
-  const srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, PORT: String(PORT), UPSTASH_REDIS_REST_URL: 'http://localhost:3320', UPSTASH_REDIS_REST_TOKEN: 'test-token', SAVE_PREFIX: 'tst', MARKET_UPLOAD_MS: '0', MARKET_BUY_MS: '0', MARKET_LIKE_MS: '0', MARKET_REPORT_MS: '0', MARKET_CACHE_MS: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise(r => mock.listen(E2E.port(3320), r));
+  const PORT = E2E.port(3321);
+  const srv = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, PORT: String(PORT), UPSTASH_REDIS_REST_URL: `http://localhost:${E2E.port(3320)}`, UPSTASH_REDIS_REST_TOKEN: 'test-token', SAVE_PREFIX: 'tst', MARKET_UPLOAD_MS: '0', MARKET_BUY_MS: '0', MARKET_LIKE_MS: '0', MARKET_REPORT_MS: '0', MARKET_CACHE_MS: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
   let log = '';
   srv.stdout.on('data', d => (log += d));
   for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${PORT}/health`); break; } catch { await sleep(200); } }

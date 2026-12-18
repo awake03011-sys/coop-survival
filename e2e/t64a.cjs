@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3641, OUT = E2E.outDir('t64a');
+const PORT = E2E.port(3641), OUT = E2E.outDir('t64a');
 const KEY = 'k' + require('crypto').randomBytes(12).toString('hex');
 const D = E2E.ROOT + '/server/dist/shared/src/';
 const C = require(D + 'data/classes.js');

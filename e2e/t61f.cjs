@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3615, OUT = E2E.outDir('t61f');
+const PORT = E2E.port(3615), OUT = E2E.outDir('t61f');
 const KEY = 'k' + require('crypto').randomBytes(12).toString('hex');
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/classes.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);

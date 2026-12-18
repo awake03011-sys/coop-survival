@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3100, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s11');
+const PORT = E2E.port(3100), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s11');
 const T = 32;
 const NEW_EMOJI = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F9A5}-\u{1F9AA}\u{1F9AE}-\u{1F9AF}\u{1F9BA}-\u{1F9BF}\u{1F9C3}-\u{1F9CA}\u{1F9CD}-\u{1F9CF}\u{1F6D5}-\u{1F6D7}\u{1F6FA}-\u{1F6FC}\u{1F7E0}-\u{1F7EB}\u{1F90C}-\u{1F90F}\u{1F972}-\u{1F976}\u{1F977}-\u{1F978}\u{1F9A3}-\u{1F9A4}\u{1F9AB}-\u{1F9AD}\u{1F9CB}-\u{1F9CC}\u{1F7F0}\u{1FAC3}-\u{1FAC5}]/u;
 

@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3452, OUT = E2E.outDir('t45b');
+const PORT = E2E.port(3452), OUT = E2E.outDir('t45b');
 const D = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js');
 const G = require(E2E.ROOT + '/server/dist/shared/src/data/guardians.js');
 const MO = require(E2E.ROOT + '/server/dist/shared/src/data/moon.js');

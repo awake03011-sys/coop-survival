@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3368, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s36');
+const PORT = E2E.port(3368), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s36');
 const MEASURE_S = Number(process.env.MEASURE_S || 90);
 const RES = ['wood', 'stone', 'ore', 'iron', 'copper_ore', 'gold_ore', 'crystal_ore', 'food'];
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);

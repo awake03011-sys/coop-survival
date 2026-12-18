@@ -23,7 +23,7 @@ const parts = async (p) => { await p.evaluate(() => (window.__pp = null)); await
 const KINDS = ['zombie', 'wolf', 'skeleton', 'spider', 'slime', 'troll'];
 
 (async () => {
-  const port = 3463;
+  const port = E2E.port(3463);
   const srv = await E2E.startServer(port, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '3000' });
   // CPU_LIMIT=30 → 서버를 코어 30% 로 묶어 느린 무료 서버를 흉내 (cpulimit 필요)
   if (process.env.CPU_LIMIT) {

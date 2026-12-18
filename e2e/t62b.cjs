@@ -7,7 +7,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
 const KEY = 'k' + require('crypto').randomBytes(12).toString('hex');
-const PORT = 3392, BASE = `http://localhost:${PORT}/`;
+const PORT = E2E.port(3392), BASE = `http://localhost:${PORT}/`;
 const SAVES = E2E.outDir('t62b') + 'saves';
 fs.rmSync(SAVES, { recursive: true, force: true });
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);

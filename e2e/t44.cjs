@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3417, OUT = E2E.outDir('s44');
+const PORT = E2E.port(3417), OUT = E2E.outDir('s44');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const { PET_HIDE } = require(D + '/constants.js');
 const BGM_DIR = path.join(E2E.ROOT, 'client/public/assets/audio/bgm');

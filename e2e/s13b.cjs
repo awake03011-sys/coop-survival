@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3107, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s13b');
+const PORT = E2E.port(3107), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s13b');
 require('fs').mkdirSync(OUT, { recursive: true });
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);

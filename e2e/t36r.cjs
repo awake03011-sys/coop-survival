@@ -52,7 +52,7 @@ check('악몽 배율 > 1', REBIRTH_SCORE.difficultyMul.nightmare > 1);
 (async () => {
   const { chromium } = require('playwright');
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-  const PORT = 3373;
+  const PORT = E2E.port(3373);
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1' });
   const browser = await chromium.launch();
   try {

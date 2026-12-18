@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3190, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
+const PORT = E2E.port(3190), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
 const scale = (p) => p.evaluate(() => ({ s: getComputedStyle(document.documentElement).getPropertyValue('--ui-scale').trim() || getComputedStyle(document.body).getPropertyValue('--ui-scale').trim(), narrow: document.body.classList.contains('narrow') }));
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const toastVis = (p) => p.evaluate(() => { const t = document.getElementById('toast'); return !!t && !t.hidden && getComputedStyle(t).display !== 'none' && getComputedStyle(t).visibility !== 'hidden' && parseFloat(getComputedStyle(t).opacity) > 0.05 && t.textContent.trim().length > 0; });

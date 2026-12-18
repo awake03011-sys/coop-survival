@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3399, OUT = E2E.outDir('s39z');
+const PORT = E2E.port(3399), OUT = E2E.outDir('s39z');
 const G = require(E2E.ROOT + '/server/dist/shared/src/data/guardians.js');
 const A = require(E2E.ROOT + '/server/dist/shared/src/data/adventure.js');
 const { NESTS, NEST, BOSS_ZONE } = G;

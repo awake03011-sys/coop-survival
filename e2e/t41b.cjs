@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3413, OUT = E2E.outDir('s41');
+const PORT = E2E.port(3413), OUT = E2E.outDir('s41');
 const { CLASSES } = require(E2E.ROOT + '/server/dist/shared/src/data/classes.js');
 const { dashClass } = require(E2E.ROOT + '/server/dist/shared/src/data/dash.js');
 

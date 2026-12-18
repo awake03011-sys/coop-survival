@@ -6,7 +6,7 @@ const fs = require('fs');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3142, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s24');
+const PORT = E2E.port(3142), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s24');
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(OUT + 'saves_c', { recursive: true, force: true });
 const D = E2E.ROOT + '/server/dist/shared/src/';

@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3393, BASE = `http://localhost:${PORT}/`;
+const PORT = E2E.port(3393), BASE = `http://localhost:${PORT}/`;
 const KEY = 'k' + crypto.randomBytes(12).toString('hex');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);

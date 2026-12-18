@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3409, OUT = E2E.outDir('s40b');
+const PORT = E2E.port(3409), OUT = E2E.outDir('s40b');
 const touch = { isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
 const PANELS = ['bag-panel', 'gear-panel', 'cook-panel', 'pet-panel', 'bp-panel', 'collection-modal', 'rebirth-modal', 'minimap'];
 

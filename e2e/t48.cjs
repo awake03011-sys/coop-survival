@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3420, OUT = E2E.outDir('s48');
+const PORT = E2E.port(3420), OUT = E2E.outDir('s48');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const { DuelSim } = require(D + '/duel.js');
 const { DUEL, DUEL_STAGE, STAGE_HAZARDS } = require(D + '/data/duel.js');

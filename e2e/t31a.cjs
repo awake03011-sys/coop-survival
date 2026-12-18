@@ -38,14 +38,14 @@ const shape = (i) => [...row(5, 'stone_wall', -6), { kind: 'farm', dx: -8 + (i %
     check('나쁜 말 필터: 멀쩡한 이름은 통과', !BW.hasBadWord('새끼 고양이 집') && !BW.hasBadWord('시바견 마을') && !BW.hasBadWord('튼튼한 성') && !BW.hasBadWord('Castle'));
 
     // ── 1. 꺼짐 (Redis 없음)
-    const off = await start(3311, {});
+    const off = await start(E2E.port(3311), {});
     const st = await off.get('/status');
     check('Redis 없으면 장터 꺼짐 (status.enabled=false)', st.enabled === false);
     const ol = await off.get('/list');
     check('꺼진 장터: 목록 503 "장터를 쓸 수 없어요"', ol.status === 503 && ol.error === '장터를 쓸 수 없어요', JSON.stringify(ol));
 
     // ── 2. 메인 서버 (메모리 저장소, 올리기 1.5초 제한, 사기·👍 1초, 캐시 2초)
-    const S = await start(3312, { MARKET_STORE: 'memory', MARKET_UPLOAD_MS: '1500', MARKET_CACHE_MS: '2000' });
+    const S = await start(E2E.port(3312), { MARKET_STORE: 'memory', MARKET_UPLOAD_MS: '1500', MARKET_CACHE_MS: '2000' });
     check('메모리 저장소로 켜짐', (await S.get('/status')).enabled === true);
     const A = user(1), Bu = user(2), C = user(3), D = user(4), E = user(5);
 
@@ -214,7 +214,7 @@ const shape = (i) => [...row(5, 'stone_wall', -6), { kind: 'farm', dx: -8 + (i %
     check('모드 필터 (모험)', adv.items.length >= 1 && adv.items.every(x => x.mode === 'adventure'));
 
     // ── 3. 중복 결제 방지 (속도 제한 없이, 동시에 10번)
-    const X = await start(3313, { MARKET_STORE: 'memory', MARKET_UPLOAD_MS: '0', MARKET_BUY_MS: '0', MARKET_LIKE_MS: '0', MARKET_CACHE_MS: '0' });
+    const X = await start(E2E.port(3313), { MARKET_STORE: 'memory', MARKET_UPLOAD_MS: '0', MARKET_BUY_MS: '0', MARKET_LIKE_MS: '0', MARKET_CACHE_MS: '0' });
     const seller = user(300), buyer = user(301);
     const u = await X.post('/upload', { ...seller, nick: '판매자', bp: bp('비싼 성', base), price: 50 });
     const many = await Promise.all(Array.from({ length: 10 }, () => X.post('/buy', { ...buyer, id: u.id, have: 50 })));

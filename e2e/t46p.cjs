@@ -17,7 +17,7 @@ const clean = async (p) => { for (let i = 0; i < 12; i++) { const c = await p.$(
 const parts = async (p) => { await p.evaluate(() => (window.__pp = null)); await dbg(p, { action: 'perfParts' }); await p.waitForFunction(() => window.__pp, null, { timeout: 5000 }); return p.evaluate(() => window.__pp); };
 
 (async () => {
-  const port = 3462;
+  const port = E2E.port(3462);
   const srv = await E2E.startServer(port, { DEBUG_COMMANDS: '1' });
   // CPU_LIMIT=30 → 서버를 코어 30% 로 묶어 느린 무료 서버(Render)를 흉내 (cpulimit 필요)
   if (process.env.CPU_LIMIT) {

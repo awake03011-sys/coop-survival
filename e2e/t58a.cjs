@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3581, OUT = E2E.outDir('t58a');
+const PORT = E2E.port(3581), OUT = E2E.outDir('t58a');
 const BASE = `http://localhost:${PORT}/`;
 const C = require(E2E.ROOT + '/server/dist/shared/src/constants.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);

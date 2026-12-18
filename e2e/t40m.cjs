@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3402, OUT = E2E.outDir('s40');
+const PORT = E2E.port(3402), OUT = E2E.outDir('s40');
 const touch = { isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
 
 // 게임 화면이 보이는 비율 (UI 가 덮는 칸: 보이는 요소 중 배경·테두리·글자·그림이 있는 것의 사각형 합, 4px 격자)
