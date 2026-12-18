@@ -11,10 +11,13 @@ import {
   type HiddenKey,
   hiddenKeyOf,
   isClassId,
-  skillCdText,
+  PLAYER_MAX_HP,
+  skillStatsText,
+  type SkillDef,
 } from "../../../shared/src/constants";
 import { isRevealPlaying, playHiddenReveal } from "./hiddenReveal";
 import { showToast } from "./hud";
+import { label as keyLabel } from "../keymap";
 import { type AchStats, achProgress, emptyAchStats, HIDDEN_ACH } from "../../../shared/src/data/achievements";
 import { HIDDEN_BONUS } from "../../../shared/src/data/hiddenPlus";
 
@@ -267,10 +270,17 @@ export function setupClassPicker(room: Room) {
     const more = document.createElement("span");
     more.className = "c-more";
     add(more, "c-desc", def.description);
-    // 61단계: 모든 직업 스킬1(Q) · 스킬2(X) · 궁극기(R)
-    add(more, "c-skill", `${def.skill.icon} ${def.skill.name} (Q · ${skillCdText(def.skill)}): ${def.skill.description}`);
-    if (def.skill2) add(more, "c-skill", `${def.skill2.icon} ${def.skill2.name} (X · ${skillCdText(def.skill2)}): ${def.skill2.description}`);
-    if (def.ult) add(more, "c-skill", `${def.ult.icon} ${def.ult.name} (궁극기 R · ${skillCdText(def.ult)}): ${def.ult.description}`);
+    // 64단계: 시작 체력 (데이터에서 자동)
+    add(more, "c-stats", `❤️ 시작 최대 체력 ${PLAYER_MAX_HP + def.hpBonus}${def.damageTakenMul && def.damageTakenMul < 1 ? ` · 방어 받는 피해 -${Math.round((1 - def.damageTakenMul) * 100)}%` : ""}`);
+    // 61단계: 모든 직업 스킬1(Q) · 스킬2(E) · 궁극기(R) — 64단계
+    // 64단계: 스킬마다 숫자 한 줄 (shared 데이터에서 바로 · 값을 바꾸면 여기도 바뀜)
+    const skillLine = (sk: SkillDef, key: string) => {
+      add(more, "c-skill", `${sk.icon} ${sk.name} (${key}): ${sk.description}`);
+      add(more, "c-stats", `📊 ${skillStatsText(sk)}`);
+    };
+    skillLine(def.skill, keyLabel("skill"));
+    if (def.skill2) skillLine(def.skill2, keyLabel("skill2"));
+    if (def.ult) skillLine(def.ult, `궁극기 ${keyLabel("ult")}`);
     if (def.hidden) add(more, "c-desc", `${HIDDEN_BONUS.label}: 이 친구로 끝낸 판은 환생 포인트 +${HIDDEN_BONUS.pct}%`);
     if (def.tteok) add(more, "c-desc", "🍡 떡 던지기: 맞은 몬스터 2초 느려짐 · 아군이 맞으면 체력 조금");
     if (def.puzzle) add(more, "c-desc", "❓ 이게 뭐지?: 처음 다가온 적은 1초 멍해짐 (적마다 한 번) · 🐾 옆으로 비켜서기(대시): 0.6초 무적");

@@ -264,13 +264,14 @@ export class Controls {
       return;
     }
     if (b.hidden) b.hidden = false;
-    if (b.dataset.icon !== s.icon || b.dataset.key !== s.key || b.dataset.name !== s.name) {
+    if (b.dataset.icon !== s.icon || b.dataset.key !== s.key || b.dataset.name !== s.name || (b.dataset.tip ?? "") !== (s.tip ?? "")) {
+      b.dataset.tip = s.tip ?? "";
       b.dataset.icon = s.icon;
       b.dataset.key = s.key;
       b.dataset.name = s.name;
       b.querySelector(".icon")!.textContent = s.icon;
       b.querySelector(".key")!.textContent = s.key;
-      b.title = `${s.name} (${s.key})`;
+      b.title = `${s.name} (${s.key})${s.tip ? `\n${s.tip}` : ""}`;
     }
     const ratio = s.gauge !== undefined ? 1 - Math.max(0, Math.min(1, s.gauge)) : s.text ? 1 : s.total > 0 ? Math.max(0, Math.min(1, s.left / s.total)) : 0;
     b.style.setProperty("--cd", String(ratio));
@@ -556,4 +557,6 @@ export interface SkillSlotView {
   on?: boolean;
   /** 쿨타임 대신 게이지 (0~1, 1 = 가득 · 채집가 풍요의 손) */
   gauge?: number;
+  /** 64단계: 설명 + 숫자 (버튼에 마우스를 올리면) */
+  tip?: string;
 }

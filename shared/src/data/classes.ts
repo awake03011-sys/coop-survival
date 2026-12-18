@@ -154,7 +154,8 @@ const UNICORN: ClassDef = {
     // 61단계: 스킬1 · 스킬2 는 새로 (가벼운 지원), 별똥별 비는 궁극기로
     skill: {
       id: "rainbow_rush", name: "무지개 질주", icon: "🌈", description: "나와 주변 동료(봇 포함) 5초 동안 이동 속도 +30%",
-      cooldownMs: 14000, radius: 200, durationMs: 5000,
+      // speedMul 은 설명 숫자용 (실제 배율은 painter.ts RUSH_SPEED_MUL 과 같게)
+      cooldownMs: 14000, radius: 200, durationMs: 5000, speedMul: 1.3,
     },
     skill2: {
       id: "sparkle_shield", name: "반짝 방패", icon: "💠", description: "나와 주변 동료(봇 포함) 6초 동안 받는 피해 -30%",
@@ -394,6 +395,42 @@ export function skillCdText(s: SkillDef): string {
   const t = (ms: number) => (ms >= 60000 ? `${Math.round((ms / 60000) * 10) / 10}분` : `${Math.round(ms / 100) / 10}초`);
   if (s.gauge) return `${s.gauge}번 캐면 다시 (한 번에 ${Math.round(1000 / s.gauge) / 10}%)`;
   return s.nightOnce ? `밤마다 1번 · 낮 ${t(s.cooldownMs)}` : t(s.cooldownMs);
+}
+
+/**
+ * 64단계: 스킬 숫자 설명 — 데이터에서 바로 만들어서, 값을 바꾸면 설명도 같이 바뀜.
+ * 예: "피해 14 · 범위 110 · 지속 3초 · 쿨타임 12초"
+ */
+export function skillStats(s: SkillDef): string[] {
+  const sec = (ms: number) => `${Math.round(ms / 100) / 10}초`;
+  const pct = (m: number) => `${Math.round(Math.abs(m) * 100)}%`;
+  const out: string[] = [];
+  if (s.damage) out.push(`피해 ${s.damage}${s.arrows ? ` × ${s.arrows}발` : ""}${s.tickMs && s.durationMs ? ` (${sec(s.tickMs)}마다)` : ""}`);
+  if (s.auraDamage) out.push(`주변 피해 ${s.auraDamage} (${sec(s.tickMs ?? 500)}마다)`);
+  if (s.heal) out.push(`회복 ${s.heal}`);
+  if (s.repairRatio) out.push(`수리 최대 체력 ${pct(s.repairRatio)}`);
+  if (s.shieldFrac) out.push(`막는 양 건물 체력 ${pct(s.shieldFrac)}`);
+  if (s.takenMul !== undefined && s.takenMul < 1) out.push(`방어 받는 피해 -${pct(1 - s.takenMul)}`);
+  if (s.hpMul && s.hpMul > 1) out.push(`최대 체력 +${pct(s.hpMul - 1)}`);
+  if (s.meleeMul && s.meleeMul > 1) out.push(`근접 피해 ×${s.meleeMul}`);
+  if (s.speedMul && s.speedMul > 1) out.push(`이동 속도 +${pct(s.speedMul - 1)}`);
+  if (s.gatherMul && s.gatherMul > 1) out.push(`채집량 ×${s.gatherMul}`);
+  if (s.buildBoost) out.push(`건설 시간 -${pct(s.buildBoost)}`);
+  if (s.stunMs) out.push(`기절 ${sec(s.stunMs)}`);
+  if (s.sleepMs) out.push(`재우기 ${sec(s.sleepMs)}${s.bossSleepMs ? ` (보스 ${sec(s.bossSleepMs)})` : ""}`);
+  if (s.slowMul && s.slowMul < 1) out.push(`느려짐 -${pct(1 - s.slowMul)}${s.slowMs ? ` ${sec(s.slowMs)}` : ""}`);
+  if (s.shots && s.shots > 1) out.push(`${s.shots}발${s.everyMs ? ` (${sec(s.everyMs)} 간격)` : ""}`);
+  if (s.radius) out.push(`범위 ${s.radius}`);
+  else if (s.range) out.push(`거리 ${s.range}`);
+  if (s.jump) out.push(`이동 거리 ${s.jump}`);
+  if (s.durationMs) out.push(`지속 ${sec(s.durationMs)}`);
+  out.push(s.gauge ? `게이지 ${skillCdText(s)}` : `쿨타임 ${skillCdText(s)}`);
+  return out;
+}
+
+/** 64단계: 숫자 설명 한 줄 */
+export function skillStatsText(s: SkillDef): string {
+  return skillStats(s).join(" · ");
 }
 
 /** 61단계: 이 직업의 스킬 중 id 가 같은 것 (스킬1 · 스킬2 · 궁극기 어디에 있든) */

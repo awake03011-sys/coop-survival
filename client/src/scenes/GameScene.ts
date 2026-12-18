@@ -108,6 +108,7 @@ import {
   GROUP_DOUBLE_MS,
   skillById,
   skillInSlot,
+  skillStatsText,
   type SkillDef,
   type SkillId,
 } from "../../../shared/src/constants";
@@ -787,8 +788,16 @@ export class GameScene extends Phaser.Scene {
       difficulty: this.room.state.difficulty,
       buildSpeedMul: cls.buildSpeedMul,
     });
-    // 61단계: Q 스킬1 · X 스킬2 · R 궁극기 (폰은 궁극기 버튼이 큼)
-    for (const slot of [1, 2, 3] as const) this.controls.setSkillSlot(slot, this.slotView(slot));
+    // 61단계: Q 스킬1 · 스킬2 · R 궁극기 (64단계: 스킬2 X → E) (폰은 궁극기 버튼이 큼)
+    for (const slot of [1, 2, 3] as const) {
+      const v = this.slotView(slot);
+      // 64단계: 버튼 설명에 숫자 (shared 데이터에서 바로)
+      if (v) {
+        const def = skillInSlot(this.localPlayer?.cls, slot);
+        if (def) v.tip = `${def.description}\n📊 ${skillStatsText(def)}`;
+      }
+      this.controls.setSkillSlot(slot, v);
+    }
     this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
