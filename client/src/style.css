@@ -6241,6 +6241,8 @@ body.touch #build-bar { bottom: calc(226px * var(--tap-k)); }
 }
 @media (max-height: 500px) {
   body.touch #build-bar { bottom: calc(6px * var(--tap-k)); }
+  /* 61단계: 가로 화면은 높이가 모자라 궁극기를 부채꼴 왼쪽 위 빈자리로 (스킬2 보다 높이 쌓지 않음 → UI 크기를 키울 자리 유지) */
+  body.touch #controls #btn-ult { right: calc(140px * var(--tap-k)); bottom: calc(126px * var(--tap-k)); }
 }
 /* 작은 폰(≤374px): 빠른 칸 4개가 부채꼴 버튼(스킬2)에 닿지 않게 간격만 좁힘 (칸은 44px 그대로) */
 @media (max-width: 374px) {

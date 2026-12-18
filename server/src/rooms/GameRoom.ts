@@ -5748,7 +5748,7 @@ export class GameRoom extends Room<GameState> {
         // 59-2단계: 최종 보스는 조용히 지움 (쓰러뜨리면 판이 이긴 것으로 끝나 버림)
         for (const id of ids) {
           if (this.monsters.info(id)?.kind === "overlord") this.monsters.removeOne(id);
-          else this.monsters.damage(id, 1e9, client.sessionId, 0, 0);
+          else if (!this.monsters.damage(id, 1e9, client.sessionId, 0, 0).killed && this.monsters.info(id)) this.monsters.adminSweep(id); // 61단계: 땅속·길들이는 중이라 안 맞은 몹도 지움
         }
         this.monsters.zoneBypass = false;
         return done(`몬스터 ${ids.length}마리를 없앴어요`);

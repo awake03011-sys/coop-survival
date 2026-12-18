@@ -1416,6 +1416,11 @@ export class MonsterSystem {
     this.updateHostiles();
   }
 
+  /** 61단계: 운영자 [몬스터 모두 없애기] — 땅속·길들이는 중이라 맞지 않은 적도 지움 (우리 편 그림은 두기) */
+  adminSweep(id: string) {
+    const m = this.monsters.get(id);
+    if (m && !m.ally) this.removeOne(id);
+  }
   removeOne(id: string) {
     if (!this.monsters.has(id)) return;
     this.remove(id);

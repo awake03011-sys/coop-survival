@@ -298,7 +298,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await waitFor(async () => (await S(A)).phase === 'night', 3000);
   await sleep(500);
   await clearEv(A);
-  await A.keyboard.press('r'); await sleep(400);
+  await A.keyboard.press('f'); await sleep(400);
   const blocked = (await ev(A, 'buildError')).map(e => e.reason).join(' / ');
   check('몬스터가 남았으면 아침 투표 불가', blocked.includes('아침 투표를 할 수 없어요') && !(await S(A)).dawnVote, blocked);
   await sleep(1500);
@@ -310,7 +310,7 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
   await sleep(400);
   check('아침 투표 버튼 (☀️ 아침)', await vis(A, '#btn-ready-night') && (await txt(A, '#btn-ready-night')).includes('아침'), await txt(A, '#btn-ready-night'));
   await A.screenshot({ path: SHOT + 's9_dawn_vote.png' });
-  await A.keyboard.press('r'); await sleep(400);
+  await A.keyboard.press('f'); await sleep(400);
   s = await S(A);
   check('A 투표: 1/2, 아직 밤', s.phase === 'night' && s.readyCount === 1 && s.readyNeeded === 2, `${s.readyCount}/${s.readyNeeded}`);
   const day0 = s.day;

@@ -48,7 +48,7 @@ export const BUILD_HOTKEYS: Record<BuildMenuId, [string, BuildingKind][]> = {
     ["I", "iron_wall"], // Iron
     ["G", "gold_wall"], // Gold
     ["R", "spike_wall"], // Razor wall
-    ["S", "sky_ballista"], // Star — 60단계: 용이 나와 있을 때만 보임
+    ["Y", "sky_ballista"], // skY — 60단계: 용이 나와 있을 때만 보임 (61단계: S 는 아래로 걷기와 겹쳐 Y 로)
   ],
   special: [
     ["F", "blacksmith"], // Forge

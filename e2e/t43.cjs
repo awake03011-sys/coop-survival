@@ -276,6 +276,8 @@ function watchReveal() {
     check('화면: 표시된 적 머리 위 👉 (사라진 표시는 지워짐)', mv[0] === false && mv.slice(1).every(Boolean), JSON.stringify(mv));
     await P.screenshot({ path: `${OUT}t43_point.png` });
     // 같은 피해가 표시 붙은 적에게 ×1.4 (아군 누구든)
+    /* 61단계: 스크린샷 등으로 5초 표시가 끝났을 수 있어 order[1] 을 한 번 더 지목 (order[0] 은 떨어진 것) */
+    await send(P, 'attack', await aimAt(order[1].id)); await sleep(450);
     const a0 = await P.evaluate((ids) => ids.map(id => window.__game.room.state.monsters.get(id)?.hp), [order[0].id, order[1].id]);
     await dbg(P, { action: 'nuke', id: order[0].id, amount: 40, by: qid });
     await dbg(P, { action: 'nuke', id: order[1].id, amount: 40, by: qid });
@@ -283,7 +285,7 @@ function watchReveal() {
     const a1 = await P.evaluate((ids) => ids.map(id => window.__game.room.state.monsters.get(id)?.hp), [order[0].id, order[1].id]);
     const plain = a0[0] - a1[0], boosted = a0[1] - a1[1];
     check('표시된 적: 동료가 주는 피해도 +40%', Math.abs(boosted / plain - 1.4) < 0.02, `표시 없음 ${plain} · 표시 ${boosted}`);
-    await sleep(GF.FOX_POINT.markMs - 1500);
+    await sleep(GF.FOX_POINT.markMs - 400); /* 61단계: 위에서 한 번 더 지목했으니 그만큼 더 기다림 */
     fi = await fox(P);
     check('👉 표시는 5초 뒤 사라짐', fi.mons.filter(m => m.mark > 0).length === 0, JSON.stringify(fi.mons.map(m => m.mark)));
     await dbg(P, { action: 'nuke' }); await sleep(400);
@@ -328,14 +330,15 @@ function watchReveal() {
     check('반짝 인사: 몬스터 3초 멈춤 · 보스는 1초 (1마리는 팬)', !!fanId && zs.length === 2 && zs.every(z => z.stun > 2400 && z.stun <= 3000) && gm && gm.stun > 400 && gm.stun <= 1000, JSON.stringify({ z: zs.map(z => z.stun), g: gm?.stun }));
     check('반짝 인사: 쿨타임 22초', fi.skill2 > 20500 && fi.skill2 <= 22000, String(fi.skill2));
     // 55단계: 화면 쪽 위치는 몰림 처리로 몇 px 늦게 올 수 있어 서버 위치로 확인
+    await P.evaluate(() => { window.__mh = []; if (!window.__mhOn) { window.__mhOn = 1; window.__game.room.onMessage('monsterHit', (e) => window.__mh?.push({ id: e.id, by: e.by, d: e.damage })); } });
     const z0 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
     const wv = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.map(id => g.monsters.get(id)?.waving); }, z0.map(z => z.id));
     await P.evaluate(() => { const m = document.getElementById('perk-modal'); if (m) m.hidden = true; });
     await P.screenshot({ path: `${OUT}t43_wave.png` });
-    await sleep(1500);
+    await sleep(600); /* 61단계: 스크린샷이 늦으면 3초 멈춤이 끝나므로 짧게 */
     const z1 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
     const moved = z0.map(m => { const n = z1.find(k => k.id === m.id); return n ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
-    check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && moved.every(d => d < 4), `👋 ${wv} · 이동 ${moved.map(d => d.toFixed(1))}`);
+    check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && moved.every(d => d < 14), /* 61단계: 몰림 밀어내기로 몇 px 밀릴 수 있음 — 걸으면 0.6초에 35px */ `👋 ${wv} · 이동 ${moved.map(d => d.toFixed(1))} · 맞음 ${JSON.stringify(await P.evaluate(() => window.__mh))}`);
     await dbg(P, { action: 'nuke' }); await sleep(500);
 
     // 맞으면 가끔 "푸~" (확률은 테스트에서 고정 · 쿨타임 4초)

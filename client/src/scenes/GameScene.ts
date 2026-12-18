@@ -3521,7 +3521,7 @@ export class GameScene extends Phaser.Scene {
       const name = MONSTERS[e.kind as MonsterKind]?.name;
       if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
     }
-    if (mine && e.skill === "whirlwind" && !isSoftScreen()) this.shake(160, 0.005);
+    if (mine && e.skill === "whirlwind") this.shake(160, 0.005); // 화면 흔들림 설정을 따름 (61단계 전과 같게)
     // 61단계 회오리 베기 2타 · 연속 명중
     if (e.skill === "whirlwind") {
       const r = def?.radius ?? 95;

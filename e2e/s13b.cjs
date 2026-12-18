@@ -36,9 +36,9 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   // ── 직업 선택 화면 (5종) ──
   const P = await open({ viewport: { width: 1200, height: 760 } }, BASE + '?debug=1&quick=1', 'picker', '관찰');
   await P.waitForSelector('.class-card', { timeout: 15000 }); await sleep(500);
-  const cards = await P.evaluate(() => [...document.querySelectorAll('.class-card:not(.locked)')].map(c => ({ cls: c.dataset.cls, name: c.querySelector('.c-name').textContent, skill: c.querySelector('.c-skill').textContent })));
+  const cards = await P.evaluate(() => [...document.querySelectorAll('.class-card:not(.locked)')].map(c => ({ cls: c.dataset.cls, name: c.querySelector('.c-name').textContent, skill: [...c.querySelectorAll('.c-skill')].map(x => x.textContent).join(' / ') })));
   check('직업 5종 (유니콘 포함)', cards.length === 5 && cards.some(c => c.cls === 'unicorn' && c.name.includes('무지개 유니콘')), JSON.stringify(cards.map(c => c.name)));
-  check('유니콘 스킬 "별똥별 비" 표시', cards.find(c => c.cls === 'unicorn').skill.includes('별똥별 비'));
+  check('유니콘 궁극기 "별똥별 비" 표시 (61단계: 궁극기 칸)', cards.find(c => c.cls === 'unicorn').skill.includes('별똥별 비'));
   await P.screenshot({ path: OUT + 'class_picker.png' });
   await P.context().close();
   const A = await open({ viewport: { width: 1200, height: 760 } }, BASE + '?debug=1&quick=1', 'warrior', '철수');
@@ -137,7 +137,7 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   for (const [dx, dy] of [[60, 0], [-80, 40], [100, 90]]) await dbg(B, { action: 'spawn', kind: 'troll', dx, dy });
   await sleep(500);
   const m0 = await mons(B);
-  await send(B, 'skill', { ax: 1, ay: 0 }); await sleep(600);
+  await send(B, 'ult', { ax: 1, ay: 0 }); await sleep(600); /* 61단계: 별똥별 비는 궁극기 (R) */
   const m1 = await mons(B);
   const dmg = m1.filter(m => { const b = m0.find(x => x.id === m.id); return b && m.hp < b.hp - 50; }).length;
   check('별똥별 비: 주변 적에게 큰 피해', dmg === 3, `${dmg}/3`);
@@ -151,7 +151,7 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   const p2 = await mons(B);
   const moved2 = p2.some(m => { const b = p1.find(x => x.id === m.id); return b && Math.hypot(m.x - b.x, m.y - b.y) > 6; });
   check('기절이 끝나면 다시 움직임', moved2);
-  const cd = await B.evaluate(() => window.__game.game.scene.getScene('game').skillTotalMs);
+  const cd = await B.evaluate(() => window.__game.game.scene.getScene('game').skill3TotalMs);
   check('쿨타임 20초 (직업 스킬 중 가장 긴 값과 같게)', cd === 20000, `${cd}`);
   await B.screenshot({ path: OUT + 'unicorn_skill.png' });
 

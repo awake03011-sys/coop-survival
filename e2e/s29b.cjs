@@ -116,7 +116,7 @@ const waitFor = async (fn, ms = 20000, step = 300) => { const t = Date.now(); le
     await send(A, 'bpCtl', { op: 'pause', u: q[0].u }); await sleep(400);
     q = await queue(A);
     check('일시정지', q[0].p === true);
-    const tPaused = await waitFor(async () => { const b = await builder(A); return b.task.includes('농장') || b.task.includes('farm') ? b : null; }, 6000);
+    const tPaused = await waitFor(async () => { const b = await builder(A); return b.task.includes('농장') || b.task.includes('farm') ? b : null; }, 25000); /* 61단계: 이미 놓은 자리를 마저 짓느라 더 걸림 */
     check('멈춘 배치도는 건너뛰고 다음 것', !!tPaused, (await builder(A)).task);
     await send(A, 'bpCtl', { op: 'pause', u: q[0].u }); await sleep(300);
     // 막힌 자리: 첫 남은 부분 칸에 다른 건물 → 건너뜀
