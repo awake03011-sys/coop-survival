@@ -143,8 +143,9 @@ async function go(p, room = '') {
       const r = await admin(A, { op: 'bossSpawn', which: w, mul: 1, hp: 1 }, 900);
       check(`③ 부르기: ${w}`, r?.ok, JSON.stringify(r));
     }
-    await sleep(600);
-    const kinds = (await mons(A)).map(m => m.kind);
+    /* 65단계: 62단계부터 30일 히든 보스는 무대로 옮겨 가는 연출 뒤에 나옴 → 나올 때까지 (최대 15초) 기다림 */
+    let kinds = [];
+    for (let i = 0; i < 30; i++) { await sleep(500); kinds = (await mons(A)).map(m => m.kind); if (kinds.includes('sky_head')) break; }
     check('③ 최종 보스 · 무한 보스 · 30일 히든 보스가 나옴', kinds.includes('overlord') && kinds.includes('golem') && kinds.includes('sky_head'), JSON.stringify(kinds));
     const kill = await admin(A, { op: 'bossKill' }, 900);
     await sleep(600);

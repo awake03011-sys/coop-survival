@@ -2,6 +2,7 @@ import { extrudedTileset, EXTRUDE_MARGIN, EXTRUDE_SPACING } from "../assets/extr
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { drawBossZone } from "./bossZone";
+import { GUARDIAN_GIMMICK } from "../../../shared/src/data/difficulty";
 import {
   ALTAR,
   ALTAR_HP,
@@ -14,6 +15,7 @@ import {
   levelStats,
   NEST,
   NESTS,
+  ZONE_LOOT,
   UPGRADE_MAX_LEVEL,
   upgradeCost,
   ATTACK_COOLDOWN_MS,
@@ -139,7 +141,7 @@ import type {
   TameEvent, TameStartEvent,
   EmoteEvent,
   GameClearEvent,
-  GuardianDefeatedEvent,
+  GuardianDefeatedEvent, ZoneBloomEvent,
   HarvestEvent,
   MonsterAttackEvent,
   MonsterHitEvent,
@@ -1622,6 +1624,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 42단계 "미끌미끌 물감 비": 입력이 천천히 따라옴 (보내기 전에 부드럽게 → 서버·예측이 같은 입력) */
   private slip = { x: 0, y: 0 };
+  /** 65단계: 얼음 바닥 알림 마지막 시각 */
+  private iceToastAt = 0;
   private fixedTick() {
     if (!this.prediction) return;
     let input = this.readMoveInput();
@@ -1680,7 +1684,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.onIce && !player.dead ? GUARDIAN_GIMMICK.frost.iceSpeedMul : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -1776,6 +1780,14 @@ export class GameScene extends Phaser.Scene {
         view.setChilled(chilled);
         // 59단계: 히든 보스의 갈라진 땅도 같은 "느려짐"
         if (isLocal && chilled && !prev) showToast((this.room.state as { run?: { sky?: { stage: number } } }).run?.sky?.stage ? "💫 갈라진 땅! 잠시 느려져요" : "❄️ 얼어붙었어요! 잠시 느려져요");
+      });
+      // 65단계: 얼음 거북의 얼음 바닥 위에서는 느려짐 (처음 밟을 때 한 번 알림 · 10초에 한 번까지)
+      $(player).listen("onIce", (on: boolean, prev: boolean | undefined) => {
+        if (!isLocal || !on || prev) return;
+        const t = Date.now();
+        if (t - this.iceToastAt < 10000) return;
+        this.iceToastAt = t;
+        showToast(`❄️ 얼음 바닥! 이동 속도 -${Math.round((1 - GUARDIAN_GIMMICK.frost.iceSpeedMul) * 100)}%`);
       });
       $(player).listen("cls", (cls: string) => {
         view.setClass(classOf(cls).icon);
@@ -2759,6 +2771,13 @@ export class GameScene extends Phaser.Scene {
     );
 
     // ── 9단계: 수호자 / 끝판왕 / 업그레이드 / 일시정지 ──
+    // 65단계: 보스 구역에 고급 자원이 솟아남
+    this.room.onMessage("zoneBloom", (e: ZoneBloomEvent) => {
+      const nest = NESTS[e.index];
+      this.effects.zoneBloom(e.nodes, ZONE_LOOT.staggerMs, ZONE_LOOT.bloomMs, isSoftScreen());
+      sfx.twinkle();
+      showToast(`✨ ${nest?.icon ?? ""} ${nest?.name ?? "보스 구역"}에 귀한 자원 ${e.nodes.length}개가 솟아났어요! (금·수정·구리)`, 4000);
+    });
     this.room.onMessage("guardianDefeated", (e: GuardianDefeatedEvent) => {
       collection.add("guardians");
       const nest = NESTS[e.index];

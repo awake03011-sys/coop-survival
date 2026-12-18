@@ -68,6 +68,8 @@ export class Player extends Schema {
   @type("boolean") secondLife = false;
   /** 9단계: 서리 수호자에게 맞아 느려짐 */
   @type("boolean") chilled = false;
+  /** 65단계: 얼음 거북의 얼음 바닥 위 (이동 속도 × GUARDIAN_GIMMICK.frost.iceSpeedMul) */
+  @type("boolean") onIce = false;
   /** 18단계: 개인 가방 (물건 id 또는 "free:<꾸미기 건물>" → 개수) */
   @type({ map: "uint16" }) bag = new MapSchema<number>();
   /** 27단계: 장착한 장비 (다른 사람도 봄) — [[종류, 등급, [[능력치, 값]...], 특별 효과?] ...] JSON */

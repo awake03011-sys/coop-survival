@@ -30,6 +30,7 @@ import {
   CHILL_MUL,
   FINAL,
   GUARDIAN_REWARD,
+  ZONE_LOOT,
   isGuardianKind,
   NEST,
   NESTS,
@@ -203,7 +204,7 @@ import {
 import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
-  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, InspireEvent, ScratchResult, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
+  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, ZoneBloomEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, InspireEvent, ScratchResult, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
   CampConqueredEvent, StoneLitEvent, RegionFoundEvent, DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
@@ -252,6 +253,7 @@ import { type AchStats, achProgress, emptyAchStats, HIDDEN_ACH_ORDER } from "../
 import { FOX_BUTLER, FOX_COMMAND, FOX_EYE, FOX_FAN, FOX_GRACE, FOX_POINT, FOX_POO, FOX_TEA, FOX_WAVE, foxPrice } from "../../../shared/src/data/gentfox";
 import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady } from "../../../shared/src/data/hiddenPlus";
 import type { BossKind } from "../../../shared/src/data/difficulty";
+import { GUARDIAN_GIMMICK } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { transferCodes } from "../save/IdLink";
@@ -568,15 +570,8 @@ export class GameRoom extends Room<GameState> {
       rt.chillUntil = Math.max(rt.chillUntil, this.gameTime + ms);
       p.chilled = true;
     },
-    // 62단계 그림자 마법사: 조명 안 (낮밤 상관없이) · 얼음 바닥 미끄러짐
+    // 62단계 그림자 마법사: 조명 안 (낮밤 상관없이)
     lightAt: (x, y) => this.lightSourceAt(x, y),
-    pushPlayer: (id, dx, dy) => {
-      const p = this.state.players.get(id);
-      if (!p || p.dead) return;
-      const q = moveCircle(p.x, p.y, dx, dy, PLAYER_RADIUS, this.world);
-      p.x = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.x));
-      p.y = Math.max(EDGE_MARGIN, Math.min(this.mapPx - EDGE_MARGIN, q.y));
-    },
     // 24단계: AI 채집가
     aiFindNode: (x, y, cx, cy, range, skip) => {
       let best: ResourceEntry | null = null;
@@ -1236,7 +1231,7 @@ export class GameRoom extends Room<GameState> {
       }
       for (let i = 0; i < MAX_INPUTS_PER_TICK && rt.queue.length > 0; i++) {
         const input = rt.queue.shift()!;
-        const chill = player.chilled && !player.dead ? CHILL_MUL : 1;
+        const chill = (player.chilled && !player.dead ? CHILL_MUL : 1) * (player.onIce && !player.dead ? GUARDIAN_GIMMICK.frost.iceSpeedMul : 1);
         const haste = (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1);
         // 21단계: 대시 (입력에 실려 와서 클라이언트 예측과 같은 틱에 같은 만큼 움직임)
         // 42단계: 오늘의 영감 "낮잠" 중엔 대시도 못 함 (클라이언트 예측도 같음)
@@ -1775,6 +1770,8 @@ export class GameRoom extends Room<GameState> {
       index, kind, reward: GUARDIAN_REWARD.stock as Record<string, number>, bonusKills: GUARDIAN_REWARD.bonusKills, perks: GUARDIAN_REWARD.perks, cores: this.state.cores,
     };
     this.broadcast("guardianDefeated", e);
+    // 65단계: 그 보스 구역에만 고급 자원이 솟아남
+    this.bloomZone(index);
     this.floatAt(x, y - 50, `💠 수호자의 핵 (${this.state.cores}/${FINAL.coresNeeded})`, "#7fe0ff");
     console.log(`[room ${this.roomId}] guardian ${kind} defeated on day ${this.state.day} (cores ${this.state.cores})`);
   }
@@ -2533,7 +2530,7 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("harvest", event);
     if (node.hp === 0) {
       node.alive = false;
-      this.respawnAt.set(id, this.gameTime + def.respawnMs);
+      this.respawnAt.set(id, this.gameTime + this.resRespawnMs(node, def.respawnMs));
       this.monsters.markDirty();
     }
     return { gives: def.gives, amount };
@@ -2644,6 +2641,9 @@ export class GameRoom extends Room<GameState> {
     if (drt?.teaUntil && this.gameTime < drt.teaUntil && !dbgKill) return;
     const p = this.state.players.get(sessionId);
     if (!p || p.dead || this.state.gameOver) return;
+    // 65단계: 직업을 고르는 중(아직 판에 들어오지 않음)에는 피해 없음 — 입장 무적이 끝난 뒤 고르기 창에 오래 있거나
+    // 범위 공격에 맞아 "들어오기 전에 쓰러진" 상태(체력 가득인데 쓰러짐)가 되던 문제
+    if (p.picking && !dbgKill) return;
     const rt = this.runtime.get(sessionId);
     if (rt?.god && !dbgKill) return;
     if (rt) rt.hurtAt = this.gameTime;
@@ -3518,7 +3518,7 @@ export class GameRoom extends Room<GameState> {
 
     if (node.hp === 0) {
       node.alive = false;
-      this.respawnAt.set(id, now + def.respawnMs);
+      this.respawnAt.set(id, now + this.resRespawnMs(node, def.respawnMs));
       this.monsters.markDirty();
     }
     return got;
@@ -3535,7 +3535,7 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("harvest", event);
     if (node.hp === 0) {
       node.alive = false;
-      this.respawnAt.set(id, this.gameTime + def.respawnMs);
+      this.respawnAt.set(id, this.gameTime + this.resRespawnMs(node, def.respawnMs));
       this.monsters.markDirty();
     }
     return true;
@@ -5620,7 +5620,7 @@ export class GameRoom extends Room<GameState> {
         if (hp === 0) {
           // 다 캠 → 사라지고 부스러기 (기존 방식 그대로)
           node.alive = false;
-          this.respawnAt.set(m.id as string, this.gameTime + (def?.respawnMs ?? 60_000));
+          this.respawnAt.set(m.id as string, this.gameTime + this.resRespawnMs(node, def?.respawnMs ?? 60_000));
           this.monsters.markDirty();
         }
       }
@@ -6585,6 +6585,27 @@ export class GameRoom extends Room<GameState> {
           }
         });
         return done(`건물 ${n}개를 최고 레벨(Lv${UPGRADE_MAX_LEVEL})로`);
+      }
+      // 65단계: 보스 구역 자원 생기기 (가장 가까운 수호자 구역 · 수호자를 잡은 것처럼 자원만)
+      case "zoneBloom": {
+        if (!playing || this.adv || !config.nests) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        const want = Number(m.i);
+        let idx = Number.isInteger(want) && want >= 0 && want < NESTS.length ? want : -1;
+        if (idx < 0) {
+          let bd = Infinity;
+          NESTS.forEach((n, i) => {
+            const d = Math.hypot(n.x - me.x, n.y - me.y);
+            if (d < bd) {
+              bd = d;
+              idx = i;
+            }
+          });
+        }
+        this.adminTouch();
+        const made = this.bloomZone(idx);
+        return made > 0 ? done(`${NESTS[idx].icon} ${NESTS[idx].name} 구역에 자원 ${made}개가 솟아났어요`, { i: idx, n: made }) : fail("자원을 놓을 빈자리가 없어요");
       }
       // 64단계: 장인의 손길(영구 금빛) 다시 시험 — 모든 포탑 금빛 빼기
       case "goldClear": {
@@ -8367,9 +8388,9 @@ export class GameRoom extends Room<GameState> {
         if (Math.random() >= resourceDensityAt(dist)) continue;
         // 희귀 광석은 바깥쪽에만 (minDist: 중앙~가장자리 비율)
         if (def.minDist && dist / center < def.minDist) continue;
-        // 제단 둘레 / 수호자 둥지 가운데는 비워 둠
+        // 제단 둘레는 비워 둠 · 65단계: 수호자 보스 구역 안은 처음에 자원 없음 (보스를 잡으면 생김)
         if (Math.hypot(x - ALTAR.x, y - ALTAR.y) < 90) continue;
-        if (config.nests && NESTS.some((n) => Math.hypot(x - n.x, y - n.y) < NEST.clearRadius)) continue;
+        if (config.nests && NESTS.some((n) => Math.hypot(x - n.x, y - n.y) < BOSS_ZONE.nestRadius)) continue;
         // 자원끼리 겹치지 않고 사이로 지나갈 틈을 둔다
         // 21단계: 맵이 넓어져서 격자로 가까운 것만 검사 (예전: 전부 검사)
         let blocked = false;
@@ -8399,42 +8420,69 @@ export class GameRoom extends Room<GameState> {
         made++;
       }
     }
-    // 수호자 둥지 둘레의 희귀 자원 (금·수정)
-    if (config.nests) {
-      for (const n of NESTS) {
-        this.scatterRare(n.x, n.y, "gold_vein", NEST.rareGold);
-        this.scatterRare(n.x, n.y, "crystal_node", NEST.rareCrystal);
-      }
-    }
   }
 
-  /** (cx, cy) 둘레 고리에 자원 count 개 (다른 자원과 겹치지 않게) */
-  private scatterRare(cx: number, cy: number, kind: ResourceKind, count: number) {
-    const def = RESOURCES[kind];
-    const [r0, r1] = NEST.rareRing;
-    let made = 0;
-    for (let attempt = 0; made < count && attempt < count * 60; attempt++) {
-      const a = Math.random() * Math.PI * 2;
-      const d = r0 + Math.random() * (r1 - r0);
-      const x = Math.round(cx + Math.cos(a) * d);
-      const y = Math.round(cy + Math.sin(a) * d);
-      if (x < EDGE_MARGIN || y < EDGE_MARGIN || x > MAP_SIZE - EDGE_MARGIN || y > MAP_SIZE - EDGE_MARGIN) continue;
-      if (this.resourceEntries.some((e) => Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6)) continue;
-      const tile = (e: { x: number; y: number }) => `${Math.floor(e.x / TILE_SIZE)},${Math.floor(e.y / TILE_SIZE)}`;
-      if (this.resourceEntries.some((e) => tile(e) === tile({ x, y }))) continue;
-      const node = new ResourceNode();
-      node.kind = kind;
-      node.x = x;
-      node.y = y;
-      node.hp = def.hp;
-      const id = `r${this.nextResourceId++}`;
-      this.state.resources.set(id, node);
-      const entry = { id, node, x, y, r: def.radius };
-      this.resourceEntries.push(entry);
-      this.resourceById.set(id, entry);
-      this.resourceGrid.insert(entry);
-      made++;
+  /**
+   * 65단계: 보스 구역(index 번 둥지)에 고급 자원이 솟아남 — 수호자를 처치했을 때 · 운영자 시험
+   * 금·수정·구리 많이, 나무·돌 조금 (ZONE_LOOT). 건물·사람·다른 자원과 겹치지 않는 자리에만.
+   */
+  private bloomZone(index: number): number {
+    const n = NESTS[index];
+    if (!n) return 0;
+    const r0 = ZONE_LOOT.innerR;
+    const r1 = BOSS_ZONE.nestRadius - ZONE_LOOT.edgePad;
+    const made: ZoneBloomEvent["nodes"] = [];
+    for (const [kind, count] of Object.entries(ZONE_LOOT.counts) as [ResourceKind, number][]) {
+      const def = RESOURCES[kind];
+      let k = 0;
+      for (let attempt = 0; k < count && attempt < count * 80; attempt++) {
+        const a = Math.random() * Math.PI * 2;
+        // 넓이가 고르게 퍼지도록 (반지름 제곱근)
+        const d = Math.sqrt(r0 * r0 + Math.random() * (r1 * r1 - r0 * r0));
+        const x = Math.round(n.x + Math.cos(a) * d);
+        const y = Math.round(n.y + Math.sin(a) * d);
+        if (x < EDGE_MARGIN || y < EDGE_MARGIN || x > this.mapPx - EDGE_MARGIN || y > this.mapPx - EDGE_MARGIN) continue;
+        const tx = Math.floor(x / TILE_SIZE);
+        const ty = Math.floor(y / TILE_SIZE);
+        if (this.occupancy.has(`${tx},${ty}`)) continue;
+        let blocked = false;
+        this.resourceGrid.query(x, y, def.radius + 40 + PLAYER_RADIUS * 2 + 6, (e: ResourceEntry) => {
+          if (blocked) return;
+          if (Math.hypot(e.x - x, e.y - y) < e.r + def.radius + PLAYER_RADIUS * 2 + 6) blocked = true;
+          else if (Math.floor(e.x / TILE_SIZE) === tx && Math.floor(e.y / TILE_SIZE) === ty) blocked = true;
+        });
+        if (blocked) continue;
+        this.state.players.forEach((p) => {
+          if (Math.hypot(p.x - x, p.y - y) < def.radius + PLAYER_RADIUS + 8) blocked = true;
+        });
+        if (blocked) continue;
+        const node = new ResourceNode();
+        node.kind = kind;
+        node.x = x;
+        node.y = y;
+        node.hp = def.hp;
+        const id = `r${this.nextResourceId++}`;
+        this.state.resources.set(id, node);
+        const entry = { id, node, x, y, r: def.radius };
+        this.resourceEntries.push(entry);
+        this.resourceById.set(id, entry);
+        this.resourceGrid.insert(entry);
+        made.push({ id, kind, x, y });
+        k++;
+      }
     }
+    if (made.length === 0) return 0;
+    this.monsters.markDirty();
+    const e: ZoneBloomEvent = { index, x: n.x, y: n.y, r: BOSS_ZONE.nestRadius, nodes: made };
+    this.broadcast("zoneBloom", e);
+    return made.length;
+  }
+
+  /** 65단계: 다 캔 자원이 다시 생기는 시간 — 처치한 보스 구역 안이면 더 느리게 */
+  private resRespawnMs(node: { x: number; y: number }, base: number): number {
+    if (!config.nests || this.adv) return base;
+    const inZone = NESTS.some((n, i) => this.state.guardiansDown & (1 << i) && Math.hypot(node.x - n.x, node.y - n.y) < BOSS_ZONE.nestRadius);
+    return inZone ? Math.round(base * ZONE_LOOT.respawnMul) : base;
   }
 
   private findSpawnPoint() {

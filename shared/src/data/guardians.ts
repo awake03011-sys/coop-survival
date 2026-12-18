@@ -47,10 +47,6 @@ export const NEST = {
   minionAggro: 380,
   /** 둥지 가운데 바닥 (자원 없음) 반경 */
   clearRadius: 120,
-  /** 둥지 둘레 희귀 자원 고리 (안쪽~바깥쪽 반경, 금·수정 개수) */
-  rareRing: [140, 360] as [number, number],
-  rareGold: 7,
-  rareCrystal: 6,
   /** 졸개 수 / 다시 채워지는 간격 (수호자가 살아있는 동안) */
   minionCount: 5,
   minionRespawnMs: 45_000,
@@ -79,6 +75,23 @@ export const BOSS_ZONE = {
   /** 땅 경계 색 (연한 보라 · 금색) */
   color: 0xc9a8ff,
   accent: 0xffe08a,
+};
+
+/**
+ * 65단계: 보스 구역 자원
+ * - 처음에는 보스 구역(둥지 가운데에서 BOSS_ZONE.nestRadius) 안에 자원이 하나도 없음
+ * - 그 구역 수호자를 처치하면 그 구역에만 고급 자원 위주로 솟아남 (금·수정·구리 많이, 나무·돌 조금)
+ * - 다 캐면 다른 자원보다 천천히 다시 생김 (respawnMul)
+ * - bloom: 솟아나는 연출 길이 (ms) · stagger: 하나씩 차례로 솟아나는 간격 (ms)
+ */
+export const ZONE_LOOT = {
+  counts: { gold_vein: 9, crystal_node: 7, copper_vein: 9, tree: 3, rock: 3 } as Partial<Record<"tree" | "rock" | "ore_vein" | "copper_vein" | "gold_vein" | "crystal_node", number>>,
+  /** 가운데 비워 두는 반경 · 바깥 경계에서 안쪽으로 띄우는 거리 (px) */
+  innerR: 130,
+  edgePad: 40,
+  respawnMul: 1.5,
+  bloomMs: 900,
+  staggerMs: 60,
 };
 
 /** 수호자 처치 보상 (팀 창고, 보관 한도 무시) + 모두 처치 수 + 능력 선택 */

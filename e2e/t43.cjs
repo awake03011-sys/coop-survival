@@ -333,12 +333,13 @@ function watchReveal() {
     await P.evaluate(() => { window.__mh = []; if (!window.__mhOn) { window.__mhOn = 1; window.__game.room.onMessage('monsterHit', (e) => window.__mh?.push({ id: e.id, by: e.by, d: e.damage })); } });
     const z0 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
     const wv = await P.evaluate((ids) => { const g = window.__game.game.scene.getScene('game'); return ids.map(id => g.monsters.get(id)?.waving); }, z0.map(z => z.id));
+    await sleep(400); /* 걸으면 0.4초에 약 23px — 멈춤이 끝나기 전에 재도록 짧게 */
+    const z1 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
+    /* 65단계: 느린 환경에서는 스크린샷이 오래 걸려 3초 멈춤이 끝난 뒤에 재는 일이 있었음 → 먼저 재고 스크린샷은 뒤에 */
     await P.evaluate(() => { const m = document.getElementById('perk-modal'); if (m) m.hidden = true; });
     await P.screenshot({ path: `${OUT}t43_wave.png` });
-    await sleep(600); /* 61단계: 스크린샷이 늦으면 3초 멈춤이 끝나므로 짧게 */
-    const z1 = (await fox(P)).mons.filter(m => m.kind === 'zombie' && m.id !== fanId);
     const moved = z0.map(m => { const n = z1.find(k => k.id === m.id); return n ? Math.hypot(n.x - m.x, n.y - m.y) : 0; });
-    check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && moved.every(d => d < 14), /* 61단계: 몰림 밀어내기로 몇 px 밀릴 수 있음 — 걸으면 0.6초에 35px */ `👋 ${wv} · 이동 ${moved.map(d => d.toFixed(1))} · 맞음 ${JSON.stringify(await P.evaluate(() => window.__mh))}`);
+    check('반짝 인사: 같이 손 흔들며 (👋) 안 움직임', wv.every(Boolean) && z1.every(z => z.stun > 0) && moved.every(d => d < 14), /* 61단계: 몰림 밀어내기로 몇 px 밀릴 수 있음 — 걸으면 0.6초에 35px */ `👋 ${wv} · 남은 멈춤 ${z1.map(z => z.stun)} · 이동 ${moved.map(d => d.toFixed(1))} · 맞음 ${JSON.stringify(await P.evaluate(() => window.__mh))}`);
     await dbg(P, { action: 'nuke' }); await sleep(500);
 
     // 맞으면 가끔 "푸~" (확률은 테스트에서 고정 · 쿨타임 4초)

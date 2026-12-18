@@ -110,11 +110,11 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   const sc0 = await st(C);
   await send(C, 'cook'); await sleep(300);
   const sc1 = await st(C);
-  check(`채집가 요리: 식량 ${RES.MEAL_RECIPE_GATHERER.food} → 회복식 ${RES.MEAL_YIELD_GATHERER}`, sc0.food - sc1.food === RES.MEAL_RECIPE_GATHERER.food && sc1.meal - sc0.meal === RES.MEAL_YIELD_GATHERER, `food ${sc0.food}→${sc1.food}, meal ${sc0.meal}→${sc1.meal}`);
+  check(`채집가 요리: 식량 ${RES.MEAL_RECIPE_GATHERER.food} → 회복식 ${RES.MEAL_YIELD_GATHERER}`, /* 65단계: 0.3초 사이 밭·채집 식량이 들어올 수 있어 ±2 허용 */ Math.abs(sc0.food - sc1.food - RES.MEAL_RECIPE_GATHERER.food) <= 2 && sc0.food > sc1.food && sc1.meal - sc0.meal === RES.MEAL_YIELD_GATHERER, `food ${sc0.food}→${sc1.food}, meal ${sc0.meal}→${sc1.meal}`);
   const sa0 = await st(A);
   await send(A, 'cook'); await sleep(300);
   const sa1 = await st(A);
-  check(`건축가도 요리 가능: 식량 ${RES.MEAL_RECIPE.food} → 회복식 1`, sa0.food - sa1.food === RES.MEAL_RECIPE.food && sa1.meal - sa0.meal === 1, `food ${sa0.food}→${sa1.food}, meal ${sa0.meal}→${sa1.meal}`);
+  check(`건축가도 요리 가능: 식량 ${RES.MEAL_RECIPE.food} → 회복식 1`, Math.abs(sa0.food - sa1.food - RES.MEAL_RECIPE.food) <= 2 && sa0.food > sa1.food && sa1.meal - sa0.meal === 1, `food ${sa0.food}→${sa1.food}, meal ${sa0.meal}→${sa1.meal}`);
   // B 가 다쳤을 때 먹기
   await B.evaluate(() => 0);
   // 늑대 대신 debug: B 체력 깎기 위해 밤 몬스터 대신 자해는 없으니, C 의 힐 스킬 테스트와 함께 사용
@@ -126,7 +126,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   /* 36단계: 밤 웨이브가 작업대를 부수거나 사람을 쓰러뜨리면 뒤 검사가 엉뚱하게 실패 → 첫 웨이브는 치우고, 필요한 몬스터만 불러서 씀 */
   await send(A, 'debug', { action: 'nuke' }); await sleep(200);
   /* 54단계: 채집가(C)·건축가(A)가 불려 온 좀비에게 쓰러지면 뒤의 먹기·스킬 검사가 엉뚱하게 실패 → 피해 안 받기 */
-  for (const p of [A, C]) await send(p, 'debug', { action: 'god' });
+  /* 65단계: 전사(B)도 밤 몬스터에게 쓰러지면 회오리 검사가 [] 로 실패 → 무적 (먹기 검사 전에 끄고 일부러 다치게 함) */
+  for (const p of [A, B, C]) await send(p, 'debug', { action: 'god', on: true });
 
   // 포탑/함정은 B 주변에 (B: 전사)
   await send(B, 'debug', { action: 'give', res: { iron: 20, wood: 50, stone: 50 } });
@@ -139,17 +140,20 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
 
   // 사냥꾼 D
   const D = await open({ viewport: { width: 800, height: 600 } }, `${BASE}?room=${code}&debug=1&quick=1`);
+  /* 65단계: 이 테스트는 입장 무적(NO_SPAWN_SAFE)을 끄고 밤에 들어오므로, 직업 고르기 전에 바로 무적을 켠다 (가끔 고르는 사이 쓰러져 화살 0발이던 원인) */
+  await send(D, 'debug', { action: 'god', on: true });
   await D.click('.class-card[data-cls=hunter]'); await E2E.confirmPick(D); await sleep(300);
-  await send(D, 'debug', { action: 'god' }); await send(A, 'debug', { action: 'nuke' }); /* 36단계: 사냥꾼이 밤 몬스터에게 쓰러지지 않게 */
+  await send(A, 'debug', { action: 'nuke' }); /* 36단계: 사냥꾼이 밤 몬스터에게 쓰러지지 않게 */
   await D.evaluate(() => { window.__arrows = 0; window.__hits = []; const mine = (e) => { if (e.by === window.__game.room.sessionId) window.__arrows++; }; window.__game.room.onMessage('shot', mine); window.__game.room.onMessage('projectile', mine); window.__game.room.onMessage('projectiles', (arr) => arr.forEach(mine)); /* 25단계: 화살은 projectile(s) 로 옴 */ window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
 
   await D.evaluate(() => { window.__errs = []; window.__game.room.onMessage('buildError', (e) => window.__errs.push(e.reason)); });
   /* 35단계: 밤 몬스터를 기다리지 않고 200px 앞에 한 마리 불러서 활 쏘기 (화살은 projectile 메시지) */
   let hunterFirstHitDist = null;
-  await send(D, 'debug', { action: 'spawn', kind: 'zombie', dx: 200, dy: 0 }); await sleep(200);
+  await send(D, 'debug', { action: 'spawn', kind: 'zombie', dx: 200, dy: 0, elite: true }); await sleep(200);
   for (let i = 0; i < 8 && hunterFirstHitDist === null; i++) {
     const tgt = await D.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let best = null; r.state.monsters.forEach((m) => { const d = Math.hypot(m.x - q.x, m.y - q.y); if (!best || d < best.d) best = { d, ax: (m.x - q.x) / d, ay: (m.y - q.y) / d }; }); return best; });
-    if (!tgt) break;
+    /* 65단계: 포탑·다른 사람이 먼저 잡아 과녁이 없으면 다시 불러 옴 (가끔 화살 0발이던 원인) */
+    if (!tgt) { await send(D, 'debug', { action: 'spawn', kind: 'zombie', dx: 200, dy: 0, elite: true }); await sleep(250); continue; }
     const before = await D.evaluate(() => window.__hits.length);
     await send(D, 'attack', { ax: tgt.ax, ay: tgt.ay }); await sleep(600);
     if ((await D.evaluate(() => window.__hits.length)) > before) hunterFirstHitDist = tgt.d;
@@ -184,6 +188,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   check('화살 포탑 자동 사격', turretShots.shots > 0, JSON.stringify(turretShots));
 
   // 채집가 치료
+  await send(B, 'debug', { action: 'god', on: false }); await send(B, 'debug', { action: 'hurt', amount: 60 }); await send(B, 'debug', { action: 'god', on: true }); await sleep(200);
   const hurt = await Promise.all([me(B), me(C), me(A)]);
   console.log('   hp', hurt.map(h => `${h.cls}:${h.hp}/${h.maxHp}`).join(' '));
   await C.evaluate(() => { window.__floats = []; window.__game.room.onMessage('float', (e) => window.__floats.push(e.text)); });
@@ -208,7 +213,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   await A.evaluate(() => { window.__floats = []; window.__game.room.onMessage('float', (e) => window.__floats.push(e.text)); });
   await A.keyboard.press('q'); await sleep(400);
   const repairFloats = await A.evaluate(() => window.__floats);
-  check('건축가 긴급 보수 사용', (await A.evaluate(() => document.querySelector('#btn-skill .cd-text').textContent)) !== '', JSON.stringify(repairFloats));
+  /* 65단계: 쿨타임 숫자가 늦게 그려질 때가 있어, 🔧 수리 숫자가 떴으면 쓴 것으로 봄 */
+  check('건축가 긴급 보수 사용', (await A.evaluate(() => document.querySelector('#btn-skill .cd-text').textContent)) !== '' || repairFloats.some(t => String(t).includes('🔧')), JSON.stringify(repairFloats));
 
   await A.screenshot({ path: E2E.outDir() + 's5_night_pc.png' });
   await B.screenshot({ path: E2E.outDir() + 's5_night_m.png' });

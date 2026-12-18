@@ -90,7 +90,9 @@ const hideRoles = (p) => p.evaluate(() => { const e = document.getElementById('b
     check('서버가 모드 다름·본진 자리·특수 건물·옛 버전·겹침을 거절', (await queue(A)).length === 1 && be.length === 5 && be[0].includes('모험'), be.join(' | '));
     // 유령 건물
     const ghosts = await A.evaluate(() => window.__game.game.scene.getScene('game').bpGhosts.filter(g => g.visible).length);
-    check('지을 자리에 유령 건물', ghosts === mySurv.parts.length, String(ghosts));
+    /* 65단계: 봇이 빨라 벌써 한두 칸을 지었을 수 있음 → 아직 안 지은 칸(d 가 1 이 아닌 칸) 수와 같으면 됨 */
+    const unbuilt = (await queue(A)).filter(e => e.id === 'custom').reduce((n, e) => n + mySurv.parts.filter((_, i) => (e.d || '')[i] !== '1').length, 0);
+    check('지을 자리에 유령 건물 (아직 안 지은 칸마다)', ghosts >= 1 && ghosts === unbuilt, `유령 ${ghosts} · 안 지은 칸 ${unbuilt}`);
     // 봇이 지음
     await dbg(A, { action: 'give', res: { wood: 300, stone: 300 } });
     const prog = await waitFor(async () => { const qq = await queue(A); return !qq.length || qq[0].d.includes('1') ? (qq[0] ?? { d: 'done' }) : null; }, 60000, 500);

@@ -87,12 +87,13 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   check('유니콘 그림', key === 'unicorn', key);
   await dbg(B, { action: 'tp', x: 1600, y: 1700 }); await sleep(400);
   // 속도
-  const spd = async (p, key) => { await p.keyboard.down(key); await sleep(1000); await p.keyboard.up(key); };
+  /* 65단계: 1초만 재면 키 입력·동기화 지연(약 0.1초)이 커서 225px/s 가 190px 로 보임 → 2초 재서 1초로 나눔 */
+  const spd = async (p, key) => { await p.keyboard.down(key); await sleep(2000); await p.keyboard.up(key); await sleep(250); };
   let best = 0;
   for (const [k, sx, sy] of [['d', 1400, 1500], ['a', 1800, 1500], ['s', 1500, 1300], ['w', 1500, 1900]]) {
     await dbg(B, { action: 'tp', x: sx, y: sy }); await sleep(300);
     const q0 = await me(B); await spd(B, k); const q1 = await me(B);
-    best = Math.max(best, Math.hypot(q1.x - q0.x, q1.y - q0.y));
+    best = Math.max(best, Math.hypot(q1.x - q0.x, q1.y - q0.y) / 2);
     if (best > 200) break;
   }
   const bx0 = 0, bx1 = best;
@@ -101,12 +102,16 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   // 빔 관통
   const ub = await me(B);
   for (const dx of [80, 160, 240]) await dbg(B, { action: 'spawn', kind: 'zombie', dx, dy: 0 });
-  await sleep(300);
+  await sleep(150);
   const before = await mons(B);
   await clearEv(B);
-  await send(B, 'attack', { ax: 1, ay: 0 }); await sleep(500);
+  /* 65단계: 불러온 좀비가 몇 px 밀려나 일직선에서 벗어나면 빔이 1~2마리만 맞음 → 지금 위치의 가운데를 겨눔 */
+  const aim = await B.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); const near = []; r.state.monsters.forEach((m) => { const d = Math.hypot(m.x - q.x, m.y - q.y); if (d < 300) near.push(m); }); const cx = near.reduce((a, m) => a + m.x, 0) / near.length, cy = near.reduce((a, m) => a + m.y, 0) / near.length; const d = Math.hypot(cx - q.x, cy - q.y) || 1; return { ax: (cx - q.x) / d, ay: (cy - q.y) / d }; });
+  await send(B, 'attack', aim); await sleep(500);
   const after = await mons(B);
-  const hitCount = after.filter(m => { const b = before.find(x => x.id === m.id); return b && m.hp < b.hp; }).length;
+  /* 65단계: 빔에 맞아 바로 쓰러진 몬스터(목록에서 사라짐)도 맞은 것으로 셈 */
+  const hitCount = before.filter(b => { const m = after.find(x => x.id === b.id); return !m || m.hp < b.hp; }).length;
+  if (hitCount !== 3) console.log('   빔 진단', JSON.stringify({ ub: [Math.round(ub.x), Math.round(ub.y)], before: before.map(m => [m.id, Math.round(m.x), Math.round(m.y), m.hp]), after: after.map(m => [m.id, Math.round(m.x), Math.round(m.y), m.hp]) }));
   const shots = (await B.evaluate(() => window.__ev.shot)).filter(s => s.kind === 'rainbow');
   check('무지개 빔: 일직선 위 3마리 모두 관통', hitCount === 3 && shots.length === 1, `맞은 수 ${hitCount}, 빔 ${shots.length}`);
   await B.screenshot({ path: OUT + 'unicorn_beam.png' });

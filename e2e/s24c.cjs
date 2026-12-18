@@ -37,7 +37,8 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     const base = allBase();
     check('다 찍으면 별빛 등급 1', RB.starTier(RB.emptyLevels()) === 0 && RB.starTier(base) === 1);
     check('별빛 1: 체력 최대 10→12 · 불굴은 그대로 1', RB.maxLevelAt('hp', 1) === 12 && RB.maxLevelAt('second_life', 3) === 1);
-    check('별빛 레벨은 비용이 크게 (×3)', RB.nextCost('hp', 10, 1) === 33 && RB.nextCost('hp', 9, 1) === 10 && RB.nextCost('hp', 10, 0) === null);
+    const costOf = (lvl, star) => Math.round(RB.STATS.hp.baseCost * (lvl + 1) * RB.PRICE.mul * (1 + RB.PRICE.stepUp * lvl) * (star ? 3 : 1));
+    check('별빛 레벨은 비용이 크게 (×3)', RB.nextCost('hp', 10, 1) === costOf(10, true) && RB.nextCost('hp', 9, 1) === costOf(9, false) && RB.nextCost('hp', 10, 0) === null, `${RB.nextCost('hp', 10, 1)} ${RB.nextCost('hp', 9, 1)}`);
     const cheat = { ...RB.emptyLevels(), hp: 11 };
     check('별빛 등급이 안 열렸는데 최대치를 넘으면 거부', !RB.validateLevels(cheat).ok);
     check('다 찍었으면 별빛 레벨 허용', RB.validateLevels({ ...base, hp: 12 }).ok && !RB.validateLevels({ ...base, hp: 13 }).ok);
@@ -52,12 +53,12 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     let a = await me(A);
     check('서버도 새 스킬 레벨 받음 (30칸)', a.levels.length === RB.STAT_IDS.length && a.levels[RB.STAT_IDS.indexOf('pet_xp')] === 3, JSON.stringify(a.levels));
     check('대시 한 번 더: 전사 대시 2번', a.dashMax === 2, `${a.dashMax}`);
-    check('펫 간식 주머니 2: 시작할 때 펫 쿠키 3개 (64단계 ×1.5)', (a.bag.pet_cookie ?? 0) === 3, JSON.stringify(a.bag));
+    check('펫 간식 주머니 2: 시작할 때 펫 쿠키 2개', (a.bag.pet_cookie ?? 0) === 2, JSON.stringify(a.bag));
     // 펫 경험치
     await dbg(A, { action: 'pet', kind: 'pet_jelly' }); await sleep(300);
     await dbg(A, { action: 'petXp', n: 100 }); await sleep(300);
     const pxp = await A.evaluate(() => window.__game.room.state.pets.get(window.__game.room.sessionId)?.xp);
-    check('펫 키우기 3: 펫 경험치 +112.5% (64단계 ×1.5)', pxp >= 212 && pxp <= 213, `${pxp}`);
+    check('펫 키우기 3: 펫 경험치 +75%', pxp >= 174 && pxp <= 176, `${pxp}`);
     // 든든한 밥
     await dbg(A, { action: 'god' }); await sleep(100);
     await dbg(A, { action: 'hurt', amount: 120 }); await sleep(200);
@@ -65,7 +66,7 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     const h0 = (await me(A)).hp;
     await send(A, 'eat'); await sleep(300);
     const h1 = (await me(A)).hp;
-    check('든든한 밥 3: 회복식 40 → 67 (64단계 ×1.5 · +자연 회복)', h1 - h0 >= 66 && h1 - h0 <= 73, `${h0}→${h1}`);
+    check('든든한 밥 3: 회복식 40 → 58 (+자연 회복)', h1 - h0 >= 57 && h1 - h0 <= 64, `${h0}→${h1}`);
     await dbg(A, { action: 'god' });
     // 길들이기 달인
     await A.evaluate(() => { window.__ts = []; window.__game.room.onMessage('tameStart', (e) => window.__ts.push(e)); });
@@ -75,8 +76,8 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     const wolfHp = await A.evaluate(() => { let o = null; window.__game.room.state.monsters.forEach((m) => { if (m.kind === 'wolf') o = { hp: m.hp, maxHp: m.maxHp }; }); return o; });
     await send(A, 'tame', {}); await sleep(400);
     const ts = await A.evaluate(() => window.__ts);
-    const wantT = 0.5 + 0.2 * (1 - wolfHp.hp / wolfHp.maxHp) + 0.15;
-    check('길들이기 달인 2: 확률 +15% (64단계 ×1.5 · 50→65%, 체력 보정)', ts.length === 1 && Math.abs(ts[0].chance - wantT) < 0.03, JSON.stringify([ts, wolfHp, wantT]));
+    const wantT = 0.5 + 0.2 * (1 - wolfHp.hp / wolfHp.maxHp) + 0.10;
+    check('길들이기 달인 2: 확률 +10% (50→60%, 체력 보정)', ts.length === 1 && Math.abs(ts[0].chance - wantT) < 0.03, JSON.stringify([ts, wolfHp, wantT]));
 
     // ── 환생 화면 ──
     await A.click('#btn-rebirth'); await sleep(300);
@@ -85,7 +86,8 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     check('탭: 전투·생존·건설·경제·펫·꾸미기·도우미 봇', head.tabs.join() === 'combat,survival,build,economy,pet,shop,bots', head.tabs.join());
     await A.click('#modal-rebirth .stat-tabs button[data-cat="survival"]'); await sleep(150);
     const hpRow = await A.evaluate(() => { const r = document.querySelector('#modal-rebirth .stat-row[data-stat="hp"]'); return { lv: r.querySelector('small').textContent, btn: r.querySelector('.stat-buy').textContent, star: r.querySelectorAll('.star-slot').length }; });
-    check('체력: Lv.10/12 · 별빛 칸 2개 · 비용 ⭐33', hpRow.lv === 'Lv.10/12' && hpRow.star === 2 && hpRow.btn.includes('33'), JSON.stringify(hpRow));
+    const starCost = RB.nextCost('hp', 10, 1);
+    check(`체력: Lv.10/12 · 별빛 칸 2개 · 비용 ⭐${starCost}`, hpRow.lv === 'Lv.10/12' && hpRow.star === 2 && hpRow.btn.includes(String(starCost)), JSON.stringify(hpRow));
     await A.click('#modal-rebirth .stat-row[data-stat="hp"] .stat-buy'); await sleep(400);
     const pl = await A.evaluate(() => JSON.parse(localStorage.getItem('coop-survival.progress.v1')).levels.hp);
     check('별빛 레벨 구매: 체력 Lv.11 (판 도중엔 다음 판부터 적용)', pl === 11, `${pl}`);
@@ -95,7 +97,7 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     check('새 판: 서버도 체력 Lv.11 (별빛 검증 통과)', a.levels[0] === 11, JSON.stringify(a.levels.slice(0, 3)));
     await A.click('#btn-rebirth').catch(() => {}); await sleep(300);
     const pts = await A.evaluate(() => document.getElementById('rebirth-points').textContent);
-    check('포인트 500 - 33 + 판 보상 1 = 468', pts === '468', pts);
+    check(`포인트 500 - ${starCost} + 판 보상 1 = ${501 - starCost}`, pts === String(501 - starCost), pts);
     await A.screenshot({ path: OUT + 'rebirth_star.png' });
     // 다 찍음 표시 (불굴)
     const sl = await A.evaluate(() => { const r = document.querySelector('#modal-rebirth .stat-row[data-stat="second_life"]'); return r ? { btn: r.querySelector('.stat-buy').textContent, maxed: r.classList.contains('maxed') } : null; });
@@ -112,7 +114,7 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     a = await me(A);
     check('이름표 색 · 펫 장식 · 상점 모자가 모두에게 (서버)', a.nameColor === 'name_gold' && a.petDeco === 'deco_crown' && a.hat === 'hat_crown_gold', JSON.stringify(a));
     const pts2 = await A.evaluate(() => document.getElementById('rebirth-points').textContent);
-    check('포인트 차감 (468 - 15 - 20 - 40 = 393)', pts2 === '393', pts2);
+    check('포인트 차감 (꾸미기 가격은 그대로: -15 -20 -40)', pts2 === String(501 - starCost - 75), pts2);
     const label = await A.evaluate(() => window.__game.game.scene.getScene('game').localView.label.style.color);
     check('내 이름표가 금빛', label === '#ffd84a', label);
     await A.screenshot({ path: OUT + 'rebirth_shop.png' });

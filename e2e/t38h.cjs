@@ -58,10 +58,15 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? M
       return results[tag];
     };
 
+    /* 65단계: 느린 테스트 환경(헤드리스·소프트웨어 그리기)에서는 화면 프레임이 길어 83ms 타이머가 프레임 단위로 늦게 보임
+       → 기준을 "83ms + 화면 2프레임 + 여유 20ms" (보통 PC 60fps 면 약 136ms, 프레임이 느리면 그만큼 늘어남) 로 */
+    const frameMs = await A.evaluate(() => new Promise((res) => { const t = []; const f = (n) => { t.push(n); if (t.length < 21) requestAnimationFrame(f); else { const d = t.slice(1).map((v, i) => v - t[i]).sort((a, b) => a - b); res(d[10]); } }; requestAnimationFrame(f); }));
+    const fxLimit = Math.max(130, Math.round(C.SWING_IMPACT_MS + 2 * frameMs + 20));
+    console.log(`   화면 프레임 ${Math.round(frameMs)}ms → 효과 기준 ${fxLimit}ms 이하`);
     // ① 이 컴퓨터 (지연 없음)
     let r = await swingN('local', 5);
     console.log('   지연 없음:', JSON.stringify(r));
-    check('효과가 타격 순간(83ms 근처, 화면 프레임 단위)에 보임', r.fxMs >= 50 && r.fxMs <= 130, `${r.fxMs}ms`);
+    check('효과가 타격 순간(83ms 근처, 화면 프레임 단위)에 보임', r.fxMs >= 50 && r.fxMs <= fxLimit, `${r.fxMs}ms (기준 ${fxLimit}ms)`);
     check('서버가 모두 확인 (되돌림 없음)', r.confirmed === r.n && r.n === 5, `${r.confirmed}/${r.n}`);
     check('효과는 한 번만 (서버 답이 와도 두 번 안 보임)', r.calls.every(c => c === 1), r.calls.join(','));
 
@@ -78,7 +83,7 @@ const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? M
     await sleep(4500); // 핑 다시 재기
     r = await swingN('us', 5);
     console.log('   지연 150ms:', JSON.stringify(r));
-    check('지연이 있어도 효과는 타격 순간 (서버 답보다 먼저)', r.fxMs <= 130 && (Number.isNaN(r.serverMs) || r.serverMs > r.fxMs), `효과 ${r.fxMs}ms · 서버 답 ${r.serverMs}ms · 핑 ${r.ping}ms`);
+    check('지연이 있어도 효과는 타격 순간 (서버 답보다 먼저)', r.fxMs <= fxLimit && (Number.isNaN(r.serverMs) || r.serverMs > r.fxMs), `효과 ${r.fxMs}ms · 서버 답 ${r.serverMs}ms · 핑 ${r.ping}ms`);
     check('지연이 있어도 서버가 확인 (되돌림 없음)', r.confirmed === r.n, `${r.confirmed}/${r.n}`);
     await A.evaluate(() => { const l = window.__lag; l.ws.send = l.send; l.ws.onmessage = l.on; });
     await sleep(2500);

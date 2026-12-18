@@ -171,7 +171,7 @@ export interface PoisonEvent {
   radius: number;
   delayMs: number;
   durationMs: number;
-  /** 62단계: 장판 종류 (없으면 독) — fire 불 고리 · ice 미끄러운 얼음 바닥 */
+  /** 62단계: 장판 종류 (없으면 독) — fire 불 고리 · ice 얼음 바닥 (위에서는 느려짐) */
   kind?: "venom" | "fire" | "ice";
 }
 /** 62단계 수호자 기믹 알림 (화로 꺼짐 · 등껍질 깨짐 · 분신 들킴 · 어둠 속) */
@@ -343,6 +343,14 @@ export interface GuardianDefeatedEvent {
   bonusKills: number;
   perks: number;
   cores: number;
+}
+/** 65단계: 보스 구역에 고급 자원이 솟아남 (index: NESTS 순서 · 구역 가운데·반지름 · 새 자원) */
+export interface ZoneBloomEvent {
+  index: number;
+  x: number;
+  y: number;
+  r: number;
+  nodes: { id: string; kind: string; x: number; y: number }[];
 }
 /** 끝판왕 페이즈 전환 */
 export interface BossPhaseEvent {

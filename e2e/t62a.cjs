@@ -1,6 +1,6 @@
 // 62단계 1: 수호자 4마리가 완전히 다른 보스 — 모습(크기·화남 그림) · 기술 3개+ · 고유 기믹 · 운영자 [보스] 탭 시험 버튼
 //  불새: 화로 3개가 타는 동안 보호막 · 급강하 중엔 하늘(안 맞음) → 불 고리
-//  거북: 등껍질 얼음을 다 깨기 전엔 머리(앞)만 체력이 깎임 · 얼음 바닥(미끄러짐)
+//  거북: 등껍질 얼음을 다 깨기 전엔 머리(앞)만 체력이 깎임 · 얼음 바닥(65단계: 미끄러짐 → 느려짐)
 //  덩굴 여왕: 분신 셋 — 가짜는 터지며 독, 진짜를 때리면 들킴
 //  마법사: 빛(조명 · 빛 스킬) 밖에서는 안 맞음
 const E2E = require('./lib.cjs');
@@ -130,13 +130,19 @@ const clearMsgs = (p) => p.evaluate(() => (window.__msgs = []));
     r = await admin(A, 'guardCast', { p: 'frost_guardian|얼음 바닥' }); await sleep(300);
     const ice = (await msgs(A, 'poison')).filter(e => e.kind === 'ice');
     check('거북 얼음 바닥: 발밑 + 둘레에 얼음판', r.ok && ice.length >= 5, `${r.text || r.reason} · 얼음 ${ice.length}`);
-    // 미끄러짐: 내 발밑 얼음 위에서 오른쪽으로 걷다가 손을 떼도 조금 더 밀려감
+    // 65단계: 얼음 바닥 위에서는 미끄러지지 않고 느려짐 (이동 속도 × iceSpeedMul)
     {
       const myIce = ice[0];
-      await dbg(A, { action: 'tp', x: myIce.x - 30, y: myIce.y }); await sleep(1300);
-      await A.keyboard.down('ArrowRight'); await sleep(450); await A.keyboard.up('ArrowRight');
-      const p0 = await me(A); await sleep(500); const p1 = await me(A);
-      check('거북 얼음 바닥: 손을 떼도 미끄러짐', Math.hypot(p1.x - p0.x, p1.y - p0.y) > 6, `손 뗀 뒤 ${Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y))}px`);
+      const walk = async () => { const a = await me(A); await A.keyboard.down('ArrowRight'); await sleep(500); await A.keyboard.up('ArrowRight'); await sleep(150); const b = await me(A); await sleep(400); const c = await me(A); return { d: b.x - a.x, slide: Math.hypot(c.x - b.x, c.y - b.y) }; };
+      await dbg(A, { action: 'tp', x: myIce.x - 55, y: myIce.y }); await sleep(1300);
+      const onIce = await A.evaluate(() => { const r = window.__game.room; return r.state.players.get(r.sessionId).onIce; });
+      const iceW = await walk();
+      const far = [[0, 700], [0, -700], [700, 0], [-700, 0], [700, 700]].map(([dx, dy]) => ({ x: myIce.x - 55 + dx, y: myIce.y + dy })).find(q => ice.every(e => Math.hypot(e.x - q.x, e.y - q.y) > (e.radius ?? 80) + 160));
+      await dbg(A, { action: 'tp', x: far.x, y: far.y }); await sleep(400);
+      const offW = await walk();
+      check('거북 얼음 바닥: 위에 서면 onIce', onIce === true, String(onIce));
+      check('거북 얼음 바닥: 위에서는 약 40% 느려짐', iceW.d > 10 && iceW.d / offW.d > 0.45 && iceW.d / offW.d < 0.75, `얼음 ${Math.round(iceW.d)}px · 바깥 ${Math.round(offW.d)}px`);
+      check('거북 얼음 바닥: 손을 떼면 바로 멈춤 (미끄러지지 않음)', iceW.slide < 4, `${Math.round(iceW.slide)}px`);
     }
 
     // ── 3) 가시덩굴 여왕 ──
