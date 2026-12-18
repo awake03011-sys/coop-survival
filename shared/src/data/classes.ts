@@ -175,7 +175,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     // 61단계 X 회오리 베기 강화: 조금 넓게 · 빠르게 두 번 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦
     skill2: {
       id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터를 빠르게 두 번 베고 밀쳐냄 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦",
-      cooldownMs: 3500, radius: 95, damage: 20, hits: 2, cdCut: 400, cdCutMax: 1500,
+      cooldownMs: 3500, radius: 95, damage: 10, hits: 2, cdCut: 400, cdCutMax: 1000,
     },
     // 61단계 R 거인의 분노: 20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5
     ult: {
@@ -194,12 +194,12 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     // 61단계 X 화살비: 조준한 곳 둘레에 3초 동안 화살 (범위 피해 + 살짝 느려짐)
     skill2: {
       id: "arrow_rain", name: "화살비", icon: "☔", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
-      cooldownMs: 12000, radius: 110, castRange: 320, durationMs: 3000, tickMs: 500, damage: 9, slowMul: 0.7, slowMs: 700,
+      cooldownMs: 12000, radius: 110, castRange: 320, durationMs: 3000, tickMs: 500, damage: 14, slowMul: 0.7, slowMs: 700,
     },
     // 61단계 R 하늘 사냥: 조준 방향으로 화면 끝까지 넓은 화살 물결 — 3번까지 (1초 간격)
     ult: {
       id: "sky_hunt", name: "하늘 사냥", icon: "🦅", description: "조준한 방향으로 화면 끝까지 크고 넓은 화살 물결 (큰 피해 + 2초 느려짐 · 보스도) — R 을 다시 눌러 3번까지 (1초 간격)",
-      cooldownMs: 90000, range: 900, width: 70, damage: 60, slowMul: 0.5, slowMs: 2000, shots: 3, everyMs: 1000, windowMs: 8000,
+      cooldownMs: 90000, range: 900, width: 70, damage: 100, slowMul: 0.5, slowMs: 2000, shots: 3, everyMs: 1000, windowMs: 8000,
     },
   },
   builder: {
@@ -226,7 +226,7 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     canCook: true,
     // 61단계 새총: 사냥꾼 활(사거리 300 · 10)보다 조금 약하게
-    bow: { range: 260, damage: 8, kind: "pebble" },
+    bow: { range: 260, damage: 9, kind: "pebble" },
     skill: {
       id: "wind_step", name: "바람걸음", icon: "🍃", description: "5초 동안 대시를 1번 더 (잠깐 3번까지)",
       cooldownMs: 16000, durationMs: 5000,
