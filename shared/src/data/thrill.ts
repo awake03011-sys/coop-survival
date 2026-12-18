@@ -5,20 +5,20 @@
 
 import { AdvGeometry, inLair, lookRegionIndex, REGIONS, valueNoise } from "./adventure";
 
-type Diff = "easy" | "normal" | "hard" | "nightmare";
+type Diff = "easy" | "normal" | "hard" | "nightmare" | "hell";
 const T = 32;
 
 export const THRILL = {
   /** 몬스터 피해 배율 = 1 + k × 위험도² (지역 dmgMul 에 더해서) */
-  distDmg: { easy: 0.3, normal: 2.2, hard: 2.8, nightmare: 3.5 } as Record<Diff, number>,
+  distDmg: { easy: 0.3, normal: 2.2, hard: 2.8, nightmare: 3.5, hell: 4.2 } as Record<Diff, number>,
   /** 한 대 최소 피해 = 최대 체력 × 비율 (위험도 from → to 사이 0 → max). 먼 지역(그림자 땅)은 3~4대면 쓰러짐 */
-  hitFloor: { from: 0.3, to: 0.85, max: { easy: 0.08, normal: 0.26, hard: 0.3, nightmare: 0.34 } as Record<Diff, number> },
+  hitFloor: { from: 0.3, to: 0.85, max: { easy: 0.08, normal: 0.26, hard: 0.3, nightmare: 0.34, hell: 0.38 } as Record<Diff, number> },
   /** 쓰러지면 떨어뜨리는 코인 비율 (쉬움은 안 잃음) */
-  dropFrac: { easy: 0, normal: 0.5, hard: 0.5, nightmare: 0.5 } as Record<Diff, number>,
+  dropFrac: { easy: 0, normal: 0.5, hard: 0.5, nightmare: 0.5, hell: 0.5 } as Record<Diff, number>,
   /** 떨어뜨린 코인 줍는 거리 (px) */
   bagPickDist: 46,
   /** 안개: 위험도 from 부터 시야 반지름이 nearTiles → farTiles 로 좁아지고 안개가 짙어짐 */
-  mist: { from: 0.12, nearTiles: 16, farTiles: { easy: 10, normal: 7, hard: 6.5, nightmare: 5.5 } as Record<Diff, number>, maxAlpha: 0.86 },
+  mist: { from: 0.12, nearTiles: 16, farTiles: { easy: 10, normal: 7, hard: 6.5, nightmare: 5.5, hell: 5 } as Record<Diff, number>, maxAlpha: 0.86 },
   /** 풀숲 매복: 위험도 from 부터, 플레이어 앞쪽 풀숲에 숨어 있다가 가까이 오면 튀어나옴 */
   ambush: {
     from: 0.12,
@@ -32,7 +32,7 @@ export const THRILL = {
     trigger: 120,
     /** 아무도 안 오면 이만큼 뒤 사라짐 */
     lifeMs: 60_000,
-    countMul: { easy: 0.6, normal: 1, hard: 1.25, nightmare: 1.5 } as Record<Diff, number>,
+    countMul: { easy: 0.6, normal: 1, hard: 1.25, nightmare: 1.5, hell: 1.75 } as Record<Diff, number>,
   },
   /** 사냥꾼: 지역(숲부터)마다 1마리, 플레이어를 끝까지 쫓아옴 (마을 안전 구역에 들어가면 포기) */
   hunter: {
@@ -52,23 +52,23 @@ export const THRILL = {
     xpPerRegion: 60,
   },
   /** 늪: 안개 늪 지역의 진흙 칸에 서 있으면 초당 최대 체력 비율만큼 피해 */
-  swamp: { region: "swamp", noise: 0.6, scale: 5, dpsFrac: { easy: 0.02, normal: 0.045, hard: 0.055, nightmare: 0.07 } as Record<Diff, number>, tickMs: 500 },
+  swamp: { region: "swamp", noise: 0.6, scale: 5, dpsFrac: { easy: 0.02, normal: 0.045, hard: 0.055, nightmare: 0.07, hell: 0.085 } as Record<Diff, number>, tickMs: 500 },
   /** 화산: 잿빛 화산 지역에서 플레이어 둘레 바닥이 갈라짐 (빨간 예고 → 불기둥) */
   volcano: {
     region: "ashland",
-    everyMs: { easy: 4200, normal: 2600, hard: 2100, nightmare: 1600 } as Record<Diff, number>,
+    everyMs: { easy: 4200, normal: 2600, hard: 2100, nightmare: 1600, hell: 1300 } as Record<Diff, number>,
     warnMs: 1300,
     radius: 50,
     /** 한 번에 몇 곳 (가끔 발밑) */
     count: 2,
     near: 260,
     /** 최대 체력 비율 피해 */
-    hitFrac: { easy: 0.12, normal: 0.24, hard: 0.28, nightmare: 0.34 } as Record<Diff, number>,
+    hitFrac: { easy: 0.12, normal: 0.24, hard: 0.28, nightmare: 0.34, hell: 0.4 } as Record<Diff, number>,
   },
 };
 
 function diff(d: string): Diff {
-  return d === "easy" || d === "hard" || d === "nightmare" ? d : "normal";
+  return d === "easy" || d === "hard" || d === "nightmare" || d === "hell" ? d : "normal";
 }
 
 /** 위험도 ★1~5 (화면 위) */

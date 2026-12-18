@@ -198,7 +198,7 @@ function perPlayers(table: readonly number[], playerCount: number) {
 /** n일차 밤: 몬스터 수 / 체력·공격·속도 배율 / 종류 비율 / 엘리트 확률 / 대규모 습격 수 */
 // ───────────────────────── 15단계: 난이도 선택 (방 만들 때) ─────────────────────────
 // 밤 몬스터 수·체력·피해 배율. 보스·수호자·끝판왕도 hpMul / damageMul 을 함께 받는다.
-export type GameDifficulty = "easy" | "normal" | "hard" | "nightmare";
+export type GameDifficulty = "easy" | "normal" | "hard" | "nightmare" | "hell";
 
 // prettier-ignore
 export const GAME_DIFFICULTIES: Record<GameDifficulty, { name: string; icon: string; description: string; countMul: number; hpMul: number; damageMul: number }> = {
@@ -207,6 +207,8 @@ export const GAME_DIFFICULTIES: Record<GameDifficulty, { name: string; icon: str
   hard:   { name: "어려움", icon: "🔥", description: "몬스터가 더 많고 튼튼하고 아파요",                         countMul: 1.4,  hpMul: 1.4, damageMul: 1.35 },
   // 21단계: 어려움보다 위
   nightmare: { name: "악몽", icon: "💀", description: "어려움보다 훨씬 많고 단단하고 아파요 (환생을 많이 한 팀에게)", countMul: 1.8, hpMul: 1.9, damageMul: 1.7 },
+  // 63단계: 악몽보다 한 단계 위 (몹 수는 maxAlive 를 넘지 않으니 렉은 같고, 체력·공격력이 더 오름)
+  hell: { name: "헬", icon: "☄️", description: "악몽보다 한 단계 위 — 더 많고 단단하고 아파요 · 배고픔·건설도 느려요 (환생 점수 더 많이)", countMul: 2.1, hpMul: 2.5, damageMul: 2.1 },
 };
 export const GAME_DIFFICULTY_IDS = Object.keys(GAME_DIFFICULTIES) as GameDifficulty[];
 
@@ -224,7 +226,7 @@ export const NIGHT_SWARM_BONUS = {
   /** 몬스터 수 × mul */
   mul: 1.1,
   /** 그리고 + flat 마리 (낮 몰이가 많던 어려움·악몽은 더) */
-  flat: { easy: 6, normal: 10, hard: 16, nightmare: 20 } as Record<GameDifficulty, number>,
+  flat: { easy: 6, normal: 10, hard: 16, nightmare: 20, hell: 24 } as Record<GameDifficulty, number>,
 };
 
 export function waveFor(day: number, playerCount: number, difficulty: GameDifficulty = "normal") {
@@ -579,6 +581,7 @@ export const GUARDIAN_DIFF: Record<string, { hpMul: number; damageMul: number; e
   normal: { hpMul: 1, damageMul: 1, everyMul: 1, tempoMul: 1, mix: 0 },
   hard: { hpMul: 1.25, damageMul: 1.15, everyMul: 0.85, tempoMul: 0.9, mix: 0.3 },
   nightmare: { hpMul: 1.6, damageMul: 1.35, everyMul: 0.7, tempoMul: 0.8, mix: 0.5 },
+  hell: { hpMul: 2, damageMul: 1.6, everyMul: 0.6, tempoMul: 0.72, mix: 0.65 },
 };
 
 /** 55단계 소환형 보스 보호막: 부른 졸개가 살아 있는 동안 받는 피해 배율 (0 = 전혀 안 들어감) */

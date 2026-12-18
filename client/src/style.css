@@ -2368,6 +2368,7 @@ body.touch .xp-bar {
 /* ───────── 15단계: 난이도 선택 ───────── */
 .title-diff {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   justify-content: center;
 }
@@ -2420,6 +2421,18 @@ body.touch .xp-bar {
 .diff-btn.d-nightmare.on {
   border-color: #c58bff;
   background: rgba(150, 80, 255, 0.25);
+}
+/* 63단계: 헬 — 보라 + 금빛 (빨강 없음) */
+.diff-btn.d-hell {
+  border-color: rgba(255, 216, 74, 0.35);
+}
+.diff-btn.d-hell.on {
+  border-color: #ffd84a;
+  background: linear-gradient(135deg, rgba(120, 60, 220, 0.45), rgba(255, 200, 80, 0.3));
+  box-shadow: 0 0 8px rgba(255, 216, 74, 0.35);
+}
+.title-diff .diff-btn {
+  min-width: 64px;
 }
 
 #diff-badge {

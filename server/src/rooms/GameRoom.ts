@@ -183,6 +183,7 @@ import {
   RIVAL,
   SURVIVAL_RIVAL,
   survivalRivalMult,
+  hasSurvivalRival,
   OUTPOST,
   inLair,
   PORTAL,
@@ -6266,6 +6267,20 @@ export class GameRoom extends Room<GameState> {
         this.monsters.raidNow();
         return done("대규모 습격 경고 — 곧 몰려와요");
       }
+      case "setDiff": {
+        // 63단계: 이 판 난이도 바로 바꾸기 (헬 시험) — 배고픔·건설 시간은 바로, 밤 몹은 다음 밤부터, 수호자 체력은 비율 그대로 다시
+        const d = m.d;
+        if (!isGameDifficulty(d)) return fail("난이도를 골라 주세요");
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (d === this.state.difficulty) return fail("이미 그 난이도예요");
+        this.adminTouch();
+        this.state.difficulty = d;
+        this.monsters.rescaleBosses();
+        // 12시 AI 마을: 악몽·헬이면 생김 (세기는 난이도에 맞게) · 아니면 없어짐
+        if (!this.adv) this.setupSurvivalRival();
+        const g = difficultyOf(d);
+        return done(`난이도를 바꿨어요: ${g.icon} ${g.name} — 밤 몹은 다음 밤부터 (몹 수 ×${g.countMul} · 체력 ×${g.hpMul} · 공격 ×${g.damageMul})`);
+      }
       case "freeze": {
         if (!playing) return fail("지금은 할 수 없어요");
         this.adminTouch();
@@ -7501,7 +7516,7 @@ export class GameRoom extends Room<GameState> {
       get adventure() {
         return !!room.adv;
       },
-      difficulty: () => this.state.difficulty as "easy" | "normal" | "hard" | "nightmare",
+      difficulty: () => this.state.difficulty as "easy" | "normal" | "hard" | "nightmare" | "hell",
       spotOk: (x, y) => this.eventSpotOk(x, y),
       standable: (x, y) => !isStuck(x, y, PLAYER_RADIUS + 2, this.world, "monster", 0.5),
       regionAt: (x, y) => {
@@ -7755,7 +7770,7 @@ export class GameRoom extends Room<GameState> {
   /** state.rivals (지도 · 경쟁 · 무너진 촌장 집) */
   private syncRivalSites() {
     if (!this.rivals) return;
-    const enemy = this.state.difficulty === "hard" || this.state.difficulty === "nightmare";
+    const enemy = this.state.difficulty === "hard" || this.state.difficulty === "nightmare" || this.state.difficulty === "hell";
     for (const v of this.rivals.villages) {
       let site = this.state.rivals.get(v.key);
       if (!site) {
@@ -7841,7 +7856,7 @@ export class GameRoom extends Room<GameState> {
     this.rivals = undefined;
     this.state.rivals.clear();
     this.survMultDay = 0;
-    if (this.adv || this.state.difficulty !== "nightmare") {
+    if (this.adv || !hasSurvivalRival(this.state.difficulty)) {
       this.monsters.markDirty();
       return;
     }
@@ -7853,7 +7868,7 @@ export class GameRoom extends Room<GameState> {
     this.rivals.survivalOutposts = true;
     const hx = Math.floor(this.mapTiles / 2);
     // 25단계: 요새 모양은 7일차 세기(이중 성벽)로 고정 — 세기가 날마다 올라도 계획이 바뀌지 않게
-    const v = this.rivals.add(sr.key, hx, sr.tyFromTop, survivalRivalMult(this.state.day), saved && saved.key === sr.key ? saved : undefined, sr.multEnd);
+    const v = this.rivals.add(sr.key, hx, sr.tyFromTop, survivalRivalMult(this.state.day, this.state.difficulty), saved && saved.key === sr.key ? saved : undefined, sr.multEnd);
     this.survMultDay = this.state.day;
     // 마을 자리의 나무·돌은 치움
     const r = v.fort.clear * TILE_SIZE;
@@ -7872,7 +7887,7 @@ export class GameRoom extends Room<GameState> {
     const day = this.state.day;
     if (this.survMultDay !== day) {
       this.survMultDay = day;
-      v.mult = survivalRivalMult(day);
+      v.mult = survivalRivalMult(day, this.state.difficulty);
     }
     if (v.surrendered) {
       if (day >= v.quietUntilDay) {

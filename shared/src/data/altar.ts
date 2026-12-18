@@ -11,7 +11,7 @@ export const ALTAR_HP = {
   /** 하루마다 늘어나는 최대 체력 */
   perDay: 250,
   /** 난이도별 최대 체력 배율 */
-  difficultyMul: { easy: 1.5, normal: 1, hard: 0.85, nightmare: 0.7 } as Record<string, number>,
+  difficultyMul: { easy: 1.5, normal: 1, hard: 0.85, nightmare: 0.7, hell: 0.6 } as Record<string, number>,
   /** 아침이 되면 다시 가득 */
   healAtDawn: true,
   /** 몬스터가 제단을 때리는 판정 반경 (px, 2×2 칸 제단) */

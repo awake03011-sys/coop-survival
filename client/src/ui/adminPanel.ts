@@ -11,7 +11,7 @@ import { showSoftNotice, showToast } from "./hud";
 import {
   ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
   ADMIN_GUARD_CASTS,
-  CLASS_IDS, classOf, GAME_DIFFICULTIES, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
+  CLASS_IDS, classOf, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
 } from "../../../shared/src/constants";
 import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
 
@@ -146,6 +146,7 @@ function paneHtml(): string {
   const muls = ADMIN_BOSS_MULS.map((m) => opt(String(m), `세기 ×${m}`)).join("");
   const hps = [...ADMIN_BOSS_HP].reverse().map((h) => opt(String(h), `체력 ${Math.round(h * 100)}%`)).join("");
   const mobs = ADMIN_MOBS.map((k) => opt(k, MONSTERS[k].name)).join("");
+  const diffs = GAME_DIFFICULTY_IDS.map((d) => opt(d, `${GAME_DIFFICULTIES[d].icon} ${GAME_DIFFICULTIES[d].name}`)).join("");
   const classes = CLASS_IDS.map((c) => opt(c, `${classOf(c).icon} ${classOf(c).name}${hiddenKeyOf(c) ? " (숨은 친구)" : ""}`)).join("");
   const pets = PET_KINDS.map((k) => opt(k, `${PETS[k].icon ?? "🐾"} ${PETS[k].name}`)).join("");
   const hidden = HIDDEN_ACH_ORDER.map((k) => opt(k, `${classOf(HIDDEN_OF[k]).icon} ${classOf(HIDDEN_OF[k]).name}`)).join("");
@@ -206,6 +207,11 @@ function paneHtml(): string {
         <button type="button" data-op="killAll">💨 몬스터 모두 없애기</button>
         <button type="button" data-op="freeze" data-flag="frozen">❄️ 몹 멈추기/풀기</button>
       </div>
+      <div class="admin-form">
+        <label>난이도<select id="admin-diff">${diffs}</select></label>
+        <button type="button" data-op="setDiff">⚙️ 이 판 난이도 바꾸기</button>
+      </div>
+      <p class="admin-hint">배고픔·건설 시간은 바로, 밤 몹은 다음 밤부터 바뀌어요 · 악몽·헬이면 12시 AI 마을이 생겨요</p>
     </section>
     <section data-pane="time" hidden>
       <div class="admin-grid">
@@ -374,6 +380,7 @@ function ensurePanel(): HTMLElement {
     if (op === "altar") msg.to = b.dataset.to;
     if (op === "mystery") msg.roll = val("admin-mystery");
     if (op === "bots") msg.n = Number(val("admin-bots"));
+    if (op === "setDiff") msg.d = val("admin-diff");
     if (op === "hidden") Object.assign(msg, { k: val("admin-hidden"), on: b.dataset.on === "1" });
     if (op === "code") {
       const t = $id("admin-code") as HTMLInputElement;

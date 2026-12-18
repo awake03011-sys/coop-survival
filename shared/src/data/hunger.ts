@@ -22,7 +22,7 @@ export const HUNGER = {
    */
   daysToAlert: 2,
   /** 55단계: 난이도별 배고픔이 주는 빠르기 (보통 ×1) */
-  drainMul: { easy: 0.8, normal: 1, hard: 1.3, nightmare: 1.6 } as Record<GameDifficulty, number>,
+  drainMul: { easy: 0.8, normal: 1, hard: 1.3, nightmare: 1.6, hell: 1.9 } as Record<GameDifficulty, number>,
   /** 37단계: 회복식 하나로 차는 양 = 대략 하루에 줄어드는 양 (아래 hungerMealFill) — 최소·최대 */
   mealFillMin: 20,
   mealFillMax: 80,
