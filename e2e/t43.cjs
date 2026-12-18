@@ -38,7 +38,7 @@ function watchReveal() {
 (async () => {
   // ══ ① 데이터 ══
   const F = CLASSES.gentfox;
-  check('여우신사 데이터: 숨은 친구 · 지목 · 체력 +10 · 유니콘 능력 없음', F && F.hidden && F.secret === 'fox' && F.foxPoint && F.hpBonus === 10 && !F.aura && !F.tteok);
+  check('여우신사 데이터: 숨은 친구 · 지목 · 체력 +15 (64단계) · 유니콘 능력 없음', F && F.hidden && F.secret === 'fox' && F.foxPoint && F.hpBonus === 15 && !F.aura && !F.tteok);
   check('지목: 원거리 약한 피해 · 👉 5초 · +40% · 5마리 (43-2단계)', GF.FOX_POINT.markMs === 5000 && GF.FOX_POINT.markMul === 1.4 && GF.FOX_POINT.maxMarks === 5 && GF.FOX_POINT.damage < 10 && GF.FOX_POINT.range >= 250);
   check('신사의 품격: 쿨 18초 · 8초 · 공속 +20% · 받는 피해 -20%', F.skill.id === 'gent_grace' && F.skill.cooldownMs === 18000 && F.skill.durationMs === 8000 && GF.FOX_GRACE.aspd === 0.2 && F.skill.takenMul === 0.8);
   check('반짝 인사: 쿨 22초 · 3초 · 보스 1초 · 끝판왕 "…흠?"', F.skill2.id === 'sparkle_wave' && F.skill2.cooldownMs === 22000 && F.skill2.durationMs === 3000 && F.skill2.bossMs === 1000 && GF.FOX_WAVE.finalLine === '…흠?');
@@ -231,7 +231,7 @@ function watchReveal() {
       const mag = (key) => { const src = g.textures.get(key).source[0]; const prev = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, src.glTexture.webGLTexture); const f = gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER); gl.bindTexture(gl.TEXTURE_2D, prev); return f === gl.LINEAR ? 'LINEAR' : f === gl.NEAREST ? 'NEAREST' : f; };
       return { key: v.spriteKey, walk: mag('gentfox_walk'), attack: mag('gentfox_attack'), hit: mag('gentfox_hit'), fw: g.textures.get('gentfox_walk').get(0).width, frames: ['walk', 'attack', 'hit'].map(k => g.textures.get('gentfox_' + k).frameTotal - 1), sx: v.body?.scaleX ?? null };
     });
-    check('여우신사로 시작 · 체력 +10', m0.cls === 'gentfox' && m0.maxHp === 110, JSON.stringify(m0));
+    check('여우신사로 시작 · 체력 +15', m0.cls === 'gentfox' && m0.maxHp === 115, JSON.stringify(m0));
     check('그림: 128칸 LINEAR · 0.48배 · 걷기 4 · 공격 3 · 맞음 2', look.key === 'gentfox' && look.fw === 128 && look.walk === 'LINEAR' && look.attack === 'LINEAR' && look.hit === 'LINEAR' && Math.abs(look.sx - 0.48 * PLAYER_SCALE) < 0.005 && look.frames.join() === '4,3,2', JSON.stringify(look));
     await dbg(P, { action: 'god' });
     await P.evaluate(() => { const r = window.__game.room; window.__ev = { mark: [], poo: [], say: [], shot: [], skill: [] }; r.onMessage('foxMark', e => window.__ev.mark.push(e)); r.onMessage('foxPoo', e => window.__ev.poo.push(e)); r.onMessage('moonSay', e => window.__ev.say.push(e)); r.onMessage('shot', e => window.__ev.shot.push(e)); r.onMessage('skill', e => window.__ev.skill.push(e)); });

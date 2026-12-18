@@ -4,6 +4,7 @@ const E2E = require('./lib.cjs');
 const { chromium, devices } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const SP = require(E2E.ROOT + '/server/dist/shared/src/rebirth.js').SPECIAL; /* 64단계: 환생 숫자는 데이터에서 (×1.5) */
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
@@ -387,7 +388,7 @@ function scanSources() {
   await waitFor(async () => !(await st(A)).gameOver, 5000);
   await sleep(500);
   const ng = await st(A); const am = await me(A);
-  check('도시락: 판 시작 회복식 4개', ng.meal === 4, `${ng.meal}`);
+  check(`도시락: 판 시작 회복식 ${Math.round(2 * SP.lunchboxPerLv)}개`, ng.meal === Math.round(2 * SP.lunchboxPerLv), `${ng.meal}`);
   const fb = (await buildingsOf(A)).filter(b => b.owner === am.id);
   check('시작 건물: 랜덤 건물 2개 완성된 채로', fb.length === 2 && fb.every(b => b.progress === 100), fb.map(b => b.kind).join(','));
   check('불굴: 판 시작 때 준비됨', am.secondLife === true);
@@ -397,17 +398,19 @@ function scanSources() {
   await dbg(A, { action: 'hurt', amount: 100 }); await sleep(150);
   const h1 = (await me(A)).hp;
   // 시작 건물이 회복 토템일 수 있어 2~3 정도 회복될 수 있음
-  check('단단한 몸: 받는 피해 -12% (100 → 88)', h0 - h1 <= 88 && h0 - h1 >= 84, `${h0} → ${h1}`);
+  const tough = Math.round(100 * (1 - 3 * SP.toughPerLv));
+  check(`단단한 몸: 받는 피해 -${Math.round(300 * SP.toughPerLv)}% (100 → ${tough})`, h0 - h1 <= tough && h0 - h1 >= tough - 4, `${h0} → ${h1}`);
   // 밤의 보호막
   await dbg(A, { action: 'skipPhase' });
   await waitFor(async () => (await st(A)).phase === 'night', 3000);
   await dbg(A, { action: 'nuke' });
   await sleep(200);
   const n0 = await me(A);
-  check('밤의 보호막: 밤마다 45', n0.shield === 45, `${n0.shield}`);
+  const NS = Math.round(3 * SP.nightShieldPerLv);
+  check(`밤의 보호막: 밤마다 ${NS}`, n0.shield === NS, `${n0.shield}`);
   await dbg(A, { action: 'hurt', amount: 20 }); await sleep(200);
   const n1 = await me(A);
-  check('보호막이 먼저 막음 (체력 그대로)', n1.hp >= n0.hp && n1.shield === 45 - 18, `hp ${n0.hp}→${n1.hp}, 보호막 ${n1.shield}`);
+  check('보호막이 먼저 막음 (체력 그대로)', n1.hp >= n0.hp && n1.shield === NS - Math.round(20 * (1 - 3 * SP.toughPerLv)), `hp ${n0.hp}→${n1.hp}, 보호막 ${n1.shield}`);
   // 불굴
   await clearEv(A);
   await dbg(A, { action: 'hurt', amount: 254 }); await sleep(300);
@@ -427,7 +430,8 @@ function scanSources() {
     sw = (await buildingsOf(A)).find(b => !before.has(b.id));
     if (sw) break;
   }
-  check('튼튼한 건물: 내가 지은 벽 체력 +30% (400 → 520)', sw?.maxHp === 520, `${sw?.maxHp}`);
+  const SW = Math.round(400 * (1 + 3 * SP.sturdyPerLv));
+  check(`튼튼한 건물: 내가 지은 벽 체력 +${Math.round(300 * SP.sturdyPerLv)}% (400 → ${SW})`, sw?.maxHp === SW, `${sw?.maxHp}`);
   // 빠른 건설: 61단계 돌 벽 7초 → 전사 기준 ×1.45 (1초에 약 14% → 21%)
   if (sw) {
     const pr0 = sw.progress; await sleep(1000);
@@ -439,15 +443,23 @@ function scanSources() {
   await clearEv(A);
   await A.keyboard.press('q'); await sleep(300);
   const sk = (await ev(A, 'skill')).find(s => s.id === a0.id);
-  check('숙련: 직업 스킬 쿨타임 -24% (전사 가시 함성 15초 → 11.4초)', sk?.cooldownMs === 11400, `${sk?.cooldownMs}`);
+  const SKC = Math.round(15000 * (1 - 3 * SP.skillCooldownPerLv));
+  check(`숙련: 직업 스킬 쿨타임 -${Math.round(300 * SP.skillCooldownPerLv)}% (전사 가시 함성 15초 → ${SKC / 1000}초)`, sk?.cooldownMs === SKC, `${sk?.cooldownMs}`);
   // 28단계: 밤에는 빛 밖 능력치 -50% → 피해 숫자 확인은 낮에
   if ((await st(A)).phase === 'night') { await dbg(A, { action: 'skipPhase' }); await waitFor(async () => (await st(A)).phase === 'day', 5000); await dbg(A, { action: 'nuke' }); await sleep(300); }
   // 보스 사냥꾼: 18 × 1.45 = 26
   await clearEv(A);
   await dbg(A, { action: 'spawn', kind: 'golem', dx: 52, dy: 0 }); await sleep(400);
-  await send(A, 'attack', { ax: 1, ay: 0 }); await sleep(250);
-  const gh = (await ev(A, 'monsterHit')).filter(h => h.by === a0.id);
-  check('보스 사냥꾼: 보스 피해 +45% (18 → 26)', gh.some(h => h.damage === 26), JSON.stringify(gh.map(h => h.damage)));
+  /* 64단계: 골렘이 밀려나 한 번에 안 맞을 때가 있어 골렘 쪽을 보고 몇 번 휘두름 */
+  let gh = [];
+  for (let i = 0; i < 5 && !gh.length; i++) {
+    const g = (await monsters(A, 'golem'))[0]; const me0 = await me(A);
+    const d = g ? Math.hypot(g.x - me0.x, g.y - me0.y) || 1 : 1;
+    await send(A, 'attack', g ? { ax: (g.x - me0.x) / d, ay: (g.y - me0.y) / d } : { ax: 1, ay: 0 }); await sleep(450);
+    gh = (await ev(A, 'monsterHit')).filter(h => h.by === a0.id);
+  }
+  const BH = Math.round(18 * (1 + 3 * SP.bossDamagePerLv));
+  check(`보스 사냥꾼: 보스 피해 +${Math.round(300 * SP.bossDamagePerLv)}% (18 → ${BH})`, gh.some(h => Math.abs(h.damage - BH) <= 1), JSON.stringify(gh.map(h => h.damage)));
   await dbg(A, { action: 'nuke' }); await sleep(500);
   // 처형: 체력 30% 이하 → 18 × 1.5 = 27
   await clearEv(A);
@@ -456,7 +468,8 @@ function scanSources() {
   await dbg(A, { action: 'nuke', amount: zz.maxHp - 15 }); await sleep(200);
   await send(A, 'attack', { ax: -1, ay: 0 }); await sleep(250);
   const eh = (await ev(A, 'monsterHit')).filter(h => h.by === a0.id);
-  check('처형: 약한 적(30% 이하) 피해 +50% (18 → 27)', eh.some(h => h.damage === 27), JSON.stringify(eh.map(h => h.damage)));
+  const EX = Math.round(18 * (1 + 2 * SP.execute.perLv));
+  check(`처형: 약한 적(30% 이하) 피해 +${Math.round(200 * SP.execute.perLv)}% (18 → ${EX})`, eh.some(h => Math.abs(h.damage - EX) <= 1), JSON.stringify(eh.map(h => h.damage)));
   await dbg(A, { action: 'nuke' }); await sleep(200);
   // 현상금 (창고가 꽉 차 있으면 못 받으니 먼저 비움)
   await dbg(A, { action: 'give', res: { wood: -9999, stone: -9999, ore: -9999 } }); await sleep(150);

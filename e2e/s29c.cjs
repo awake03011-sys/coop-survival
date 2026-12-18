@@ -117,11 +117,11 @@ async function join(ctx, url, cls, errors) {
     // 수리
     await dbg(A, { action: 'nuke' }).catch(() => {});
     await send(A, 'botSet', { allowUp: false, allowMerge: false }); // 29-2단계: 업그레이드가 일반 수리보다 먼저라서 끔
-    await dbg(A, { action: 'give', res: { wood: -9999 } });
+    await dbg(A, { action: 'give', res: { wood: -9999, stone: -9999 } }); // 64단계: 돌 벽 수리(돌)도 막아야 '자원 부족'
     await dbg(A, { action: 'hurtBuildings' }); await sleep(300);
     const fixWait = await waitFor(async () => { const b = await bot(A, 'builder'); return b.say.includes('자원 부족') && b.task.includes('수리') ? b : null; }, 15000);
     check('수리할 목재가 없으면 말풍선으로 기다림', !!fixWait, JSON.stringify(await bot(A, 'builder')));
-    await dbg(A, { action: 'give', res: { wood: 300 } });
+    await dbg(A, { action: 'give', res: { wood: 300, stone: 300 } });
     const fix = await waitFor(async () => { const b = await bot(A, 'builder'); return b.task.includes('수리') ? b : null; }, 15000);
     check('할 일이 없으면 부서진 건물 수리', !!fix, (await bot(A, 'builder')).task);
     const hpSum = () => A.evaluate(() => { let n = 0; window.__game.room.state.buildings.forEach((b) => (n += b.hp)); return n; });

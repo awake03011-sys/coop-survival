@@ -68,7 +68,7 @@ const clickMap = async (p, x, y) => {
   check('마을 돌 자리엔 건물 못 지음', (await ev(A, 'buildError')).some(e => String(e.reason).includes('순간이동 돌')));
   check('켜진 돌 근처: "E ⭐ 순간이동" 안내', await A.evaluate(() => window.__game.game.scene.getScene('game').interact?.key === 'warp'));
   await clearEv(A);
-  await A.keyboard.press('e'); await sleep(400);
+  await A.keyboard.press('g'); await sleep(400);
   check('다른 켜진 돌이 없으면 안내', (await toasts(A)).includes('다른 켜진 돌이 없어요') && !(await A.$eval('#minimap', c => c.classList.contains('picking'))), await toasts(A));
 
   // 숲 돌 켜기
@@ -95,7 +95,7 @@ const clickMap = async (p, x, y) => {
   // 큰 지도에서 마을 고르기 (펫도 따라옴)
   await dbg(A, { action: 'pet', kind: 'pet_cloud' }); await sleep(400);
   await clearEv(A);
-  await A.keyboard.press('e'); await sleep(1200);
+  await A.keyboard.press('g'); await sleep(1200);
   const picking = await A.$eval('#minimap', c => c.classList.contains('picking') && c.classList.contains('big'));
   check('E → 큰 지도에서 목적지 고르기', picking);
   await A.screenshot({ path: OUT + 'stone_pick.png' });
@@ -114,13 +114,13 @@ const clickMap = async (p, x, y) => {
   check('언덕 돌도 켜짐', (await sites(A)).find(s => s.id === hills.id).on);
   await dbg(A, { action: 'tp', x: vill.x + 30, y: vill.y + 50 }); await sleep(900);
   await clearEv(A);
-  await A.keyboard.press('e'); await sleep(800);
+  await A.keyboard.press('g'); await sleep(800);
   await A.keyboard.press('Escape'); await sleep(300);
   check('Esc 로 고르기 취소', !(await A.$eval('#minimap', c => c.classList.contains('picking'))) && (await ev(A, 'warped')).length === 0);
-  await A.keyboard.press('e'); await sleep(800);
+  await A.keyboard.press('g'); await sleep(800);
   await clickMap(A, 40000, 8000); await sleep(600); // 아무 돌도 없는 곳
   check('빈 곳을 누르면 취소', !(await A.$eval('#minimap', c => c.classList.contains('picking'))) && (await ev(A, 'warped')).length === 0);
-  await A.keyboard.press('e'); await sleep(800);
+  await A.keyboard.press('g'); await sleep(800);
   await clickMap(A, hills.x, hills.y); await sleep(1500);
   const p2 = await me(A);
   check('E → 큰 지도 → 언덕 돌로', Math.hypot(p2.x - hills.x, p2.y - hills.y) < 120 && (await ev(A, 'warped'))[0]?.id === hills.id, `(${Math.round(p2.x)},${Math.round(p2.y)})`);

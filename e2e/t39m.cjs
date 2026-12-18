@@ -130,9 +130,9 @@ const progress = (bots) => JSON.stringify({ version: 1, points: 0, levels: {}, t
     await send(A, 'skill2', { ax: 1, ay: 0 }); await sleep(400);
     const w1 = (await meA()).wood;
     const sk2 = (await evs('skill')).find(e => e.skill === 'star_rain' && e.slot === 2);
-    check('두 번째 스킬 키(X) = 유니콘 별똥별 비 · 모든 자원 +30', !!sk2 && w1 - w0 === 30, `목재 ${w0}→${w1}`);
+    check('두 번째 스킬 키(64단계부터 E) = 유니콘 별똥별 비 · 모든 자원 +30', !!sk2 && w1 - w0 === 30, `목재 ${w0}→${w1}`);
     const btn2 = await A.evaluate(() => { const b = document.getElementById('btn-skill2'); return b ? getComputedStyle(b).display !== 'none' && !b.hidden : false; });
-    const cmd = await A.evaluate(() => { const b = [...document.querySelectorAll('#cmd-card .cmd-btn')].find(x => x.dataset.key === 'X'); return b ? !b.disabled : false; });
+    const cmd = await A.evaluate(() => { const b = [...document.querySelectorAll('#cmd-card .cmd-btn')].find(x => x.dataset.key === 'E'); return b ? !b.disabled : false; });
     check('두 번째 스킬 버튼판 칸 켜짐', cmd, `폰 버튼 ${btn2}`);
 
     // ── ⑧ 떡이 아군에게: 체력 조금 + 유니콘 오라 치유 ──

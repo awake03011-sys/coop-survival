@@ -38,7 +38,7 @@ function watchReveal() {
 (async () => {
   // ══ ① 데이터 ══
   const P0 = CLASSES.painter;
-  check('화가 데이터: 숨은 친구 · 공격 없음 · 액자 · 체력 +20', P0 && P0.hidden && P0.secret === 'admin' && P0.noAttack && P0.paintFrame && P0.hpBonus === 20 && !P0.aura);
+  check('화가 데이터: 숨은 친구 · 공격 없음 · 액자 · 체력 +15 (64단계)', P0 && P0.hidden && P0.secret === 'admin' && P0.noAttack && P0.paintFrame && P0.hpBonus === 15 && !P0.aura);
   // 43-2단계: 쿨 40 → 30초 · 30 → 45초 · 50 → 70% · 동시에 2마리
   check('그림 소환: 쿨 30초 · 45초 · 70% · 동시에 2마리 · 끝판왕/모서리 보스 없음',
     P0.skill.id === 'paint_summon' && P0.skill.cooldownMs === 30000 && PT.PAINT_SUMMON.power === 0.7 && PT.PAINT_SUMMON.lifeMs === 45000 && PT.PAINT_SUMMON.max === 2
@@ -178,7 +178,9 @@ function watchReveal() {
       const mag = (key) => { const src = g.textures.get(key).source[0]; const prev = gl.getParameter(gl.TEXTURE_BINDING_2D); gl.bindTexture(gl.TEXTURE_2D, src.glTexture.webGLTexture); const f = gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER); gl.bindTexture(gl.TEXTURE_2D, prev); return f === gl.LINEAR ? 'LINEAR' : f === gl.NEAREST ? 'NEAREST' : f; };
       return { key: v.spriteKey, filter: mag('painter_walk'), easel: mag('easel_lottery'), brush: mag('brush_stroke'), fw: g.textures.get('painter_walk').get(0).width, sx: v.body?.scaleX ?? null };
     });
-    check('화가로 시작 · 체력 +20', m0.cls === 'painter' && m0.hp === 120, JSON.stringify(m0));
+    /* 64단계: 직업별 체력은 데이터에서 */
+    const HP0 = require(E2E.ROOT + '/server/dist/shared/src/constants.js').PLAYER_MAX_HP + require(E2E.ROOT + '/server/dist/shared/src/data/classes.js').CLASSES.painter.hpBonus;
+    check(`화가로 시작 · 체력 ${HP0}`, m0.cls === 'painter' && m0.hp === HP0, JSON.stringify(m0));
     check('그림: 128칸 LINEAR · 이젤 · 붓 자국도 LINEAR', look.key === 'painter' && look.fw === 128 && look.filter === 'LINEAR' && look.easel === 'LINEAR' && look.brush === 'LINEAR', JSON.stringify(look));
     await dbg(P, { action: 'god' });
     await P.evaluate(() => { const r = window.__game.room; window.__ev = { splash: [], melt: [], inspire: [] }; r.onMessage('paintSplash', e => window.__ev.splash.push(e)); r.onMessage('paintMelt', e => window.__ev.melt.push(e)); r.onMessage('inspire', e => window.__ev.inspire.push(e)); });
@@ -327,7 +329,7 @@ function watchReveal() {
     // 진짜 버튼 (X): 쿨 20초
     await dbg(P, { action: 'inspire', id: 'cool_reset' }); await sleep(300);
     const before = (await P.evaluate(() => window.__ev.inspire.length));
-    await P.keyboard.press('KeyX'); await sleep(500);
+    await P.keyboard.press('KeyE'); await sleep(500);
     ai = await info(P);
     check('오늘의 영감 버튼: 랜덤 하나 · 쿨 20초', (await P.evaluate(() => window.__ev.inspire.length)) === before + 1 && ai.skill2 > 18500 && ai.skill2 <= 20000, String(ai.skill2));
 
@@ -355,7 +357,7 @@ function watchReveal() {
     // 긁기 창: 문질러 긁기
     await dbg(P, { action: 'tp', x: (easel.tx + 0.5) * TILE, y: (easel.ty + 1.8) * TILE }); await sleep(500);
     const hint = await P.evaluate(() => document.body.innerText.includes('그림 복권 긁기'));
-    await P.keyboard.press('KeyE'); await sleep(700);
+    await P.keyboard.press('KeyG'); await sleep(700);
     const sc = await P.evaluate(() => !!document.getElementById('scratch-card') && !document.getElementById('scratch-card').hidden);
     check('이젤 앞에서 "그림 복권 긁기" → 긁기 창', sc, `안내 ${hint}`);
     await sleep(500);

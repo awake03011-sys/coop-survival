@@ -149,7 +149,10 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   const SPAWN_MIN = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js').DIFFICULTY.spawnDistance.min * 0.8 - 80; /* 35단계: 서버 규칙(최소 거리 × 0.8) - 무리가 퍼지는 여유 */
   check(`플레이어 주변 화면 밖에서 스폰 (최소 ~${Math.round(SPAWN_MIN)}px)`, spawnDist.length > 0 && Math.min(...spawnDist) >= SPAWN_MIN, `min ${Math.min(...spawnDist)} max ${Math.max(...spawnDist)}`);
   const hpMul = await A.evaluate(() => { const out = []; window.__game.room.state.monsters.forEach(m => { if (!m.elite) out.push(m.kind + ':' + m.maxHp); }); return [...new Set(out)]; });
-  check('3명 체력 보정 ×1.4 (좀비 98, 늑대 39)', hpMul.every(x => x === 'zombie:98' || x === 'wolf:39'), hpMul.join(','));
+  /* 63단계: 인원 배율(3명 ×1.27)이 더 곱해짐 → 좀비 98·늑대 39 에 그 배율 */
+  const PB = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js').PARTY_BOOST.hpMul[2];
+  const okHp = (base, v) => Math.abs(v - base * PB) <= 1;
+  check(`3명 체력 보정 ×1.4 × 인원 ${PB} (좀비 ${Math.round(98 * PB)}, 늑대 ${Math.round(39 * PB)})`, hpMul.every(x => { const [k, v] = x.split(':'); return (k === 'zombie' && okHp(98, +v)) || (k === 'wolf' && okHp(39, +v)); }), hpMul.join(','));
   await sleep(1500);
   await A.screenshot({ path: SHOT + 's7_night_pc.png' });
   await B.screenshot({ path: SHOT + 's7_night_m.png' });

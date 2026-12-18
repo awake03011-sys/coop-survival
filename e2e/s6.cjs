@@ -161,7 +161,7 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   check('모닥불 → 7단계 (스킬)', t.step.includes('7/9'), JSON.stringify(t));
   await A.keyboard.press('Escape');
   await A.keyboard.press('q'); await sleep(400);
-  await A.keyboard.press('x'); await sleep(400); /* 61단계: 전사 회오리는 X (흔들림 확인용) */
+  await A.keyboard.press('e'); await sleep(400); /* 64단계: 전사 회오리는 E (흔들림 확인용) */
   t = await tut(A);
   check('스킬 → 8단계 (Tab 메뉴)', t.step.includes('8/9'), JSON.stringify(t));
   await A.keyboard.press('Tab'); await sleep(300);
@@ -171,12 +171,12 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   // 방금 지은 모닥불 옆에서 E (내 건물 정보)
   const cf = await A.evaluate(() => { let p; window.__game.room.state.buildings.forEach(b => { if (b.kind === 'campfire') p = { x: b.tx * 32 + 16, y: b.ty * 32 + 16 }; }); return p; });
   await A.evaluate((p) => window.__game.room.send('debug', { action: 'tp', x: p.x + 40, y: p.y }), cf); await sleep(600);
-  await A.keyboard.press('e'); await sleep(400);
+  await A.keyboard.press('g'); await sleep(400);
   await A.keyboard.press('Escape'); await sleep(200);
   t = await tut(A);
   check('E → 튜토리얼 완료', t.step.includes('완료') && await A.evaluate(() => localStorage.getItem('coop-survival.tutorialDone') === '1'), JSON.stringify(t));
   /* 61단계: 회오리 베기는 X — 튜토리얼 넘기는 중 눌린 키가 씹힐 수 있어 쿨타임을 지우고 한 번 더 */
-  if (!(await A.evaluate(() => window.__shakes > 0))) { await A.evaluate(() => window.__game.room.send('debug', { action: 'skillReset' })); await sleep(200); await A.keyboard.press('x'); await sleep(600); }
+  if (!(await A.evaluate(() => window.__shakes > 0))) { await A.evaluate(() => window.__game.room.send('debug', { action: 'skillReset' })); await sleep(200); await A.keyboard.press('e'); await sleep(600); }
   { const sx = await popSfx(A), shk = await A.evaluate(() => window.__shakes); check('스킬 효과음 + 회오리 흔들림', sx.includes('skill') && shk > 0, JSON.stringify({ sx, shk })); }
 
   // ── 타격감: 몬스터 ──

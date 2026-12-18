@@ -70,12 +70,16 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   const tx0 = Math.floor(a0.x / 32), ty0 = Math.floor(a0.y / 32);
   // 자리가 막혔으면(동료가 서 있음 등) 근처 다른 칸
   const place = async (kind, dx, dy) => {
-    const tries = [[dx, dy], [dx, dy + 1], [dx + 1, dy], [dx - 1, dy], [dx, dy - 1], [dx + 1, dy + 1], [dx - 1, dy - 1]];
+    const tries = [[dx, dy], [dx, dy + 1], [dx + 1, dy], [dx - 1, dy], [dx, dy - 1], [dx + 1, dy + 1], [dx - 1, dy - 1], [dx + 2, dy], [dx - 2, dy], [dx, dy + 2], [dx + 2, dy + 2], [dx - 2, dy + 2]]; /* 64단계: 나무·바위가 막으면 조금 더 먼 칸도 */
     for (const [x, y] of tries) {
       const n0 = (await buildingsOf(A, kind)).length; await clearEv(A);
-      await send(A, 'build', { kind, tx: tx0 + x, ty: ty0 + y }); await sleep(150);
-      if ((await buildingsOf(A, kind)).length > n0) break;
+      await send(A, 'build', { kind, tx: tx0 + x, ty: ty0 + y });
+      // 지어졌거나(개수 늘어남) 거절(buildError)될 때까지 기다림 — 늦게 보이는 건물을 또 짓지 않게
+      const ok = await waitFor(async () => ((await buildingsOf(A, kind)).length > n0 ? 'ok' : (await ev(A, 'buildError')).length ? 'err' : null), 1500, 50);
+      if (ok === 'ok') break;
+      if (!ok) console.log(`   place ${kind} (${x},${y}): 응답 없음`);
     }
+    if ((await buildingsOf(A, kind)).length === 0) console.log(`   place ${kind}: 못 지음 ${JSON.stringify(await ev(A, 'buildError'))}`);
     await dbg(A, { action: 'finishBuilds' }); await sleep(150);
   };
   await place('workbench', -2, -2);

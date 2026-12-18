@@ -1,6 +1,6 @@
 // 61단계 ⑤: 전사
 //   Q 가시 함성 강화: 끌어오기 + 받는 피해 -50% + 5초 동안 이동 속도 +30% · 쿨 15초
-//   X 회오리 베기 강화: 조금 넓게 · 빠르게 두 번 (2타) · 쿨 3.5초 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦
+//   E 회오리 베기 강화: 조금 넓게 · 빠르게 두 번 (2타) · 쿨 3.5초 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦
 //   R 거인의 분노: 20초 · 몸이 커짐 · 최대 체력 +50% · 주변 계속 피해 · 근접 ×1.5 · 쿨 2분
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
@@ -46,7 +46,7 @@ const pl = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.s
   try {
     const w = C.CLASSES.warrior;
     check('데이터: Q 가시 함성 (피해 -50% · 속도 +30% · 쿨 15초)', w.skill.id === 'thorn_roar' && w.skill.takenMul === 0.5 && w.skill.speedMul === 1.3 && w.skill.cooldownMs === 15000);
-    check('데이터: X 회오리 베기 (2타 · 쿨 3.5초 · 넓게)', w.skill2?.id === 'whirlwind' && w.skill2.hits === 2 && w.skill2.cooldownMs === 3500 && w.skill2.radius > 80 && w.skill2.cdCut > 0);
+    check('데이터: E 회오리 베기 (2타 · 쿨 3.5초 · 넓게)', w.skill2?.id === 'whirlwind' && w.skill2.hits === 2 && w.skill2.cooldownMs === 3500 && w.skill2.radius > 80 && w.skill2.cdCut > 0);
     check('데이터: R 거인의 분노 (20초 · 체력 ×1.5 · 근접 ×1.5 · 쿨 2분)', w.ult?.id === 'giant_rage' && w.ult.durationMs === 20000 && w.ult.hpMul === 1.5 && w.ult.meleeMul === 1.5 && w.ult.cooldownMs === 120000 && w.ult.auraDamage > 0);
 
     const url = `http://localhost:${PORT}/?debug=1&quick=1`;
@@ -61,7 +61,7 @@ const pl = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.s
     me = await pl(A);
     check('5초 뒤 속도 원래대로', (me.paint & 128) === 0, `${me.paint}`);
 
-    // ── X 회오리 베기: 2타 · 연속 명중이면 쿨타임 줄어듦
+    // ── E 회오리 베기: 2타 · 연속 명중이면 쿨타임 줄어듦
     await dbg(A, { action: 'god' });
     await dbg(A, { action: 'spawn', kind: 'troll', dx: 45, dy: 0 });
     await dbg(A, { action: 'spawn', kind: 'troll', dx: -45, dy: 10 });
@@ -71,7 +71,7 @@ const pl = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.s
     const t1 = await mon(A, 'troll');
     const dmg1 = t0.reduce((a, m) => a + m.hp, 0) - t1.reduce((a, m) => a + m.hp, 0);
     const x1 = (await ev(A, 'skill')).filter(e => e.skill === 'whirlwind');
-    check('X 회오리 베기: X 칸 · 두 번 베기 (두 마리 × 2타)', x1.length === 1 && x1[0].slot === 2 && dmg1 >= 4 * w.skill2.damage, `${dmg1} · ${JSON.stringify(t1)}`);
+    check('E 회오리 베기: E 칸 · 두 번 베기 (두 마리 × 2타)', x1.length === 1 && x1[0].slot === 2 && dmg1 >= 4 * w.skill2.damage, `${dmg1} · ${JSON.stringify(t1)}`);
     await A.screenshot({ path: OUT + 'whirlwind.png' });
     const cds = [x1[0].cooldownMs];
     for (let i = 0; i < 2; i++) {
@@ -96,6 +96,9 @@ const pl = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.s
     await sleep(600);
     const look2 = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const v = g.players.get(window.__game.room.sessionId); return v ? v.body.scale / v.spec.scale : 0; });
     check('화면: 몸이 커짐 (×1.3 이상)', look2 >= 1.3, `${JSON.stringify(look)} → ${look2}`);
+    // 64단계: 켜져 있는 동안 피해 범위 오라 (주황·금빛)
+    const aura = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const v = g.players.get(window.__game.room.sessionId); return v ? v.giantAuraOn : null; });
+    check('화면: 거인의 분노 피해 범위 오라가 보임', aura === true, `${aura}`);
     await A.screenshot({ path: OUT + 'giant.png' });
     await sleep(1200);
     const a1 = await mon(A, 'troll');
@@ -106,6 +109,8 @@ const pl = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.s
     await sleep(600);
     const look3 = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const v = g.players.get(window.__game.room.sessionId); return v ? v.body.scale / v.spec.scale : 0; });
     check('화면: 몸 크기 원래대로', Math.abs(look3 - 1) < 0.05, `${look3}`);
+    const aura2 = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); const v = g.players.get(window.__game.room.sessionId); return v ? v.giantAuraOn : null; });
+    check('화면: 끝나면 오라도 사라짐', aura2 === false, `${aura2}`);
     const nE = (await ev(A, 'skillError')).length;
     await send(A, 'ult', { ax: 1, ay: 0 }); await sleep(300);
     check('쿨타임 2분 중 거절', (await ev(A, 'skillError')).length > nE);

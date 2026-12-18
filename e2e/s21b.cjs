@@ -176,7 +176,9 @@ const tameOne = async (p, kind) => {
   await P.goto(BASE + `?room=${code}&debug=1&quick=1`); await inGame(P); await sleep(1500);
   const ps2 = await pets(P);
   const sig = (arr) => arr.map(p => `${p.kind}:${p.xp}:${p.name}:${p.resting}`).sort().join('|');
-  check('이어하기: 펫 6마리 그대로', sig(ps2) === sig(ps), `${sig(ps2)} (전: ${sig(ps)})`);
+  /* 64단계: 마당에서 쉬는 펫은 저장~불러오기 사이에도 경험치가 조금 오름 → 경험치는 ±2 까지 같다고 봄 */
+  const sameXp = (a, b) => { const x = a.map(p => ({ k: `${p.kind}:${p.name}:${p.resting}`, xp: p.xp })).sort((m, n) => m.k.localeCompare(n.k) || m.xp - n.xp), y = b.map(p => ({ k: `${p.kind}:${p.name}:${p.resting}`, xp: p.xp })).sort((m, n) => m.k.localeCompare(n.k) || m.xp - n.xp); return x.length === y.length && x.every((q, i) => q.k === y[i].k && Math.abs(q.xp - y[i].xp) <= 2); };
+  check('이어하기: 펫 6마리 그대로', sameXp(ps2, ps), `${sig(ps2)} (전: ${sig(ps)})`);
 
   check('페이지 에러 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
   console.log(fails ? `\n❌ ${fails}개 실패` : '\n✅ 모두 통과');

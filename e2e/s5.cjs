@@ -32,7 +32,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   await B.tap('.class-card[data-cls=warrior]'); await E2E.confirmPick(B);
   await sleep(400);
   let a = await me(A), b = await me(B);
-  check('직업 선택 (A 건축가, B 전사 체력 150)', a.cls === 'builder' && !a.picking && b.cls === 'warrior' && b.maxHp === 150 && b.hp === 150, JSON.stringify({ a: [a.cls, a.maxHp], b: [b.cls, b.maxHp, b.hp] }));
+  check('직업 선택 (A 건축가, B 전사 체력 160 · 64단계)', a.cls === 'builder' && !a.picking && b.cls === 'warrior' && b.maxHp === 160 && b.hp === 160, JSON.stringify({ a: [a.cls, a.maxHp], b: [b.cls, b.maxHp, b.hp] }));
   const modalHidden = await B.evaluate(() => document.getElementById('class-modal').hidden);
   check('선택 후 모달 닫힘', modalHidden);
   const nameTag = await A.evaluate(() => { const s = window.__game.game.scene.getScene('game'); for (const [id, v] of s.players) if (id !== window.__game.room.sessionId) return v.label.text; });
@@ -243,7 +243,7 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   for (const p of [A, B, C, D]) await send(p, 'ready');
   await sleep(800);
   const ng = await me(B);
-  check('새 판: 사냥꾼 B 체력 100', ng.cls === 'hunter' && ng.maxHp === 100 && ng.hp === 100, JSON.stringify(ng));
+  check('새 판: 사냥꾼 B 체력 115 (64단계)', ng.cls === 'hunter' && ng.maxHp === 115 && ng.hp === 115, JSON.stringify(ng));
 
   console.log('page errors:', errors);
   await browser.close();

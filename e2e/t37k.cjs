@@ -38,7 +38,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
   console.log(`   (건물 ${seen.size}개 · 예: 포탑 ${seen.get('arrow_turret')} · 대장간 ${seen.get('blacksmith')} · 조명탑 ${seen.get('lamp_tower')})`, firstHits >= 0 ? '' : '');
 
   // 게임 전체(늘 켜진) 단축키: 서로 겹치지 않고 이동키와도 안 겹침
-  const always = ['Q', 'E', 'K', 'X', 'B', 'V', 'N', 'Tab', 'Space', 'Shift', 'Enter', 'Esc', 'F9', 'F2', 'F3', 'F10', 'F12', '1', '2', '3', '4'];
+  const always = ['Q', 'E', 'R', 'G', 'K', 'B', 'V', 'N', 'Tab', 'Space', 'Shift', 'Enter', 'Esc', 'F9', 'F2', 'F3', 'F10', 'F12', '1', '2', '3', '4'];
   const dupAlways = always.filter((k, i) => always.indexOf(k) !== i);
   check('늘 켜진 단축키끼리 겹침 없음', dupAlways.length === 0, always.join(' '));
   check('늘 켜진 단축키에 W A S D 없음', always.every(k => !H.MOVE_KEYS.includes(k)));

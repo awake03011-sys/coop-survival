@@ -53,7 +53,7 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
   check('예전 버튼(먹기·요리·가방·상점…)은 화면에 없음', (await shown(A, '#btn-eat, #btn-cook, #btn-bag, #btn-shop, #btn-tame, #btn-give, #btn-forge, #btn-warp')).length === 0);
   check('빠른 사용 칸 4개 (1번 회복식)', (await A.evaluate(() => [...document.querySelectorAll('#quickbar .quick-slot')].map(b => b.dataset.item))).join(',') === 'meal,potion_heal,,');
 
-  // ── 상점 짓기 → 가까이 가면 "E 상점 열기" ──
+  // ── 상점 짓기 → 가까이 가면 "G 상점 열기" ──
   const stx = sign.tx + 3, sty = sign.ty - 5;
   const shopC = { x: (stx + 1) * T, y: (sty + 1) * T };
   await tp(A, shopC.x, shopC.y + 150);
@@ -64,16 +64,16 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
   await tp(A, shopC.x + 600, shopC.y + 200);
   let it = await interact(A);
   check('멀리서는 안내 없음 (✋ 흐림)', !it.label && it.idle, JSON.stringify(it));
-  await A.keyboard.press('e'); await sleep(300);
+  await A.keyboard.press('g'); await sleep(300);
   check('할 게 없으면 E: 안내', (await txt(A, '#toast')).includes('할 수 있는 게 없어요'));
   await tp(A, shopC.x + 20, shopC.y + 90); await sleep(300);
   it = await interact(A);
-  check('상점 가까이: "E 🏪 상점 열기" 안내 + 버튼 아이콘', it.label.startsWith('E') && it.label.includes('상점 열기') && !it.idle && it.btn.includes('상점'), JSON.stringify(it));
+  check('상점 가까이: "G 🏪 상점 열기" 안내 (64단계: E→G) + 버튼 아이콘', it.label.startsWith('G') && it.label.includes('상점 열기') && !it.idle && it.btn.includes('상점'), JSON.stringify(it));
   await A.screenshot({ path: OUT + 'pc_interact_shop.png' });
   // 고급 단축키가 꺼져 있으면 O 안 됨 (33단계부터 상점 단축키는 O, V 는 고급 건설 메뉴)
   await A.keyboard.press('o'); await sleep(300);
   check('O (고급 단축키 꺼짐): 상점 안 열림', !(await vis(A, '#shop-modal')));
-  await A.keyboard.press('e'); await sleep(400);
+  await A.keyboard.press('g'); await sleep(400);
   check('E: 상점 열림', await vis(A, '#shop-modal'));
   await A.keyboard.press('Escape'); await sleep(300);
   check('Esc: 닫힘', !(await vis(A, '#shop-modal')));
@@ -142,13 +142,13 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
   it.err = await ev(A, 'buildError'); it.forge = (await A.evaluate(() => { const o = []; window.__game.room.state.buildings.forEach(b => o.push(b.kind)); return o; }));
   check('대장간: "무기 강화" 안내', it.label.includes('무기 강화'), JSON.stringify(it));
   const wl = await A.evaluate(() => window.__game.room.state.weaponLevel);
-  await A.keyboard.press('e'); await sleep(400);
+  await A.keyboard.press('g'); await sleep(400);
   check('E: 무기 강화', (await A.evaluate(() => window.__game.room.state.weaponLevel)) === wl + 1);
   const sp = { x: (sign.tx + 0.5) * T, y: (sign.ty + 0.5) * T };
   await tp(A, sp.x, sp.y + 50);
   it = await interact(A);
   check('표지판: "마을 이름 바꾸기"', it.label.includes('마을 이름'), JSON.stringify(it));
-  await A.keyboard.press('e'); await sleep(300);
+  await A.keyboard.press('g'); await sleep(300);
   check('E: 마을 이름 창', await vis(A, '#village-modal'));
   await A.click('#village-cancel'); await sleep(200);
   // 내 벽 정보
@@ -158,7 +158,7 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
   await dbg(A, { action: 'finishBuilds' }); await sleep(400);
   it = await interact(A);
   check('내 건물 옆: "정보·업그레이드"', it.label.includes('정보·업그레이드'), JSON.stringify(it));
-  await A.keyboard.press('e'); await sleep(400);
+  await A.keyboard.press('g'); await sleep(400);
   check('E: 건설 모드 + 업그레이드 창', await vis(A, '#upgrade-panel') && await vis(A, '#build-bar'));
   await A.keyboard.press('Escape'); await sleep(300);
   // 길들이기
@@ -168,7 +168,7 @@ const hp = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.s
   it = await interact(A);
   check('밤 손님 옆: "길들이기" 안내 (체력 가득해도)', it.label.includes('길들이기'), JSON.stringify(it));
   await clearEv(A, 'tameStart');
-  await A.keyboard.press('e'); await sleep(400);
+  await A.keyboard.press('g'); await sleep(400);
   check('E: 길들이기 시작', (await ev(A, 'tameStart')).length === 1);
   await A.screenshot({ path: OUT + 'pc_tame.png' });
   await sleep(1200);
