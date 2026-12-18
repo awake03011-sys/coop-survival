@@ -1096,12 +1096,12 @@ export class GameRoom extends Room<GameState> {
     const firstDay = !back && !this.state.gameOver && this.state.day === config.startDay && this.state.phase === "day";
     if (firstDay) {
       this.addStock(startBonusFor(levels.startRes));
-      this.state.meal += levels.lunchbox * SPECIAL.lunchboxPerLv;
+      this.state.meal += Math.round(levels.lunchbox * SPECIAL.lunchboxPerLv);
     }
     // 21단계: 생존 모드 — 브라우저에 저장된 내 펫들 (지난 판·다른 방에서 키운 펫도 데려옴)
     if (!this.adv && !back && !this.pets.has(client.sessionId)) this.carryPets(client.sessionId, player, options?.pets);
     // 21단계 환생 "펫 간식 주머니": 판(세계)에 새로 들어올 때 펫 쿠키
-    if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", levels.pet_cookie * SPECIAL.petCookiePerLv);
+    if (!back && (firstDay || this.adv) && levels.pet_cookie > 0) this.bagAdd(player, "pet_cookie", Math.round(levels.pet_cookie * SPECIAL.petCookiePerLv));
 
     this.state.players.set(client.sessionId, player);
     this.syncHost();
@@ -1405,7 +1405,7 @@ export class GameRoom extends Room<GameState> {
     // 환생 "밤의 보호막"
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
-      if (rt && !p.dead) p.shield = rt.levels.night_shield * SPECIAL.nightShieldPerLv;
+      if (rt && !p.dead) p.shield = Math.round(rt.levels.night_shield * SPECIAL.nightShieldPerLv);
     });
     // 14단계 15일 엔딩: 15일차 밤이면 끝판왕이 저절로 (아직 안 불렀을 때만, 피해량 3배)
     if (this.state.day >= FINAL.autoDay && this.state.finalState === 0 && !this.state.endlessFrom) {
@@ -1549,8 +1549,8 @@ export class GameRoom extends Room<GameState> {
         rt.padReadyAt = 0;
         rt.onPad = undefined;
         this.addStock(startBonusFor(rt.levels.startRes));
-        if (rt.levels.pet_cookie > 0) this.bagAdd(p, "pet_cookie", rt.levels.pet_cookie * SPECIAL.petCookiePerLv);
-        this.state.meal += rt.levels.lunchbox * SPECIAL.lunchboxPerLv;
+        if (rt.levels.pet_cookie > 0) this.bagAdd(p, "pet_cookie", Math.round(rt.levels.pet_cookie * SPECIAL.petCookiePerLv));
+        this.state.meal += Math.round(rt.levels.lunchbox * SPECIAL.lunchboxPerLv);
         p.secondLife = rt.levels.second_life > 0;
       }
       const spawn = this.findSpawnPoint();
@@ -1701,7 +1701,7 @@ export class GameRoom extends Room<GameState> {
     if (p) this.pets.onOwnerKill(by, x, y, isBossKind(kind) ? "boss" : elite ? "elite" : "normal");
     // 환생 "현상금": 확률로 기본 자원
     const brt = p && this.runtime.get(by);
-    if (brt && brt.levels.bounty > 0 && Math.random() < brt.levels.bounty * SPECIAL.bounty.chancePerLv) {
+    if (brt && brt.levels.bounty > 0 && Math.random() < Math.min(1, brt.levels.bounty * SPECIAL.bounty.chancePerLv)) {
       const res = (["wood", "stone", "ore"] as const)[Math.floor(Math.random() * 3)];
       this.gain({ [res]: SPECIAL.bounty.amount });
     }
