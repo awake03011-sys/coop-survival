@@ -7700,3 +7700,4 @@ body.touch .ftaunt-bubble {
 #boss-bar.sky .boss-track::after {
   left: 25%;
 }
+#admin-panel .admin-table tr.on td { background: rgba(255, 216, 74, 0.25); font-weight: 700; }

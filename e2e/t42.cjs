@@ -217,7 +217,9 @@ function watchReveal() {
     await dbg(P, { action: 'spawn', kind: a1.kind, dx: 0, dy: 900 }); await sleep(400);
     const real = (await monIds(P)).find(m => m.kind === a1.kind && !m.ally);
     const realMax = real ? await P.evaluate((id) => window.__game.room.state.monsters.get(id).maxHp, real.id) : 0;
-    check('그림 소환: 체력 = 원래 보스의 70%', real && Math.abs(a1.maxHp - Math.round(realMax * 0.7)) <= 1, `그림 ${a1.maxHp} · 원래 ${realMax}`);
+    // 63단계: 적 보스에만 인원별 세기(혼자 ×1.2)가 붙음 — 우리 편 그림은 그 전 체력의 70%
+    const boost1 = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js').partyBoost(1).hp;
+    check('그림 소환: 체력 = 원래 보스(인원별 세기 빼고)의 70%', real && Math.abs(a1.maxHp - Math.round(realMax / boost1 * 0.7)) <= 1, `그림 ${a1.maxHp} · 원래 ${realMax} (÷${boost1})`);
     await dbg(P, { action: 'nuke' }); await sleep(500);
     ai = await info(P);
     check('적 전체 공격에도 그림은 안 다침', ai.allies.length === 1 && ai.allies[0].hp === a1.maxHp, JSON.stringify(ai.allies.map(a => a.hp)));

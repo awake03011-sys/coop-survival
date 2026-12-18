@@ -3,6 +3,7 @@ import { ADMIN_TRY, adminEnabled, adminKeyMatches, adminTokenExp, adminTryOk, ad
 import { Client, Room, ServerError, matchMaker } from "@colyseus/core";
 import {
   ALTAR,
+  partyTable,
   ADMIN_BOSS_HP,
   ADMIN_BOSS_MULS,
   ADMIN_BOT_MAX,
@@ -5951,6 +5952,11 @@ export class GameRoom extends Room<GameState> {
             rooms: GameRoom.live.size, people: [...GameRoom.live].reduce((a, r) => a + r.clients.length, 0), mem: Math.round(process.memoryUsage().heapUsed / 1048576),
           },
         });
+      }
+      case "partyInfo": {
+        // 63단계 [몹]: 인원별 세기 표 (읽기만) — 지금 인원 · 난이도도 같이
+        const g = difficultyOf(this.state.difficulty);
+        return done(`지금 ${Math.max(1, this.state.players.size)}명 · ${g.icon} ${g.name} (표는 보통 기준, 난이도 배율은 따로 곱해요)`, { party: partyTable(), n: Math.max(1, this.state.players.size) });
       }
       case "ach": {
         // 59-2단계 [기록]: 내 업적(숨은 친구) 진행도 — 읽기만

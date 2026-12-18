@@ -9,6 +9,7 @@ import {
   TAME_INTO,
   type PetKind,
   difficultyOf,
+  partyBoost,
   isGameDifficulty,
   type GameDifficulty,
   BOSS_DELAY_MS,
@@ -1603,11 +1604,12 @@ export class MonsterSystem {
   }
 
   /** 수호자 체력: 고정 × 인원수 보정 */
-  private guardianHp(kind: BossKind) {
+  private guardianHp(kind: BossKind, party = true) {
     const players = Math.max(1, this.ctx.state.players.size);
     // 55단계: 모서리 수호자는 맵 난이도에 따라 더 (GUARDIAN_DIFF)
     const gmul = isGuardianKind(kind) ? (GUARDIAN_DIFF[this.difficulty]?.hpMul ?? 1) : 1;
-    return Math.min(65000, Math.round(MONSTERS[kind].hp * (1 + NEST.hpPerPlayer * (players - 1)) * difficultyOf(this.difficulty).hpMul * gmul));
+    // 63단계: 인원별 세기 (혼자 ×1.2 … 4명 ×1.3)
+    return Math.min(65000, Math.round(MONSTERS[kind].hp * (1 + NEST.hpPerPlayer * (players - 1)) * difficultyOf(this.difficulty).hpMul * gmul * (party ? partyBoost(players).hp : 1)));
   }
 
   /** 인원이 바뀌면 수호자·끝판왕 체력 비율 그대로 다시 맞춤 */
@@ -1920,12 +1922,18 @@ export class MonsterSystem {
 
   // ───────────────────────── 42단계: 숨은 화가 "그림" (우리 편 보스) ─────────────────────────
 
+  /** 63단계: 우리 편 그림을 만드는 중 (인원별 세기 안 곱함) */
+  private spawnNoParty = false;
+
   /** 그림 소환: 보스를 power 배 세기로, 우리 편으로. 그림 id */
   spawnAlly(kind: BossKind, x: number, y: number, owner: string, power: number, lifeMs: number): string {
     // 43단계: 모서리 수호자는 수호자 체력 기준 (구역 규칙 zone 은 붙이지 않음)
-    const base = PAINT_SUMMON.guardians.includes(kind) ? this.guardianHp(kind) : this.bossHp(kind);
+    // 63단계: 우리 편이라 인원별 세기(적만 강해짐)는 빼고
+    const base = PAINT_SUMMON.guardians.includes(kind) ? this.guardianHp(kind, false) : this.bossHp(kind, false);
     const hp = Math.max(1, Math.round(base * power));
+    this.spawnNoParty = true;
     const id = this.spawn({ kind, hp }, { x, y });
+    this.spawnNoParty = false;
     const m = this.monsters.get(id)!;
     m.boss = undefined; // 보스 기술(패턴)은 쓰지 않고 몸으로만 싸움
     m.def = { ...m.def, damage: Math.max(1, Math.round(m.def.damage * power)) };
@@ -4408,11 +4416,12 @@ export class MonsterSystem {
     return this.raidQueue.length;
   }
 
-  private bossHp(kind: BossKind) {
+  private bossHp(kind: BossKind, party = true) {
     const players = Math.max(1, this.ctx.state.players.size);
     // 보스 체력: 그날 몬스터 체력 배율 × 보스 배율 (uint16 한도 안에서)
     // 53단계: 무한 생존은 오늘 밤 배율 (클리어한 날 기준 + 무한 날짜만큼)
-    const hpMul = this.ctx.state.endlessFrom > 0 ? this.wave.hpMultiplier : waveFor(this.ctx.state.day, players, this.difficulty).hpMultiplier;
+    // 63단계: party=false (우리 편 그림) 이면 인원별 세기를 뺌
+    const hpMul = (this.ctx.state.endlessFrom > 0 ? this.wave.hpMultiplier : waveFor(this.ctx.state.day, players, this.difficulty).hpMultiplier) / (party ? 1 : partyBoost(players).hp);
     return Math.min(65000, Math.round(MONSTERS[kind].hp * BOSSES[kind].hpMul * hpMul));
   }
 
@@ -4473,7 +4482,8 @@ export class MonsterSystem {
       // 15단계 난이도: 보스·수호자·끝판왕 피해도 배율 (몸통 + 패턴)
       // 55단계: 모서리 수호자는 맵 난이도에 따라 공격력 · 기술 빠르기 · 섞어 쓰기 (GUARDIAN_DIFF)
       const gd = isGuardianKind(boss) ? GUARDIAN_DIFF[this.difficulty] : undefined;
-      const dmul = difficultyOf(this.difficulty).damageMul * (gd?.damageMul ?? 1);
+      // 63단계: 인원별 세기 (혼자 ×1.2 … 4명 ×1.3) — 체력은 bossHp · guardianHp 에서
+      const dmul = difficultyOf(this.difficulty).damageMul * (gd?.damageMul ?? 1) * (this.spawnNoParty ? 1 : partyBoost(this.ctx.state.players.size).dmg);
       let def = dmul === 1 ? BOSSES[boss] : scaleBossDamage(BOSSES[boss], dmul);
       if (gd) def = scaleBossTempo(def, gd.tempoMul);
       if (dmul !== 1) m.def = { ...m.def, damage: Math.round(m.def.damage * dmul), buildingDamage: Math.round(m.def.buildingDamage * dmul) };

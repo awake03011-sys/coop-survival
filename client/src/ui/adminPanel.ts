@@ -10,7 +10,7 @@ import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
 import {
   ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
-  ADMIN_GUARD_CASTS,
+  ADMIN_GUARD_CASTS, type PartyRow,
   CLASS_IDS, classOf, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
 } from "../../../shared/src/constants";
 import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
@@ -91,6 +91,7 @@ type AdminAch = { k: string; name: string; icon: string; have: boolean; line: st
 type AdminResult = {
   op: string; ok: boolean; text?: string; reason?: string; token?: string; exp?: number; players?: AdminPlayer[]; rooms?: AdminRoom[]; stats?: Record<string, number>;
   ach?: AdminAch[]; flag?: string; on?: boolean; god?: boolean; id?: string; frozen?: boolean;
+  party?: PartyRow[]; n?: number;
 };
 
 /** 설정 창의 운영자 칸 (타이틀에서도 보이지만, 확인은 게임에 들어간 뒤) */
@@ -136,7 +137,7 @@ const TABS = [
   ["rec", "🏅 기록"],
   ["server", "🖥️ 서버"],
 ] as const;
-const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code"];
+const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code", "partyInfo"];
 /** [나] 탭 켜기/끄기 버튼 (서버 결과로 표시) */
 const flags: Record<string, boolean> = {};
 
@@ -210,7 +211,9 @@ function paneHtml(): string {
       <div class="admin-form">
         <label>난이도<select id="admin-diff">${diffs}</select></label>
         <button type="button" data-op="setDiff">⚙️ 이 판 난이도 바꾸기</button>
+        <button type="button" data-op="partyInfo">👥 인원별 세기 보기</button>
       </div>
+      <div id="admin-party"></div>
       <p class="admin-hint">배고픔·건설 시간은 바로, 밤 몹은 다음 밤부터 바뀌어요 · 악몽·헬이면 12시 AI 마을이 생겨요</p>
     </section>
     <section data-pane="time" hidden>
@@ -453,6 +456,21 @@ function renderOut(r: AdminResult) {
   }
 }
 
+/** 63단계: 인원별 세기 표 (지금 인원 줄 강조) */
+function renderParty(rows: PartyRow[], now: number) {
+  const box = $id("admin-party");
+  box.textContent = "";
+  const t = el("table", "admin-table");
+  const head = t.insertRow();
+  for (const h of ["인원", "밤 몹 수", "몹 체력", "몹 공격", "수호자 체력", "수호자 공격", "히든 보스 체력", "히든 보스 공격"]) head.append(el("th", "", h));
+  for (const r of rows) {
+    const tr = t.insertRow();
+    if (r.n === Math.min(4, now)) tr.className = "on";
+    for (const c of [`${r.n}명`, r.count, r.mobHp, r.mobDmg, r.guardHp, r.guardDmg, r.skyHp, r.skyDmg]) tr.insertCell().textContent = typeof c === "number" ? `×${c}` : c;
+  }
+  box.append(t);
+}
+
 /** 게임에 들어간 뒤 (방마다) */
 export function setupAdmin(r: Room) {
   room = r;
@@ -498,6 +516,7 @@ export function setupAdmin(r: Room) {
     if (e.ach) renderAch(e.ach);
     if (e.players) renderPlayers(e.players);
     if (e.rooms || e.stats) renderOut(e);
+    if (e.party) renderParty(e.party, e.n ?? 1);
     if (e.ok && (e.op === "god" || e.op === "kick")) r.send("admin", { op: "players" });
     if (!e.ok && e.op === "denied") showToast(e.reason ?? "운영자 확인이 필요해요", 2000);
   });

@@ -2,7 +2,9 @@
  * 59-2단계: 운영자 도구 (🛠) 목록·숫자 — 서버와 화면이 같이 씀.
  * 새 기능이 생기면 여기와 운영자 도구에 시험 버튼을 같이 추가한다 (README · CLAUDE.md 규칙).
  */
-import { BOSSES, GUARDIAN_RAGE_EXTRA, type MonsterKind } from "./difficulty";
+import { BOSSES, DIFFICULTY, GUARDIAN_RAGE_EXTRA, partyBoost, type MonsterKind } from "./difficulty";
+import { NEST } from "./guardians";
+import { SKY, skyDamageMul, skyHp } from "./skyDragon";
 
 /** [보스] 탭에서 부를 수 있는 보스 */
 export const ADMIN_BOSSES = [
@@ -64,3 +66,22 @@ export const ADMIN_GUARD_GIMS = ["brazierOff", "shellBreak", "clones"] as const;
 export type AdminGuardGim = (typeof ADMIN_GUARD_GIMS)[number];
 /** 62단계: 그림자 마법사 시험용 조명 (내 옆에 다 지은 조명탑) */
 export const ADMIN_LIGHT_KIND = "lamp_tower";
+
+/** 63단계 [몹] 탭 "👥 인원별 세기 보기": 1~4명 배율 표 (보통 난이도 · 혼자 = 기준). 숫자는 difficulty.ts PARTY_BOOST 등에서 */
+export interface PartyRow { n: number; count: number; mobHp: number; mobDmg: number; guardHp: number; guardDmg: number; skyHp: number; skyDmg: number }
+export function partyTable(): PartyRow[] {
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  return [1, 2, 3, 4].map((n) => {
+    const pb = partyBoost(n);
+    return {
+      n,
+      count: DIFFICULTY.players.countMul[n - 1],
+      mobHp: r2(DIFFICULTY.players.hpMul[n - 1] * pb.hp),
+      mobDmg: r2(pb.dmg),
+      guardHp: r2((1 + NEST.hpPerPlayer * (n - 1)) * pb.hp),
+      guardDmg: r2(pb.dmg),
+      skyHp: r2(skyHp(n, 1, 1) / SKY.baseHp),
+      skyDmg: r2(skyDamageMul(n, 1, 1)),
+    };
+  });
+}

@@ -1,12 +1,15 @@
 // 61단계 끝: 직업마다 같은 수호자 보스(불꽃 불새 14000)를 혼자 상대한 피해량 → 혼자 깨는 시간 (측정)
 //   60초 동안 무적으로 붙어 싸움 (기본 공격 + Q · X · R 을 쓸 수 있을 때마다) · 근접은 붙어서, 원거리는 거리를 두고
 //   초당 피해(DPS) 로 14000 을 깨는 시간을 계산해 표로 (out/t61f/times.json). 건물 · 봇 · 펫 없이
+//   63단계: 62단계부터 불새는 화로가 타는 동안 보호막 (피해 ×0.1) → 운영자 [화로 끄기]로 끄고 잼 (다시 켜지면 또 끔)
+//           혼자일 때 체력 ×1.2 (인원별 세기) — 깨는 시간은 실제 최대 체력으로 계산
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
 const PORT = 3615, OUT = E2E.outDir('t61f');
+const KEY = 'k' + require('crypto').randomBytes(12).toString('hex');
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/classes.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);
@@ -42,7 +45,7 @@ const CLASSES = (process.env.CLASSES || 'warrior,hunter,builder,gatherer,unicorn
 const BOSS = 'fire_guardian';
 
 (async () => {
-  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1500', NIGHT_SECONDS: '900' });
+  await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1500', NIGHT_SECONDS: '900', ADMIN_KEY: KEY });
   const browser = await chromium.launch();
   const rows = [];
   try {
@@ -50,7 +53,10 @@ const BOSS = 'fire_guardian';
       const A = await open(browser, cls, `http://localhost:${PORT}/?debug=1&quick=1`, cls);
       await dbg(A, { action: 'god' });
       await dbg(A, { action: 'spawn', kind: BOSS, dx: 180, dy: 0 }); await sleep(600);
-      const boss = () => A.evaluate((k) => { const r = window.__game.room; const m = [...r.state.monsters.values()].find(m => m.kind === k); const me = r.state.players.get(r.sessionId); return m ? { hp: m.hp, maxHp: m.maxHp, x: m.x, y: m.y, mx: me.x, my: me.y } : null; }, BOSS);
+      await send(A, 'adminLogin', { key: KEY }); await sleep(400);
+      const fireOff = () => send(A, 'admin', { op: 'guardGim', g: 'brazierOff' });
+      await fireOff(); await sleep(400);
+      const boss = () => A.evaluate((k) => { const r = window.__game.room; const m = [...r.state.monsters.values()].find(m => m.kind === k); const me = r.state.players.get(r.sessionId); return m ? { hp: m.hp, maxHp: m.maxHp, x: m.x, y: m.y, mx: me.x, my: me.y, shield: m.shield } : null; }, BOSS);
       const b0 = await boss();
       const def = C.CLASSES[cls];
       const ranged = !!(def.bow || def.beam || def.tteok);
@@ -61,6 +67,7 @@ const BOSS = 'fire_guardian';
         const b = await boss();
         if (!b) { killedAt = Date.now() - t0; break; }
         last = b;
+        if (b.shield) await fireOff(); // 화로에 다시 불이 붙으면 또 끔
         let dx = b.x - b.mx, dy = b.y - b.my; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
         if (Date.now() - tpAt > 400 && Math.abs(d - off) > 25) {
           tpAt = Date.now();
