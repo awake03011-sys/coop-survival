@@ -238,6 +238,7 @@ function paneHtml(): string {
         <button type="button" data-op="mystery">🎁 미스터리 상자 놓기</button>
         <label>봇<input id="admin-bots" type="number" min="1" max="${ADMIN_BOT_MAX}" value="1" inputmode="numeric" /></label>
         <button type="button" data-op="bots">🤖 봇 n대 추가</button>
+        <button type="button" data-op="rivalFront">🏰 나와 싸움 봇을 AI 마을 앞으로</button>
       </div>
     </section>
     <section data-pane="rec" hidden>

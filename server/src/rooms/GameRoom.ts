@@ -638,9 +638,17 @@ export class GameRoom extends Room<GameState> {
     isLit: (x, y) => this.litAt(x, y),
     nearestEnemy: (x, y, range, attack) => {
       let best: { id: string; x: number; y: number; r: number; dist: number } | null = null;
+      // 62-3단계: 12시 AI 마을(건물·AI 팀)도 칠 수 있음 — 몹·보스가 없을 때만 (우선순위 가장 낮음)
+      let rival: { id: string; x: number; y: number; r: number; dist: number } | null = null;
       this.monsters.forEachNear(x, y, range, (id, m) => {
         const info = this.monsters.info(id);
-        if (!info || MONSTERS[info.kind]?.rival || info.kind === "camp") return;
+        if (!info || info.kind === "camp") return;
+        if (MONSTERS[info.kind]?.rival) {
+          if (!attack || !this.botMayHitRival(id)) return;
+          const d = Math.hypot(m.x - x, m.y - y);
+          if (d <= range + m.radius && (!rival || d < rival.dist)) rival = { id, x: m.x, y: m.y, r: m.radius, dist: d };
+          return;
+        }
         // 39-3단계: 구역 보스는 사람이 구역 안에서 싸울 때만 공격 (도망칠 때는 그대로 봄)
         if (attack && !this.monsters.botMayAttack(id)) return;
         // 사람이 먹이(회복식·펫 쿠키)를 들고 바로 옆에 있는 길들일 수 있는 몬스터는 양보 (길들이려는 걸 봇이 잡지 않게)
@@ -648,7 +656,7 @@ export class GameRoom extends Room<GameState> {
         const d = Math.hypot(m.x - x, m.y - y);
         if (d <= range + m.radius && (!best || d < best.dist)) best = { id, x: m.x, y: m.y, r: m.radius, dist: d };
       });
-      return best as { id: string; x: number; y: number; r: number; dist: number } | null;
+      return (best ?? rival) as { id: string; x: number; y: number; r: number; dist: number } | null;
     },
     hitMonster: (id, damage, by, kx, ky) => {
       this.monsters.damage(id, damage, by, kx, ky);
@@ -658,12 +666,15 @@ export class GameRoom extends Room<GameState> {
       this.monsters.forEachNear(x, y, range, (id, m) => {
         const info = this.monsters.info(id);
         const def = info && MONSTERS[info.kind];
-        if (!info || !def || def.rival || def.structure || info.kind === "camp") return;
-        if (!this.monsters.botMayAttack(id)) return; // 39-3단계
+        if (!info || !def || info.kind === "camp") return;
+        // 62-3단계: 12시 AI 마을(건물·AI 팀)도 쏨 — 우선순위 0 (몹·보스가 사거리 안에 있으면 그쪽 먼저)
+        const rv = !!def.rival;
+        if (rv ? !this.botMayHitRival(id) : def.structure) return;
+        if (!rv && !this.monsters.botMayAttack(id)) return; // 39-3단계
         if (this.monsters.tameable(id) && this.someoneTaming(m.x, m.y)) return;
         const d = Math.hypot(m.x - x, m.y - y);
         if (d > range + m.radius) return;
-        out.push({ id, x: m.x, y: m.y, r: m.radius, dist: d, pri: def.siege || def.ranged || def.bomb ? 2 : 1 });
+        out.push({ id, x: m.x, y: m.y, r: m.radius, dist: d, pri: rv ? 0 : def.siege || def.ranged || def.bomb ? 2 : 1 });
       });
       return out;
     },
@@ -2204,6 +2215,12 @@ export class GameRoom extends Room<GameState> {
       if ((this.state.meal ?? 0) > 0 || (p.bag?.get("pet_cookie") ?? 0) > 0) yes = true;
     });
     return yes;
+  }
+
+  /** 62-3단계: 봇이 칠 수 있는 AI 마을 몬스터 (항복해서 무너진 본부는 아님) */
+  private botMayHitRival(id: string): boolean {
+    const m = this.state.monsters.get(id);
+    return !!m && m.hp > 0 && m.look !== "ruined";
   }
 
   private botBase(): { x: number; y: number } {
@@ -6110,6 +6127,20 @@ export class GameRoom extends Room<GameState> {
         this.bots.unlock(true);
         this.bots.syncTeam();
         return done(`봇을 늘렸어요 (지금 팀 봇 ${this.state.bots.list.size}대 · 방 인원에 따라 최대가 정해져요)`);
+      }
+      case "rivalFront": {
+        // 62-3단계: 나 + 싸움 봇을 12시 AI 마을 성벽 바로 앞(아래쪽)으로 — 봇이 AI 마을을 치는지 시험
+        const v = this.rivals?.villages[0];
+        const p = this.state.players.get(client.sessionId);
+        if (this.adv || !v) return fail("생존 악몽(12시 AI 마을이 있을 때)에서만 돼요");
+        if (v.surrendered) return fail("AI 마을이 항복해서 쉬는 중이에요");
+        if (!p || p.dead || !playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        p.x = v.cx;
+        p.y = Math.min(this.mapPx - EDGE_MARGIN, v.cy + (v.fort.wallR[v.fort.rings - 1] + 4) * TILE_SIZE);
+        this.unstick(p);
+        const n = this.bots.warpFighters(p.x, p.y + 50);
+        return done(`🏰 AI 마을 앞으로 왔어요 (싸움 봇 ${n}대 같이) — 몹·보스가 없으면 봇이 AI 마을을 쳐요`);
       }
       // ───────── [기록] ─────────
       case "hidden": {
