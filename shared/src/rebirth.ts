@@ -35,7 +35,7 @@ export interface StatDef {
   /** 특수 스킬 (기본 능력치가 아닌 것) — 화면에 설명 표시 */
   special?: string;
   maxLevel: number;
-  /** 다음 레벨 비용 = baseCost × (현재 레벨 + 1) */
+  /** 다음 레벨 비용 = baseCost × (현재 레벨 + 1) × 1.5 × (1 + 0.3 × 현재 레벨) (65단계 · nextCost) */
   baseCost: number;
   /** 효과 이름 (예: "최대 체력") */
   effect: string;
@@ -59,77 +59,90 @@ export const STAT_IDS: StatId[] = [
 ];
 
 /**
- * 64단계: 환생 상점 효과 약 1.5배 (가격 그대로 · 이미 산 레벨도 새 수치로 계산됨).
- * 기본 능력치(체력·이동속도·공격력·채집량·건설 할인·시작 자원)는 아래 REBIRTH_BASE, 특수 스킬은 SPECIAL.
+ * 기본 능력치(체력·이동속도·공격력·채집량·건설 할인·시작 자원) 레벨당 효과.
+ * 65단계: 64단계에 1.5배로 올렸던 효과를 원래대로 되돌림 (대신 가격을 올림 → PRICE)
  */
-export const REBIRTH_BOOST = 1.5;
 export const REBIRTH_BASE = {
-  /** 체력: 레벨당 최대 체력 (10 → 15) */
-  hpPerLv: 15,
-  /** 이동속도: 레벨당 (3% → 4.5%) */
-  speedPerLv: 0.045,
-  /** 공격력: 레벨당 (1 → 1.5, 반올림) */
-  damagePerLv: 1.5,
-  /** 채집량: 레벨당 (20% → 30%) */
-  gatherPerLv: 0.3,
-  /** 건설 할인: 레벨당 (6% → 9%) · 너무 싸지지 않게 최대 60% */
-  discountPerLv: 0.09,
+  /** 체력: 레벨당 최대 체력 */
+  hpPerLv: 10,
+  /** 이동속도: 레벨당 3% */
+  speedPerLv: 0.03,
+  /** 공격력: 레벨당 +1 */
+  damagePerLv: 1,
+  /** 채집량: 레벨당 20% */
+  gatherPerLv: 0.2,
+  /** 건설 할인: 레벨당 6% · 너무 싸지지 않게 최대 60% */
+  discountPerLv: 0.06,
   discountMax: 0.6,
-  /** 시작 자원: 레벨당 목재·돌 (10 → 15) */
-  startResPerLv: 15,
+  /** 시작 자원: 레벨당 목재·돌 */
+  startResPerLv: 10,
 } as const;
 
-/** 특수 환생 스킬 수치 (숫자만 바꾸면 밸런스 조정 · 64단계에 모두 1.5배) */
+/**
+ * 65단계: 환생 상점 능력치 가격.
+ * 한 단계 올리는 값 = 기본 가격 × (지금 레벨 + 1) × 1.5 × (1 + 0.3 × 지금 레벨)  (반올림)
+ * → 첫 단계는 예전의 약 1.5배, 단계가 올라갈 때마다 배율이 +30%씩 (×1.5 → ×1.95 → ×2.4 …) 커짐.
+ * 별빛 등급(기본 최대치 위) 단계는 여기에 STAR.costMul 을 더 곱함. 꾸미기(이름표·펫 장식)·도우미 봇 가격은 그대로.
+ * 이미 산 레벨은 그대로 둠 (돌려주거나 빼지 않음).
+ */
+export const PRICE = {
+  /** 모든 능력치 가격 배율 */
+  mul: 1.5,
+  /** 단계마다 늘어나는 배율 */
+  stepUp: 0.3,
+} as const;
+
+/** 특수 환생 스킬 수치 (숫자만 바꾸면 밸런스 조정 · 65단계: 64단계 이전 값으로 되돌림) */
 export const SPECIAL = {
   /** 보스 피해 +레벨당 */
-  bossDamagePerLv: 0.225,
+  bossDamagePerLv: 0.15,
   /** 직업 스킬 쿨타임 -레벨당 */
-  skillCooldownPerLv: 0.12,
+  skillCooldownPerLv: 0.08,
   /** 처형: 체력 threshold 이하 몬스터에게 피해 +레벨당 */
-  execute: { threshold: 0.3, perLv: 0.375 },
+  execute: { threshold: 0.3, perLv: 0.25 },
   /** 불굴: 쓰러지면 한 판에 한 번 최대 체력 hpFrac 으로 즉시 부활 */
   secondLife: { hpFrac: 0.5 },
   /** 밤의 보호막: 밤마다 레벨당 보호막 (피해를 먼저 흡수) */
-  nightShieldPerLv: 22.5,
+  nightShieldPerLv: 15,
   /** 단단한 몸: 받는 피해 -레벨당 */
-  toughPerLv: 0.06,
+  toughPerLv: 0.04,
   /** 시작 건물: 레벨당 랜덤 완성 건물 1개 (이 목록에서) */
   freeBuildings: ["arrow_turret", "healer", "watchtower", "storage", "workbench", "farm", "spike_wall", "heal_totem"] as BuildingKind[],
   /** 빠른 건설: 건설 속도 +레벨당 */
-  quickBuildPerLv: 0.225,
+  quickBuildPerLv: 0.15,
   /** 튼튼한 건물: 내가 지은 건물 최대 체력 +레벨당 */
-  sturdyPerLv: 0.15,
+  sturdyPerLv: 0.1,
   /** 현상금: 처치 시 레벨당 확률로 목재·돌·철광석 중 하나 amount 개 */
-  bounty: { chancePerLv: 0.375, amount: 2 },
+  bounty: { chancePerLv: 0.25, amount: 2 },
   /** 보물 발견: 채집할 때 레벨당 확률로 희귀 광석 1 (5일차 전 구리광석, 이후 금광석) */
-  treasureChancePerLv: 0.06,
+  treasureChancePerLv: 0.04,
   /** 도시락: 판 시작 회복식 레벨당 */
-  lunchboxPerLv: 3,
+  lunchboxPerLv: 2,
   // ── 21단계 ──
   /** 펫 키우기: 펫 경험치 +레벨당 */
-  petXpPerLv: 0.375,
+  petXpPerLv: 0.25,
   /** 펫 간식 주머니: 판 시작 펫 쿠키 레벨당 */
-  petCookiePerLv: 1.5,
+  petCookiePerLv: 1,
   /** 길들이기 달인: 길들이기 확률 +레벨당 */
-  tamerPerLv: 0.075,
+  tamerPerLv: 0.05,
   /** 반짝 코인: 코인 획득 +레벨당 */
-  coinLuckPerLv: 0.225,
+  coinLuckPerLv: 0.15,
   /** 초록 손: 농작물 자라는 속도 +레벨당 (팀에서 가장 높은 사람 기준) */
-  greenThumbPerLv: 0.3,
+  greenThumbPerLv: 0.2,
   /** 빠른 패드: 텔레포트 패드 대기 시간 -레벨당 */
-  padQuickPerLv: 0.375,
+  padQuickPerLv: 0.25,
   /** 포탑 정비: 포탑 피해 +레벨당 (팀에서 가장 높은 사람 기준) */
-  turretUpPerLv: 0.12,
+  turretUpPerLv: 0.08,
   /** 직업 스킬 강화: 스킬 피해·회복 +레벨당 */
-  classPowerPerLv: 0.15,
+  classPowerPerLv: 0.1,
   /** 대시 한 번 더: 대시 충전 +레벨당 */
   dashChargePerLv: 1,
   /** 숨 고르기: 대시 쿨타임 -레벨당 */
-  dashCdPerLv: 0.12,
+  dashCdPerLv: 0.08,
   /** 든든한 밥: 회복식 회복량 +레벨당 */
-  heartyPerLv: 0.225,
+  heartyPerLv: 0.15,
   /** 빠른 성장: 레벨업 경험치 +레벨당 */
-  fastLearnerPerLv: 0.15,
+  fastLearnerPerLv: 0.1,
 } as const;
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -254,7 +267,8 @@ export function nextCost(stat: StatId, level: number, tier = 0): number | null {
   const def = STATS[stat];
   if (level >= maxLevelAt(stat, tier)) return null;
   // 21단계: 별빛 등급(기본 최대치 위)은 비용이 크게
-  return def.baseCost * (level + 1) * (level >= def.maxLevel ? STAR.costMul : 1);
+  // 65단계: 약 1.5배 · 단계마다 배율 +30% (PRICE 참고)
+  return Math.round(def.baseCost * (level + 1) * PRICE.mul * (1 + PRICE.stepUp * level) * (level >= def.maxLevel ? STAR.costMul : 1));
 }
 
 /** 레벨 합계 (이름 옆에 표시, 따라잡기 보너스 기준) */

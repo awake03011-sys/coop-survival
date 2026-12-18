@@ -4,7 +4,7 @@ const E2E = require('./lib.cjs');
 const { chromium, devices } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const SP = require(E2E.ROOT + '/server/dist/shared/src/rebirth.js').SPECIAL; /* 64단계: 환생 숫자는 데이터에서 (×1.5) */
+const SP = require(E2E.ROOT + '/server/dist/shared/src/rebirth.js').SPECIAL; /* 환생 숫자는 데이터에서 */
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };

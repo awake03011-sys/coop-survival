@@ -86,14 +86,15 @@ async function open(browser, name, url, opts = {}) {
   const ps = P.perkStats(st);
   check('⑤ 옛 저장에 있어도 효과 없음', !(ps.gatherHeal > 0) && !(ps.skillHeal > 0), JSON.stringify({ gatherHeal: ps.gatherHeal, skillHeal: ps.skillHeal }));
 
-  // ── ⑦ 환생 ×1.5
-  check('⑦ 배율 1.5', RB.REBIRTH_BOOST === 1.5);
-  check('⑦ 체력: 레벨마다 +15 (전 +10)', RB.maxHpFor(1) - RB.maxHpFor(0) === 15 && RB.maxHpFor(4) - RB.maxHpFor(0) === 60, `${RB.maxHpFor(1) - RB.maxHpFor(0)}`);
-  check('⑦ 채집: 레벨마다 +30% (전 +20%)', Math.abs(RB.gatherMultiplier(1) - 1.3) < 1e-9, `${RB.gatherMultiplier(1)}`);
-  check('⑦ 이동 속도: 레벨마다 +4.5% (전 3%)', Math.abs(RB.speedFor(2) / RB.speedFor(0) - 1.09) < 1e-6, `${RB.speedFor(2) / RB.speedFor(0)}`);
-  check('⑦ 가격은 그대로 (체력 1포인트 · 이동속도 2포인트부터)', RB.STATS.hp.baseCost === 1 && RB.STATS.speed.baseCost === 2, `${RB.nextCost('hp', 0)}`);
+  // ── ⑦ 환생: 효과는 64단계 이전 값 · 가격이 올라감 (65단계)
+  check('⑦ 배율 없음 (64단계 ×1.5 되돌림)', RB.REBIRTH_BOOST === undefined);
+  check('⑦ 체력: 레벨마다 +10', RB.maxHpFor(1) - RB.maxHpFor(0) === 10 && RB.maxHpFor(4) - RB.maxHpFor(0) === 40, `${RB.maxHpFor(1) - RB.maxHpFor(0)}`);
+  check('⑦ 채집: 레벨마다 +20%', Math.abs(RB.gatherMultiplier(1) - 1.2) < 1e-9, `${RB.gatherMultiplier(1)}`);
+  check('⑦ 이동 속도: 레벨마다 +3%', Math.abs(RB.speedFor(2) / RB.speedFor(0) - 1.06) < 1e-6, `${RB.speedFor(2) / RB.speedFor(0)}`);
+  check('⑦ 가격 ×1.5 · 단계마다 +30%', RB.nextCost('hp', 0) === 2 && RB.nextCost('speed', 0) === 3 && RB.nextCost('hp', 1) === 4 && RB.nextCost('hp', 9) === 55, [0, 1, 9].map((l) => RB.nextCost('hp', l)).join(','));
+  check('⑦ 레벨이 높을수록 한 단계 비용이 더 많이 늘어남', RB.nextCost('hp', 8) - RB.nextCost('hp', 7) > RB.nextCost('hp', 2) - RB.nextCost('hp', 1));
   const txt = RB.STATS.hp.value(2);
-  check('⑦ 환생 상점 글씨도 새 수치 (체력 2레벨 = 기본 +30)', txt === String(RB.maxHpFor(0) + 30), txt);
+  check('⑦ 환생 상점 글씨도 되돌린 수치 (체력 2레벨 = 기본 +20)', txt === String(RB.maxHpFor(0) + 20), txt);
 
   // ── 화면
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1500', NIGHT_SECONDS: '900', ADMIN_KEY: KEY });
