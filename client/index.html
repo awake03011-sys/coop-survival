@@ -70,7 +70,7 @@
         <button id="btn-upgrade-all" type="button" hidden>⏫ 모두 업그레이드</button>
         <button id="btn-rotate" type="button" hidden>↻ 돌리기 <span class="hk-tag">[<b class="hk-l">T</b>]</span></button>
         <button id="btn-move" type="button" hidden>✥ 옮기기 <span class="hk-tag">[<b class="hk-l">M</b>]</span></button>
-        <button id="btn-merge" type="button" hidden>✨ 합치기 <span class="hk-tag">[<b class="hk-l">G</b>]</span></button>
+        <button id="btn-merge" type="button" hidden>✨ 합치기 <span class="hk-tag">[<b class="hk-l">H</b>]</span></button>
         <button id="btn-demolish" type="button">🗑️ 철거 <span class="hk-tag">[<b class="hk-l">X</b>]</span></button>
       </div>
     </div>
@@ -124,7 +124,7 @@
     </div>
 
     <div id="help" class="desktop-only" hidden>
-      WASD 이동 · 클릭 공격·채집 (건물·봇 클릭 = 고르기) · <b>Shift</b> 대시 · <b>Space</b> 알림 위치 · <b>F2</b> 내 위치 · <b>E</b> 상호작용 · <b>Tab</b> 메뉴 · Q 스킬 (전사 X 함성) · B·V·N 건설 (메뉴 연 채로 WASD 이동 OK) · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
+      WASD 이동 · 클릭 공격·채집 (건물·봇 클릭 = 고르기) · <b>Shift</b> 대시 · <b>Space</b> 알림 위치 · <b>F2</b> 내 위치 · <b>G</b> 상호작용 · <b>Tab</b> 메뉴 · Q·E·R 스킬 · B·V·N 건설 (메뉴 연 채로 WASD 이동 OK) · 1~4 빠른 칸 · 휠 확대 · Enter 채팅 · Esc 닫기
     </div>
 
     <!-- 33단계: B / V (37단계: + N) 건설 단축키 메뉴 (PC) -->
@@ -141,16 +141,16 @@
         <button id="btn-build" type="button" aria-label="건설 모드">🔨<span class="key">B</span><small>건설</small></button>
       </div>
       <div class="ctl-col">
-        <button id="btn-interact" class="idle" type="button" aria-label="상호작용"><span class="icon">✋</span><span class="key">E</span><small>살펴보기</small></button>
+        <button id="btn-interact" class="idle" type="button" aria-label="상호작용"><span class="icon">✋</span><span class="key">G</span><small>살펴보기</small></button>
       </div>
       <div class="ctl-col">
         <button id="btn-skill" type="button" aria-label="스킬"><span class="icon">🌀</span><span class="cd-text"></span><span class="key">Q</span></button>
-        <button id="btn-skill2" type="button" aria-label="두 번째 스킬" hidden><span class="icon">🦔</span><span class="cd-text"></span><span class="key">X</span></button>
+        <button id="btn-skill2" type="button" aria-label="두 번째 스킬" hidden><span class="icon">🦔</span><span class="cd-text"></span><span class="key">E</span></button>
         <button id="btn-ult" type="button" aria-label="궁극기" hidden><span class="icon">🌟</span><span class="cd-text"></span><span class="key">R</span></button>
         <button id="btn-action" class="touch-only" type="button" aria-label="공격/채집">⚔️</button>
         <button id="btn-dash" class="touch-only" type="button" aria-label="대시">💨<span class="dash-dots"></span></button>
       </div>
-      <!-- 20단계: 예전 버튼들은 화면에서 빼고 상호작용(E)·메뉴(Tab)로 -->
+      <!-- 20단계: 예전 버튼들은 화면에서 빼고 상호작용(G)·메뉴(Tab)로 -->
       <div id="legacy-btns" hidden>
         <button id="btn-tame" type="button" hidden></button>
         <button id="btn-give" type="button" hidden></button>
@@ -452,7 +452,7 @@
           <li><b>Space · Shift · 💨 대시</b>: 움직이는 방향(멈춰 있으면 바라보는 방향)으로 휙! 아주 잠깐 무적이에요. 캐릭터 아래 점이 남은 횟수 (사냥꾼·유니콘 2번, 나머지 1번, 약 3초마다 하나씩 다시 참)</li>
           <li>🌙 준비·아침 투표는 화면 위 버튼, 😊 이모티콘은 채팅 옆 버튼</li>
           <li>🌟 어딘가에 숨은 친구가 있어요…</li>
-          <li class="desktop-only"><b>🎖️ 스타크래프트식</b>: 건물·봇을 클릭하면 오른쪽 아래 명령 버튼판이 바뀌어요 (건물: U 업그레이드 · R 수리 · M 옮기기 · G 합치기 · X 철거). F2 내 위치 · Ctrl+숫자 부대 · F10 메뉴 · 키는 설정 → 🎮 키 설정에서 바꿀 수 있어요</li>
+          <li class="desktop-only"><b>🎖️ 스타크래프트식</b>: 건물·봇을 클릭하면 오른쪽 아래 명령 버튼판이 바뀌어요 (건물: U 업그레이드 · R 수리 · M 옮기기 · H 합치기 · X 철거). F2 내 위치 · Ctrl+숫자 부대 · F10 메뉴 · 키는 설정 → 🎮 키 설정에서 바꿀 수 있어요</li>
         </ul>
         <div class="guide-keys desktop-only">
           <h3>⌨️ 전체 단축키</h3>

@@ -127,7 +127,7 @@ export interface ClassDef {
   /** 43단계 여우신사 "지목": 원거리 약한 피해 + 👉 표시 (값은 data/gentfox.ts FOX_POINT) */
   foxPoint?: boolean;
   skill: SkillDef;
-  /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
+  /** 36단계: 두 번째 스킬 (64단계부터 E 키 / 폰 버튼) */
   skill2?: SkillDef;
   /**
    * 61단계: 궁극기 (R 키 / 폰의 큰 버튼) — 모든 직업. 쓰면 짧은 컷인(초상화 + 이름).
@@ -390,7 +390,7 @@ export function skillById(cls: string | undefined, id: SkillId): SkillDef | unde
   return [c.skill, c.skill2, c.ult].find((s) => s?.id === id);
 }
 
-/** 61단계: 칸 번호 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기) → 그 칸의 스킬 */
+/** 61단계: 칸 번호 (1 = Q 스킬1 · 2 = E 스킬2 · 3 = R 궁극기) → 그 칸의 스킬 */
 export function skillInSlot(cls: string | undefined, slot: number | undefined): SkillDef | undefined {
   const c = classOf(cls);
   return slot === 2 ? c.skill2 : slot === 3 || slot === 4 ? c.ult : c.skill;

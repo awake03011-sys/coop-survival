@@ -141,7 +141,7 @@ function render() {
   const main = panel.querySelector<HTMLDivElement>(".pet-main")!;
   const focused = document.activeElement?.classList.contains("pet-name-input");
   if (!pet || !isPetKind(pet.kind)) {
-    main.innerHTML = `<p class="pet-empty">데리고 다니는 펫이 없어요.<br><small>밤 손님 가까이에서 E를 눌러 회복식이나 🍪 펫 쿠키를 주면 길들일 수 있어요.</small></p>`;
+    main.innerHTML = `<p class="pet-empty">데리고 다니는 펫이 없어요.<br><small>밤 손님 가까이에서 G(상호작용)를 눌러 회복식이나 🍪 펫 쿠키를 주면 길들일 수 있어요.</small></p>`;
   } else if (!focused) {
     const kind = pet.kind as PetKind;
     const lv = pet.lv || 1;

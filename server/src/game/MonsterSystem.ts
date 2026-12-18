@@ -4670,7 +4670,7 @@ function rollAffixesFor(n: number, def: MonsterDef): AffixKey[] {
   return out;
 }
 
-/** 61단계: AI 플레이어는 직업의 옛 대표 스킬을 그대로 씀 (사람의 Q · X · R 자리가 바뀌어도) */
+/** 61단계: AI 플레이어는 직업의 옛 대표 스킬을 그대로 씀 (사람의 Q · E · R 자리가 바뀌어도) */
 const AI_SKILL_ID = { warrior: "whirlwind", hunter: "volley", builder: "mass_repair", gatherer: "heal_aura" } as const;
 function aiSkillDef(cls: AiClass) {
   return skillById(cls, AI_SKILL_ID[cls]) ?? CLASSES[cls].skill;

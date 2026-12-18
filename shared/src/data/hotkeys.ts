@@ -1,6 +1,7 @@
 // 33단계: PC 건설 단축키 (스타크래프트식) — 이 파일 한곳에서 정한다.
 //   B = 기본 건물 메뉴, V = 방어 건물 메뉴, N = 특수 건물 메뉴 (37단계). 메뉴가 열린 상태에서 글자 키를 누르면 그 건물이 손에 잡힌다.
-//   37단계: 메뉴 글자에 이동키 W A S D 와 늘 쓰는 키(Q 스킬 · E 상호작용 · K 봇 창 · X 두 번째 스킬 · 메뉴를 여는 B V N)는 쓰지 않는다.
+//   37단계: 메뉴 글자에 이동키 W A S D 와 늘 쓰는 키(Q 스킬 · E 두 번째 스킬 · K 봇 창 · X · 메뉴를 여는 B V N)는 쓰지 않는다.
+//   64단계: 상호작용은 G · 궁극기는 R — 둘 다 메뉴 글자로도 쓰여서, 건설 메뉴가 열려 있는 동안은 메뉴 글자가 먼저 (R 과 같은 규칙).
 //           숫자도 쓰지 않는다. 그래서 메뉴를 연 채로 WASD 로 움직여도 건물이 잡히지 않는다 (테스트 t37k 가 검사).
 //   되도록 건물 이름(영어·한글 소리)의 첫 글자. 꾸미기 건물은 단축키 없이 건설 바(🌷 꾸미기 탭)에서 고른다.
 import type { BuildingKind } from "./buildings";
@@ -15,7 +16,7 @@ export const BUILD_MENUS: { id: BuildMenuId; key: string; action: string; name: 
 
 /** 이동키 (메뉴 글자로 쓰면 안 됨) */
 export const MOVE_KEYS = ["W", "A", "S", "D"];
-/** 메뉴가 열려 있어도 늘 제 일을 하는 키 (메뉴 글자로 쓰면 안 됨) */
+/** 메뉴가 열려 있어도 늘 제 일을 하는 키 (메뉴 글자로 쓰면 안 됨 · 64단계: R·G 는 메뉴가 열려 있으면 메뉴 글자가 먼저) */
 export const ALWAYS_KEYS = ["Q", "E", "K", "X"];
 
 /** 메뉴별 [글자, 건물] (보이는 순서 그대로) */
@@ -122,10 +123,11 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "dash", name: "대시", group: "basic", code: "Space" },
   { id: "dash2", name: "대시 (두 번째 키)", group: "basic", code: "ShiftLeft", alt: ["ShiftRight"] },
   { id: "skill", name: "스킬", group: "basic", code: "KeyQ" },
-  { id: "skill2", name: "두 번째 스킬", group: "basic", code: "KeyX" },
+  // 64단계: 스킬 키는 Q · E · R 나란히 (두 번째 스킬 X → E · 상호작용 E → G)
+  { id: "skill2", name: "두 번째 스킬", group: "basic", code: "KeyE" },
   // 61단계: 모든 직업 궁극기 = R (숨은 친구의 C · 화가의 F 칸이 여기로 합쳐짐). 고급 단축키 "밤 준비"는 비게 된 F 로
   { id: "ult", name: "궁극기", group: "basic", code: "KeyR" },
-  { id: "interact", name: "상호작용", group: "basic", code: "KeyE" },
+  { id: "interact", name: "상호작용", group: "basic", code: "KeyG" },
   // 45단계: 여우신사 — 보스 근처에서 결투 신청 (비어 있던 J)
   { id: "duelChallenge", name: "🧤 결투 신청 (여우신사)", group: "basic", code: "KeyJ" },
   { id: "bots", name: "배치도·봇 창", group: "basic", code: "KeyK" },
@@ -147,7 +149,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "upgrade", name: "업그레이드", group: "building", code: "KeyU", ctx: "building" },
   { id: "repair", name: "수리", group: "building", code: "KeyR", ctx: "building" },
   { id: "move", name: "옮기기", group: "building", code: "KeyM", ctx: "building" },
-  { id: "merge", name: "합치기", group: "building", code: "KeyG", ctx: "building" },
+  // 64단계: G 가 상호작용이 되어 합치기는 비어 있던 H (Hap-chigi)
+  { id: "merge", name: "합치기", group: "building", code: "KeyH", ctx: "building" },
   { id: "demolish", name: "철거", group: "building", code: "KeyX", ctx: "building" },
   { id: "rotate", name: "돌리기", group: "building", code: "KeyT", ctx: "building" },
   { id: "nextSame", name: "같은 건물 다음", group: "building", code: "Tab", ctx: "building" },
@@ -155,7 +158,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "advCook", name: "요리", group: "adv", code: "KeyL", adv: true },
   { id: "advReady", name: "밤 준비", group: "adv", code: "KeyF", adv: true },
   { id: "advForge", name: "강화", group: "adv", code: "KeyM", adv: true },
-  { id: "advWarp", name: "순간이동", group: "adv", code: "KeyG", adv: true },
+  // 64단계: G 가 상호작용이 되어 순간이동은 비어 있던 C
+  { id: "advWarp", name: "순간이동", group: "adv", code: "KeyC", adv: true },
   { id: "advGive", name: "건네주기", group: "adv", code: "KeyH", adv: true },
   { id: "advEmote", name: "이모티콘", group: "adv", code: "KeyT", adv: true },
   { id: "advTame", name: "길들이기", group: "adv", code: "KeyY", adv: true },

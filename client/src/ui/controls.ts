@@ -64,7 +64,7 @@ export class Controls {
   private dashBtn = $id<HTMLButtonElement>("btn-dash");
   private lastDashKey = "";
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
-  /** 36단계: 두 번째 스킬 (전사 가시 함성, X) */
+  /** 36단계: 두 번째 스킬 (전사 가시 함성, 64단계부터 E) */
   private skill2Btn = $id<HTMLButtonElement>("btn-skill2");
   /** 61단계: 궁극기 (R · 폰은 큰 버튼 + 쿨타임 동그라미) */
   private ultBtn = $id<HTMLButtonElement>("btn-ult");
@@ -77,7 +77,7 @@ export class Controls {
   private warpBtn = $id<HTMLButtonElement>("btn-warp");
   private shopBtn = $id<HTMLButtonElement>("btn-shop");
   private bagBtn = $id<HTMLButtonElement>("btn-bag");
-  /** 20단계: 상호작용(E) · 메뉴(Tab) 버튼 */
+  /** 20단계: 상호작용(64단계부터 G) · 메뉴(Tab) 버튼 */
   private interactBtn = $id<HTMLButtonElement>("btn-interact");
   private menuBtn = $id<HTMLButtonElement>("btn-menu");
   /** 18단계: 모험 모드 (상점처럼 모험 전용 건물이 건설 바에 보임) */
@@ -245,13 +245,16 @@ export class Controls {
   /** 20단계: 상호작용 버튼 — 할 수 있는 게 있으면 그 아이콘과 이름, 없으면 흐린 ✋ */
   setInteract(icon: string | null, label: string) {
     this.interactBtn.classList.toggle("idle", !icon);
+    // 64단계: 상호작용 키 글자도 키 설정을 따라감 (기본 G)
+    const ik = this.interactBtn.querySelector(".key");
+    if (ik && ik.textContent !== keyLabel("interact")) ik.textContent = keyLabel("interact");
     this.interactBtn.querySelector(".icon")!.textContent = icon ?? "✋";
     this.interactBtn.querySelector("small")!.textContent = icon ? label.replace(/ \(.*\)$/, "") : "살펴보기";
-    this.interactBtn.title = icon ? `${label} (E)` : "가까이 가면 할 수 있는 게 나와요 (E)";
+    this.interactBtn.title = icon ? `${label} (${keyLabel("interact")})` : `가까이 가면 할 수 있는 게 나와요 (${keyLabel("interact")})`;
   }
 
   /**
-   * 61단계: 스킬 칸 버튼 (1 = Q · 2 = X · 3 = R 궁극기) — 아이콘 · 키 · 남은 쿨타임 동그라미 (없는 칸이면 숨김).
+   * 61단계: 스킬 칸 버튼 (1 = Q · 2 = E · 3 = R 궁극기 — 64단계) — 아이콘 · 키 · 남은 쿨타임 동그라미 (없는 칸이면 숨김).
    * text 가 있으면 숫자 대신 그 글 (밤에 이미 썼으면 "🌙" · 다 썼으면 "✖") · on: 지금 켜져 있음 · gauge: 쿨타임 대신 게이지 (0~1)
    */
   setSkillSlot(slot: 1 | 2 | 3, s: SkillSlotView | null) {

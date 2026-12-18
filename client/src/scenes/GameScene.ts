@@ -944,7 +944,7 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
-  /** 상호작용 안내 (대상 위 "E 상점 열기") + 폰 ✋ 버튼 아이콘 */
+  /** 상호작용 안내 (대상 위 "G 상점 열기") + 폰 ✋ 버튼 아이콘 */
   private updateInteract(time: number) {
     if (time >= this.interactAt) {
       this.interactAt = time + 120;
@@ -971,7 +971,7 @@ export class GameScene extends Phaser.Scene {
     if (it) this.interactLabel.setPosition(it.x, it.y - 40);
   }
 
-  /** E · ✋: 지금 안내된 것 하기 */
+  /** G · ✋ (64단계): 지금 안내된 것 하기 */
   private doInteract() {
     if (!this.canAct) return;
     if (isMenuOpen()) closeMenu();
@@ -1128,7 +1128,7 @@ export class GameScene extends Phaser.Scene {
     const cost = formatStock(next.cost);
     this.controls.setForge(
       `${level + 1}강 ${cost}`,
-      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (E)`,
+      `무기 강화 ${level}강 → ${level + 1}강: 팀 전체 피해 +${weaponBonus(level)} → +${next.damage} (${keyLabel("interact")})`,
       canPay(this.stock(), next.cost),
     );
   }
@@ -2720,7 +2720,7 @@ export class GameScene extends Phaser.Scene {
         `${nest?.icon ?? "💠"} ${name} 처치!`,
         `💠 수호자의 핵 ${e.cores}/${FINAL.coresNeeded} · 보상 ${formatStock(e.reward, "+")} · 모두 처치 +${e.bonusKills}${e.perks ? ` · 능력 선택 +${e.perks}` : ""}`,
       );
-      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast("💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 E 로 끝판왕을 소환하세요", 4000));
+      if (e.cores >= FINAL.coresNeeded) this.time.delayedCall(4000, () => showToast(`💠 핵 4개를 모두 모았어요! 맵 가운데 제단에서 ${keyLabel("interact")} 로 끝판왕을 소환하세요`, 4000));
     });
     this.room.onMessage("bossPhase", (e: BossPhaseEvent) => {
       const soft = isSoftScreen();
@@ -3438,9 +3438,9 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
+  /** 36단계: 두 번째 스킬 (E / 폰 버튼 · 64단계) */
   /**
-   * 61단계: 스킬 칸 누르기 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향.
+   * 61단계: 스킬 칸 누르기 (1 = Q 스킬1 · 2 = E 스킬2 · 3 = R 궁극기). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향.
    * 밤마다 1번 스킬은 밤에는 그 밤에 안 썼으면 바로 · 깜짝 상자 속이면 다시 눌러 "짠!" · 명화 낙하는 자리 고르기
    */
   private trySlot(slot: 1 | 2 | 3) {
@@ -4620,7 +4620,7 @@ export class GameScene extends Phaser.Scene {
   private altarGlow?: Phaser.GameObjects.Arc;
   /** 업그레이드 창이 가리키는 칸 */
   private upgradeTile?: Tile;
-  /** 28단계: E·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
+  /** 28단계: G·🔍·클릭으로 연 건물 창은 이 칸에 고정 (마우스를 옮겨도 그대로) */
   private pinnedTile?: Tile;
   /** 28단계: 몬스터가 몰려 그림자를 뺀 상태 */
   private crowdLite = false;
@@ -5046,7 +5046,7 @@ export class GameScene extends Phaser.Scene {
       return false;
     };
     if (!this.canAct || !this.prediction) return false;
-    if (!this.buildMode) return say("건물 가까이에서 E 를 누르면 업그레이드 창이 열려요");
+    if (!this.buildMode) return say(`건물 가까이에서 ${keyLabel("interact")} 를 누르면 업그레이드 창이 열려요`);
     const tile = this.upgradeTile ?? this.getTargetTile();
     const target = this.upgradeTarget(tile);
     if (!tile || !target) return say("업그레이드할 건물을 가리키세요");

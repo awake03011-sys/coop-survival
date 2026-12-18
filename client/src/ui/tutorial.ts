@@ -76,7 +76,7 @@ export function setupTutorial(room: Room) {
       done: () => openedMenu,
     },
     {
-      pc: "마지막이라네! ✋ 무언가 가까이 가면 'E ...' 안내가 뜬다네. E 를 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)",
+      get pc() { return `마지막이라네! ✋ 무언가 가까이 가면 '${keyLabel("interact")} ...' 안내가 뜬다네. ${keyLabel("interact")} 를 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)`; },
       touch: "마지막이라네! ✋ 무언가 가까이 가면 ✋ 버튼 그림이 바뀐다네. 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)",
       done: () => interacted,
     },

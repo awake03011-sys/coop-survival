@@ -3622,7 +3622,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /**
-   * 61단계: 스킬 칸 하나로 합침 — 1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기.
+   * 61단계: 스킬 칸 하나로 합침 — 1 = Q 스킬1 · 2 = E 스킬2 (64단계) · 3 = R 궁극기.
    * 칸마다 쿨타임만 따로 (skillReadyAt · skill2ReadyAt · skill3ReadyAt). 효과는 스킬 id 로 (castAny).
    * 밤마다 1번 스킬(떡방아 잔치 · 티타임)은 밤에는 그 밤에 안 썼으면 쿨타임 무시 · 낮에는 쿨타임.
    */
@@ -4876,7 +4876,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 우체통 편지: 작은 선물 (모험 모드: 코인·간식·물약 / 생존 모드: 식량) */
-  /** 20단계: 상호작용(E)으로 우체통 편지 받기 (조금 떨어져 있어도) */
+  /** 20단계: 상호작용(G)으로 우체통 편지 받기 (조금 떨어져 있어도) */
   private handleTakeMail(client: Client) {
     const p = this.state.players.get(client.sessionId);
     if (!p || p.dead) return;

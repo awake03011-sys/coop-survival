@@ -195,7 +195,7 @@ export class AdventureView {
     badge.textContent = `🏡 ${n}`;
   }
 
-  /** 20단계: 마을 표지판 위치 (상호작용 E) */
+  /** 20단계: 마을 표지판 위치 (상호작용 G) */
   signPos(): { x: number; y: number } {
     const st = signTile(this.geo);
     return { x: (st.tx + 0.5) * TILE_SIZE, y: (st.ty + 0.5) * TILE_SIZE };
