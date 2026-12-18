@@ -132,7 +132,7 @@ export class Effects {
   private launch(tex: string, x1: number, y1: number, x2: number, y2: number, durMs: number, now: number, opts: { hop?: boolean; end?: () => void; rotate?: boolean } = {}): Shot {
     let img = this.freeImages.get(tex)?.pop();
     if (!img) img = this.scene.add.image(x1, y1, tex).setDepth(955);
-    img.setTexture(tex).setPosition(x1, y1).setScale(1).setAlpha(1).setVisible(true);
+    img.setTexture(tex).setPosition(x1, y1).setScale(1).setAlpha(1).setVisible(true).clearTint();
     img.setRotation(opts.rotate === false ? 0 : Math.atan2(y2 - y1, x2 - x1));
     const shot: Shot = { img, tex, x1, y1, x2, y2, t0: now, dur: Math.max(16, durMs), hop: !!opts.hop, end: opts.end };
     this.shots.push(shot);
@@ -220,6 +220,46 @@ export class Effects {
     });
     s.base = 0.55;
     s.img.setScale(0.55).setTint(0xb8a890);
+  }
+
+  /** 61단계 사냥꾼 하늘 사냥: 넓은 화살 물결 — 큰 화살 여러 개가 나란히 + 옅은 하늘색 띠 (빠른 깜빡임 없음) */
+  skyWave(x1: number, y1: number, x2: number, y2: number, width = 70) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const nx = -(y2 - y1) / dist;
+    const ny = (x2 - x1) / dist;
+    this.flash(
+      520,
+      (g) => {
+        g.lineStyle(width * 2, 0xbfe6ff, 0.18).lineBetween(x1, y1, x2, y2);
+        g.lineStyle(width, 0xe6f6ff, 0.22).lineBetween(x1, y1, x2, y2);
+      },
+      this.now,
+    );
+    for (let i = -3; i <= 3; i++) {
+      const off = (i / 3) * width * 0.85;
+      const back = Math.abs(i) * 18;
+      const ax = x1 + nx * off - ((x2 - x1) / dist) * back;
+      const ay = y1 + ny * off - ((y2 - y1) / dist) * back;
+      const s = this.launch("arrow", ax, ay, x2 + nx * off, y2 + ny * off, dist / 1.4, this.now);
+      s.base = i === 0 ? 2.4 : 1.7;
+      s.img.setScale(s.base).setTint(i === 0 ? 0xfff6d8 : 0xd8f0ff);
+    }
+    this.burst(x1, y1, { texture: "spark", tint: [0xffffff, 0xcfeaff], count: 8, speed: [40, 130], lifespan: 420, scale: [1.2, 0] });
+  }
+
+  /** 61단계 사냥꾼 화살비: 둘레 안 아무 자리에 화살 몇 개가 위에서 툭 (옅은 원은 한 번만 — 깜빡임 없음) */
+  arrowRainDrop(x: number, y: number, r: number, n = 3) {
+    if (this.cull(this.pathInView(x - r, y - r, x + r, y + r))) return;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * r;
+      const tx = x + Math.cos(a) * d;
+      const ty = y + Math.sin(a) * d;
+      this.launch("arrow", tx - 30, ty - 150, tx, ty, 220, this.now, {
+        end: () => this.burst(tx, ty, { texture: "spark", tint: [0xe6f6ff, 0xffffff], count: 2, speed: [20, 50], lifespan: 220, scale: [0.6, 0] }),
+      });
+    }
   }
 
   /** 39단계 아기 달토끼: 떡이 통통 튀듯 포물선으로 날아가 톡 (NEAREST 12x12 그림을 2배로) */

@@ -2185,6 +2185,9 @@ export class GameScene extends Phaser.Scene {
       if (e.kind === "tteok") {
         this.effects.tteok(e.x1, e.y1, e.x2, e.y2);
         sfx.shoot(vol * 0.5);
+      } else if (e.kind === "sky") {
+        this.effects.skyWave(e.x1, e.y1, e.x2, e.y2, skillById("hunter", "sky_hunt")?.width ?? 70);
+        sfx.zap(vol * 0.9);
       } else if (e.kind === "pebble") {
         this.effects.pebble(e.x1, e.y1, e.x2, e.y2);
         sfx.shoot(vol * 0.6);
@@ -3350,7 +3353,10 @@ export class GameScene extends Phaser.Scene {
       if (g < def.gauge) return showToast(`🌾 채집 게이지 ${g}/${def.gauge} — 자원을 더 캐면 쓸 수 있어요`);
       return void this.room.send(SLOT_MSG[slot], {});
     }
-    const readyAt = this.slotReadyAt(slot);
+    // 61단계 하늘 사냥: 남은 발이 있으면 쿨타임과 상관없이 다음 발
+    const skyMore = def.id === "sky_hunt" && this.skyLeftLocal > 0 && now < this.skyUntilLocal;
+    if (skyMore && now < this.skyNextLocal) return;
+    const readyAt = skyMore ? 0 : this.slotReadyAt(slot);
     const night = this.room.state.phase === "night";
     const ok = def.nightOnce
       ? nightOnceReady({ night, day: this.room.state.day, usedNightDay: this.skill3NightDay, readyAt, now })
@@ -3394,6 +3400,7 @@ export class GameScene extends Phaser.Scene {
       left = used ? 1 : 0;
       if (used) text = "🌙";
     }
+    if (def.id === "sky_hunt" && this.skyLeftLocal > 0 && now < this.skyUntilLocal) return { icon: def.icon, name: def.name, key, left: 0, total, text: `×${this.skyLeftLocal}`, on: true };
     const on = def.id === "surprise_box" && now < this.boxUntilLocal;
     return { icon: def.icon, name: def.name, key, left: on ? 0 : left, total, text, on };
   }
@@ -3427,7 +3434,8 @@ export class GameScene extends Phaser.Scene {
     }
     this.skillFx(e, def, mine);
     // 궁극기: 짧은 컷인 (초상화 + 이름) — 내 것 · 가까운 동료 것
-    if (slot === 3 && def && !e.cls && (mine || this.hearVolume(e.x, e.y) > 0.25)) this.ultCutIn(e.id, clsId, def, mine);
+    const followUp = e.skill === "sky_hunt" && (e.left ?? 0) < ((def?.shots ?? 3) - 1);
+    if (slot === 3 && def && !e.cls && !followUp && (mine || this.hearVolume(e.x, e.y) > 0.25)) this.ultCutIn(e.id, clsId, def, mine);
     const color = slot === 3 ? "#ffe9a8" : slot === 2 ? "#ffd08a" : "#9ad0ff";
     const p = this.players.get(e.id);
     if (p && def) this.floatText(p.container.x, p.container.y - 40, `${def.icon} ${def.name}!`, mine, color);
@@ -3514,6 +3522,19 @@ export class GameScene extends Phaser.Scene {
       }
       if (pv) this.effects.burst(pv.container.x, pv.container.y - 10, { texture: "spark", tint: [0xfff2b0, 0xd8f5c8, 0xffe08a], count: 16, speed: [40, 120], lifespan: 800, scale: [1.2, 0] });
     }
+    // 61단계 사냥꾼: 화살비 (조준한 자리에 3초) · 하늘 사냥 (남은 발)
+    if (e.skill === "arrow_rain" && e.tx !== undefined && e.ty !== undefined) {
+      const tx = e.tx, ty = e.ty, r = e.r ?? def?.radius ?? 110;
+      this.effects.skill("sparkle_shield", tx, ty, r);
+      const n = Math.max(1, Math.round((e.dur ?? 3000) / 150));
+      this.time.addEvent({ delay: 150, repeat: n - 1, callback: () => this.effects.arrowRainDrop(tx, ty, r, isSoftScreen() ? 2 : 3) });
+    }
+    if (e.skill === "sky_hunt" && mine) {
+      this.skyLeftLocal = e.left ?? 0;
+      this.skyUntilLocal = performance.now() + (e.dur ?? 0);
+      this.skyNextLocal = performance.now() + (def?.everyMs ?? 1000) - 100;
+      if ((e.left ?? 0) > 0) showToast(`🦅 R 을 다시 누르면 한 발 더 (${e.left}발 남음)`);
+    }
     // 61단계 건축가: 긴급 시공 · 보호막 · 장인의 손길
     if (e.skill === "mass_repair" && mine && (e.left ?? 0) > 0) showToast(`🧰 건물 ${e.left}곳 건설 시간 -20% (${Math.round((e.dur ?? 10000) / 1000)}초)`);
     if (e.skill === "shield_wall" && e.tx !== undefined && e.ty !== undefined) {
@@ -3532,6 +3553,10 @@ export class GameScene extends Phaser.Scene {
    */
   /** 61단계 채집가 풍요의 손: 내가 쓰는 동안 (버튼 켜짐) */
   private bountyUntilLocal = 0;
+  /** 61단계 하늘 사냥: 남은 발 · 끝 시각 · 다음 발 시각 */
+  private skyLeftLocal = 0;
+  private skyUntilLocal = 0;
+  private skyNextLocal = 0;
 
   private ultCutIn(id: string, cls: string | undefined, def: SkillDef, mine: boolean) {
     const who = this.room.state.players.get(id)?.name ?? "";

@@ -309,6 +309,10 @@ type PlayerRuntime = {
   windUntil?: number;
   /** 61단계 채집가 풍요의 손: 이때까지 채집량 ×3 · 캐는 속도 ×2 */
   bountyUntil?: number;
+  /** 61단계 사냥꾼 하늘 사냥: 남은 발 · 다음 발을 쏠 수 있는 시각 · 다 쏠 수 있는 끝 시각 */
+  skyLeft?: number;
+  skyNextAt?: number;
+  skyUntil?: number;
   /** 디버그: 피해 안 받음 */
   god?: boolean;
   /** 59-2단계 운영자 [나]: 한 방에 쓰러뜨리기 · 스킬 쿨타임 없음 · 배고픔 끄기 */
@@ -1149,6 +1153,7 @@ export class GameRoom extends Room<GameState> {
     this.updateSafe();
     this.updateDark(now);
     this.updateMasterDrops(now);
+    this.updateArrowRains(now);
 
     // 1) 이동: 클라이언트가 보낸 입력을 순서대로 같은 moveStep 으로 처리 (서버 권한)
     prof.start("players");
@@ -3406,6 +3411,8 @@ export class GameRoom extends Room<GameState> {
     const now = this.gameTime;
     // 43-2단계 깜짝 상자: 숨어 있는 동안 다시 누르면 바로 "짠!"
     if (skill.id === "surprise_box" && rt.boxUntil && now < rt.boxUntil) return void this.boxPop(sid);
+    // 61단계 하늘 사냥: 첫 발 뒤 R 을 다시 누르면 다음 발 (1초 간격 · 3번까지 · 쿨타임은 첫 발부터)
+    if (skill.id === "sky_hunt" && (rt.skyLeft ?? 0) > 0 && now < (rt.skyUntil ?? 0)) return this.skyHuntNext(client, player, rt, skill, msg, slot, now);
     const key = slot === 1 ? "skillReadyAt" : slot === 2 ? "skill2ReadyAt" : "skill3ReadyAt";
     const readyAt = rt[key] ?? 0;
     const night = this.state.phase === "night";
@@ -3495,6 +3502,27 @@ export class GameRoom extends Room<GameState> {
         const dur = skill.durationMs ?? 10000;
         const n = this.structures.boostNear(player.x, player.y, r, skill.buildBoost ?? 0.2, dur, now);
         return { r, dur, left: n };
+      }
+      case "arrow_rain": {
+        // 61단계 사냥꾼 "화살비": 조준한 자리 둘레에 3초 동안 (tickMs 마다 범위 피해 + 살짝 느려짐)
+        const range = skill.castRange ?? 320;
+        const d0 = Number((msg as { d?: unknown } | null)?.d ?? NaN);
+        const d = Number.isFinite(d0) ? Math.max(0, Math.min(range, d0)) : range * 0.6;
+        const tx = Math.round(player.x + aim.x * d);
+        const ty = Math.round(player.y + aim.y * d);
+        const r = skill.radius ?? 110;
+        const dur = skill.durationMs ?? 3000;
+        this.arrowRains.push({ sid, x: tx, y: ty, r, until: now + dur, nextAt: now + 150, dmg: this.skillDamage(rt, skill.damage ?? 9), slowMul: skill.slowMul ?? 0.7, slowMs: skill.slowMs ?? 700, tickMs: skill.tickMs ?? 500 });
+        return { tx, ty, r, dur };
+      }
+      case "sky_hunt": {
+        // 61단계 사냥꾼 궁극기 "하늘 사냥": 첫 발 — 남은 발은 R 을 다시 눌러서
+        const shots = skill.shots ?? 3;
+        rt.skyLeft = shots - 1;
+        rt.skyNextAt = now + (skill.everyMs ?? 1000) - 100;
+        rt.skyUntil = now + (skill.windowMs ?? 8000);
+        const hit = this.skyWave(sid, player, rt, skill, aim, now);
+        return { left: rt.skyLeft, ids: hit, dur: skill.windowMs ?? 8000 };
       }
       case "shield_wall": {
         // 61단계 건축가 "보호막": 조준한 자리(마우스) 근처 건물들 — 최대 체력 30%만큼 피해를 막음 (8초)
@@ -3597,6 +3625,80 @@ export class GameRoom extends Room<GameState> {
     this.broadcast("skill", event);
     // 모두의 화면: 화가 눈 컷인 + 무지개 표적 (늦게 온 사람은 masterDrop 으로)
     this.broadcast("masterDrop", { id, by: sid, name: player.name, x: tx, y: ty, ms: M.delayMs });
+  }
+
+  /** 61단계 사냥꾼 화살비 (자리 · 끝 · 다음 피해) */
+  private arrowRains: { sid: string; x: number; y: number; r: number; until: number; nextAt: number; dmg: number; slowMul: number; slowMs: number; tickMs: number }[] = [];
+
+  private updateArrowRains(now: number) {
+    if (!this.arrowRains.length) return;
+    for (const a of this.arrowRains) {
+      if (now < a.nextAt || now > a.until) continue;
+      a.nextAt = now + a.tickMs;
+      const rt = this.runtime.get(a.sid);
+      if (!rt) continue;
+      const ids: string[] = [];
+      this.monsters.forEachNear(a.x, a.y, a.r + 30, (id, m) => {
+        if (Math.hypot(m.x - a.x, m.y - a.y) <= a.r + m.radius) ids.push(id);
+      });
+      for (const id of ids) {
+        const m = this.state.monsters.get(id);
+        if (!m) continue;
+        const dx = m.x - a.x, dy = m.y - a.y, d = Math.hypot(dx, dy) || 1;
+        this.monsters.slow(id, a.slowMul, a.slowMs, now);
+        this.hitMonster(a.sid, rt, id, a.dmg, (dx / d) * 0.2, (dy / d) * 0.2);
+      }
+    }
+    this.arrowRains = this.arrowRains.filter((a) => now <= a.until);
+  }
+
+  /** 스킬 피해 (능력 "스킬 강화" · 환생 직업 숙련 · 레벨 · 보너스) */
+  private skillDamage(rt: PlayerRuntime, base: number): number {
+    return Math.round(base * (1 + rt.perk.skillPower + rt.levels.class_power * SPECIAL.classPowerPerLv)) + rt.levels.damage + this.bonusDamage(rt);
+  }
+
+  /** 61단계 하늘 사냥 한 발: 조준 방향으로 range 까지, 반폭 width 안의 모든 적 (보스도) — 큰 피해 + 느려짐 */
+  private skyWave(sid: string, player: Player, rt: PlayerRuntime, skill: SkillDef, aim: { x: number; y: number }, now: number): string[] {
+    const range = skill.range ?? 900;
+    const w = skill.width ?? 70;
+    const dmg = this.skillDamage(rt, skill.damage ?? 60);
+    const cx = player.x + (aim.x * range) / 2;
+    const cy = player.y + (aim.y * range) / 2;
+    const ids: string[] = [];
+    this.monsters.forEachNear(cx, cy, range / 2 + w, (id, m) => {
+      const rx = m.x - player.x, ry = m.y - player.y;
+      const along = rx * aim.x + ry * aim.y;
+      if (along < -m.radius || along > range + m.radius) return;
+      if (Math.abs(rx * aim.y - ry * aim.x) > w + m.radius) return;
+      ids.push(id);
+    });
+    for (const id of ids) {
+      this.monsters.slow(id, skill.slowMul ?? 0.5, skill.slowMs ?? 2000, now);
+      this.hitMonster(sid, rt, id, dmg, aim.x, aim.y);
+    }
+    const shot: ShotEvent = {
+      x1: Math.round(player.x), y1: Math.round(player.y),
+      x2: Math.round(player.x + aim.x * range), y2: Math.round(player.y + aim.y * range),
+      by: sid, kind: "sky",
+    };
+    this.broadcast("shot", shot);
+    return ids.slice(0, 60);
+  }
+
+  /** 하늘 사냥 다음 발 (R 을 다시 누름) */
+  private skyHuntNext(client: Client, player: Player, rt: PlayerRuntime, skill: SkillDef, msg: unknown, slot: 1 | 2 | 3, now: number) {
+    if (now < (rt.skyNextAt ?? 0)) return client.send("skillError", { reason: "화살을 다시 메기는 중…", slot });
+    let aim = this.readAim(msg);
+    if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
+    rt.skyLeft = Math.max(0, (rt.skyLeft ?? 1) - 1);
+    rt.skyNextAt = now + (skill.everyMs ?? 1000) - 100;
+    const ids = this.skyWave(client.sessionId, player, rt, skill, aim, now);
+    const event: SkillEvent = {
+      id: client.sessionId, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y),
+      ax: Math.round(aim.x * 100) / 100, ay: Math.round(aim.y * 100) / 100,
+      cooldownMs: Math.max(0, Math.round((rt.skill3ReadyAt ?? now) - now)), slot, left: rt.skyLeft, ids, dur: Math.max(0, Math.round((rt.skyUntil ?? now) - now)),
+    };
+    this.broadcast("skill", event);
   }
 
   private updateMasterDrops(now: number) {

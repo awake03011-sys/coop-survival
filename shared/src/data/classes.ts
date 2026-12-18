@@ -49,6 +49,23 @@ export interface SkillDef {
   /** 61단계 풍요의 손: 채집량 배율 · 한 번 칠 때 캐는 횟수 (캐는 속도) */
   gatherMul?: number;
   hits?: number;
+  /** 61단계 화살비 · 하늘 사냥: 느려짐 배율 · 시간 · 피해 간격(ms) · 화살 물결 반폭(px) · 연달아 쏘는 수 · 간격 · 다 쏠 수 있는 시간 */
+  slowMul?: number;
+  slowMs?: number;
+  tickMs?: number;
+  width?: number;
+  shots?: number;
+  everyMs?: number;
+  windowMs?: number;
+  /** 61단계 전사: 이동 속도 배율 (가시 함성) · 연속으로 맞히면 줄어드는 쿨타임(ms, 한 번에) · 최대 */
+  speedMul?: number;
+  cdCut?: number;
+  cdCutMax?: number;
+  /** 61단계 거인의 분노: 최대 체력 배율 · 근접 피해 배율 · 몸 크기 · 주변 피해 (tickMs 마다 radius 안) */
+  hpMul?: number;
+  meleeMul?: number;
+  scale?: number;
+  auraDamage?: number;
 }
 
 export interface ClassDef {
@@ -167,6 +184,16 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     skill: {
       id: "volley", name: "화살 세례", icon: "🎯", description: "조준 방향으로 화살 7발",
       cooldownMs: 10000, arrows: 7, spreadDeg: 50, range: 320, damage: 14,
+    },
+    // 61단계 X 화살비: 조준한 곳 둘레에 3초 동안 화살 (범위 피해 + 살짝 느려짐)
+    skill2: {
+      id: "arrow_rain", name: "화살비", icon: "☔", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
+      cooldownMs: 12000, radius: 110, castRange: 320, durationMs: 3000, tickMs: 500, damage: 9, slowMul: 0.7, slowMs: 700,
+    },
+    // 61단계 R 하늘 사냥: 조준 방향으로 화면 끝까지 넓은 화살 물결 — 3번까지 (1초 간격)
+    ult: {
+      id: "sky_hunt", name: "하늘 사냥", icon: "🦅", description: "조준한 방향으로 화면 끝까지 크고 넓은 화살 물결 (큰 피해 + 2초 느려짐 · 보스도) — R 을 다시 눌러 3번까지 (1초 간격)",
+      cooldownMs: 90000, range: 900, width: 70, damage: 60, slowMul: 0.5, slowMs: 2000, shots: 3, everyMs: 1000, windowMs: 8000,
     },
   },
   builder: {
