@@ -292,6 +292,47 @@ export class BuildingView {
       .setResolution(2);
   }
 
+  /**
+   * 61단계 표시 비트 (Building.fx): 1 짓기 차례 기다림(⏳) · 2 보호막(옅은 하늘색 막) · 4 장인의 손길(금빛 망치) · 8 긴급 시공(⚡)
+   * 빨강·빠른 깜빡임 없이 — 천천히 숨 쉬듯만
+   */
+  private fxObjs: Phaser.GameObjects.GameObject[] = [];
+  fx = 0;
+  setFx(fx: number) {
+    if (fx === this.fx) return;
+    this.fx = fx;
+    this.fxObjs.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
+    this.fxObjs = [];
+    if (!fx) return;
+    const n = BUILDINGS[this.kind as keyof typeof BUILDINGS]?.size ?? 1;
+    const half = (n * TILE_SIZE) / 2;
+    if (fx & 2) {
+      const bubble = this.scene.add
+        .ellipse(this.cx, this.cy, n * TILE_SIZE + 14, n * TILE_SIZE + 14, 0x9fdcff, 0.16)
+        .setStrokeStyle(2, 0xbfe8ff, 0.8)
+        .setDepth(this.depth + 0.004);
+      this.scene.tweens.add({ targets: bubble, alpha: { from: 0.75, to: 1 }, duration: 1400, yoyo: true, repeat: -1 });
+      this.fxObjs.push(bubble);
+    }
+    const icons = `${fx & 1 ? "⏳" : ""}${fx & 8 ? "⚡" : ""}`;
+    if (icons) {
+      this.fxObjs.push(
+        this.scene.add.text(this.cx + half - 6, this.cy - half + 6, icons, { fontSize: "12px" }).setOrigin(1, 0.5).setDepth(this.depth + 0.005).setResolution(2),
+      );
+    }
+    if (fx & 4) {
+      // 장인의 손길: 포탑 위 금빛 망치 (천천히 위아래)
+      const glow = this.scene.add.image(this.cx, this.cy - half - 8, "glow").setDisplaySize(34, 34).setTint(0xffd56a).setAlpha(0.45).setBlendMode(Phaser.BlendModes.ADD).setDepth(this.depth + 0.005);
+      const ham = this.scene.add.text(this.cx, this.cy - half - 8, "🔨", { fontSize: "16px" }).setOrigin(0.5).setDepth(this.depth + 0.006).setResolution(2);
+      ham.setTint(0xffe08a);
+      this.scene.tweens.add({ targets: [ham, glow], y: "-=4", duration: 1200, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      this.fxObjs.push(glow, ham);
+    }
+  }
+
   /** 21단계: 합친 단계 — 단계별 색 + "×10" 표시 */
   private mergeFx: Phaser.GameObjects.GameObject[] = [];
   merged = 0;
@@ -422,6 +463,10 @@ export class BuildingView {
       o.destroy();
     });
     this.lockFx?.destroy();
+    this.fxObjs.forEach((o) => {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    });
     this.bar.destroy();
     this.progressBar.destroy();
   }

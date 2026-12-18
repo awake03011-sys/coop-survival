@@ -87,7 +87,8 @@ const balls = (p) => p.evaluate(() => [...window.__game.room.state.buildings.val
     await dbg(B, { action: 'tp', x: a.x, y: a.y }); await sleep(800);
     const dB = await hitPaw(B);
     const ratio = dB / Math.max(1, dA);
-    check('③ 채집가는 용에게 피해 ×2 (전사 1.5배보다 셈: 2 / 1.5)', dA > 0 && Math.abs(ratio - 2 / 1.5) < 0.12, `전사 ${dA} · 채집가 ${dB} · ${ratio.toFixed(2)}`);
+    /* 61단계: 채집가 기본 공격이 새총(9)이 됨 → 9 × 2 = 18 vs 전사 12 × 1.5 = 18 (멀리서 같은 힘) */
+    check('③ 채집가는 용에게 피해 ×2 (새총 9 × 2 = 전사 근접 12 × 1.5)', dA > 0 && Math.abs(ratio - (9 * 2) / (12 * 1.5)) < 0.12, `전사 ${dA} · 채집가 ${dB} · ${ratio.toFixed(2)}`);
 
     // 운영자 [보스] 탭: 별가루 놓기 · 노포 바로 짓기
     await send(A, 'adminLogin', { key: KEY }); await sleep(500);

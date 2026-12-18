@@ -80,7 +80,7 @@ async function go(p, room = '') {
       boss: ['고른 보스 바로 부르기', '보스 체력 반으로', '보스 다음 페이즈로', '보스 모두 없애기'],
       mob: ['몹 부르기', '대규모 습격 지금 시작', '몬스터 모두 없애기', '몹 멈추기/풀기'],
       time: ['밤/낮 바꾸기', 'n일째로 가기', '무한 n일째로 가기', '×1', '×2', '×5', '시간 멈추기'],
-      me: ['무적', '한 방에 쓰러뜨리기', '빠른 이동', '스킬 쿨타임 없음', '순간이동', '직업 바꾸기', '펫 받기', '배고픔 끄기'],
+      me: ['무적', '한 방에 쓰러뜨리기', '빠른 이동', '쿨타임 없음 (궁극기 포함)', '궁극기 바로 충전', '순간이동', '직업 바꾸기', '펫 받기', '배고픔 끄기'],
       town: ['자원 가득', '자원 0', '모든 건물 바로 완성', '모든 건물 최고 레벨', '건물 체력 반으로', '재단 체력 회복', '재단 체력 반으로', '미스터리 상자 놓기', '봇 n대 추가'],
       rec: ['업적 진행도 보기', '해금 시험', '잠금 시험', '이어받기 코드 확인'],
       server: ['플레이어 목록', '지금 열린 방 목록', '서버 틱·몹 수', '모두에게 공지 보내기'],
@@ -225,6 +225,14 @@ async function go(p, room = '') {
     const e2 = await S(A, () => window.__ev.skillError);
     check('⑥ 스킬 쿨타임 없음 (연속으로 써짐)', e1 > e0 && e2 === e1, JSON.stringify({ e0, e1, e2 }));
     await admin(A, { op: 'noCd', on: false }, 200);
+    // 61단계: 궁극기 바로 충전 (쓰고 → 쿨타임 → 충전 → 다시 씀)
+    const ult0 = await S(A, () => window.__ev.skillError);
+    await send(A, 'ult', { ax: 1, ay: 0 }); await sleep(200); await send(A, 'ult', { ax: 1, ay: 0 }); await sleep(300);
+    const ult1 = await S(A, () => window.__ev.skillError);
+    const uc = await admin(A, { op: 'ultCharge' }, 300);
+    await send(A, 'ult', { ax: 1, ay: 0 }); await sleep(300);
+    const ult2 = await S(A, () => window.__ev.skillError);
+    check('⑥ 궁극기 바로 충전 (쿨타임 중에도 다시 써짐)', ult1 === ult0 + 1 && uc?.ok && ult2 === ult1, JSON.stringify({ ult0, ult1, ult2, uc }));
     // 배고픔 끄기
     await admin(A, { op: 'noHunger', on: true }, 200);
     await send(A, 'debug', { action: 'hunger', value: 5 }); await sleep(400);

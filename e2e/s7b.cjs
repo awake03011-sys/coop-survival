@@ -311,7 +311,8 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   await dbg(A, { action: 'skipPhase' }); // 밤 → 6일차 아침
   await sleep(800);
   const xpAfter = await A.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { lv: q.lv, xp: q.xp }; });
-  check('14단계 아침: 능력 대신 경험치 (+60)', xpAfter.lv > xpBefore.lv || xpAfter.xp - xpBefore.xp === 60, `${JSON.stringify(xpBefore)} → ${JSON.stringify(xpAfter)}`);
+  /* 앞에서 무작위로 고른 능력에 "경험치 +%" 가 섞이면 60 × (1 + 보너스) */
+  check('14단계 아침: 능력 대신 경험치 (+60, 경험치 능력이 있으면 그만큼 더)', xpAfter.lv > xpBefore.lv || (xpAfter.xp - xpBefore.xp >= 60 && xpAfter.xp - xpBefore.xp <= 60 * 1.6), `${JSON.stringify(xpBefore)} → ${JSON.stringify(xpAfter)}`);
   if ((await me(A)).opts.length === 0) await dbg(A, { action: 'xp', n: 1000 }); // 레벨업으로 선택지 받기
   await waitFor(async () => (await me(A)).opts.length === 3, 5000);
   const morning = await me(A);

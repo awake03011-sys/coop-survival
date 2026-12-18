@@ -209,7 +209,8 @@ function paneHtml(): string {
         <button type="button" data-op="god" data-flag="god">🛡️ 무적</button>
         <button type="button" data-op="oneHit" data-flag="oneHit">💥 한 방에 쓰러뜨리기</button>
         <button type="button" data-op="fast" data-flag="fast">👟 빠른 이동</button>
-        <button type="button" data-op="noCd" data-flag="noCd">⚡ 스킬 쿨타임 없음</button>
+        <button type="button" data-op="noCd" data-flag="noCd">⚡ 쿨타임 없음 (궁극기 포함)</button>
+        <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
       </div>

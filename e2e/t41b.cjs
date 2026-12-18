@@ -39,8 +39,8 @@ function watchReveal() {
     B && B.hidden && B.secret === 'box' && B.punch.dazeChance === 0.2 && B.punch.dazeMs === 1000 && B.puzzle.dazeMs === 1000);
   check('발 내려찍기: 0.8초 · 기절 1.5초 · 보스 절반 · 쿨 14초',
     B.skill.id === 'paw_stomp' && B.skill.delayMs === 800 && B.skill.stunMs === 1500 && B.skill.bossStunMs === 750 && B.skill.cooldownMs === 14000, JSON.stringify(B.skill));
-  check('시점 비틀기: 3초 · 받는 피해 +30% · 쿨 25초',
-    B.skill2.id === 'paper_tilt' && B.skill2.durationMs === 3000 && B.skill2.takenMul === 1.3 && B.skill2.cooldownMs === 25000, JSON.stringify(B.skill2));
+  check('시점 비틀기(61단계 궁극기): 3초 · 받는 피해 +30% · 쿨 25초',
+    B.ult.id === 'paper_tilt' && B.ult.durationMs === 3000 && B.ult.takenMul === 1.3 && B.ult.cooldownMs === 25000, JSON.stringify(B.ult));
   check('옆으로 비켜서기: 0.6초 무적', dashClass('boxcat').invulnMs === 600 && dashClass('boxcat').sidestep === true);
   check('달님 놀람 대사 (한 번)', /saidBox/.test(fs.readFileSync(path.join(E2E.ROOT, 'server/src/adventure/MoonBoss.ts'), 'utf8')));
 
@@ -194,17 +194,17 @@ function watchReveal() {
     await P.keyboard.press('KeyQ');
     await sleep(350);
     const mid = await boxInfo(P);
-    await P.screenshot({ path: `${OUT}t41_stomp_shadow.png` });
     check('발 내려찍기: 그림자 동안은 아직 피해 없음', mid.mons.every((m, i) => m.hp === hp0[i]), JSON.stringify(mid.mons.map(m => m.hp)));
     await sleep(700);
     const aft = await boxInfo(P);
+    await P.screenshot({ path: `${OUT}t41_stomp_shadow.png` });
     const hitN = aft.mons.filter((m, i) => m.hp < hp0[i]).length;
     check('발 내려찍기: "쿵" → 넓은 범위 큰 피해 + 기절', hitN >= 3 && aft.mons.filter(m => m.stun > 200).length >= 3 && aft.mons.every(m => m.stun <= 1500), JSON.stringify(aft.mons.map(m => `${m.hp}/${m.stun}`)));
     await P.screenshot({ path: `${OUT}t41_stomp_land.png` });
     await sleep(1600);
 
-    // 시점 비틀기: 납작 · 받는 피해 +30% · 화면 기울기
-    await P.keyboard.press('KeyX');
+    // 시점 비틀기 (61단계: 궁극기 R): 납작 · 받는 피해 +30% · 화면 기울기
+    await P.keyboard.press('KeyR');
     await sleep(500);
     const tl = await boxInfo(P);
     const tilt = await P.evaluate(() => ({ on: document.body.classList.contains('paper-tilt'), t: getComputedStyle(document.querySelector('#game canvas')).transform }));

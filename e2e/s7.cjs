@@ -120,13 +120,13 @@ const nearest = (p, kind) => p.evaluate((kind) => {
   await phoneMenu(true);
   check('준비 버튼 보임 (PC/폰: 메뉴 안 상태 줄)', await A.isVisible('#btn-ready-night') && (await B.isVisible('#btn-ready-night') || await B.isVisible('.rs-ready')));
   await phoneMenu(false);
-  await A.keyboard.press('r'); await sleep(300);
+  await A.keyboard.press('f'); await sleep(300);
   s = await st(A);
-  check('R → 준비 1/3', s.readyCount === 1 && (await A.textContent('#btn-ready-night')).includes('준비됨'), await A.textContent('#btn-ready-night'));
+  check('F → 준비 1/3', s.readyCount === 1 && (await A.textContent('#btn-ready-night')).includes('준비됨'), await A.textContent('#btn-ready-night'));
   check('동료 화면: 준비 1/3 + 알림', (await B.textContent('#ready-count')) === '1/3' && (await B.textContent('#toast')).includes('준비 완료'), `${await B.textContent('#ready-count')} / ${await B.textContent('#toast')}`);
-  await A.keyboard.press('r'); await sleep(300);
-  check('R 한 번 더 → 취소 0/3', (await st(A)).readyCount === 0);
-  await A.keyboard.press('r');
+  await A.keyboard.press('f'); await sleep(300);
+  check('F 한 번 더 → 취소 0/3', (await st(A)).readyCount === 0);
+  await A.keyboard.press('f');
   await phoneMenu(true); await B.tap((await B.isVisible('.rs-ready')) ? '.rs-ready' : '#btn-ready-night'); await phoneMenu(false); await sleep(300);
   s = await st(A);
   check('폰 버튼 → 2/3, 아직 낮', s.readyCount === 2 && s.phase === 'day');
@@ -136,7 +136,7 @@ const nearest = (p, kind) => p.evaluate((kind) => {
     window.__ps = ps; window.__spawnDist = [];
     const seen = new Set();
     setInterval(() => r.state.monsters.forEach((m, id) => { if (seen.has(id)) return; seen.add(id); let d = 1e9; r.state.players.forEach(p => { if (!p.dead) d = Math.min(d, Math.hypot(p.x - m.x, p.y - m.y)); }); window.__spawnDist.push(Math.round(d)); }), 30); });
-  await C.keyboard.press('r'); await sleep(400);
+  await C.keyboard.press('f'); await sleep(400);
   s = await st(A);
   check('3명 모두 준비 → 바로 밤', s.phase === 'night', JSON.stringify(s));
   check('밤이 되면 준비 버튼 숨김 + 초기화', !(await A.isVisible('#btn-ready-night')) && s.readyCount === 0);

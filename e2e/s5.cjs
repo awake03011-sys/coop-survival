@@ -66,22 +66,22 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   check('짓는 중 (progress < 100, 체력 낮음)', wb.progress < 100 && wb.hp < wb.maxHp, JSON.stringify(wb));
   const f1 = await place(A, 'furnace', ring);
   check('작업대 짓는 중에는 아직 잠김', !!f1.failed, JSON.stringify(f1.failed));
-  // 건설 시간: 작업대 4초 / 건축가 2.5배 → 1.6초
-  await sleep(1800);
+  // 61단계 건설 시간: 작업대 20초 / 건축가 1.5배 → 약 13.3초
+  await sleep(14200);
   const wb2 = (await buildings(A)).find(x => x.id === wb.id);
-  check('건축가 건설 속도 (4초 → 1.6초 안에 완성)', wb2.progress === 100 && wb2.hp === wb2.maxHp, JSON.stringify(wb2));
-  // 전사(B)는 같은 작업대를 4초
+  check('건축가 건설 속도 (20초 → 13.3초 안에 완성)', wb2.progress === 100 && wb2.hp === wb2.maxHp, JSON.stringify(wb2));
+  // 전사(B)는 같은 작업대를 20초
   const wbB = await place(B, 'workbench', ring);
-  await sleep(2000);
+  await sleep(4000);
   const wbB2 = (await buildings(B)).find(x => x.id === wbB.id);
-  check('전사는 2초 뒤에도 짓는 중', wbB2 && wbB2.progress < 100 && wbB2.progress > 30, JSON.stringify(wbB2 && wbB2.progress));
+  check('전사는 4초 뒤에도 짓는 중 (약 20%)', wbB2 && wbB2.progress < 40 && wbB2.progress > 8, JSON.stringify(wbB2 && wbB2.progress));
   const furnace = await place(A, 'furnace', ring);
   check('작업대 완성 후 화로 건설 가능', !furnace.failed, JSON.stringify(furnace.failed || furnace.kind));
   const iw0 = await place(A, 'iron_wall', ring);
   check('화로 짓는 중엔 철 벽 잠김', !!iw0.failed, JSON.stringify(iw0.failed));
 
-  // ── 3. 제련 / 농장 ──
-  await sleep(2000);
+  // ── 3. 제련 / 농장 ── (61단계: 건설이 길어져 바로 완성)
+  await send(A, 'debug', { action: 'finishBuilds' }); await sleep(600);
   const sBefore = await st(A);
   await sleep(5200);
   const sAfter = await st(A);
@@ -89,7 +89,8 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   const iw = await place(A, 'iron_wall', ring);
   check('화로 완성 후 철 벽 건설', !iw.failed && iw.kind === 'iron_wall', JSON.stringify(iw.failed || iw.kind));
   const farm = await place(A, 'farm', ring);
-  await sleep(1200 + 5200);
+  await send(A, 'debug', { action: 'finishBuilds' });
+  await sleep(600 + 5200);
   const sFarm = await st(A);
   check('농장: 낮에 식량 생산', sFarm.food > sAfter.food, `food ${sAfter.food}→${sFarm.food}`);
 
@@ -165,19 +166,19 @@ const RES = require(E2E.ROOT + '/server/dist/shared/src/data/resources.js'); // 
   const cdUi = await D.evaluate(() => document.querySelector('#btn-skill .cd-text').textContent);
   check('스킬 버튼 쿨타임 숫자', /\d/.test(cdUi), cdUi);
 
-  // 전사 회오리
+  // 전사 회오리 (61단계: X 스킬2 · 한 번 10 × 2타)
   await B.evaluate(() => { window.__hits = []; window.__game.room.onMessage('monsterHit', (e) => { if (e.by === window.__game.room.sessionId) window.__hits.push(e.damage); }); });
   for (const [dx, dy] of [[40, 0], [-40, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy }); /* 35단계: 옆에 몬스터를 불러서 */
   await sleep(200);
-  await B.tap('#btn-skill'); await sleep(400);
+  await B.tap('#btn-skill2'); await sleep(600);
   // 54단계: 가끔 몬스터가 막 생겨 밀려나거나 탭이 씹혀 한 대도 안 맞음 → 옆에 다시 불러 한 번 더 (쿨타임은 지움)
   for (let i = 0; i < 2 && !(await B.evaluate(() => window.__hits.length)); i++) {
     await send(B, 'debug', { action: 'skillReset' });
     for (const [dx, dy] of [[30, 0], [-30, 0]]) await send(B, 'debug', { action: 'spawn', kind: 'zombie', dx, dy });
-    await sleep(250); await B.tap('#btn-skill'); await sleep(500);
+    await sleep(250); await B.tap('#btn-skill2'); await sleep(600);
   }
   const ww = await B.evaluate(() => window.__hits);
-  check('전사 회오리 베기 (피해 15 이상, 밤 어둠이면 절반)', ww.some(d => d >= 15), JSON.stringify(ww));
+  check('전사 회오리 베기 (2타 · 피해 5 이상, 밤 어둠이면 절반)', ww.length >= 2 && ww.some(d => d >= 5), JSON.stringify(ww));
 
   const turretShots = await A.evaluate(() => ({ shots: window.__shots, hits: window.__trapHits }));
   check('화살 포탑 자동 사격', turretShots.shots > 0, JSON.stringify(turretShots));

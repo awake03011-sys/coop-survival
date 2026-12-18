@@ -46,11 +46,11 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     await dbg(A, { action: 'god' }); await clean(A);
     await dbg(A, { action: 'nuke' });
 
-    check('데이터: 사냥꾼·유니콘 2 · 나머지 1', DASH.DASH_CLASSES.hunter.charges === 2 && DASH.DASH_CLASSES.unicorn.charges === 2 && DASH.DASH_CLASSES.warrior.charges === 1 && DASH.DASH_CLASSES.builder.charges === 1 && DASH.DASH_CLASSES.gatherer.charges === 1);
+    check('데이터(61단계): 모든 직업 2번 · 최대 2 (+바람걸음만 잠깐 1)', Object.values(DASH.DASH_CLASSES).every(c => c.charges === 2) && DASH.DASH.maxCharges === 2 && DASH.dashCharges('warrior', 5) === 2 + 5 && DASH.dashCharges('hunter') === 2);
     check('데이터: 무적 0.25초 (59단계) · 쿨타임 3초 · 채집가 거리 김', DASH.DASH.invulnMs === 250 && DASH.DASH.cooldownMs === 3000 && DASH.DASH_CLASSES.gatherer.distanceMul > 1);
 
     let s0 = await me(A);
-    check('전사 대시 충전 1/1', s0.c === 1 && s0.max === 1, JSON.stringify(s0));
+    check('전사 대시 충전 2/2', s0.c === 2 && s0.max === 2, JSON.stringify(s0));
     const spot = await openSpot(A);
     await dbg(A, { action: 'tp', x: spot.x, y: spot.y }); await sleep(500);
     // 짧게 눌러 오른쪽을 보게 함 — 순간이동 직후 첫 입력이 씹히는 때가 있어, 정말 오른쪽을 보는지 확인하고 다시 누름
@@ -63,17 +63,21 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     let s1 = await settle(A);
     const dx = s1.x - s0.x;
     check('Shift: 바라보는 방향(오른쪽)으로 휙 (~110px)', dx > 90 && dx < 130 && Math.abs(s1.y - s0.y) < 4, `dx=${dx.toFixed(1)} dy=${(s1.y - s0.y).toFixed(1)}`);
-    check('충전 하나 씀 (0/1)', s1.c === 0, JSON.stringify(s1));
+    check('충전 하나 씀 (1/2)', s1.c === 1, JSON.stringify(s1));
+    await A.keyboard.press('Shift');
+    s1 = await settle(A);
+    check('두 번째 대시 (0/2)', s1.c === 0, JSON.stringify(s1));
     await A.screenshot({ path: OUT + 'dash_dots_empty.png' });
     await A.keyboard.press('Shift');
     const s2 = await settle(A);
     check('충전 없으면 대시 안 됨', Math.abs(s2.x - s1.x) < 2, `${s2.x - s1.x}`);
-    await sleep(1000); // 전사 대시 쿨타임 3초 — 테스트 지연을 감안해 중간쯤(약 2초)에 확인
+    // 61단계: 2칸 — 쓰면 3초마다 한 칸씩 다시 참
+    await sleep(500);
     const mid = await me(A);
-    check('다시 차오르는 중 (dashFill 30~80)', mid.c === 0 && mid.fill > 30 && mid.fill < 97, JSON.stringify(mid));
-    await sleep(1400);
-    const s3 = await me(A);
-    check('약 3초 뒤 다시 1', s3.c === 1, JSON.stringify(s3));
+    check('다시 차오르는 중 (dashFill 1~99)', mid.c <= 1 && mid.fill > 0 && mid.fill < 100, JSON.stringify(mid));
+    let s3 = mid;
+    for (let i = 0; i < 40 && s3.c < 2; i++) { await sleep(200); s3 = await me(A); }
+    check('3초마다 한 칸 → 다시 2/2', s3.c === 2, JSON.stringify(s3));
 
     // ── 이동 중이면 이동 방향 (아래로 걸으며) ──
     await dbg(A, { action: 'tp', x: spot.x, y: spot.y }); await sleep(400);
@@ -134,7 +138,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     // ── 능력: 대시 충전 +1 · 쿨타임 감소 ──
     await dbg(A, { action: 'setPerk', id: 'dash_more', n: 2 }); await sleep(300);
     const k1 = await me(A);
-    check('능력 "한 번 더 휙" 2단계: 최대 3', k1.max === 3, JSON.stringify(k1));
+    check('61단계: 옛 능력 "한 번 더 휙"이 있어도 최대 2 그대로', k1.max === 2, JSON.stringify(k1));
     await sleep(6500);
     await dbg(A, { action: 'setPerk', id: 'dash_quick', n: 3 }); await sleep(200);
     await A.keyboard.press('Shift'); await sleep(300);
@@ -173,7 +177,7 @@ const face = async (p, key) => { await p.bringToFront(); await p.keyboard.down(k
     check('설정: 고급 단축키 켜면 "Space 로 공격" 선택 보임', rowShown);
 
     // ── 사냥꾼 2 · 유니콘 2 · 채집가 거리 김 ──
-    for (const [cls, n, mul] of [['hunter', 2, 1], ['unicorn', 2, 1], ['gatherer', 1, 1.5], ['builder', 1, 1]]) {
+    for (const [cls, n, mul] of [['hunter', 2, 1], ['unicorn', 2, 1], ['gatherer', 2, 1.5], ['builder', 2, 1]]) {
       const c = await browser.newContext({ viewport: { width: 1000, height: 700 } }); const P = await c.newPage();
       P.on('pageerror', e => errors.push(e.message));
       await P.goto(BASE + '?debug=1&quick=1'); await inGame(P);

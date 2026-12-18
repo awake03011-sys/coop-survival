@@ -77,11 +77,16 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
     let s = await st(A);
     check('B: 기본 건물 메뉴', s.build && s.menu === 'basic' && s.menuShown, s.keys);
     for (const [key, axis, sign] of [['d', 'x', 1], ['s', 'y', 1], ['a', 'x', -1], ['w', 'y', -1]]) {
-      const p0 = await pos(A);
-      await A.keyboard.down(key); await sleep(400); await A.keyboard.up(key); await sleep(120);
-      const p1 = await pos(A);
+      let p0, p1, moved = 0;
+      /* 61단계: 나무·바위에 막혀 덜 움직였으면 다른 자리로 옮겨 다시 (메뉴는 연 채로) */
+      for (let tryN = 0; tryN < 3 && moved <= 20; tryN++) {
+        if (tryN > 0) { const c = await pos(A); await dbg(A, { action: 'tp', x: c.x + 160 * tryN, y: c.y - 120 * tryN }); await sleep(400); }
+        p0 = await pos(A);
+        await A.keyboard.down(key); await sleep(400); await A.keyboard.up(key); await sleep(120);
+        p1 = await pos(A);
+        moved = (p1[axis] - p0[axis]) * sign;
+      }
       s = await st(A);
-      const moved = (p1[axis] - p0[axis]) * sign;
       check(`메뉴 연 채 ${key.toUpperCase()}: 움직임 · 건물 안 잡힘 · 메뉴 그대로`, moved > 20 && !s.hand && s.menu === 'basic' && s.menuShown, `${moved.toFixed(0)}px ${JSON.stringify(s)}`);
     }
     // V → 방어, N → 특수 (N 메뉴에서도 WASD 이동)

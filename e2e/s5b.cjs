@@ -58,10 +58,10 @@ const BASE = 'http://localhost:3100/';
   for (const [dx, dy] of [[50, 0], [-50, 0], [0, 50]]) await send(A, 'debug', { action: 'spawn', kind: 'zombie', dx, dy });
   await sleep(150);
   await pop(A, '__hits');
-  await A.keyboard.press('q'); await sleep(400);
+  await A.keyboard.press('x'); await sleep(600); /* 61단계: 회오리는 X (2타) */
   const aid = (await me(A)).id;
   const ww = (await pop(A, '__hits')).filter(h => h.by === aid);
-  check('전사 회오리 베기: 주변 3마리에 30 피해', ww.length >= 3 && ww.every(h => h.d === 30), JSON.stringify(ww));
+  check('전사 회오리 베기: 주변 3마리에 10 피해 (61단계 한 번 10 · 2타)', ww.length >= 3 && ww.every(h => h.d === 10), JSON.stringify(ww));
   // 근접 ×1.5: 일반 공격 18
   /* 35단계: 회오리가 밀쳐내서 멀어진 몬스터 대신 바로 옆에 한 마리 더 */
   await send(A, 'debug', { action: 'spawn', kind: 'zombie', dx: 34, dy: 0 }); await sleep(150);
@@ -79,9 +79,11 @@ const BASE = 'http://localhost:3100/';
   for (let i = 0; i < 6 && (await monsters(A)).length > 0; i++) { await hitNearest(A); await sleep(380); }
   let f2 = (await st(A)).food;
   if (f2 - f1 !== 3) console.log('   diag 전사', JSON.stringify({ hits: await pop(A, '__hits'), mons: await monsters(A), me: await me(A), f1, f2 }));
-  await send(D, 'debug', { action: 'spawn', kind: 'wolf', dx: 200, dy: 0 }); await sleep(100);
-  for (let i = 0; i < 8 && (await monsters(D)).length > 0; i++) { await hitNearest(D); await sleep(380); }
+  /* 61단계: 건물이 바로 지어져(finishBuilds) 화살을 막을 수 있어 바로 옆에 불러서 사냥 */
+  await send(D, 'debug', { action: 'spawn', kind: 'wolf', dx: 60, dy: 0 }); await sleep(100);
+  for (let i = 0; i < 16 && (await monsters(D)).length > 0; i++) { await hitNearest(D); await sleep(380); } /* 61단계: 여유 있게 */
   let f3 = (await st(A)).food;
+  if (f3 - f2 !== 6) console.log('   diag 사냥꾼', JSON.stringify({ mons: await monsters(D), me: await me(D), f2, f3, errs: await pop(D, '__errs'), phase: await D.evaluate(() => window.__game.room.state.phase) }));
   check('늑대 사냥 식량: 전사 +3, 사냥꾼 +6', f2 - f1 === 3 && f3 - f2 === 6, `${f2 - f1}, ${f3 - f2}`);
 
   // ── 채집가 치료: B 옆으로 다친 A 를 데려오기 어렵기 때문에 B 근처에 C 를... → 모두 같은 스폰 근처라 거리 확인 ──
@@ -93,14 +95,14 @@ const BASE = 'http://localhost:3100/';
     for (let i = 0; i < 80; i++) { const dx = t.x - q.x, dy = t.y - q.y, d = Math.hypot(dx, dy); if (d < 60) break; r.send('input', { seq: seq++, x: dx / d, y: dy / d }); await new Promise(res => setTimeout(res, 50)); } }, aHurt);
   await sleep(300);
   await pop(B, '__floats');
-  await B.tap('#btn-skill'); await sleep(400);
+  await B.tap('#btn-skill2'); await sleep(400); /* 61단계: 약초 치료는 X */
   const aHealed = await me(A);
   check('채집가 약초 치료: 주변 동료 회복', aHealed.hp > aHurt.hp, `A ${aHurt.hp} → ${aHealed.hp}, floats ${JSON.stringify(await pop(B, '__floats'))}`);
 
   // ── 함정 ──
   await send(C, 'debug', { action: 'give', res: { wood: 60, stone: 30 } });
   const wb = await place(C, 'workbench', ring);
-  await sleep(1800);
+  await send(C, 'debug', { action: 'finishBuilds' }); await sleep(600); /* 61단계: 작업대 20초 */
   const trap = await place(C, 'spike_trap', [[2, 0], [-2, 0], [0, 2], [0, -2], [3, 0]]);
   await send(C, 'debug', { action: 'finishBuilds' }); /* 35단계: 다 지어진 함정이어야 '수리' 가 됨 (짓는 중이면 건설 돕기) */
   await sleep(1000);

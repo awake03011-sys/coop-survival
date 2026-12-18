@@ -118,7 +118,8 @@ export const PERKS: Record<PerkId, PerkDef> = {
   glitter_more:   { name: "반짝반짝",   icon: "✨", description: "오라 회복량 +2",            maxStacks: 3, effect: { auraHeal: 2 }, classes: ["unicorn"] },
   wide_glitter:   { name: "넓은 반짝이", icon: "🌈", description: "반짝이 오라 범위 +20%",     maxStacks: 3, effect: { auraRadius: 0.2 }, classes: ["unicorn"] },
   // ── 21단계: 대시 (모두) ──
-  dash_more:      { name: "한 번 더 휙", icon: "💨", description: "대시 충전 +1",              maxStacks: 2, effect: { dashCharge: 1 } },
+  // 61단계: 대시는 모든 직업 2번 고정 → 더는 안 나옴 (최대 0). 이미 고른 판은 대시 쿨타임 -10% 로 바뀜
+  dash_more:      { name: "한 번 더 휙", icon: "💨", description: "대시 쿨타임 -10% (옛 \"대시 충전 +1\")", maxStacks: 0, effect: { dashCd: 0.1 } },
   dash_quick:     { name: "재빠른 숨",   icon: "🌬️", description: "대시 쿨타임 -15%",          maxStacks: 3, effect: { dashCd: 0.15 } },
 };
 

@@ -3,11 +3,15 @@
 // 환생 능력치는 직업과 별개로 그 위에 공통 적용된다.
 
 export type ClassId = "warrior" | "hunter" | "builder" | "gatherer" | "unicorn" | "moonbunny" | "boxcat" | "painter" | "gentfox";
-export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time" | "masterpiece_drop";
+export type SkillId = "whirlwind" | "volley" | "mass_repair" | "heal_aura" | "star_rain" | "thorn_roar" | "moon_jump" | "paw_stomp" | "paper_tilt" | "paint_summon" | "inspire" | "gent_grace" | "sparkle_wave" | "tteok_party" | "surprise_box" | "tea_time" | "masterpiece_drop"
+  // 61단계: 모든 직업 스킬 2개 + 궁극기
+  | "rainbow_rush" | "sparkle_shield" | "shield_wall" | "master_touch" | "wind_step" | "bounty_hands" | "arrow_rain" | "sky_hunt" | "giant_rage";
 
 export interface SkillDef {
   id: SkillId;
   name: string;
+  /** 61단계: 쿨타임 대신 "채집 게이지" — 자원을 이만큼 캐면 다시 쓸 수 있음 (채집가 풍요의 손) */
+  gauge?: number;
   icon: string;
   description: string;
   cooldownMs: number;
@@ -38,6 +42,30 @@ export interface SkillDef {
   bossStunMs?: number;
   /** 43-2단계: 밤마다 1번 (밤에는 그 밤에 안 썼으면 쿨타임과 상관없이 · 낮에는 cooldownMs) */
   nightOnce?: boolean;
+  /** 61단계 긴급 시공: 근처 건물 건설 시간을 이만큼 줄임 (0.2 = -20%) */
+  buildBoost?: number;
+  /** 61단계 보호막: 건물 최대 체력의 이 비율만큼 피해를 막음 */
+  shieldFrac?: number;
+  /** 61단계 풍요의 손: 채집량 배율 · 한 번 칠 때 캐는 횟수 (캐는 속도) */
+  gatherMul?: number;
+  hits?: number;
+  /** 61단계 화살비 · 하늘 사냥: 느려짐 배율 · 시간 · 피해 간격(ms) · 화살 물결 반폭(px) · 연달아 쏘는 수 · 간격 · 다 쏠 수 있는 시간 */
+  slowMul?: number;
+  slowMs?: number;
+  tickMs?: number;
+  width?: number;
+  shots?: number;
+  everyMs?: number;
+  windowMs?: number;
+  /** 61단계 전사: 이동 속도 배율 (가시 함성) · 연속으로 맞히면 줄어드는 쿨타임(ms, 한 번에) · 최대 */
+  speedMul?: number;
+  cdCut?: number;
+  cdCutMax?: number;
+  /** 61단계 거인의 분노: 최대 체력 배율 · 근접 피해 배율 · 몸 크기 · 주변 피해 (tickMs 마다 radius 안) */
+  hpMul?: number;
+  meleeMul?: number;
+  scale?: number;
+  auraDamage?: number;
 }
 
 export interface ClassDef {
@@ -57,9 +85,12 @@ export interface ClassDef {
   /** 몬스터 사냥 시 식량 배율 */
   huntFoodMul: number;
   /** 원거리 활 (사거리 안 몬스터를 쏨) */
-  bow?: { range: number; damage: number };
+  /** 활 (사냥꾼) · 61단계 새총 (채집가, kind "pebble") */
+  bow?: { range: number; damage: number; kind?: "pebble" };
   /** 건물 수리 (공격 버튼으로 내 팀 건물을 때리면 수리, 목재 소모) */
   repair?: { amount: number; woodCost: number };
+  /** 61단계: 동시에 지을 수 있는 짓기 자리 수 (없으면 1 · 건축가 5 — 가까운 곳부터) */
+  parallelBuilds?: number;
   /** 식량으로 회복식 만들기 */
   canCook?: boolean;
   /** 13-B 무지개 빔: 조준 방향 일직선 위 모든 몬스터를 꿰뚫는 원거리 공격 */
@@ -98,11 +129,18 @@ export interface ClassDef {
   skill: SkillDef;
   /** 36단계: 두 번째 스킬 (X 키 / 폰 버튼) */
   skill2?: SkillDef;
-  /** 43-2단계: 세 번째 스킬 (C 키 / 폰 버튼) — 숨은 친구들만 */
-  skill3?: SkillDef;
-  /** 48단계: 네 번째 스킬 (F 키 / 폰 버튼) — 숨은 화가 "명화 낙하" (땅을 찍어서 씀) */
-  skill4?: SkillDef;
+  /**
+   * 61단계: 궁극기 (R 키 / 폰의 큰 버튼) — 모든 직업. 쓰면 짧은 컷인(초상화 + 이름).
+   * (43-2단계 숨은 친구의 세 번째 스킬 · 48단계 화가의 네 번째 스킬이 여기로 옮겨 옴)
+   */
+  ult?: SkillDef;
 }
+
+/** 61단계: 유니콘의 별똥별 비 — 가장 센 스킬이라 궁극기로 (아기 달토끼는 두 번째 스킬로 그대로) */
+const STAR_RAIN: SkillDef = {
+  id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
+  cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
+};
 
 /** 무지개 유니콘 (아기 달토끼가 그대로 물려받음) */
 const UNICORN: ClassDef = {
@@ -112,10 +150,16 @@ const UNICORN: ClassDef = {
     aura: { radius: 150, healMin: 3, healMax: 5 },
     damageTakenMul: 0.5,
     speedMul: 1.25,
+    // 61단계: 스킬1 · 스킬2 는 새로 (가벼운 지원), 별똥별 비는 궁극기로
     skill: {
-      id: "star_rain", name: "별똥별 비", icon: "🌠", description: "주변 적에게 큰 피해 + 잠깐 기절, 팀 창고에 모든 자원 +30",
-      cooldownMs: 20000, radius: 220, damage: 70, stunMs: 2000, grantEach: 30,
+      id: "rainbow_rush", name: "무지개 질주", icon: "🌈", description: "나와 주변 동료(봇 포함) 5초 동안 이동 속도 +30%",
+      cooldownMs: 14000, radius: 200, durationMs: 5000,
     },
+    skill2: {
+      id: "sparkle_shield", name: "반짝 방패", icon: "💠", description: "나와 주변 동료(봇 포함) 6초 동안 받는 피해 -30%",
+      cooldownMs: 18000, radius: 180, durationMs: 6000, takenMul: 0.7,
+    },
+    ult: STAR_RAIN,
     unicornPowers: true,
 };
 
@@ -123,14 +167,20 @@ export const CLASSES: Record<ClassId, ClassDef> = {
   warrior: {
     name: "전사", icon: "🗡️", description: "체력 +50, 근접 피해 ×1.5",
     hpBonus: 50, meleeMul: 1.5, gatherMul: 1, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
+    // 61단계 Q 가시 함성 강화: 끌어오기 + 받는 피해 -50% + 5초 동안 이동 속도 +30%
     skill: {
-      id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터 모두에게 큰 피해 + 밀쳐내기",
-      cooldownMs: 8000, radius: 80, damage: 30,
+      id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고 받는 피해 -50% · 이동 속도 +30% (보스는 잠깐만)",
+      cooldownMs: 15000, radius: 220, durationMs: 5000, takenMul: 0.5, bossMs: 1500, speedMul: 1.3,
     },
-    // 36단계: 가시 함성 — 주변 몬스터를 5초 동안 나에게 끌어오고, 그동안 받는 피해 -50%
+    // 61단계 X 회오리 베기 강화: 조금 넓게 · 빠르게 두 번 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦
     skill2: {
-      id: "thorn_roar", name: "가시 함성", icon: "🦔", description: "주변 몬스터를 5초 동안 나에게 끌어오고, 그동안 받는 피해 -50% (보스는 잠깐만)",
-      cooldownMs: 15000, radius: 220, durationMs: 5000, takenMul: 0.5, bossMs: 1500,
+      id: "whirlwind", name: "회오리 베기", icon: "🌀", description: "주변 몬스터를 빠르게 두 번 베고 밀쳐냄 · 연속으로 맞히면 쿨타임이 조금씩 줄어듦",
+      cooldownMs: 3500, radius: 95, damage: 10, hits: 2, cdCut: 400, cdCutMax: 1000,
+    },
+    // 61단계 R 거인의 분노: 20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5
+    ult: {
+      id: "giant_rage", name: "거인의 분노", icon: "💪", description: "20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5",
+      cooldownMs: 120000, durationMs: 20000, hpMul: 1.5, meleeMul: 1.5, scale: 1.35, radius: 90, auraDamage: 10, tickMs: 500,
     },
   },
   hunter: {
@@ -141,23 +191,54 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       id: "volley", name: "화살 세례", icon: "🎯", description: "조준 방향으로 화살 7발",
       cooldownMs: 10000, arrows: 7, spreadDeg: 50, range: 320, damage: 14,
     },
+    // 61단계 X 화살비: 조준한 곳 둘레에 3초 동안 화살 (범위 피해 + 살짝 느려짐)
+    skill2: {
+      id: "arrow_rain", name: "화살비", icon: "☔", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
+      cooldownMs: 12000, radius: 110, castRange: 320, durationMs: 3000, tickMs: 500, damage: 14, slowMul: 0.7, slowMs: 700,
+    },
+    // 61단계 R 하늘 사냥: 조준 방향으로 화면 끝까지 넓은 화살 물결 — 3번까지 (1초 간격)
+    ult: {
+      id: "sky_hunt", name: "하늘 사냥", icon: "🦅", description: "조준한 방향으로 화면 끝까지 크고 넓은 화살 물결 (큰 피해 + 2초 느려짐 · 보스도) — R 을 다시 눌러 3번까지 (1초 간격)",
+      cooldownMs: 90000, range: 900, width: 70, damage: 100, slowMul: 0.5, slowMs: 2000, shots: 3, everyMs: 1000, windowMs: 8000,
+    },
   },
   builder: {
-    name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×2.5, 건물 수리",
-    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 2.5, huntFoodMul: 1,
+    name: "건축가", icon: "🔨", description: "건설 비용 -25%, 건설 속도 ×1.5, 5곳 동시 건설, 건물 수리",
+    hpBonus: 0, meleeMul: 1, gatherMul: 1, buildCostMul: 0.75, buildSpeedMul: 1.5, huntFoodMul: 1,
+    parallelBuilds: 5,
     repair: { amount: 25, woodCost: 1 },
     skill: {
-      id: "mass_repair", name: "긴급 보수", icon: "🧰", description: "주변 건물을 최대 체력의 35% 수리",
-      cooldownMs: 20000, radius: 160, repairRatio: 0.35,
+      // 61단계: 예전 "긴급 보수"(수리)에 건설 가속을 합침 — id 는 그대로 (AI 팀·저장 호환)
+      id: "mass_repair", name: "긴급 시공", icon: "🧰", description: "10초 동안 주변 건물 건설 시간 -20% · 최대 체력 35% 수리",
+      cooldownMs: 20000, radius: 160, repairRatio: 0.35, durationMs: 10000, buildBoost: 0.2,
+    },
+    skill2: {
+      id: "shield_wall", name: "보호막", icon: "🔰", description: "조준한 곳 근처 건물에 보호막 (최대 체력 30%만큼 막음 · 8초)",
+      cooldownMs: 20000, radius: 120, castRange: 200, shieldFrac: 0.3, durationMs: 8000,
+    },
+    ult: {
+      id: "master_touch", name: "장인의 손길", icon: "🏅", description: "포탑 하나가 60초 동안 맞힌 일반 몹을 즉사 (보스 제외 · 범위 포탑은 한 번에 한 마리)",
+      cooldownMs: 300000, range: 260, castRange: 260, durationMs: 60000,
     },
   },
   gatherer: {
-    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩",
+    name: "채집가", icon: "🌿", description: "채집량 ×1.5, 요리 재료 절반 · 회복식 2개씩 · 새총",
     hpBonus: 0, meleeMul: 1, gatherMul: 1.5, buildCostMul: 1, buildSpeedMul: 1, huntFoodMul: 1,
     canCook: true,
+    // 61단계 새총: 사냥꾼 활(사거리 300 · 10)보다 조금 약하게
+    bow: { range: 260, damage: 9, kind: "pebble" },
     skill: {
+      id: "wind_step", name: "바람걸음", icon: "🍃", description: "5초 동안 대시를 1번 더 (잠깐 3번까지)",
+      cooldownMs: 16000, durationMs: 5000,
+    },
+    skill2: {
       id: "heal_aura", name: "약초 치료", icon: "💚", description: "나와 주변 동료 체력 40 회복",
       cooldownMs: 18000, radius: 130, heal: 40,
+    },
+    ult: {
+      // 쿨타임 대신 채집 게이지: 자원을 gauge 개 캐면 다시 쓸 수 있음
+      id: "bounty_hands", name: "풍요의 손", icon: "🌾", description: "10초 동안 채집량 ×3 · 캐는 속도 ×2 (자원 300개를 캐면 다시 충전)",
+      cooldownMs: 0, gauge: 300, durationMs: 10000, gatherMul: 3, hits: 2,
     },
   },
   // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔
@@ -177,9 +258,9 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       cooldownMs: 12000, jump: 150, radius: 120, sleepMs: 3000, bossSleepMs: 1000,
     },
     // 유니콘 스킬(별똥별 비)은 두 번째 스킬 키
-    skill2: UNICORN.skill,
-    // 43-2단계: 떡방아 잔치 (값은 data/hiddenPlus.ts TTEOK_PARTY)
-    skill3: {
+    skill2: STAR_RAIN,
+    // 43-2단계: 떡방아 잔치 (값은 data/hiddenPlus.ts TTEOK_PARTY) — 61단계: 궁극기
+    ult: {
       id: "tteok_party", name: "떡방아 잔치", icon: "🍡",
       description: "하늘에서 떡이 우수수! 주변 아군(봇 포함) 배고픔 가득 · 체력 40% 회복 · 10초 동안 이동 속도 +15% (밤마다 1번 · 낮에는 쿨타임 90초)",
       cooldownMs: 90000, nightOnce: true,
@@ -201,13 +282,14 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "고른 자리에 그림자가 커진 뒤 거대한 3D 고양이 발이 \"쿵\" — 넓은 범위 큰 피해 + 1.5초 기절 (보스는 절반, 끝판왕은 피해만)",
       cooldownMs: 14000, castRange: 230, delayMs: 800, radius: 110, damage: 55, stunMs: 1500, bossStunMs: 750,
     },
-    skill2: {
+    // 61단계: 시점 비틀기가 가장 세서 궁극기 · 깜짝 상자는 두 번째 스킬로
+    ult: {
       id: "paper_tilt", name: "시점 비틀기", icon: "🌀",
       description: "3초 동안 세상이 3D로 기울어짐 — 주변 적은 종이처럼 납작하게 넘어져 못 움직이고 받는 피해 +30%",
       cooldownMs: 25000, radius: 240, durationMs: 3000, takenMul: 1.3, bossMs: 1000,
     },
     // 43-2단계: 깜짝 상자 (값은 data/hiddenPlus.ts SURPRISE_BOX)
-    skill3: {
+    skill2: {
       id: "surprise_box", name: "깜짝 상자", icon: "🎁",
       description: "상자 속에 쏙! 4초 동안 몬스터가 나를 못 노려요 (움직일 수 있음 · 무적은 아님). 끝나거나 다시 누르면 \"짠!\" 튀어나와 주변 몬스터를 크게 밀쳐 내요",
       cooldownMs: 20000,
@@ -235,8 +317,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "랜덤으로 하나! 좋은 것 50% · 나쁜 것 15% · 이상한 것 35% (무지개 비 · 별사탕 비 · 고무 오리 …)",
       cooldownMs: 20000,
     },
-    // 48단계: 명화 낙하 (값은 data/painter.ts MASTER_DROP)
-    skill4: {
+    // 48단계: 명화 낙하 (값은 data/painter.ts MASTER_DROP) — 61단계: 궁극기
+    ult: {
       id: "masterpiece_drop", name: "명화 낙하", icon: "🖼️",
       description: "땅을 찍으면 10초 뒤 하늘에서 거대한 물감 통이 펑! 넓은 범위 몬스터에게 아주 큰 피해 (보스 30% · 끝판왕 15%) + 10초 물감 바닥 (몬스터 느려짐) · 재료: 광석 종류마다 1000개 · 한 판 5번",
       cooldownMs: 180000, radius: 350, delayMs: 10000, castRange: 900,
@@ -263,8 +345,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       description: "반짝 손 흔들기 — 주변 몬스터가 3초 동안 같이 손을 흔들며 멈춰요 (보스 1초, 끝판왕은 안 멈춤). 멈춘 몬스터 중 1마리는 \"팬\"이 되어 10초 동안 우리 편으로 싸워요",
       cooldownMs: 22000, radius: 200, durationMs: 3000, bossMs: 1000,
     },
-    // 43-2단계: 티타임 (값은 data/gentfox.ts FOX_TEA)
-    skill3: {
+    // 43-2단계: 티타임 (값은 data/gentfox.ts FOX_TEA) — 61단계: 궁극기
+    ult: {
       id: "tea_time", name: "티타임", icon: "☕",
       description: "차를 따르고 — 주변 아군과 봇이 3초 동안 무적 + 최대 체력의 50% 회복 (밤마다 1번 · 낮에는 쿨타임 60초)",
       cooldownMs: 60000, nightOnce: true,
@@ -293,6 +375,25 @@ export function isClassId(v: unknown): v is ClassId {
 
 export function classOf(id: string | undefined): ClassDef {
   return CLASSES[isClassId(id) ? id : DEFAULT_CLASS];
+}
+
+/** 61단계: 쿨타임 글 (직업 설명용) — "12초" · "2분" · "밤마다 1번 · 낮 90초" · 게이지 */
+export function skillCdText(s: SkillDef): string {
+  const t = (ms: number) => (ms >= 60000 ? `${Math.round((ms / 60000) * 10) / 10}분` : `${Math.round(ms / 100) / 10}초`);
+  if (s.gauge) return `자원 ${s.gauge}개 캐면 다시`;
+  return s.nightOnce ? `밤마다 1번 · 낮 ${t(s.cooldownMs)}` : t(s.cooldownMs);
+}
+
+/** 61단계: 이 직업의 스킬 중 id 가 같은 것 (스킬1 · 스킬2 · 궁극기 어디에 있든) */
+export function skillById(cls: string | undefined, id: SkillId): SkillDef | undefined {
+  const c = classOf(cls);
+  return [c.skill, c.skill2, c.ult].find((s) => s?.id === id);
+}
+
+/** 61단계: 칸 번호 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기) → 그 칸의 스킬 */
+export function skillInSlot(cls: string | undefined, slot: number | undefined): SkillDef | undefined {
+  const c = classOf(cls);
+  return slot === 2 ? c.skill2 : slot === 3 || slot === 4 ? c.ult : c.skill;
 }
 
 /** 39단계: 유니콘 능력 보유 (유니콘 · 아기 달토끼) */

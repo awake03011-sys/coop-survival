@@ -428,18 +428,18 @@ function scanSources() {
     if (sw) break;
   }
   check('튼튼한 건물: 내가 지은 벽 체력 +30% (400 → 520)', sw?.maxHp === 520, `${sw?.maxHp}`);
-  // 빠른 건설: 2.5초 → 전사 기준 ×1.45
+  // 빠른 건설: 61단계 돌 벽 7초 → 전사 기준 ×1.45 (1초에 약 14% → 21%)
   if (sw) {
     const pr0 = sw.progress; await sleep(1000);
     const pr1 = (await buildingsOf(A)).find(b => b.id === sw.id)?.progress;
     console.log(`   돌 벽 건설 진행 1초: ${pr0} → ${pr1}`);
-    check('빠른 건설: 1초에 50% 이상 (기본 40%)', pr1 - pr0 >= 50, `${pr1 - pr0}%`);
+    check('빠른 건설: 1초에 19% 이상 (기본 14%)', pr1 - pr0 >= 19, `${pr1 - pr0}%`);
   }
   // 숙련: 스킬 쿨타임 -24%
   await clearEv(A);
   await A.keyboard.press('q'); await sleep(300);
   const sk = (await ev(A, 'skill')).find(s => s.id === a0.id);
-  check('숙련: 직업 스킬 쿨타임 -24% (전사 8초 → 6.08초)', sk?.cooldownMs === 6080, `${sk?.cooldownMs}`);
+  check('숙련: 직업 스킬 쿨타임 -24% (전사 가시 함성 15초 → 11.4초)', sk?.cooldownMs === 11400, `${sk?.cooldownMs}`);
   // 28단계: 밤에는 빛 밖 능력치 -50% → 피해 숫자 확인은 낮에
   if ((await st(A)).phase === 'night') { await dbg(A, { action: 'skipPhase' }); await waitFor(async () => (await st(A)).phase === 'day', 5000); await dbg(A, { action: 'nuke' }); await sleep(300); }
   // 보스 사냥꾼: 18 × 1.45 = 26

@@ -1,4 +1,4 @@
-import { emptyLevels, maxLevelAt, STAR, StatLevels, STAT_IDS } from "../../../shared/src/rebirth";
+import { DASH_CHARGE_REFUND, emptyLevels, maxLevelAt, STAR, StatLevels, STAT_IDS } from "../../../shared/src/rebirth";
 import { BOT_SHOP_MAX, cosmeticCost, isNameColorId, isPetDecoId } from "../../../shared/src/constants";
 
 /** 영구 성장 진행 상황 (저장되는 내용 전부) */
@@ -41,6 +41,9 @@ export function sanitizeProgress(raw: unknown): Progress {
   const r = raw as Record<string, any>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   p.points = num(r.points);
+  // 61단계: 없어진 "대시 한 번 더"(대시 충전 +1)를 샀으면 그 포인트를 돌려줌 (레벨은 아래에서 0 으로 정리됨)
+  const oldDash = num(r.levels?.dash_charge_r);
+  if (oldDash > 0) p.points += oldDash * DASH_CHARGE_REFUND;
   p.totalEarned = num(r.totalEarned);
   for (const id of STAT_IDS) p.levels[id] = Math.min(maxLevelAt(id, STAR.maxTier), num(r.levels?.[id]));
   if (Array.isArray(r.cosmetics)) p.cosmetics = [...new Set(r.cosmetics.filter((c: unknown): c is string => typeof c === "string" && cosmeticCost(c) !== null))];

@@ -23,7 +23,9 @@ const setSoft = async (p, on) => { await p.evaluate(() => document.querySelector
 
 async function events(A, soft, tag, survival = false) {
   const out = {};
-  const run = async (name, type, msg, wait = 400) => { await resetUi(A); await fire(A, type, msg); await sleep(wait); out[name] = await state(A); };
+  const run = async (name, type, msg, wait = 400) => { await resetUi(A); await fire(A, type, msg); await sleep(wait); out[name] = await state(A);
+    /* 61단계: 화면 쪽 시계(2.2초 뒤)는 느린 기계에서 밀릴 수 있어 알림이 뜰 때까지 6초 더 기다림 */
+    for (let i = 0; i < 30 && name === 'rivalRevive' && !out[name].soft && !out[name].ann; i++) { await sleep(200); out[name] = await state(A); } };
   await run('boss', 'bossSpawn', { kind: 'golem', x: 0, y: 0 });
   if (survival) {
     // 생존: 사냥꾼·달님·매복·AI 팀 부활 메시지는 모험에만 있음
@@ -40,7 +42,7 @@ async function events(A, soft, tag, survival = false) {
   await run('moonWake', 'moonWake', {});
   await run('moonPhase', 'moonPhase', { phase: 2, name: '달님 2단계', x: 100, y: 100, invulnMs: 1000 });
   await run('bossPhase', 'bossPhase', { name: '끝판왕 각성', x: 100, y: 100 });
-  await run('rivalRevive', 'rivalRevive', { key: Object.keys(await A.evaluate(() => Object.fromEntries([...window.__game.room.state.rivals?.keys?.() ?? []].map(k => [k, 1]))))[0] ?? 'fox' }, 2900);
+  await run('rivalRevive', 'rivalRevive', { key: Object.keys(await A.evaluate(() => Object.fromEntries([...window.__game.room.state.rivals?.keys?.() ?? []].map(k => [k, 1]))))[0] ?? 'fox' }, 3600); /* 화면 쪽 2.2초 뒤 알림 — 느린 기계에서 여유 */
   await resetUi(A); await fire(A, 'ambush', { x: 100, y: 100, n: 3 }); await sleep(250);
   out.ambush = await A.evaluate(() => { const t = document.getElementById('toast'); return { text: t.textContent, bg: getComputedStyle(t).backgroundColor, color: getComputedStyle(t).color, anim: getComputedStyle(t).animationName }; });
   for (const k of ['boss', 'hunter', 'moonWake', 'moonPhase', 'bossPhase', 'rivalRevive']) {

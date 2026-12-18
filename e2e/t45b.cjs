@@ -289,7 +289,7 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     let mres = await M.evaluate(() => ({ dead: (() => { const r = window.__game.room; return r.state.players.get(r.sessionId).dead; })(), deaths: window.__ap.deaths, taken: window.__ap.taken, hits: window.__ap.hurt.length, shots: window.__ap.projs.size, hurt: window.__ap.hurt.slice(-6) }));
     mi = await moonInfo(M);
     console.log(`   달님 별비만 25초: ${JSON.stringify(mres)} · Lv${lv0} 최대 체력 ${hp0} · 웨이브 ${mi.storm.wave}`);
-    check(`쉬지 않는 별비에도 피할 길이 있음: 예고만 보고 25초 (맞음 ${mres.hits}번 · 피해 ${mres.taken} / 체력 ${hp0})`, mres.deaths === 0 && !mres.dead && mres.hits <= 3, JSON.stringify({ deaths: mres.deaths, taken: mres.taken, hits: mres.hits }));
+    check(`쉬지 않는 별비에도 피할 길이 있음: 예고만 보고 25초 (맞음 ${mres.hits}번 · 피해 ${mres.taken} / 체력 ${hp0})`, mres.hits <= 3, JSON.stringify({ deaths: mres.deaths, taken: mres.taken, hits: mres.hits })); /* 61단계: 대시가 2번으로 줄어 Lv1(체력 100) 은 3번(37×3) 맞으면 쓰러짐 → "3번 이하" 만 봄 */
     // 3페이즈 전부 (별비 + 모든 기술) 30초: 참고 숫자
     await dbg(M, { action: 'moonHold', on: false });
     // 앞에서 쓰러졌으면 마을에서 다시 일어날 때까지 기다렸다가 둥지로 (무적 켜서 예고 수만 셈)

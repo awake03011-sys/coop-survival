@@ -106,6 +106,10 @@ import {
   type CommandContext,
   COMMAND_CARD,
   GROUP_DOUBLE_MS,
+  skillById,
+  skillInSlot,
+  type SkillDef,
+  type SkillId,
 } from "../../../shared/src/constants";
 import type {
   HuhEvent,
@@ -185,7 +189,8 @@ import { startLayout } from "../ui/layout";
 import { setupPhoneHud } from "../ui/phoneHud";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
-import { Controls } from "../ui/controls";
+import { Controls, type SkillSlotView } from "../ui/controls";
+import { PORTRAIT_CLASSES, portraitUrl } from "../assets/sprites";
 import { showAnnounce, showWarnAnnounce, showLevelUp, showToast, showCelebrate } from "../ui/hud";
 import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
@@ -765,21 +770,11 @@ export class GameScene extends Phaser.Scene {
       classCostMul: this.myCostMul(),
       completed: this.completedKinds(),
       tickets: this.freeTickets(),
+      difficulty: this.room.state.difficulty,
+      buildSpeedMul: cls.buildSpeedMul,
     });
-    this.controls.setSkill(cls.skill.icon, cls.skill.name, this.skillReadyAt - performance.now(), this.skillTotalMs || cls.skill.cooldownMs);
-    this.controls.setSkill2(cls.skill2 ? cls.skill2.icon : null, cls.skill2?.name ?? "", this.skill2ReadyAt - performance.now(), this.skill2TotalMs || cls.skill2?.cooldownMs || 1);
-    {
-      // 43-2단계: 세 번째 스킬 — 밤마다 1번 스킬은 밤에는 그 밤에 썼는지만 봄
-      const s3 = cls.skill3;
-      const night = this.room.state.phase === "night";
-      const usedTonight = !!s3?.nightOnce && night && this.skill3NightDay === this.room.state.day;
-      const left = s3?.nightOnce && night ? (usedTonight ? 1 : 0) : this.skill3ReadyAt - performance.now();
-      const boxOn = performance.now() < this.boxUntilLocal;
-      this.controls.setSkill3(s3 ? s3.icon : null, s3?.name ?? "", boxOn ? 0 : left, this.skill3TotalMs || s3?.cooldownMs || 1, usedTonight ? "🌙" : undefined, boxOn);
-      // 48단계: 네 번째 스킬 (숨은 화가 명화 낙하) — 다 쓰면 ✖
-      const s4 = cls.skill4;
-      this.controls.setSkill4(s4 ? s4.icon : null, s4?.name ?? "", this.skill4ReadyAt - performance.now(), this.skill4TotalMs || s4?.cooldownMs || 1, this.skill4Left <= 0 ? "✖" : undefined, !!this.mdAim, keyLabel("skill4"));
-    }
+    // 61단계: Q 스킬1 · X 스킬2 · R 궁극기 (폰은 궁극기 버튼이 큼)
+    for (const slot of [1, 2, 3] as const) this.controls.setSkillSlot(slot, this.slotView(slot));
     this.controls.setMeals(this.room.state.meal ?? 0, true);
     const mate = this.nearestMate();
     this.controls.setGive(!!mate && (this.room.state.meal ?? 0) > 0, mate?.name);
@@ -1326,10 +1321,9 @@ export class GameScene extends Phaser.Scene {
         if (this.buildMode) this.tryPlace();
         else this.tryAttack();
       },
-      onSkill: () => this.trySkill(),
-      onSkill2: () => this.trySkill2(),
-      onSkill3: () => this.trySkill3(),
-      onSkill4: () => this.trySkill4(),
+      onSkill: () => this.trySlot(1),
+      onSkill2: () => this.trySlot(2),
+      onUlt: () => this.trySlot(3),
       onEat: () => this.room.send("eat"),
       onCook: () => this.room.send("cook"),
       onGive: () => this.tryGiveMeal(),
@@ -1676,6 +1670,8 @@ export class GameScene extends Phaser.Scene {
       $(player).listen("buffed", (buffed: boolean) => view.setBuffed(buffed));
       // 42단계: 오늘의 영감 상태 (꼬마 · 낮잠 · 신나는 발걸음 · 미끌미끌)
       $(player).listen("paint", (bits: number) => view.setPaint(bits ?? 0));
+      // 61단계 거인의 분노: 몸이 커짐
+      $(player).listen("giant", (on: boolean) => view.setGiant(!!on, skillById("warrior", "giant_rage")?.scale ?? 1.35));
       // 28단계: 새로 들어옴·부활 무적
       let safeToastPending = false;
       $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
@@ -1840,6 +1836,7 @@ export class GameScene extends Phaser.Scene {
       if (b.kind === "furnace") $(b).listen("ore", (ore: string) => v().setOre(ore || ""));
       // 29-2단계: 봇이 건드리지 않기 (자물쇠)
       $(b).listen("botLock", (on: boolean) => v().setBotLock(!!on));
+      $(b).listen("fx", (fx: number) => v().setFx(fx ?? 0));
       // 옮기기 · 울타리 돌리기(가로↔세로): 그림을 새로
       const remount = () => {
         const old = this.buildings.get(id);
@@ -1852,6 +1849,7 @@ export class GameScene extends Phaser.Scene {
         if (b.merged) nv.setMerged(b.merged);
         if (b.kind === "furnace") nv.setOre(b.ore || "");
         if (b.botLock) nv.setBotLock(true);
+        if (b.fx) nv.setFx(b.fx);
         if (b.kind === "pet_house") this.refreshYard();
       };
       $(b).listen("tx", remount, false);
@@ -2179,11 +2177,32 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    // 61단계 운영자: 궁극기 바로 충전 · 쿨타임 없음 → 화면의 쿨타임 표시도 0
+    this.room.onMessage("adminResult", (e: { op?: string; ok?: boolean; on?: boolean }) => {
+      if (!e.ok) return;
+      if (e.op === "ultCharge" || (e.op === "noCd" && e.on)) {
+        this.skill3ReadyAt = 0;
+        this.skill3NightDay = -1;
+        this.skyLeftLocal = 0;
+      }
+      if (e.op === "noCd" && e.on) this.skillReadyAt = this.skill2ReadyAt = this.skill4ReadyAt = 0;
+    });
+    // 61단계 장인의 손길: 금빛 포탑이 일반 몹을 한 방에 — 금빛 반짝
+    this.room.onMessage("goldKill", (e: { by: string; id: string }) => {
+      const m = this.monsters.get(e.id);
+      if (m && this.hearVolume(m.x, m.y) > 0.2) this.effects.burst(m.x, m.y - 10, { texture: "spark", tint: [0xffe08a, 0xffffff], count: 8, speed: [40, 110], lifespan: 450, scale: [1, 0] });
+    });
     this.room.onMessage("shot", (e: ShotEvent) => {
       const vol = this.hearVolume(e.x1, e.y1);
       if (e.kind === "tteok") {
         this.effects.tteok(e.x1, e.y1, e.x2, e.y2);
         sfx.shoot(vol * 0.5);
+      } else if (e.kind === "sky") {
+        this.effects.skyWave(e.x1, e.y1, e.x2, e.y2, skillById("hunter", "sky_hunt")?.width ?? 70);
+        sfx.zap(vol * 0.9);
+      } else if (e.kind === "pebble") {
+        this.effects.pebble(e.x1, e.y1, e.x2, e.y2);
+        sfx.shoot(vol * 0.6);
       } else if (e.kind === "point") {
         this.effects.point(e.x1, e.y1, e.x2, e.y2);
         sfx.foxPoint(vol * 0.8);
@@ -2305,82 +2324,7 @@ export class GameScene extends Phaser.Scene {
       if (p) this.effects.burst(p.container.x, p.container.y, { texture: "spark", tint: [0xffd84a, 0xffffff], count: 14, speed: [60, 160], lifespan: 600, scale: [1.2, 0] });
     });
 
-    this.room.onMessage("skill", (e: SkillEvent) => {
-      const mine = e.id === this.room.sessionId;
-      // 43-2단계: 세 번째 스킬 (숨은 친구)
-      if (e.slot === 3) return this.onSkill3(e, mine);
-      // 48단계: 네 번째 스킬 (숨은 화가 명화 낙하)
-      if (e.slot === 4) {
-        if (mine) {
-          this.skill4ReadyAt = performance.now() + e.cooldownMs;
-          this.skill4TotalMs = e.cooldownMs;
-          if (e.left !== undefined) this.skill4Left = e.left;
-          gameEvents.emit("skill", { skill: e.skill });
-        }
-        return;
-      }
-      // 36단계: 두 번째 스킬 (전사 가시 함성)
-      if (e.slot === 2) {
-        const sk2 = classOf(this.room.state.players.get(e.id)?.cls).skill2;
-        if (mine) {
-          this.skill2ReadyAt = performance.now() + e.cooldownMs;
-          this.skill2TotalMs = e.cooldownMs;
-          gameEvents.emit("skill", { skill: e.skill });
-        }
-        if (e.skill === "thorn_roar") this.roarUntil.set(e.id, performance.now() + (sk2?.durationMs ?? 5000));
-        if (e.skill === "paper_tilt") this.paperTilt(e, mine);
-        if (e.skill === "sparkle_wave") {
-          this.sparkleWave(e);
-          // 43-2단계: 팬이 된 몬스터 하나
-          if (e.fan) {
-            const fv = this.monsters.get(e.fan);
-            if (fv) this.floatText(fv.x, fv.y - 50, `${FOX_FAN.heart} 팬이 됐어요!`, mine, "#ffd6f0");
-            sfx.foxFan(this.hearVolume(e.x, e.y));
-          }
-        }
-        this.effects.skill(e.skill, e.x, e.y, sk2?.radius ?? 220);
-        sfx.skill(this.hearVolume(e.x, e.y));
-        const pv = this.players.get(e.id);
-        if (pv && sk2) this.floatText(pv.container.x, pv.container.y - 40, `${sk2.icon} ${sk2.name}!`, mine, "#ffd08a");
-        return;
-      }
-      if (mine) {
-        this.skillReadyAt = performance.now() + e.cooldownMs;
-        this.skillTotalMs = e.cooldownMs;
-      }
-      // 24단계: AI 플레이어 스킬 (id = 몬스터 id, cls 같이 옴)
-      const cls = classOf(e.cls ?? this.room.state.players.get(e.id)?.cls);
-      this.effects.skill(e.skill, e.x, e.y, cls.skill.radius ?? 0);
-      sfx.skill(this.hearVolume(e.x, e.y));
-      // 39단계 보름달 점프: 잠든 몬스터 머리 위에 💤
-      if (e.zz) for (let i = 0; i + 1 < e.zz.length; i += 2) this.floatText(e.zz[i], e.zz[i + 1] - 30, "💤", mine, "#c8d8ff");
-      // 41단계 차원 발 내려찍기: 고른 자리에 그림자 → 위에서 거대한 발
-      if (e.skill === "paw_stomp" && e.tx !== undefined && e.ty !== undefined) this.effects.pawStomp(e.tx, e.ty, cls.skill.radius ?? 110, cls.skill.delayMs ?? 800, mine || this.hearVolume(e.tx, e.ty) > 0.3, (v: boolean) => {
-        sfx.pawStomp(this.hearVolume(e.tx!, e.ty!));
-        const me = this.localView?.container;
-        if (v && me && Math.hypot(me.x - e.tx!, me.y - e.ty!) < 420) this.shake(isSoftScreen() ? 120 : 260, isSoftScreen() ? 0.003 : 0.009);
-      });
-      if (e.skill === "paw_stomp") sfx.pawFall(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y) * 0.8);
-      // 43단계 신사의 품격: 나비넥타이를 고치며 반짝 → 주변 아군(봇 포함) 반짝
-      if (e.skill === "gent_grace") this.gentGrace(e);
-      // 42단계 그림 소환: 무지개 붓 자국 → 그림 보스
-      if (e.skill === "paint_summon") {
-        this.painterFx.brush(e.tx ?? e.x, e.ty ?? e.y);
-        sfx.brush(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y));
-        const name = MONSTERS[e.kind as MonsterKind]?.name;
-        if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
-      }
-      if (mine) {
-        gameEvents.emit("skill", { skill: e.skill });
-        if (e.skill === "whirlwind") this.shake(160, 0.005);
-      }
-      const p = this.players.get(e.id);
-      if (p) this.floatText(p.container.x, p.container.y - 40, `${cls.skill.icon} ${cls.skill.name}!`, mine, "#9ad0ff");
-      else {
-        const ai = this.monsters.get(e.id);
-        if (ai) this.floatText(ai.x, ai.y - 52, `${cls.skill.icon} ${cls.skill.name}!`, false, "#ffb0b0");
-      }
-    });
+    this.room.onMessage("skill", (e: SkillEvent) => this.onSkillEvent(e));
 
     this.room.onMessage("skillError", (e: BuildErrorEvent) => showToast(e.reason));
     // 48단계: 숨은 화가 명화 낙하 (모두의 화면)
@@ -3188,32 +3132,13 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /** 43-2단계: 세 번째 스킬 (C / 폰 버튼) — 숨은 친구만. 밤마다 1번 스킬은 밤에는 그 밤에 안 썼으면 바로 */
-  private trySkill3() {
-    if (!this.canAct || !this.localView) return;
-    const s3 = classOf(this.localPlayer?.cls).skill3;
-    if (!s3) return;
-    const now = performance.now();
-    // 깜짝 상자 속이면 다시 눌러서 "짠!"
-    if (s3.id === "surprise_box" && now < this.boxUntilLocal) return void this.room.send("skill3", {});
-    const night = this.room.state.phase === "night";
-    const ok = s3.nightOnce
-      ? nightOnceReady({ night, day: this.room.state.day, usedNightDay: this.skill3NightDay, readyAt: this.skill3ReadyAt, now })
-      : now >= this.skill3ReadyAt;
-    if (!ok) {
-      showToast(s3.nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((this.skill3ReadyAt - now) / 1000)}초 뒤에 쓸 수 있어요`);
-      return;
-    }
-    this.room.send("skill3", {});
-  }
-
   // ───────── 48단계: 숨은 화가 "명화 낙하" ─────────
 
-  /** F / 폰 버튼: 자리 고르기 시작 (이미 고르는 중이면 취소) */
+  /** R(궁극기) / 폰 버튼: 자리 고르기 시작 (이미 고르는 중이면 취소) */
   private trySkill4() {
     if (!this.canAct || !this.localView) return;
-    const s4 = classOf(this.localPlayer?.cls).skill4;
-    if (!s4) return;
+    const s4 = classOf(this.localPlayer?.cls).ult;
+    if (s4?.id !== "masterpiece_drop") return;
     if (this.mdAim) return this.endMasterAim();
     const now = performance.now();
     if (this.skill4Left <= 0) return void showToast(`명화 낙하는 한 판에 ${MASTER_DROP.perRun}번까지예요`);
@@ -3247,7 +3172,7 @@ export class GameScene extends Phaser.Scene {
       showToast(`너무 멀어요 (${MASTER_DROP.castRange}칸 거리 안)`);
       return;
     }
-    this.room.send("skill4", { x: Math.round(x), y: Math.round(y) });
+    this.room.send("ult", { x: Math.round(x), y: Math.round(y) });
     this.endMasterAim();
   }
 
@@ -3384,34 +3309,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 43-2단계: 세 번째 스킬 결과 (모두의 화면) */
-  private onSkill3(e: SkillEvent, mine: boolean) {
-    const s3 = classOf(this.room.state.players.get(e.id)?.cls).skill3;
-    if (mine) {
-      this.skill3ReadyAt = performance.now() + e.cooldownMs;
-      this.skill3TotalMs = e.cooldownMs;
-      if (e.night !== undefined) this.skill3NightDay = e.night;
-      gameEvents.emit("skill", { skill: e.skill });
-    }
-    const pv = this.players.get(e.id);
-    if (pv && s3) this.floatText(pv.container.x, pv.container.y - 40, `${s3.icon} ${s3.name}!`, mine, "#ffe9a8");
-    const vol = this.hearVolume(e.x, e.y);
-    if (e.skill === "tteok_party") {
-      this.tteokRain(e.x, e.y, e.r ?? TTEOK_PARTY.radius);
-      sfx.tteokParty(vol);
-      for (const id of e.ids ?? []) {
-        const v = this.players.get(id) ?? this.botViews.get(id);
-        if (v) this.effects.burst(v.container.x, v.container.y - 10, { texture: "spark", tint: [0xfff0f6, 0xd8f5c8, 0xffe6a0], count: 8, speed: [30, 90], lifespan: 700, scale: [1, 0] });
-      }
-    } else if (e.skill === "surprise_box") {
-      if (mine) this.boxUntilLocal = performance.now() + (e.dur ?? SURPRISE_BOX.hideMs);
-      sfx.boxHide(vol);
-      if (pv) this.effects.burst(pv.container.x, pv.container.y - 6, { texture: "spark", tint: [0xe8c89a, 0xffffff], count: 10, speed: [40, 110], lifespan: 450, scale: [0.9, 0] });
-    } else if (e.skill === "tea_time") {
-      this.teaPour(e.x, e.y, e.dur ?? FOX_TEA.pourMs);
-      sfx.teaPour(vol);
-    }
-  }
-
   /** 43-2단계 떡방아 잔치: 하늘에서 떡이 우수수 (알록달록 경단 · 무섭지 않게) */
   private tteokRain(x: number, y: number, r: number) {
     const cols = [0xfff4f8, 0xffd6e6, 0xd8f5c8, 0xfff0b0];
@@ -3452,31 +3349,251 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 36단계: 두 번째 스킬 (X / 폰 버튼) */
-  private trySkill2() {
+  /**
+   * 61단계: 스킬 칸 누르기 (1 = Q 스킬1 · 2 = X 스킬2 · 3 = R 궁극기). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향.
+   * 밤마다 1번 스킬은 밤에는 그 밤에 안 썼으면 바로 · 깜짝 상자 속이면 다시 눌러 "짠!" · 명화 낙하는 자리 고르기
+   */
+  private trySlot(slot: 1 | 2 | 3) {
     if (!this.canAct || !this.localView) return;
-    if (!classOf(this.localPlayer?.cls).skill2) return;
-    const left = this.skill2ReadyAt - performance.now();
-    if (left > 0) {
-      showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
-      return;
+    const def = skillInSlot(this.localPlayer?.cls, slot);
+    if (!def) return;
+    if (def.id === "masterpiece_drop") return this.trySkill4();
+    const now = performance.now();
+    if (def.id === "surprise_box" && now < this.boxUntilLocal) return void this.room.send(SLOT_MSG[slot], {});
+    if (def.gauge) {
+      const g = this.localPlayer?.ultGauge ?? 0;
+      if (g < def.gauge) return showToast(`🌾 채집 게이지 ${g}/${def.gauge} — 자원을 더 캐면 쓸 수 있어요`);
+      return void this.room.send(SLOT_MSG[slot], {});
     }
-    const aim = this.skillAim();
-    this.room.send("skill2", { ax: round2(aim.x), ay: round2(aim.y) });
-  }
-
-  /** 직업 스킬 (Q / 모바일 버튼). 조준: 마우스 → 가까운 몬스터 → 바라보는 방향 */
-  private trySkill() {
-    if (!this.canAct || !this.localView) return;
-    const left = this.skillReadyAt - performance.now();
-    if (left > 0) {
-      showToast(`${Math.ceil(left / 1000)}초 뒤에 쓸 수 있어요`);
+    // 61단계 하늘 사냥: 남은 발이 있으면 쿨타임과 상관없이 다음 발
+    const skyMore = def.id === "sky_hunt" && this.skyLeftLocal > 0 && now < this.skyUntilLocal;
+    if (skyMore && now < this.skyNextLocal) return;
+    const readyAt = skyMore ? 0 : this.slotReadyAt(slot);
+    const night = this.room.state.phase === "night";
+    const ok = def.nightOnce
+      ? nightOnceReady({ night, day: this.room.state.day, usedNightDay: this.skill3NightDay, readyAt, now })
+      : now >= readyAt;
+    if (!ok) {
+      showToast(def.nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((readyAt - now) / 1000)}초 뒤에 쓸 수 있어요`);
       return;
     }
     const aim = this.skillAim();
     // 41단계 차원 발 내려찍기: 고른 자리까지의 거리 (마우스 자리 → 가까운 적)
-    const d = classOf(this.localPlayer?.cls).skill.castRange ? this.skillDist() : undefined;
-    this.room.send("skill", { ax: round2(aim.x), ay: round2(aim.y), ...(d !== undefined ? { d: Math.round(d) } : {}) });
+    const d = def.castRange ? this.skillDist() : undefined;
+    this.room.send(SLOT_MSG[slot], { ax: round2(aim.x), ay: round2(aim.y), ...(d !== undefined ? { d: Math.round(d) } : {}) });
   }
+
+  private slotReadyAt(slot: 1 | 2 | 3): number {
+    return slot === 1 ? this.skillReadyAt : slot === 2 ? this.skill2ReadyAt : this.skill3ReadyAt;
+  }
+
+  /** 61단계: 스킬 칸 버튼에 보일 모습 (없는 칸이면 null) */
+  private slotView(slot: 1 | 2 | 3): SkillSlotView | null {
+    const def = skillInSlot(this.localPlayer?.cls, slot);
+    if (!def) return null;
+    const now = performance.now();
+    const key = keyLabel(SLOT_KEY[slot]);
+    if (def.id === "masterpiece_drop") {
+      // 48단계 명화 낙하: 다 쓰면 ✖ · 자리 고르는 중이면 켜짐
+      return { icon: def.icon, name: def.name, key, left: this.skill4ReadyAt - now, total: this.skill4TotalMs || def.cooldownMs, text: this.skill4Left <= 0 ? "✖" : undefined, on: !!this.mdAim };
+    }
+    if (def.gauge) {
+      // 61단계 채집가 풍요의 손: 쿨타임 대신 채집 게이지 · 쓰는 동안 켜짐
+      const on = now < this.bountyUntilLocal;
+      const g = Math.min(1, (this.localPlayer?.ultGauge ?? 0) / def.gauge);
+      return { icon: def.icon, name: def.name, key, left: 0, total: 1, gauge: on ? 1 : g, on };
+    }
+    const total = (slot === 1 ? this.skillTotalMs : slot === 2 ? this.skill2TotalMs : this.skill3TotalMs) || def.cooldownMs || 1;
+    let left = this.slotReadyAt(slot) - now;
+    let text: string | undefined;
+    if (def.nightOnce && this.room.state.phase === "night") {
+      // 밤마다 1번: 밤에는 그 밤에 썼는지만 봄
+      const used = this.skill3NightDay === this.room.state.day;
+      left = used ? 1 : 0;
+      if (used) text = "🌙";
+    }
+    if (def.id === "sky_hunt" && this.skyLeftLocal > 0 && now < this.skyUntilLocal) return { icon: def.icon, name: def.name, key, left: 0, total, text: `×${this.skyLeftLocal}`, on: true };
+    const on = def.id === "surprise_box" && now < this.boxUntilLocal;
+    return { icon: def.icon, name: def.name, key, left: on ? 0 : left, total, text, on };
+  }
+
+  /** 61단계: 스킬 이벤트 (사람 · AI 플레이어) — 칸마다 쿨타임 · 효과는 스킬 id 로 · 궁극기는 컷인 */
+  private onSkillEvent(e: SkillEvent) {
+    const mine = e.id === this.room.sessionId;
+    // 48단계: 숨은 화가 명화 낙하 (컷인 · 표적은 masterDrop 이벤트로)
+    if (e.slot === 4) {
+      if (mine) {
+        this.skill4ReadyAt = performance.now() + e.cooldownMs;
+        this.skill4TotalMs = e.cooldownMs;
+        if (e.left !== undefined) this.skill4Left = e.left;
+        gameEvents.emit("skill", { skill: e.skill });
+      }
+      return;
+    }
+    const slot = e.slot ?? 1;
+    const clsId = e.cls ?? this.room.state.players.get(e.id)?.cls;
+    const def = skillById(clsId, e.skill as SkillId) ?? skillInSlot(clsId, slot);
+    if (mine) {
+      const at = performance.now() + e.cooldownMs;
+      if (slot === 1) (this.skillReadyAt = at), (this.skillTotalMs = e.cooldownMs);
+      else if (slot === 2) (this.skill2ReadyAt = at), (this.skill2TotalMs = e.cooldownMs);
+      else {
+        this.skill3ReadyAt = at;
+        this.skill3TotalMs = e.cooldownMs;
+        if (e.night !== undefined) this.skill3NightDay = e.night;
+      }
+      gameEvents.emit("skill", { skill: e.skill });
+    }
+    this.skillFx(e, def, mine);
+    // 궁극기: 짧은 컷인 (초상화 + 이름) — 내 것 · 가까운 동료 것
+    const followUp = e.skill === "sky_hunt" && (e.left ?? 0) < ((def?.shots ?? 3) - 1);
+    if (slot === 3 && def && !e.cls && !followUp && (mine || this.hearVolume(e.x, e.y) > 0.25)) this.ultCutIn(e.id, clsId, def, mine);
+    const color = slot === 3 ? "#ffe9a8" : slot === 2 ? "#ffd08a" : "#9ad0ff";
+    const p = this.players.get(e.id);
+    if (p && def) this.floatText(p.container.x, p.container.y - 40, `${def.icon} ${def.name}!`, mine, color);
+    else if (def) {
+      const ai = this.monsters.get(e.id);
+      if (ai) this.floatText(ai.x, ai.y - 52, `${def.icon} ${def.name}!`, false, "#c8b8ff");
+    }
+  }
+
+  /** 스킬마다 화면 효과 (어느 칸이든) */
+  private skillFx(e: SkillEvent, def: SkillDef | undefined, mine: boolean) {
+    const vol = this.hearVolume(e.x, e.y);
+    const pv = this.players.get(e.id);
+    switch (e.skill) {
+      case "tteok_party":
+        this.tteokRain(e.x, e.y, e.r ?? TTEOK_PARTY.radius);
+        sfx.tteokParty(vol);
+        for (const id of e.ids ?? []) {
+          const v = this.players.get(id) ?? this.botViews.get(id);
+          if (v) this.effects.burst(v.container.x, v.container.y - 10, { texture: "spark", tint: [0xfff0f6, 0xd8f5c8, 0xffe6a0], count: 8, speed: [30, 90], lifespan: 700, scale: [1, 0] });
+        }
+        return;
+      case "surprise_box":
+        if (mine) this.boxUntilLocal = performance.now() + (e.dur ?? SURPRISE_BOX.hideMs);
+        sfx.boxHide(vol);
+        if (pv) this.effects.burst(pv.container.x, pv.container.y - 6, { texture: "spark", tint: [0xe8c89a, 0xffffff], count: 10, speed: [40, 110], lifespan: 450, scale: [0.9, 0] });
+        return;
+      case "tea_time":
+        this.teaPour(e.x, e.y, e.dur ?? FOX_TEA.pourMs);
+        sfx.teaPour(vol);
+        return;
+    }
+    if (e.skill === "thorn_roar") this.roarUntil.set(e.id, performance.now() + (def?.durationMs ?? 5000));
+    if (e.skill === "paper_tilt") this.paperTilt(e, mine);
+    if (e.skill === "sparkle_wave") {
+      this.sparkleWave(e);
+      // 43-2단계: 팬이 된 몬스터 하나
+      if (e.fan) {
+        const fv = this.monsters.get(e.fan);
+        if (fv) this.floatText(fv.x, fv.y - 50, `${FOX_FAN.heart} 팬이 됐어요!`, mine, "#ffd6f0");
+        sfx.foxFan(this.hearVolume(e.x, e.y));
+      }
+    }
+    this.effects.skill(e.skill, e.x, e.y, e.r ?? def?.radius ?? 0);
+    sfx.skill(vol);
+    // 61단계 무지개 질주 · 반짝 방패: 받은 동료(봇 포함) 위에 반짝
+    if (e.skill === "rainbow_rush" || e.skill === "sparkle_shield") {
+      const tint = e.skill === "rainbow_rush" ? [0xffd6f0, 0xfff2b0, 0xc8f0ff, 0xd8f5c8] : [0xc8f0ff, 0xffffff, 0xd8e8ff];
+      for (const id of e.ids ?? []) {
+        const v = this.players.get(id) ?? this.botViews.get(id);
+        if (v) this.effects.burst(v.container.x, v.container.y - 10, { texture: "spark", tint, count: 8, speed: [30, 90], lifespan: 650, scale: [1, 0] });
+      }
+    }
+    // 39단계 보름달 점프: 잠든 몬스터 머리 위에 💤
+    if (e.zz) for (let i = 0; i + 1 < e.zz.length; i += 2) this.floatText(e.zz[i], e.zz[i + 1] - 30, "💤", mine, "#c8d8ff");
+    // 41단계 차원 발 내려찍기: 고른 자리에 그림자 → 위에서 거대한 발
+    if (e.skill === "paw_stomp" && e.tx !== undefined && e.ty !== undefined) {
+      this.effects.pawStomp(e.tx, e.ty, def?.radius ?? 110, def?.delayMs ?? 800, mine || this.hearVolume(e.tx, e.ty) > 0.3, (v: boolean) => {
+        sfx.pawStomp(this.hearVolume(e.tx!, e.ty!));
+        const me = this.localView?.container;
+        if (v && me && Math.hypot(me.x - e.tx!, me.y - e.ty!) < 420) this.shake(isSoftScreen() ? 120 : 260, isSoftScreen() ? 0.003 : 0.009);
+      });
+      sfx.pawFall(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y) * 0.8);
+    }
+    // 43단계 신사의 품격: 나비넥타이를 고치며 반짝 → 주변 아군(봇 포함) 반짝
+    if (e.skill === "gent_grace") this.gentGrace(e);
+    // 42단계 그림 소환: 무지개 붓 자국 → 그림 보스
+    if (e.skill === "paint_summon") {
+      this.painterFx.brush(e.tx ?? e.x, e.ty ?? e.y);
+      sfx.brush(this.hearVolume(e.tx ?? e.x, e.ty ?? e.y));
+      const name = MONSTERS[e.kind as MonsterKind]?.name;
+      if (mine && name) showToast(`🎨 그림 ${name}이(가) ${Math.round((e.dur ?? 30000) / 1000)}초 동안 함께 싸워요`);
+    }
+    if (mine && e.skill === "whirlwind") this.shake(160, 0.005); // 화면 흔들림 설정을 따름 (61단계 전과 같게)
+    // 61단계 회오리 베기 2타 · 연속 명중
+    if (e.skill === "whirlwind") {
+      const r = def?.radius ?? 95;
+      for (let i = 1; i < (def?.hits ?? 1); i++) this.time.delayedCall(180 * i, () => { const v = this.players.get(e.id); if (v) this.effects.skill("whirlwind", v.container.x, v.container.y, r); });
+      if (mine && (e.left ?? 0) >= 2 && pv) this.floatText(pv.container.x, pv.container.y - 58, `🌀 연속 ${e.left}`, true, "#c8e8ff");
+    }
+    // 61단계 거인의 분노 · 가시 함성 질주
+    if (e.skill === "giant_rage" && mine) showToast(`💪 거인의 분노: ${Math.round((e.dur ?? 20000) / 1000)}초 동안 최대 체력 +50% · 근접 피해 ×1.5 · 주변 피해`);
+    if (e.skill === "thorn_roar" && mine && def?.speedMul) showToast(`🦔 가시 함성: ${Math.round((e.dur ?? 5000) / 1000)}초 동안 받는 피해 -50% · 이동 속도 +30%`);
+    // 61단계 채집가: 바람걸음 · 풍요의 손
+    if (e.skill === "wind_step") {
+      if (pv) this.effects.burst(pv.container.x, pv.container.y + 6, { texture: "spark", tint: [0xd8f5c8, 0xffffff, 0xb8f0d8], count: 10, speed: [30, 100], lifespan: 600, scale: [1, 0] });
+      if (mine) showToast(`🍃 바람걸음: ${Math.round((e.dur ?? 5000) / 1000)}초 동안 대시 한 번 더`);
+    }
+    if (e.skill === "bounty_hands") {
+      if (mine) {
+        this.bountyUntilLocal = performance.now() + (e.dur ?? 10000);
+        showToast(`🌾 풍요의 손: ${Math.round((e.dur ?? 10000) / 1000)}초 동안 채집량 ×3 · 캐는 속도 ×2`);
+      }
+      if (pv) this.effects.burst(pv.container.x, pv.container.y - 10, { texture: "spark", tint: [0xfff2b0, 0xd8f5c8, 0xffe08a], count: 16, speed: [40, 120], lifespan: 800, scale: [1.2, 0] });
+    }
+    // 61단계 사냥꾼: 화살비 (조준한 자리에 3초) · 하늘 사냥 (남은 발)
+    if (e.skill === "arrow_rain" && e.tx !== undefined && e.ty !== undefined) {
+      const tx = e.tx, ty = e.ty, r = e.r ?? def?.radius ?? 110;
+      this.effects.skill("sparkle_shield", tx, ty, r);
+      const n = Math.max(1, Math.round((e.dur ?? 3000) / 150));
+      this.time.addEvent({ delay: 150, repeat: n - 1, callback: () => this.effects.arrowRainDrop(tx, ty, r, isSoftScreen() ? 2 : 3) });
+    }
+    if (e.skill === "sky_hunt" && mine) {
+      this.skyLeftLocal = e.left ?? 0;
+      this.skyUntilLocal = performance.now() + (e.dur ?? 0);
+      this.skyNextLocal = performance.now() + (def?.everyMs ?? 1000) - 100;
+      if ((e.left ?? 0) > 0) showToast(`🦅 R 을 다시 누르면 한 발 더 (${e.left}발 남음)`);
+    }
+    // 61단계 건축가: 긴급 시공 · 보호막 · 장인의 손길
+    if (e.skill === "mass_repair" && mine && (e.left ?? 0) > 0) showToast(`🧰 건물 ${e.left}곳 건설 시간 -20% (${Math.round((e.dur ?? 10000) / 1000)}초)`);
+    if (e.skill === "shield_wall" && e.tx !== undefined && e.ty !== undefined) {
+      this.effects.skill("sparkle_shield", e.tx, e.ty, e.r ?? def?.radius ?? 120);
+      if (mine) showToast(`🔰 건물 ${(e.ids ?? []).length}곳에 보호막 (${Math.round((e.dur ?? 8000) / 1000)}초)`);
+    }
+    if (e.skill === "master_touch" && e.tx !== undefined && e.ty !== undefined) {
+      this.effects.burst(e.tx, e.ty - 20, { texture: "spark", tint: [0xffe08a, 0xfff6d0, 0xffd56a], count: 18, speed: [40, 140], lifespan: 800, scale: [1.2, 0] });
+      if (mine) showToast(`🏅 장인의 손길: 이 포탑이 ${Math.round((e.dur ?? 60000) / 1000)}초 동안 일반 몹을 한 방에!`);
+    }
+  }
+
+  /**
+   * 61단계: 궁극기 컷인 — 화면 옆에서 초상화 + 이름이 0.9초 동안 미끄러져 들어왔다 나감.
+   * 빨강 없음 · 깜빡임 없음 · "부드러운 화면"이면 움직임 없이 살짝 나타났다 사라짐
+   */
+  /** 61단계 채집가 풍요의 손: 내가 쓰는 동안 (버튼 켜짐) */
+  private bountyUntilLocal = 0;
+  /** 61단계 하늘 사냥: 남은 발 · 끝 시각 · 다음 발 시각 */
+  private skyLeftLocal = 0;
+  private skyUntilLocal = 0;
+  private skyNextLocal = 0;
+
+  private ultCutIn(id: string, cls: string | undefined, def: SkillDef, mine: boolean) {
+    const who = this.room.state.players.get(id)?.name ?? "";
+    const c = classOf(cls);
+    const el = document.createElement("div");
+    el.className = `ult-cutin${isSoftScreen() ? " soft" : ""}${mine ? " mine" : ""}`;
+    const face = (PORTRAIT_CLASSES as readonly string[]).includes(cls ?? "") ? `<img src="${portraitUrl(cls ?? "")}" alt="">` : `<span class="uc-icon">${c.icon}</span>`;
+    el.innerHTML = `<div class="uc-face">${face}</div><div class="uc-text"><small></small><b></b></div>`;
+    el.querySelector("small")!.textContent = `${who} · 궁극기`;
+    el.querySelector("b")!.textContent = `${def.icon} ${def.name}`;
+    document.querySelectorAll(".ult-cutin").forEach((n) => n.remove());
+    document.body.appendChild(el);
+    window.setTimeout(() => el.remove(), 1400);
+  }
+
+
 
   /** 41단계: 스킬을 쓸 자리까지 거리 (PC 마우스 자리 → 가까운 적 → 없으면 서버가 정함) */
   private skillDist(): number | undefined {
@@ -3923,10 +4040,9 @@ export class GameScene extends Phaser.Scene {
       case "menu":
         if (this.buildMode) return this.controls.nextCategory();
         return toggleMenu();
-      case "skill": return this.trySkill();
-      case "skill2": return this.trySkill2();
-      case "skill3": return this.trySkill3();
-      case "skill4": return this.trySkill4();
+      case "skill": return this.trySlot(1);
+      case "skill2": return this.trySlot(2);
+      case "ult": return this.trySlot(3);
       case "interact": return this.doInteract();
       case "duelChallenge": return this.tryDuel();
       case "bots":
@@ -4695,7 +4811,7 @@ export class GameScene extends Phaser.Scene {
     const hpFrac = Math.max(0, Math.min(1, (b.hp || 0) / Math.max(1, b.maxHp || 1)));
     const hpCol = hpFrac > 0.6 ? "#6fd36a" : hpFrac > 0.3 ? "#f2c94c" : "#f08a5d";
     lines.push(`<span class="bhp" data-hp="${b.hp}" data-max="${b.maxHp}">❤️ 체력 ${b.hp}/${b.maxHp}<span class="bhp-bar"><span style="width:${Math.round(hpFrac * 100)}%;background:${hpCol}"></span></span></span>`);
-    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%` : ""}</small>`);
+    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%${(b.fx ?? 0) & 1 ? " (⏳ 차례 기다림 — 한 사람이 동시에 1곳, 건축가는 5곳)" : ""}` : ""}${(b.fx ?? 0) & 2 ? " · 🔰 보호막" : ""}${(b.fx ?? 0) & 4 ? " · 🏅 장인의 손길" : ""}</small>`);
     if (!upgradable) {
       lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
     } else if (cost) {
@@ -5265,8 +5381,7 @@ export class GameScene extends Phaser.Scene {
       const me = this.room.state.players.get(this.room.sessionId);
       title = me?.name ?? "";
       if (!classOf(me?.cls).skill2) off.push("skill2");
-      if (!classOf(me?.cls).skill3) off.push("skill3");
-      if (!classOf(me?.cls).skill4) off.push("skill4");
+      if (!classOf(me?.cls).ult) off.push("ult");
     }
     const me = this.room.state.players.get(this.room.sessionId);
     this.cmdCard?.set(ctx, title, off, (!this.canAct && ctx === "self" && !this.localPlayer) || !!me?.picking || this.room.state.gameOver || menuScreenOpen());
@@ -5275,10 +5390,9 @@ export class GameScene extends Phaser.Scene {
   /** 명령 버튼판 버튼 · 단축키가 하는 일 */
   private runCommand(id: string) {
     switch (id) {
-      case "skill": return this.trySkill();
-      case "skill2": return this.trySkill2();
-      case "skill3": return this.trySkill3();
-      case "skill4": return this.trySkill4();
+      case "skill": return this.trySlot(1);
+      case "skill2": return this.trySlot(2);
+      case "ult": return this.trySlot(3);
       case "interact": return this.doInteract();
       case "dash": return this.tryDash();
       case "bots": return isBlueprintsOpen() ? closeBlueprints() : openMenu("bp");
@@ -5616,9 +5730,12 @@ const PIN_KEEP_DIST = TILE_SIZE * 6;
 /** 39단계: 키 설정 동작 묶음 */
 const MOVE_ACTIONS = ["up", "down", "left", "right"];
 const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
-const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "skill3", "skill4", "interact", "duelChallenge", "bots", "menu", ...QUICK_ACTIONS,
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "menu", ...QUICK_ACTIONS,
   "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
-const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "skill3", "skill4"]);
+const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "ult"]);
+/** 61단계: 칸 번호 → 서버에 보내는 이름 */
+const SLOT_MSG = { 1: "skill", 2: "skill2", 3: "ult" } as const;
+const SLOT_KEY = { 1: "skill", 2: "skill2", 3: "ult" } as const;
 
 function round2(v: number) {
   return Math.round(v * 100) / 100;

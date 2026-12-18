@@ -83,6 +83,10 @@ export class Player extends Schema {
   @type("uint8") unlocked = 0;
   /** 60단계: 든 별가루 (30일 히든 보스가 있을 때만 · 최대 SKY.dust.carryMax) */
   @type("uint8") starDust = 0;
+  /** 61단계 채집가 풍요의 손: 채집 게이지 (가득 = 궁극기 gauge) */
+  @type("uint16") ultGauge = 0;
+  /** 61단계 전사 거인의 분노: 몸이 커짐 (화면 표시) */
+  @type("boolean") giant = false;
 }
 
 export class ResourceNode extends Schema {
@@ -119,6 +123,8 @@ export class Building extends Schema {
   @type("uint8") merged = 0;
   /** 29-2단계: "봇이 건드리지 않기" (수리·업그레이드·합치기에서 빼기) */
   @type("boolean") botLock = false;
+  /** 61단계 표시 비트: 1 짓기 차례 기다림 · 2 보호막 · 4 장인의 손길(금빛 망치) · 8 긴급 시공 */
+  @type("uint8") fx = 0;
 }
 
 /** 18단계: 땅에 떨어진 별사탕 코인 */

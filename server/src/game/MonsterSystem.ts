@@ -51,6 +51,7 @@ import {
   type Wave,
   AI_TEAM,
   CLASSES,
+  skillById,
   type AiClass,
   type AiStats,
   AFFIX,
@@ -1020,7 +1021,7 @@ export class MonsterSystem {
   /** 직업 스킬 (쓰면 true) */
   private aiSkill(m: MonsterRuntime, ai: AiRuntime, t: { id: string; p: Player } | null, dist: number, all: { id: string; p: Player }[], now: number): boolean {
     const st = ai.stats;
-    const skill = CLASSES[ai.cls].skill;
+    const skill = aiSkillDef(ai.cls);
     const r = skill.radius ?? 0;
     let ax = t ? t.p.x - m.x : m.faceX;
     let ay = t ? t.p.y - m.y : m.faceY;
@@ -1270,7 +1271,7 @@ export class MonsterSystem {
       const p = prey;
       const pd = Math.hypot(p.x - m.x, p.y - m.y) || 1;
       this.face(m, p.x - m.x, p.y - m.y);
-      if (ai.cls === "warrior" && now >= ai.skillAt && pd < (CLASSES.warrior.skill.radius ?? 80)) {
+      if (ai.cls === "warrior" && now >= ai.skillAt && pd < (aiSkillDef("warrior").radius ?? 80)) {
         if (this.aiSkill(m, ai, null, pd, all, now)) ai.skillAt = now + st.skillCooldownMs;
         return;
       }
@@ -1415,6 +1416,11 @@ export class MonsterSystem {
     this.updateHostiles();
   }
 
+  /** 61단계: 운영자 [몬스터 모두 없애기] — 땅속·길들이는 중이라 맞지 않은 적도 지움 (우리 편 그림은 두기) */
+  adminSweep(id: string) {
+    const m = this.monsters.get(id);
+    if (m && !m.ally) this.removeOne(id);
+  }
   removeOne(id: string) {
     if (!this.monsters.has(id)) return;
     this.remove(id);
@@ -2095,10 +2101,10 @@ export class MonsterSystem {
   }
 
   /** 피해 계산용 정보 (보스 여부, 남은 체력 비율) */
-  info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind; maxHp: number; ai: boolean } | null {
+  info(id: string): { boss: boolean; hpFrac: number; kind: MonsterKind; maxHp: number; ai: boolean; external: boolean } | null {
     const m = this.monsters.get(id);
     if (!m) return null;
-    return { boss: !!m.def.boss, hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind, maxHp: m.schema.maxHp, ai: !!m.ai };
+    return { boss: !!m.def.boss || m.kind === "overlord", hpFrac: m.schema.hp / Math.max(1, m.schema.maxHp), kind: m.kind, maxHp: m.schema.maxHp, ai: !!m.ai, external: !!m.external };
   }
 
   /** 기절 (별똥별 비). 보스는 짧게(30%)만 */
@@ -4097,4 +4103,10 @@ function rollAffixesFor(n: number, def: MonsterDef): AffixKey[] {
   const out: AffixKey[] = [];
   while (out.length < n && can.length > 0) out.push(can.splice(Math.floor(Math.random() * can.length), 1)[0]);
   return out;
+}
+
+/** 61단계: AI 플레이어는 직업의 옛 대표 스킬을 그대로 씀 (사람의 Q · X · R 자리가 바뀌어도) */
+const AI_SKILL_ID = { warrior: "whirlwind", hunter: "volley", builder: "mass_repair", gatherer: "heal_aura" } as const;
+function aiSkillDef(cls: AiClass) {
+  return skillById(cls, AI_SKILL_ID[cls]) ?? CLASSES[cls].skill;
 }

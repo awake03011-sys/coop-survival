@@ -132,7 +132,7 @@ export class Effects {
   private launch(tex: string, x1: number, y1: number, x2: number, y2: number, durMs: number, now: number, opts: { hop?: boolean; end?: () => void; rotate?: boolean } = {}): Shot {
     let img = this.freeImages.get(tex)?.pop();
     if (!img) img = this.scene.add.image(x1, y1, tex).setDepth(955);
-    img.setTexture(tex).setPosition(x1, y1).setScale(1).setAlpha(1).setVisible(true);
+    img.setTexture(tex).setPosition(x1, y1).setScale(1).setAlpha(1).setVisible(true).clearTint();
     img.setRotation(opts.rotate === false ? 0 : Math.atan2(y2 - y1, x2 - x1));
     const shot: Shot = { img, tex, x1, y1, x2, y2, t0: now, dur: Math.max(16, durMs), hop: !!opts.hop, end: opts.end };
     this.shots.push(shot);
@@ -207,6 +207,59 @@ export class Effects {
     if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
     const dist = Math.hypot(x2 - x1, y2 - y1);
     this.launch("arrow", x1, y1, x2, y2, dist / 0.9, this.now); // 약 900px/s
+  }
+
+  /** 61단계 채집가 새총: 작은 돌멩이가 살짝 포물선으로 → 톡 */
+  pebble(x1: number, y1: number, x2: number, y2: number) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1);
+    const s = this.launch("orb", x1, y1 - 8, x2, y2 - 6, Math.max(100, dist / 0.85), this.now, {
+      hop: true,
+      rotate: false,
+      end: () => this.burst(x2, y2 - 6, { texture: "spark", tint: [0xd8ccb4, 0xffffff], count: 4, speed: [30, 80], lifespan: 260, scale: [0.8, 0] }),
+    });
+    s.base = 0.55;
+    s.img.setScale(0.55).setTint(0xb8a890);
+  }
+
+  /** 61단계 사냥꾼 하늘 사냥: 넓은 화살 물결 — 큰 화살 여러 개가 나란히 + 옅은 하늘색 띠 (빠른 깜빡임 없음) */
+  skyWave(x1: number, y1: number, x2: number, y2: number, width = 70) {
+    if (this.cull(this.pathInView(x1, y1, x2, y2))) return;
+    const dist = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const nx = -(y2 - y1) / dist;
+    const ny = (x2 - x1) / dist;
+    this.flash(
+      520,
+      (g) => {
+        g.lineStyle(width * 2, 0xbfe6ff, 0.18).lineBetween(x1, y1, x2, y2);
+        g.lineStyle(width, 0xe6f6ff, 0.22).lineBetween(x1, y1, x2, y2);
+      },
+      this.now,
+    );
+    for (let i = -3; i <= 3; i++) {
+      const off = (i / 3) * width * 0.85;
+      const back = Math.abs(i) * 18;
+      const ax = x1 + nx * off - ((x2 - x1) / dist) * back;
+      const ay = y1 + ny * off - ((y2 - y1) / dist) * back;
+      const s = this.launch("arrow", ax, ay, x2 + nx * off, y2 + ny * off, dist / 1.4, this.now);
+      s.base = i === 0 ? 2.4 : 1.7;
+      s.img.setScale(s.base).setTint(i === 0 ? 0xfff6d8 : 0xd8f0ff);
+    }
+    this.burst(x1, y1, { texture: "spark", tint: [0xffffff, 0xcfeaff], count: 8, speed: [40, 130], lifespan: 420, scale: [1.2, 0] });
+  }
+
+  /** 61단계 사냥꾼 화살비: 둘레 안 아무 자리에 화살 몇 개가 위에서 툭 (옅은 원은 한 번만 — 깜빡임 없음) */
+  arrowRainDrop(x: number, y: number, r: number, n = 3) {
+    if (this.cull(this.pathInView(x - r, y - r, x + r, y + r))) return;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * r;
+      const tx = x + Math.cos(a) * d;
+      const ty = y + Math.sin(a) * d;
+      this.launch("arrow", tx - 30, ty - 150, tx, ty, 220, this.now, {
+        end: () => this.burst(tx, ty, { texture: "spark", tint: [0xe6f6ff, 0xffffff], count: 2, speed: [20, 50], lifespan: 220, scale: [0.6, 0] }),
+      });
+    }
   }
 
   /** 39단계 아기 달토끼: 떡이 통통 튀듯 포물선으로 날아가 톡 (NEAREST 12x12 그림을 2배로) */
@@ -449,7 +502,27 @@ export class Effects {
     switch (id) {
       case "whirlwind":
         this.ring(x, y, radius, 0xffffff, 3);
-        this.ring(x, y, radius * 0.6, 0xff6b6b, 2, 80);
+        this.ring(x, y, radius * 0.6, 0xb8e0ff, 2, 80);
+        break;
+      case "rainbow_rush":
+        // 61단계 유니콘 무지개 질주: 무지개 물결 두 겹
+        this.ring(x, y, radius, 0xffd6f0, 3);
+        this.ring(x, y, radius * 0.7, 0xc8f0ff, 2, 90);
+        this.ring(x, y, radius * 0.45, 0xfff2b0, 2, 180);
+        break;
+      case "sparkle_shield":
+        // 61단계 유니콘 반짝 방패: 하늘색 방패 반짝
+        this.ring(x, y, radius, 0xc8f0ff, 3);
+        this.sparkles(x, y, radius * 0.7, 0xc8f0ff, "💠");
+        break;
+      case "wind_step":
+        // 61단계 채집가 바람걸음: 연두 바람 한 겹
+        this.ring(x, y, 70, 0xd8f5c8, 2);
+        break;
+      case "bounty_hands":
+        // 61단계 채집가 풍요의 손: 금빛 들판 물결
+        this.ring(x, y, 120, 0xfff2b0, 3);
+        this.ring(x, y, 80, 0xd8f5c8, 2, 90);
         break;
       case "heal_aura":
         this.ring(x, y, radius, 0x5cff8a, 3);
@@ -462,11 +535,16 @@ export class Effects {
       case "volley":
         // 화살은 shot 이벤트로 따로 그려짐
         break;
+      case "giant_rage":
+        // 61단계 거인의 분노: 금빛 · 연하늘 물결 (천천히)
+        this.ring(x, y, radius, 0xfff2b0, 3);
+        this.ring(x, y, radius * 0.7, 0xc8e8ff, 2, 120);
+        break;
       case "thorn_roar":
-        // 36단계: 가시 함성 — 주황 물결이 두 번 퍼지고 💢 가 톡톡
-        this.ring(x, y, radius, 0xffb060, 3);
-        this.ring(x, y, radius * 0.55, 0xffe08a, 2, 120);
-        this.sparkles(x, y, radius * 0.7, 0xffb060, "💢");
+        // 36단계: 가시 함성 — 61단계: 부드러운 색 (연보라 · 연노랑) 물결이 두 번 퍼지고 🦔 가 톡톡
+        this.ring(x, y, radius, 0xd8c8ff, 3);
+        this.ring(x, y, radius * 0.55, 0xfff2b0, 2, 120);
+        this.sparkles(x, y, radius * 0.7, 0xd8c8ff, "🦔");
         break;
       case "moon_jump":
         // 39단계 보름달 점프: 내려앉은 자리에 보름달빛 물결 + 별가루

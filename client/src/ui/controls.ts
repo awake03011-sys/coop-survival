@@ -5,6 +5,7 @@ import {
   BuildingKind,
   BUILDING_HELP,
   BUILDINGS,
+  buildTimeOf,
   buildingsIn,
   formatStock,
   Stock,
@@ -42,6 +43,9 @@ export interface BuildCostInfo {
   completed: ReadonlySet<string>;
   /** 18단계: 꾸미기 설치권 (건물 종류 → 개수) */
   tickets?: Record<string, number>;
+  /** 61단계: 맵 난이도 (건설 시간 배율) · 직업 건설 속도 */
+  difficulty?: string;
+  buildSpeedMul?: number;
 }
 
 /**
@@ -62,10 +66,8 @@ export class Controls {
   private skillBtn = $id<HTMLButtonElement>("btn-skill");
   /** 36단계: 두 번째 스킬 (전사 가시 함성, X) */
   private skill2Btn = $id<HTMLButtonElement>("btn-skill2");
-  /** 43-2단계: 세 번째 스킬 (숨은 친구, C) */
-  private skill3Btn = $id<HTMLButtonElement>("btn-skill3");
-  /** 48단계: 네 번째 스킬 (숨은 화가 명화 낙하, F) */
-  private skill4Btn = $id<HTMLButtonElement>("btn-skill4");
+  /** 61단계: 궁극기 (R · 폰은 큰 버튼 + 쿨타임 동그라미) */
+  private ultBtn = $id<HTMLButtonElement>("btn-ult");
   private eatBtn = $id<HTMLButtonElement>("btn-eat");
   private cookBtn = $id<HTMLButtonElement>("btn-cook");
   private giveBtn = $id<HTMLButtonElement>("btn-give");
@@ -101,8 +103,7 @@ export class Controls {
       onActionPress: () => void;
       onSkill: () => void;
       onSkill2: () => void;
-      onSkill3: () => void;
-      onSkill4: () => void;
+      onUlt: () => void;
       onEat: () => void;
       onCook: () => void;
       onGive: () => void;
@@ -123,8 +124,7 @@ export class Controls {
     press(this.buildBtn, handlers.onToggleBuild);
     press(this.skillBtn, handlers.onSkill);
     press(this.skill2Btn, handlers.onSkill2);
-    press(this.skill3Btn, handlers.onSkill3);
-    press(this.skill4Btn, handlers.onSkill4);
+    press(this.ultBtn, handlers.onUlt);
     press(this.eatBtn, handlers.onEat);
     press(this.cookBtn, handlers.onCook);
     press(this.giveBtn, handlers.onGive);
@@ -228,7 +228,8 @@ export class Controls {
     this.info.textContent = "";
     const head = document.createElement("span");
     head.className = "info-text";
-    head.textContent = `${def.icon} ${def.name} · ${def.description} · `;
+    const secs = buildTimeOf(this.selected, info.difficulty) / Math.max(0.1, info.buildSpeedMul ?? 1);
+    head.textContent = `${def.icon} ${def.name} · ${def.description} · ⏱ ${secs < 10 ? secs.toFixed(1).replace(/\.0$/, "") : Math.round(secs)}초 · `;
     this.info.append(head);
     if (lock) this.info.append(`🔒 ${lock}`);
     else if ((tickets[this.selected] ?? 0) > 0) this.info.append(`🎟️ 꾸미기 설치권으로 공짜 (${tickets[this.selected]}장)`);
@@ -249,91 +250,32 @@ export class Controls {
     this.interactBtn.title = icon ? `${label} (E)` : "가까이 가면 할 수 있는 게 나와요 (E)";
   }
 
-  /** 스킬 버튼: 아이콘 + 남은 쿨타임 (0~1) */
-  setSkill(icon: string, name: string, remainingMs: number, totalMs: number) {
-    if (this.skillBtn.dataset.icon !== icon) {
-      this.skillBtn.dataset.icon = icon;
-      this.skillBtn.querySelector(".icon")!.textContent = icon;
-      this.skillBtn.title = `${name} (Q)`;
-    }
-    const ratio = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
-    this.skillBtn.style.setProperty("--cd", String(ratio));
-    this.skillBtn.classList.toggle("cooling", ratio > 0);
-    const sec = this.skillBtn.querySelector(".cd-text")!;
-    const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
-    if (sec.textContent !== text) sec.textContent = text;
-  }
-
-  /** 36단계: 두 번째 스킬 버튼 (없는 직업이면 숨김) */
-  setSkill2(icon: string | null, name: string, remainingMs: number, totalMs: number) {
-    const b = this.skill2Btn;
-    if (!icon) {
-      if (!b.hidden) b.hidden = true;
-      return;
-    }
-    if (b.hidden) b.hidden = false;
-    if (b.dataset.icon !== icon) {
-      b.dataset.icon = icon;
-      b.querySelector(".icon")!.textContent = icon;
-      b.title = `${name} (X)`;
-    }
-    const ratio = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
-    b.style.setProperty("--cd", String(ratio));
-    b.classList.toggle("cooling", ratio > 0);
-    const sec = b.querySelector(".cd-text")!;
-    const text = ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "";
-    if (sec.textContent !== text) sec.textContent = text;
-  }
-
   /**
-   * 43-2단계: 세 번째 스킬 버튼 (숨은 친구만 · 없으면 숨김).
-   * text 가 있으면 숫자 대신 그 글 (밤에 이미 썼으면 "🌙") · on: 지금 켜져 있음 (깜짝 상자 속)
+   * 61단계: 스킬 칸 버튼 (1 = Q · 2 = X · 3 = R 궁극기) — 아이콘 · 키 · 남은 쿨타임 동그라미 (없는 칸이면 숨김).
+   * text 가 있으면 숫자 대신 그 글 (밤에 이미 썼으면 "🌙" · 다 썼으면 "✖") · on: 지금 켜져 있음 · gauge: 쿨타임 대신 게이지 (0~1)
    */
-  setSkill3(icon: string | null, name: string, remainingMs: number, totalMs: number, text?: string, on = false) {
-    const b = this.skill3Btn;
-    if (!icon) {
+  setSkillSlot(slot: 1 | 2 | 3, s: SkillSlotView | null) {
+    const b = slot === 1 ? this.skillBtn : slot === 2 ? this.skill2Btn : this.ultBtn;
+    if (!s) {
       if (!b.hidden) b.hidden = true;
       return;
     }
     if (b.hidden) b.hidden = false;
-    if (b.dataset.icon !== icon) {
-      b.dataset.icon = icon;
-      b.querySelector(".icon")!.textContent = icon;
-      b.title = `${name} (C)`;
+    if (b.dataset.icon !== s.icon || b.dataset.key !== s.key || b.dataset.name !== s.name) {
+      b.dataset.icon = s.icon;
+      b.dataset.key = s.key;
+      b.dataset.name = s.name;
+      b.querySelector(".icon")!.textContent = s.icon;
+      b.querySelector(".key")!.textContent = s.key;
+      b.title = `${s.name} (${s.key})`;
     }
-    const ratio = text ? 1 : totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+    const ratio = s.gauge !== undefined ? 1 - Math.max(0, Math.min(1, s.gauge)) : s.text ? 1 : s.total > 0 ? Math.max(0, Math.min(1, s.left / s.total)) : 0;
     b.style.setProperty("--cd", String(ratio));
     b.classList.toggle("cooling", ratio > 0);
-    b.classList.toggle("on", on);
+    b.classList.toggle("on", !!s.on);
     const sec = b.querySelector(".cd-text")!;
-    const t = text ?? (ratio > 0 ? String(Math.ceil(remainingMs / 1000)) : "");
-    if (sec.textContent !== t) sec.textContent = t;
-  }
-
-  /**
-   * 48단계: 네 번째 스킬 버튼 (숨은 화가만 · 없으면 숨김). text: 남은 횟수 다 쓰면 "✖" · on: 자리 고르는 중
-   */
-  setSkill4(icon: string | null, name: string, remainingMs: number, totalMs: number, text?: string, on = false, key = "F") {
-    const b = this.skill4Btn;
-    if (!icon) {
-      if (!b.hidden) b.hidden = true;
-      return;
-    }
-    if (b.hidden) b.hidden = false;
-    if (b.dataset.icon !== icon || b.dataset.key !== key) {
-      b.dataset.icon = icon;
-      b.dataset.key = key;
-      b.querySelector(".icon")!.textContent = icon;
-      b.querySelector(".key")!.textContent = key;
-      b.title = `${name} (${key})`;
-    }
-    const ratio = text ? 1 : totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
-    b.style.setProperty("--cd", String(ratio));
-    b.classList.toggle("cooling", ratio > 0);
-    b.classList.toggle("on", on);
-    const sec = b.querySelector(".cd-text")!;
-    const s = Math.ceil(remainingMs / 1000);
-    const t = text ?? (ratio > 0 ? (s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s)) : "");
+    const sLeft = Math.ceil(s.left / 1000);
+    const t = s.text ?? (s.gauge !== undefined ? (ratio > 0 ? `${Math.floor(s.gauge * 100)}%` : "") : ratio > 0 ? (sLeft >= 60 ? `${Math.floor(sLeft / 60)}:${String(sLeft % 60).padStart(2, "0")}` : String(sLeft)) : "");
     if (sec.textContent !== t) sec.textContent = t;
   }
 
@@ -597,4 +539,18 @@ function press(el: HTMLElement, cb: () => void) {
     e.stopPropagation();
     cb();
   });
+}
+
+/** 61단계: 스킬 칸 하나의 지금 모습 */
+export interface SkillSlotView {
+  icon: string;
+  name: string;
+  key: string;
+  /** 남은 쿨타임 · 전체 (ms) */
+  left: number;
+  total: number;
+  text?: string;
+  on?: boolean;
+  /** 쿨타임 대신 게이지 (0~1, 1 = 가득 · 채집가 풍요의 손) */
+  gauge?: number;
 }

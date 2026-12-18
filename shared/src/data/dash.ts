@@ -15,8 +15,8 @@ export const DASH = {
   invulnMs: 250,
   /** 쿨타임 최소 (능력·환생으로 줄여도 이 밑으로는 안 내려감) */
   minCooldownMs: 1200,
-  /** 최대 충전 (능력·환생 포함) */
-  maxCharges: 5,
+  /** 61단계: 최대 충전 — 모든 직업 2번 (환생·보상으로 늘지 않음 · 채집가 "바람걸음"만 잠깐 +1) */
+  maxCharges: 2,
 };
 
 export interface DashClassDef {
@@ -34,14 +34,14 @@ export interface DashClassDef {
 }
 
 export const DASH_CLASSES: Record<string, DashClassDef> = {
-  warrior: { charges: 1, distanceMul: 1, shove: 46 },
+  warrior: { charges: 2, distanceMul: 1, shove: 46 },
   hunter: { charges: 2, distanceMul: 1 },
-  builder: { charges: 1, distanceMul: 1 },
-  gatherer: { charges: 1, distanceMul: 1.5 },
+  builder: { charges: 2, distanceMul: 1 },
+  gatherer: { charges: 2, distanceMul: 1.5 },
   unicorn: { charges: 2, distanceMul: 1, rainbow: true },
   moonbunny: { charges: 2, distanceMul: 1, rainbow: true },
-  boxcat: { charges: 1, distanceMul: 0.8, invulnMs: 600, sidestep: true },
-  painter: { charges: 1, distanceMul: 1 },
+  boxcat: { charges: 2, distanceMul: 0.8, invulnMs: 600, sidestep: true },
+  painter: { charges: 2, distanceMul: 1 },
   gentfox: { charges: 2, distanceMul: 1 },
 };
 
@@ -54,9 +54,9 @@ export function dashStepDistance(cls: string | undefined): number {
   return (DASH.distance * dashClass(cls).distanceMul) / DASH.ticks;
 }
 
-/** 충전 수 (직업 + 능력·환생 보너스) */
-export function dashCharges(cls: string | undefined, bonus: number): number {
-  return Math.max(1, Math.min(DASH.maxCharges, dashClass(cls).charges + Math.round(bonus)));
+/** 충전 수 — 61단계: 모든 직업 최대 2번. extra = 잠깐 더 쓸 수 있는 횟수 (채집가 "바람걸음" +1) */
+export function dashCharges(cls: string | undefined, extra = 0): number {
+  return Math.max(1, Math.min(DASH.maxCharges, dashClass(cls).charges)) + Math.max(0, Math.round(extra));
 }
 
 /** 충전 쿨타임 (ms, 감소 비율 0~) */

@@ -41,7 +41,8 @@ const txt = (p, sel) => p.evaluate((s) => document.querySelector(s)?.textContent
   // ───────── 1. 능력 목록: 중복 정리 ─────────
   const removed = ['kill_snack', 'hunter_snack', 'forager_luck', 'sturdy_heart', 'night_owl', 'big_swing', 'quick_draw', 'berserker', 'guard_stance', 'green_thumb', 'architect', 'penny_pincher', 'prism', 'stardust', 'sturdy_tools'];
   check('겹치는 능력 15개 삭제', removed.every(id => !PERK_IDS.includes(id)) && PERK_IDS.length === 24, `${PERK_IDS.length}종`);
-  const sig = PERK_IDS.map(id => Object.keys(PERKS[id].effect).sort().join('+'));
+  /* 61단계: 대시 충전 능력(dash_more)은 더 이상 안 나옴 (maxStacks 0, 저장된 것만 쿨타임으로 돌려줌) → 비교에서 뺌 */
+  const sig = PERK_IDS.filter(id => PERKS[id].maxStacks !== 0).map(id => Object.keys(PERKS[id].effect).sort().join('+'));
   check('능력마다 효과 종류가 서로 다름 (같은 효과 능력 없음)', new Set(sig).size === sig.length, sig.filter((s, i) => sig.indexOf(s) !== i).join(','));
   check('흡혈 능력은 하나뿐', PERK_IDS.filter(id => PERKS[id].effect.lifesteal).length === 1);
   const emoji12 = /[\u{1FA70}-\u{1FAFF}\u{1F971}\u{1F97B}\u{1F7E0}-\u{1F7EB}\u{1F90D}-\u{1F90F}\u{1F93F}\u{1F9A5}-\u{1F9AA}\u{1F9AE}\u{1F9AF}\u{1F9BA}-\u{1F9BF}\u{1F9C3}-\u{1F9CA}\u{1F9CD}-\u{1F9CF}\u{1F9FF}]/u;

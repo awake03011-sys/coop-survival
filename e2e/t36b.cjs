@@ -104,14 +104,14 @@ const angry = (p) => p.evaluate(() => { const g = window.__game.game.scene.getSc
     }
     check('화살봇이 멀리서 쏴서 맞힘', !!shot && minD > 80, `${shot} · 가장 가까웠던 거리 ${Math.round(minD)}px`);
 
-    // ── [7] 전사 가시 함성 (X) ──
+    // ── [7] 전사 가시 함성 (61단계: Q 스킬1 · X 는 회오리 베기) ──
     await dbg(A, { action: 'nuke' }); await sleep(300);
     for (const role of ['archer', 'guard']) await dbg(A, { action: 'botGoto', role, x: P.x + 2000, y: P.y + 2000, holdMs: 20000, tp: true });
     await dbg(A, { action: 'tp', x: P.x, y: P.y }); await sleep(300);
     check('X 버튼(폰)·두 번째 스킬 아이콘 보임', await vis(A, '#btn-skill2'), await txt(A, '#btn-skill2'));
-    await A.keyboard.press('x'); await sleep(500);
-    const sk = await A.evaluate(() => window.__sk.filter(e => e.slot === 2));
-    check('X: 가시 함성 발동 (쿨 15초)', sk.length === 1 && sk[0].skill === 'thorn_roar' && sk[0].cooldownMs === 15000, JSON.stringify(sk));
+    await A.keyboard.press('q'); await sleep(500);
+    const sk = await A.evaluate(() => window.__sk.filter(e => e.slot === 1));
+    check('Q: 가시 함성 발동 (쿨 15초)', sk.length === 1 && sk[0].skill === 'thorn_roar' && sk[0].cooldownMs === 15000, JSON.stringify(sk));
     check('가시 함성 중 머리 위 💢', (await angry(A)) >= 1);
     // 함성 중에는 받는 피해 -50%
     await dbg(A, { action: 'god' }); await dbg(A, { action: 'heal' });
@@ -127,8 +127,8 @@ const angry = (p) => p.evaluate(() => { const g = window.__game.game.scene.getSc
     const normalLoss = m0.hp - m1.hp;
     check('함성 중 받는 피해 절반', roarLoss > 0 && roarLoss <= Math.ceil(normalLoss * 0.5) + 1, `함성 중 ${roarLoss} · 평소 ${normalLoss}`);
     await dbg(A, { action: 'heal' }); await dbg(A, { action: 'god' });
-    await A.keyboard.press('x'); await sleep(300);
-    check('쿨타임 중 다시 누르면 다시 안 나감', (await A.evaluate(() => window.__sk.filter(e => e.slot === 2).length)) === 1);
+    await A.keyboard.press('q'); await sleep(300);
+    check('쿨타임 중 다시 누르면 다시 안 나감', (await A.evaluate(() => window.__sk.filter(e => e.slot === 1).length)) === 1);
     // 끌어오기: 함성 반경 안 몬스터가 전사에게 옴 (다음 쿨까지 기다리지 않고 새 판에서 볼 수 있게, 몬스터가 다가오는지만)
     await A.screenshot({ path: OUT + '/thorn_roar.png' });
 
