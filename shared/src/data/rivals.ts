@@ -514,7 +514,7 @@ export const AI_TEAM = {
     warrior: ["whirl_master", "sharp_blade", "tough_body", "iron_skin", "swift_strikes", "vampire", "critical_eye"],
     hunter: ["eagle_eye", "sharp_blade", "critical_eye", "swift_strikes", "light_feet", "lucky_dodge"],
     builder: ["fix_master", "tough_body", "iron_skin", "focus", "sharp_blade", "second_wind"],
-    gatherer: ["healer_heart", "second_wind", "tough_body", "focus", "lucky_dodge", "light_feet"],
+    gatherer: ["second_wind", "tough_body", "focus", "lucky_dodge", "light_feet"], // 64단계: 따뜻한 손길 없앰
   } as Record<AiClass, PerkId[]>,
 };
 
