@@ -5605,6 +5605,41 @@ export class GameRoom extends Room<GameState> {
     return [`sid:${client.sessionId}`, ...(rt && isPlayerId(rt.pid) ? [`pid:${rt.pid}`] : []), ...(ip ? [`ip:${ip}`] : [])];
   }
 
+  /** 운영자 시험용: (x, y) 둘레 가장 가까운 빈칸에 다 지은 건물 바로 놓기 → 건물 id (빈칸 없으면 null) */
+  private adminPutBuilding(kind: BuildingKind, x: number, y: number, owner: string, rt: PlayerRuntime): string | null {
+    const cx = Math.floor(x / TILE_SIZE);
+    const cy = Math.floor(y / TILE_SIZE);
+    let spot: { tx: number; ty: number } | null = null;
+    for (let r = 0; r <= 4 && !spot; r++) {
+      for (let dy = -r; dy <= r && !spot; dy++) {
+        for (let dx = -r; dx <= r && !spot; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const tx = cx + dx;
+          const ty = cy + dy;
+          if (tx < 0 || ty < 0 || tx >= this.mapTiles || ty >= this.mapTiles) continue;
+          if (this.occupancy.has(`${tx},${ty}`) || isAltarTile(tx, ty)) continue;
+          if ([...this.state.players.values()].some((p) => !p.dead && circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty))) continue;
+          spot = { tx, ty };
+        }
+      }
+    }
+    if (!spot) return null;
+    this.clearResourcesAt(spot.tx, spot.ty, owner, rt, 1);
+    const building = new Building();
+    building.kind = kind;
+    building.tx = spot.tx;
+    building.ty = spot.ty;
+    building.maxHp = BUILDINGS[kind].maxHp;
+    building.hp = building.maxHp;
+    building.owner = owner;
+    const id = `b${this.nextBuildingId++}`;
+    this.structures.add(id, building, 1, true);
+    this.state.buildings.set(id, building);
+    this.occupancy.set(`${spot.tx},${spot.ty}`, { id, kind });
+    this.monsters.markDirty();
+    return id;
+  }
+
   private handleAdminLogin(client: Client, msg: unknown) {
     if (!adminEnabled()) return client.send("adminResult", { op: "login", ok: false, reason: "운영자 모드가 꺼져 있어요" });
     const keys = this.adminTryKeys(client);
@@ -5862,38 +5897,22 @@ export class GameRoom extends Room<GameState> {
         const me = this.state.players.get(client.sessionId);
         const rt = this.runtime.get(client.sessionId);
         if (!me || !rt || me.dead) return fail("살아 있을 때만 할 수 있어요");
-        const cx = Math.floor(me.x / TILE_SIZE);
-        const cy = Math.floor(me.y / TILE_SIZE);
-        let spot: { tx: number; ty: number } | null = null;
-        for (let r = 1; r <= 4 && !spot; r++) {
-          for (let dy = -r; dy <= r && !spot; dy++) {
-            for (let dx = -r; dx <= r && !spot; dx++) {
-              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-              const tx = cx + dx;
-              const ty = cy + dy;
-              if (tx < 0 || ty < 0 || tx >= this.mapTiles || ty >= this.mapTiles) continue;
-              if (this.occupancy.has(`${tx},${ty}`) || isAltarTile(tx, ty)) continue;
-              if ([...this.state.players.values()].some((p) => !p.dead && circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, tx, ty))) continue;
-              spot = { tx, ty };
-            }
-          }
-        }
-        if (!spot) return fail("옆에 빈칸이 없어요");
-        this.adminTouch();
-        this.clearResourcesAt(spot.tx, spot.ty, client.sessionId, rt, 1);
-        const building = new Building();
-        building.kind = "sky_ballista";
-        building.tx = spot.tx;
-        building.ty = spot.ty;
-        building.maxHp = BUILDINGS.sky_ballista.maxHp;
-        building.hp = building.maxHp;
-        building.owner = client.sessionId;
-        const id = `b${this.nextBuildingId++}`;
-        this.structures.add(id, building, 1, true);
-        this.state.buildings.set(id, building);
-        this.occupancy.set(`${spot.tx},${spot.ty}`, { id, kind: "sky_ballista" });
-        this.monsters.markDirty();
+        const id = this.adminPutBuilding("sky_ballista", me.x, me.y, client.sessionId, rt);
+        if (!id) return fail("옆에 빈칸이 없어요");
         return done("🌠 별 사냥 노포를 바로 지었어요", { id });
+      }
+      case "bossWall": {
+        // 62-2단계: 가장 가까운 수호자 보스 곁(둥지 쪽)에 돌벽 — 보스가 구역 안 건물을 부수는지 시험
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!me || !rt) return fail("내 캐릭터가 없어요");
+        const g = this.monsters.nearestGuardian(me.x, me.y);
+        if (!g) return fail("살아 있는 수호자 보스가 없어요");
+        const a = Math.atan2(g.ny - g.y, g.nx - g.x);
+        this.adminTouch();
+        const id = this.adminPutBuilding("stone_wall", g.x + Math.cos(a) * 110, g.y + Math.sin(a) * 110, client.sessionId, rt);
+        return id ? done(`🧱 ${MONSTERS[g.kind].name} 곁에 돌벽을 놓았어요 (사람이 멀면 보스가 부숴요)`, { id }) : fail("보스 곁에 빈칸이 없어요");
       }
       case "bossKill": {
         if (!playing) return fail("지금은 할 수 없어요");

@@ -1694,6 +1694,29 @@ export class MonsterSystem {
     const near = all.filter((t) => Math.hypot(t.p.x - h.x, t.p.y - h.y) <= h.aggro);
     const fromHome = Math.hypot(m.x - h.x, m.y - h.y);
     if (near.length > 0) h.seenAt = now;
+    // 62단계: 수호자 보스 — 보스 구역(사정거리) 안 건물도 부숨. 사람이 가까이(BUILDING_AGGRO.playerNear) 있으면 사람 먼저
+    if (m.boss && h.nest >= 0 && m.zone && !m.ally) {
+      const zoneHome: HomeInfo = { ...h, leash: m.zone.r };
+      let pd = Infinity;
+      for (const t of near) pd = Math.min(pd, Math.hypot(t.p.x - m.x, t.p.y - m.y));
+      if (pd > BUILDING_AGGRO.playerNear && fromHome <= m.zone.r) {
+        const b = this.nearbyBuilding(m, now, zoneHome, m.zone.r * 2); // 구역 어디든 (보스 자리에서 구역 지름까지)
+        if (b && Math.hypot(b.x - m.x, b.y - m.y) < pd) {
+          if (m.boss.action) return void this.thinkBoss(m, near, dt, now);
+          // 패턴 차례면 건물 자리를 노림 (내려찍기 · 돌진은 건물에도 피해)
+          if (now >= m.boss.nextPatternAt && Math.hypot(b.x - m.x, b.y - m.y) <= (m.boss.def.engage ?? BOSS_ENGAGE_DIST)) {
+            this.bFake.p.x = b.x;
+            this.bFake.p.y = b.y;
+            this.startPattern(m, m.boss, this.bFake, near.length > 0 ? near : [this.bFake], now);
+            if (m.boss.action) return;
+          }
+          this.goHitBuilding(m, b, near, dt, now);
+          this.leashHome(m, { ...zoneHome, leash: m.zone.r - 20 });
+          this.buildingHits++;
+          return;
+        }
+      }
+    }
     // 33단계: 둥지 범위(leash) 안에 지은 건물 — 아무도 없으면 (공성 몹은 늘) 부수러 감.
     // 예전에는 둥지 몬스터가 플레이어만 노려서, 둥지 옆 창고·포탑 바로 옆에 서 있기만 했음
     if (!m.rival && fromHome <= h.leash + 40 && (near.length === 0 || m.def.siege)) {
@@ -1758,14 +1781,14 @@ export class MonsterSystem {
    * 몬스터 둘레(BUILDING_AGGRO.scan) 가장 가까운 건물. retargetMs 마다만 다시 고름 (그 사이 부서지면 바로 다시).
    * home 이 있으면 둥지 범위(leash) 안 건물만.
    */
-  private nearbyBuilding(m: MonsterRuntime, now: number, home?: HomeInfo): BTarget | null {
+  private nearbyBuilding(m: MonsterRuntime, now: number, home?: HomeInfo, scan = BUILDING_AGGRO.scan): BTarget | null {
     const cur = m.bTarget;
     if (cur && this.ctx.anyBuildingIdAt(cur.tx, cur.ty) !== cur.id) m.bRetargetAt = 0;
     if (m.bTarget !== undefined && now < (m.bRetargetAt ?? 0)) return m.bTarget;
     // 몬스터마다 다시 고르는 때를 조금씩 흩음 (한 틱에 몰리지 않게)
     m.bRetargetAt = now + BUILDING_AGGRO.retargetMs * (0.8 + Math.random() * 0.4);
     const idx = this.buildingIndex(now);
-    const r = BUILDING_AGGRO.scan;
+    const r = scan;
     const cs = BIDX_CELL * TILE_SIZE;
     const c0x = Math.floor((m.x - r) / cs);
     const c1x = Math.floor((m.x + r) / cs);
@@ -2046,6 +2069,18 @@ export class MonsterSystem {
   }
 
   /** 운영자: 보스 체력 반으로 (페이즈 넘김 확인 포함) */
+  /** 운영자: (x, y) 에서 가장 가까운 수호자 보스와 그 둥지 자리 */
+  nearestGuardian(x: number, y: number): { kind: MonsterKind; x: number; y: number; nx: number; ny: number } | null {
+    let best: { kind: MonsterKind; x: number; y: number; nx: number; ny: number } | null = null;
+    let bd = Infinity;
+    for (const m of this.monsters.values()) {
+      if (!m.boss || !m.home || m.home.nest < 0 || m.schema.hp <= 0) continue;
+      const d = Math.hypot(m.schema.x - x, m.schema.y - y);
+      if (d < bd) { bd = d; best = { kind: m.schema.kind as MonsterKind, x: m.schema.x, y: m.schema.y, nx: m.home.x, ny: m.home.y }; }
+    }
+    return best;
+  }
+
   adminBossHalf(): number {
     const ids = this.adminBossIds();
     for (const id of ids) {
@@ -3393,6 +3428,9 @@ export class MonsterSystem {
     }
   }
 
+  /** 62단계: 수호자가 건물을 노릴 때 패턴 대상 (재사용) · 건물을 노린 틱 수 (테스트) */
+  private bFake: { id: string; p: Player } = { id: "bld", p: { x: 0, y: 0 } as unknown as Player };
+  buildingHits = 0;
   /** 45-2단계: 화남으로 섞어 쓴 횟수 (테스트) */
   mixCount = 0;
 

@@ -163,6 +163,7 @@ function paneHtml(): string {
         <button type="button" data-op="bossKill">💨 보스 모두 없애기</button>
         <button type="button" data-op="boss">👑 보스 부르기 (오늘 밤 보스)</button>
         <button type="button" data-op="winFinal">🏆 최종 보스 이기기</button>
+        <button type="button" data-op="bossWall">🧱 수호자 곁에 돌벽 놓기</button>
       </div>
       <p class="admin-hint">결투는 여우신사일 때만 — [나] 탭에서 직업을 바꿀 수 있어요</p>
       <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
