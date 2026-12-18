@@ -3,6 +3,7 @@ import { PLAYER_MAX_HP, PLAYER_RADIUS } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
 import { Interpolator } from "../net/Interpolator";
 import { HealthBar } from "./HealthBar";
+import { isSoftScreen } from "../settings";
 import { animKey, HAT_SCALE, hatOffset, playerSprite } from "../assets/sprites";
 
 /**
@@ -295,11 +296,43 @@ export class PlayerView {
     this.scene.tweens.add({ targets: this.body, scale: this.spec.scale * (this.isBot ? 0.8 : 1) * (tiny ? 0.62 : 1) * this.giantMul, angle: nap ? 14 : 0, duration: this.giantMul > 1 ? 420 : 260, ease: "Back.Out" });
   }
 
-  setGiant(on: boolean, mul = 1.35) {
+  /** 64단계: 거인의 분노 동안 주변 피해 범위 오라 (주황·금빛 · 은은하게 · 빨강 없음) */
+  private giantAura?: Phaser.GameObjects.Container;
+
+  setGiant(on: boolean, mul = 1.35, radius = 90) {
     const next = on ? mul : 1;
     if (next === this.giantMul) return;
     this.giantMul = next;
     this.applyBodyScale();
+    this.setGiantAura(on, radius);
+  }
+
+  private setGiantAura(on: boolean, radius: number) {
+    if (this.giantAura) {
+      this.scene.tweens.killTweensOf(this.giantAura);
+      this.giantAura.destroy();
+      this.giantAura = undefined;
+    }
+    if (!on) return;
+    const g = this.scene.add.graphics();
+    g.fillStyle(0xffb347, 0.1);
+    g.fillCircle(0, 0, radius);
+    g.lineStyle(2, 0xffd56a, 0.55);
+    g.strokeCircle(0, 0, radius);
+    g.lineStyle(1, 0xffe9a8, 0.35);
+    g.strokeCircle(0, 0, radius - 6);
+    const glow = this.scene.add.image(0, 0, "glow").setTint(0xffc060).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(radius * 1.6, radius * 1.6).setAlpha(0.18);
+    const aura = this.scene.add.container(0, 0, [glow, g]);
+    aura.name = "giant-aura";
+    this.container.addAt(aura, 0);
+    this.giantAura = aura;
+    // 천천히 숨 쉬듯 (부드러운 화면이면 움직이지 않음)
+    if (!isSoftScreen()) this.scene.tweens.add({ targets: aura, alpha: { from: 0.75, to: 1 }, duration: 1600, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+  }
+
+  /** 테스트·운영자 확인용: 거인 오라가 보이는지 */
+  get giantAuraOn(): boolean {
+    return !!this.giantAura;
   }
   /** 상태 비트: 꼬마(작아짐) · 낮잠(💤 · 기울어짐) · 신나는 발걸음(👟) · 미끌미끌(💦) */
   setPaint(bits: number) {

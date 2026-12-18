@@ -270,7 +270,7 @@ const MAX_INPUTS_PER_TICK = 3;
 const MAX_QUEUED_INPUTS = 10;
 
 /** 21단계: d = 이번 입력에서 대시 시작 (dx,dy 방향) / b = 대시 중인 입력 */
-type QueuedInput = { seq: number; x: number; y: number; d?: { x: number; y: number }; b?: boolean };
+type QueuedInput = { seq: number; x: number; y: number; d?: { x: number; y: number }; b?: boolean; f?: boolean };
 type PlayerRuntime = {
   /** 36단계: 직접 잡은 수 (환생 점수 내역 · 보스 보너스 처치 빼고) */
   directKills?: number;
@@ -313,6 +313,8 @@ type PlayerRuntime = {
   guardMul?: number;
   /** 61단계 채집가 "바람걸음": 대시 +1 끝 시각 */
   windUntil?: number;
+  /** 64단계 채집가 바람걸음: 이때까지 충전 안 쓰는 대시 한 번 */
+  freeDashUntil?: number;
   /** 61단계 채집가 풍요의 손: 이때까지 채집량 ×3 · 캐는 속도 ×2 */
   bountyUntil?: number;
   /** 61단계 사냥꾼 하늘 사냥: 남은 발 · 다음 발을 쏠 수 있는 시각 · 다 쏠 수 있는 끝 시각 */
@@ -1230,7 +1232,7 @@ export class GameRoom extends Room<GameState> {
         const haste = (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1);
         // 21단계: 대시 (입력에 실려 와서 클라이언트 예측과 같은 틱에 같은 만큼 움직임)
         // 42단계: 오늘의 영감 "낮잠" 중엔 대시도 못 함 (클라이언트 예측도 같음)
-        if (input.d && !(player.paint & PAINT_BIT.nap)) this.startDash(sessionId, player, rt, input.d);
+        if (input.d && !(player.paint & PAINT_BIT.nap)) this.startDash(sessionId, player, rt, input.d, !!input.f);
         let boost: { x: number; y: number } | undefined;
         if ((rt.dashLeft ?? 0) > 0 && (input.b || input.d) && rt.dashDir) {
           const step = dashStepDistance(player.cls);
@@ -2741,7 +2743,7 @@ export class GameRoom extends Room<GameState> {
   private handleInput(client: Client, msg: unknown) {
     const rt = this.runtime.get(client.sessionId);
     if (!rt || typeof msg !== "object" || msg === null) return;
-    const { seq, x, y, d, b } = msg as Record<string, unknown>;
+    const { seq, x, y, d, b, f } = msg as Record<string, unknown>;
     if (typeof seq !== "number" || !Number.isInteger(seq) || seq <= rt.lastQueuedSeq) return;
 
     const v = clampInput(Number(x), Number(y));
@@ -2754,6 +2756,7 @@ export class GameRoom extends Room<GameState> {
       if (len > 0.01) q.d = { x: dir.x / len, y: dir.y / len };
     }
     if (b === true || b === 1) q.b = true;
+    if (q.d && (f === true || f === 1)) q.f = true; // 64단계: 바람걸음 대시
     rt.queue.push(q);
     if (rt.queue.length > MAX_QUEUED_INPUTS) rt.queue.shift(); // 과도한 입력(스피드핵) 방지
   }
@@ -2783,13 +2786,19 @@ export class GameRoom extends Room<GameState> {
     return best;
   }
 
-  private startDash(sessionId: string, player: Player, rt: PlayerRuntime, dir: { x: number; y: number }) {
+  private startDash(sessionId: string, player: Player, rt: PlayerRuntime, dir: { x: number; y: number }, free = false) {
     if (player.dead || this.state.gameOver || player.picking) return;
     if ((rt.dashLeft ?? 0) > 0) return;
-    if (player.dashCharges <= 0) return;
-    const { max, cd } = this.dashLimits(player, rt);
-    if (player.dashCharges >= max) rt.dashRefillAt = this.gameTime + cd;
-    player.dashCharges--;
+    if (free) {
+      // 64단계 채집가 "바람걸음": 스킬을 쓴 직후 한 번 — 충전(2번)은 그대로 둠
+      if (!(rt.freeDashUntil && rt.freeDashUntil > this.gameTime)) return;
+      rt.freeDashUntil = 0;
+    } else {
+      if (player.dashCharges <= 0) return;
+      const { max, cd } = this.dashLimits(player, rt);
+      if (player.dashCharges >= max) rt.dashRefillAt = this.gameTime + cd;
+      player.dashCharges--;
+    }
     rt.dashLeft = DASH.ticks;
     rt.dashDir = dir;
     rt.dashInvulnUntil = this.gameTime + (dashClass(player.cls).invulnMs ?? DASH.invulnMs);
@@ -3367,7 +3376,8 @@ export class GameRoom extends Room<GameState> {
     for (let i = 0; i < (bounty?.hits ?? 1) && entry.node.alive; i++) got += this.hitNode(entry, by, mul, rt, now, undefined, rt.lvBonus.gatherFlat);
     // 61단계 채집 게이지: 캔 만큼 참 (풍요의 손을 쓰는 동안은 안 참)
     const gp = this.state.players.get(by);
-    if (gp && cls.ult?.gauge && !bounty && gp.ultGauge < cls.ult.gauge) gp.ultGauge = Math.min(cls.ult.gauge, gp.ultGauge + got);
+    // 64단계: 캔 자원 수가 아니라 캘 때마다 1칸 (게이지 200 → 0.5%씩)
+    if (gp && cls.ult?.gauge && !bounty && got > 0 && gp.ultGauge < cls.ult.gauge) gp.ultGauge = Math.min(cls.ult.gauge, gp.ultGauge + 1);
     // 14단계: 채집 경험치
     this.addXp(by, LEVEL.gatherXp);
     // 능력 "약초 채집": 채집할 때마다 체력 회복
@@ -3652,7 +3662,7 @@ export class GameRoom extends Room<GameState> {
         : now >= readyAt - 150;
     if (!ready) {
       const reason = gauge
-        ? `채집 게이지 ${player.ultGauge}/${gauge} — 자원을 더 캐면 다시 쓸 수 있어요`
+        ? `채집 게이지 ${Math.floor((player.ultGauge / gauge) * 1000) / 10}% — 더 캐면 다시 쓸 수 있어요`
         : nightOnce && night ? "오늘 밤에는 이미 썼어요 (밤마다 1번)" : `${Math.ceil((readyAt - now) / 1000)}초 뒤에 쓸 수 있어요`;
       return client.send("skillError", { reason, slot });
     }
@@ -3711,12 +3721,9 @@ export class GameRoom extends Room<GameState> {
       case "sparkle_shield":
         return this.castTeamBuff(sid, player, skill, now);
       case "wind_step": {
-        // 61단계 채집가 "바람걸음": 5초 동안 대시 한 번 더 (최대 3) — 바로 한 칸 채워 줌
-        const dur = skill.durationMs ?? 5000;
-        rt.windUntil = now + dur;
-        player.dashMax = this.dashLimits(player, rt).max;
-        player.dashCharges = Math.min(player.dashMax, player.dashCharges + 1);
-        return { dur };
+        // 64단계 채집가 "바람걸음": 누르면 바로 대시 — 대시 충전(2번)을 쓰지 않는 별도 대시 (클라이언트가 곧바로 대시 입력을 보냄)
+        rt.freeDashUntil = this.gameTime + 1500; // 스킬 뒤 대시 입력을 기다리는 시간
+        return { dur: DASH.ticks * TICK_MS };
       }
       case "bounty_hands": {
         // 61단계 채집가 궁극기 "풍요의 손": 10초 동안 채집량 ×3 · 캐는 속도 ×2
@@ -3787,17 +3794,17 @@ export class GameRoom extends Room<GameState> {
         return { tx, ty, r, dur, ids };
       }
       case "master_touch": {
-        // 61단계 건축가 궁극기 "장인의 손길": 조준한 자리(없으면 나)에서 가장 가까운 포탑 — 60초 동안 맞힌 일반 몹 즉사
+        // 61단계 건축가 궁극기 "장인의 손길": 조준한 자리(없으면 나)에서 가장 가까운 포탑 — 맞힌 일반 몹 즉사
+        // 64단계: 60초가 아니라 영구 · 이미 금빛인 포탑은 다시 못 고름
         const range = skill.range ?? 260;
         const d0 = Number((msg as { d?: unknown } | null)?.d ?? NaN);
         const d = Number.isFinite(d0) ? Math.max(0, Math.min(range, d0)) : 0;
-        const dur = skill.durationMs ?? 60000;
-        const t = this.structures.goldTurret(player.x + aim.x * d, player.y + aim.y * d, range, dur, now);
+        const t = this.structures.goldTurret(player.x + aim.x * d, player.y + aim.y * d, range, now);
         if (!t) {
-          client.send("skillError", { reason: "근처에 다 지은 포탑이 없어요", slot: 3 });
+          client.send("skillError", { reason: "근처에 아직 금빛이 아닌 다 지은 포탑이 없어요", slot: 3 });
           return null;
         }
-        return { tx: t.x, ty: t.y, ids: [t.id], dur };
+        return { tx: t.x, ty: t.y, ids: [t.id], dur: 1500 };
       }
     }
     return this.castSkill(client, player, rt, skill, aim, now, Number((msg as { d?: unknown } | null)?.d ?? NaN));
@@ -6416,6 +6423,16 @@ export class GameRoom extends Room<GameState> {
         });
         return done(`건물 ${n}개를 최고 레벨(Lv${UPGRADE_MAX_LEVEL})로`);
       }
+      // 64단계: 장인의 손길(영구 금빛) 다시 시험 — 모든 포탑 금빛 빼기
+      case "goldClear": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        let n = 0;
+        this.state.buildings.forEach((_b, id) => {
+          if (this.structures.isGold(id) && this.structures.setGold(id, false)) n++;
+        });
+        return done(`금빛 포탑 ${n}개를 보통 포탑으로`);
+      }
       case "bldHalf":
         if (!playing) return fail("지금은 할 수 없어요");
         this.adminTouch();
@@ -8362,6 +8379,7 @@ export class GameRoom extends Room<GameState> {
         ...(b.ore ? { ore: b.ore } : {}),
         ...(b.merged ? { merged: b.merged } : {}),
         ...(b.botLock ? { botLock: true } : {}),
+        ...(this.structures.isGold(id) ? { gold: true } : {}),
       })),
       players,
     };
@@ -8478,6 +8496,7 @@ export class GameRoom extends Room<GameState> {
       b.hp = Math.max(1, Math.min(b.maxHp, sb.hp));
       b.owner = sb.owner;
       this.structures.restore(sb.id, b, sb.baseMaxHp || b.maxHp, sb.progress);
+      if (sb.gold === true) this.structures.setGold(sb.id); // 64단계: 장인의 손길은 영구
       // 18단계: 농장에 심어 둔 농작물
       if (sb.kind === "farm" && typeof sb.crop === "string" && sb.crop in CROPS) {
         b.crop = sb.crop;

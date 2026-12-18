@@ -2,7 +2,7 @@ import { DASH, TICK_DT } from "../../../shared/src/constants";
 import { CollisionWorld, moveStep, Vec2 } from "../../../shared/src/movement";
 
 /** d = 이번 입력에서 대시 시작 (방향) / b = 대시 이어지는 입력 */
-export type InputMsg = { seq: number; x: number; y: number; d?: Vec2; b?: 1 };
+export type InputMsg = { seq: number; x: number; y: number; d?: Vec2; b?: 1; f?: 1 };
 type PendingInput = InputMsg & { boost?: Vec2 };
 
 /** 보정 오차가 이보다 크면 부드럽게 말고 바로 맞춘다 (순간이동 등) */
@@ -24,7 +24,7 @@ export class Prediction {
   private pending: PendingInput[] = [];
   private seq = 0;
   /** 21단계: 대시 중 (남은 틱·방향·틱당 거리) */
-  private dash: { left: number; dir: Vec2; step: number; first: boolean } | null = null;
+  private dash: { left: number; dir: Vec2; step: number; first: boolean; free?: boolean } | null = null;
 
   /** isGhost: 유령이면 벽을 통과하는 이동 (서버와 같은 규칙) */
   /** getSpeed: 서버가 적용한 내 이동속도 (환생 능력치) */
@@ -46,7 +46,10 @@ export class Prediction {
     const msg: InputMsg = { seq: 0, x: input.x, y: input.y };
     if (this.dash) {
       boost = { x: this.dash.dir.x * this.dash.step, y: this.dash.dir.y * this.dash.step };
-      if (this.dash.first) msg.d = { x: this.dash.dir.x, y: this.dash.dir.y };
+      if (this.dash.first) {
+        msg.d = { x: this.dash.dir.x, y: this.dash.dir.y };
+        if (this.dash.free) msg.f = 1; // 64단계: 바람걸음 대시 (충전을 안 씀)
+      }
       else msg.b = 1;
       this.dash.first = false;
       if (--this.dash.left <= 0) this.dash = null;
@@ -60,9 +63,9 @@ export class Prediction {
   }
 
   /** 21단계: 대시 시작 (다음 틱부터 DASH.ticks 동안). 이미 대시 중이면 false */
-  startDash(dir: Vec2, stepDistance: number): boolean {
+  startDash(dir: Vec2, stepDistance: number, free = false): boolean {
     if (this.dash) return false;
-    this.dash = { left: DASH.ticks, dir, step: stepDistance, first: true };
+    this.dash = { left: DASH.ticks, dir, step: stepDistance, first: true, free };
     return true;
   }
 

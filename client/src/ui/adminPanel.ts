@@ -257,6 +257,7 @@ function paneHtml(): string {
         <button type="button" data-op="finishAll">🏗️ 모든 건물 바로 완성</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
+        <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
       </div>

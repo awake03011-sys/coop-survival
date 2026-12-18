@@ -1713,7 +1713,7 @@ export class GameScene extends Phaser.Scene {
       // 42단계: 오늘의 영감 상태 (꼬마 · 낮잠 · 신나는 발걸음 · 미끌미끌)
       $(player).listen("paint", (bits: number) => view.setPaint(bits ?? 0));
       // 61단계 거인의 분노: 몸이 커짐
-      $(player).listen("giant", (on: boolean) => view.setGiant(!!on, skillById("warrior", "giant_rage")?.scale ?? 1.35));
+      $(player).listen("giant", (on: boolean) => view.setGiant(!!on, skillById("warrior", "giant_rage")?.scale ?? 1.35, skillById("warrior", "giant_rage")?.radius ?? 90));
       // 28단계: 새로 들어옴·부활 무적
       let safeToastPending = false;
       $(player).listen("safe", (safe: boolean, prev: boolean | undefined) => {
@@ -2871,7 +2871,7 @@ export class GameScene extends Phaser.Scene {
   private dashDotsKey = "";
 
   /** Space · Shift · 폰 대시 버튼: 움직이는 방향 (멈춰 있으면 바라보는 방향) */
-  private tryDash() {
+  private tryDash(free = false) {
     if (!this.canAct || !this.localView || !this.prediction || !this.localPlayer) return;
     if (this.localPlayer.picking) return;
     // 42단계 오늘의 영감 "낮잠": 대시도 못 함 (서버와 같음)
@@ -2879,7 +2879,8 @@ export class GameScene extends Phaser.Scene {
       this.floatText(this.localView.container.x, this.localView.container.y - 40, "💤 쿨쿨…", false, "#c8d8ff");
       return;
     }
-    if ((this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
+    // 64단계: 채집가 바람걸음 = 충전을 안 쓰는 별도 대시
+    if (!free && (this.localPlayer.dashCharges ?? 0) - this.dashSpent <= 0) {
       this.floatText(this.localView.container.x, this.localView.container.y - 40, "💨 숨 고르는 중", false, "#b6f0ff");
       return;
     }
@@ -2887,8 +2888,8 @@ export class GameScene extends Phaser.Scene {
     const len = Math.hypot(mv.x, mv.y);
     const dir = len > 0.1 ? { x: mv.x / len, y: mv.y / len } : { x: this.localView.facing.x, y: this.localView.facing.y };
     const dl = Math.hypot(dir.x, dir.y) || 1;
-    if (!this.prediction.startDash({ x: round2(dir.x / dl), y: round2(dir.y / dl) }, dashStepDistance(this.localPlayer.cls))) return;
-    this.dashSpent++;
+    if (!this.prediction.startDash({ x: round2(dir.x / dl), y: round2(dir.y / dl) }, dashStepDistance(this.localPlayer.cls), free)) return;
+    if (!free) this.dashSpent++;
     sfx.click();
     gameEvents.emit("dash", {});
   }
@@ -3452,7 +3453,7 @@ export class GameScene extends Phaser.Scene {
     if (def.id === "surprise_box" && now < this.boxUntilLocal) return void this.room.send(SLOT_MSG[slot], {});
     if (def.gauge) {
       const g = this.localPlayer?.ultGauge ?? 0;
-      if (g < def.gauge) return showToast(`🌾 채집 게이지 ${g}/${def.gauge} — 자원을 더 캐면 쓸 수 있어요`);
+      if (g < def.gauge) return showToast(`🌾 채집 게이지 ${Math.floor((g / def.gauge) * 1000) / 10}% — 더 캐면 쓸 수 있어요`);
       return void this.room.send(SLOT_MSG[slot], {});
     }
     // 61단계 하늘 사냥: 남은 발이 있으면 쿨타임과 상관없이 다음 발
@@ -3471,6 +3472,8 @@ export class GameScene extends Phaser.Scene {
     // 41단계 차원 발 내려찍기: 고른 자리까지의 거리 (마우스 자리 → 가까운 적)
     const d = def.castRange ? this.skillDist() : undefined;
     this.room.send(SLOT_MSG[slot], { ax: round2(aim.x), ay: round2(aim.y), ...(d !== undefined ? { d: Math.round(d) } : {}) });
+    // 64단계 채집가 바람걸음: 누르면 바로 대시 (서버가 스킬을 받은 뒤 이 대시 입력이 감 · 충전을 안 씀)
+    if (def.id === "wind_step") this.tryDash(true);
   }
 
   private slotReadyAt(slot: 1 | 2 | 3): number {

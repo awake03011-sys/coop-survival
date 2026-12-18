@@ -60,6 +60,8 @@ export interface SavedBuilding {
   merged?: number;
   /** 29-2단계: 봇이 건드리지 않기 */
   botLock?: boolean;
+  /** 64단계: 건축가 장인의 손길 (영구 금빛 포탑) */
+  gold?: boolean;
 }
 
 export interface SavedPlayer {

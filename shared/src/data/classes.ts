@@ -196,7 +196,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
     // 61단계 X 화살비: 조준한 곳 둘레에 3초 동안 화살 (범위 피해 + 살짝 느려짐)
     skill2: {
-      id: "arrow_rain", name: "화살비", icon: "☔", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
+      // 64단계: 아이콘 우산 → 비구름
+      id: "arrow_rain", name: "화살비", icon: "🌧️", description: "조준한 곳 둘레에 3초 동안 화살이 쏟아짐 (범위 피해 + 살짝 느려짐)",
       cooldownMs: 12000, radius: 110, castRange: 320, durationMs: 3000, tickMs: 500, damage: 14, slowMul: 0.7, slowMs: 700,
     },
     // 61단계 R 하늘 사냥: 조준 방향으로 화면 끝까지 넓은 화살 물결 — 3번까지 (1초 간격)
@@ -221,8 +222,9 @@ export const CLASSES: Record<ClassId, ClassDef> = {
       cooldownMs: 20000, radius: 120, castRange: 200, shieldFrac: 0.3, durationMs: 8000,
     },
     ult: {
-      id: "master_touch", name: "장인의 손길", icon: "🏅", description: "포탑 하나가 60초 동안 맞힌 일반 몹을 즉사 (보스 제외 · 범위 포탑은 한 번에 한 마리)",
-      cooldownMs: 300000, range: 260, castRange: 260, durationMs: 60000,
+      // 64단계: 60초가 아니라 영구 (쓸 때마다 포탑 하나 · 이미 금빛인 포탑은 다시 못 고름)
+      id: "master_touch", name: "장인의 손길", icon: "🏅", description: "포탑 하나를 영원히 금빛 포탑으로 — 맞힌 일반 몹 즉사 (보스 제외 · 범위 포탑은 한 번에 한 마리 · 이미 금빛인 포탑은 못 고름)",
+      cooldownMs: 300000, range: 260, castRange: 260,
     },
   },
   gatherer: {
@@ -233,17 +235,18 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     // 61단계 새총: 사냥꾼 활(사거리 300 · 10)보다 조금 약하게
     bow: { range: 260, damage: 9, kind: "pebble" },
     skill: {
-      id: "wind_step", name: "바람걸음", icon: "🍃", description: "5초 동안 대시를 1번 더 (잠깐 3번까지)",
-      cooldownMs: 16000, durationMs: 5000,
+      // 64단계: 누르면 바로 대시 (대시 충전 2번을 쓰지 않는 별도 대시)
+      id: "wind_step", name: "바람걸음", icon: "🍃", description: "누르면 바로 바람처럼 대시 (대시 충전을 쓰지 않음)",
+      cooldownMs: 16000,
     },
     skill2: {
       id: "heal_aura", name: "약초 치료", icon: "💚", description: "나와 주변 동료 체력 40 회복",
       cooldownMs: 18000, radius: 130, heal: 40,
     },
     ult: {
-      // 쿨타임 대신 채집 게이지: 자원을 gauge 개 캐면 다시 쓸 수 있음
-      id: "bounty_hands", name: "풍요의 손", icon: "🌾", description: "10초 동안 채집량 ×3 · 캐는 속도 ×2 (자원 300개를 캐면 다시 충전)",
-      cooldownMs: 0, gauge: 300, durationMs: 10000, gatherMul: 3, hits: 2,
+      // 쿨타임 대신 채집 게이지: 64단계부터 캘 때마다 1칸 (gauge 200 → 한 번에 0.5%)
+      id: "bounty_hands", name: "풍요의 손", icon: "🌾", description: "10초 동안 채집량 ×3 · 캐는 속도 ×2 (캘 때마다 게이지가 조금씩 참)",
+      cooldownMs: 0, gauge: 200, durationMs: 10000, gatherMul: 3, hits: 2,
     },
   },
   // 무지개 유니콘: 딸이 만든 직업. 팀을 살리는 지원형 + 관통 빔
@@ -389,7 +392,7 @@ export function classOf(id: string | undefined): ClassDef {
 /** 61단계: 쿨타임 글 (직업 설명용) — "12초" · "2분" · "밤마다 1번 · 낮 90초" · 게이지 */
 export function skillCdText(s: SkillDef): string {
   const t = (ms: number) => (ms >= 60000 ? `${Math.round((ms / 60000) * 10) / 10}분` : `${Math.round(ms / 100) / 10}초`);
-  if (s.gauge) return `자원 ${s.gauge}개 캐면 다시`;
+  if (s.gauge) return `${s.gauge}번 캐면 다시 (한 번에 ${Math.round(1000 / s.gauge) / 10}%)`;
   return s.nightOnce ? `밤마다 1번 · 낮 ${t(s.cooldownMs)}` : t(s.cooldownMs);
 }
 

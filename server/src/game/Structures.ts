@@ -84,8 +84,8 @@ interface Structure {
   /** 61단계 보호막: 남은 막는 양 · 끝나는 시각 */
   shield?: number;
   shieldUntil?: number;
-  /** 61단계 장인의 손길: 이때까지 맞힌 일반 몹 즉사 */
-  goldUntil?: number;
+  /** 64단계: 장인의 손길 (영구) */
+  gold?: boolean;
   /** 61단계: 짓기 차례를 기다리는 중 (주인이 동시에 지을 수 있는 곳보다 많이 놓음) */
   waiting?: boolean;
 }
@@ -354,7 +354,7 @@ export class Structures {
       const fx =
         (s.waiting && s.progress < 1 ? BFX.waiting : 0) |
         ((s.shield ?? 0) > 0 ? BFX.shield : 0) |
-        ((s.goldUntil ?? 0) > now ? BFX.gold : 0) |
+        (s.gold ? BFX.gold : 0) |
         ((s.boostUntil ?? 0) > now && s.progress < 1 ? BFX.boost : 0);
       if (s.schema.fx !== fx) s.schema.fx = fx;
     });
@@ -402,12 +402,12 @@ export class Structures {
     return s && (s.shieldUntil ?? 0) > now ? s.shield ?? 0 : 0;
   }
 
-  /** 장인의 손길: (x,y) 에서 가장 가까운 완성된 포탑 (range 안). 걸었으면 그 포탑 */
-  goldTurret(x: number, y: number, range: number, ms: number, now: number): { id: string; x: number; y: number } | null {
+  /** 장인의 손길: (x,y) 에서 가장 가까운 완성된 포탑 (range 안 · 64단계: 영구 · 이미 금빛인 포탑은 건너뜀). 걸었으면 그 포탑 */
+  goldTurret(x: number, y: number, range: number, now: number): { id: string; x: number; y: number } | null {
     let best: Structure | null = null;
     let bd = Infinity;
     this.list.forEach((s) => {
-      if (!s.def.turret || s.progress < 1) return;
+      if (!s.def.turret || s.progress < 1 || s.gold) return;
       const d = Math.hypot(s.cx - x, s.cy - y);
       if (d <= range && d < bd) {
         bd = d;
@@ -416,13 +416,22 @@ export class Structures {
     });
     const b = best as Structure | null;
     if (!b) return null;
-    b.goldUntil = now + ms;
+    b.gold = true;
     this.refreshFx(now);
     return { id: b.id, x: Math.round(b.cx), y: Math.round(b.cy) };
   }
 
-  isGold(id: string, now: number): boolean {
-    return (this.list.get(id)?.goldUntil ?? 0) > now;
+  /** 64단계: 저장에서 되살리기 · 운영자 버튼 (on=false 면 벗김) */
+  setGold(id: string, on = true): boolean {
+    const s = this.list.get(id);
+    if (!s || !s.def.turret) return false;
+    s.gold = on;
+    this.refreshFx(0);
+    return true;
+  }
+
+  isGold(id: string): boolean {
+    return !!this.list.get(id)?.gold;
   }
 
   waitingOf(id: string): boolean {
@@ -688,7 +697,7 @@ export class Structures {
 
   /** 61단계 장인의 손길: 금빛 포탑이 일반 몹을 맞히면 즉사 피해 (보스·수호자·AI·히든 보스는 0 = 보통 피해) */
   private goldKill(s: Structure, id: string, now: number): number {
-    if ((s.goldUntil ?? 0) <= now) return 0;
+    if (!s.gold) return 0;
     const i = this.ctx.monsters.info(id);
     if (!i || i.boss || i.ai || i.external) return 0;
     this.ctx.broadcast("goldKill", { by: s.id, id });
