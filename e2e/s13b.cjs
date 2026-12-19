@@ -123,7 +123,8 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   await dbg(A, { action: 'hurt', amount: 60 }); await dbg(B, { action: 'hurt', amount: 60 }); await sleep(200);
   // god 은 켜기/끄기라서, 처음 켤 때 아직 준비 전이었으면 여기서 켜져 있음 → 한 번 더 끄고 다시 다치게
   // 66단계: 체력이 가득에서 1만 빠진 채(159/160)로 남는 때도 있어서 "거의 안 다쳤으면" 으로 봄
-  for (const X of [A, B]) { const m = await me(X); if (m.hp > m.maxHp - 20) { await dbg(X, { action: 'god' }); await dbg(X, { action: 'hurt', amount: 60 }); await sleep(200); } }
+  // (B 는 유니콘 오라로 받는 피해가 반이라 다치는 양이 적음 → A 만 봄)
+  { const m = await me(A); if (m.hp > m.maxHp - 20) { await dbg(A, { action: 'god' }); await dbg(A, { action: 'hurt', amount: 60 }); await sleep(200); } }
   const h0A = (await me(A)).hp, h0B = (await me(B)).hp;
   await sleep(3200);
   const h1A = (await me(A)).hp, h1B = (await me(B)).hp;

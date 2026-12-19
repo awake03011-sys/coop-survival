@@ -205,10 +205,14 @@ const view = (p) => S(p, () => {
     const vb = await view(B);
     check('⑥ 늦게 들어온 사람도 무대로', Math.hypot(mb.x - s.x, mb.y - s.y) <= SKY_DIM.spawnR + 5 && !!vb.arena, JSON.stringify({ mb, vb }));
     r = await admin(A, 'skyBallista');
-    await sleep(400);
     const bid = r.id;
-    const bb = await S(A, () => { const out = []; window.__game.room.state.buildings.forEach((b, id) => out.push({ id, kind: b.kind, tx: b.tx, ty: b.ty })); return out; });
-    const bl = bb.find(b => b.id === bid);
+    // 66단계: 느린 환경에선 지은 건물이 화면 상태에 0.4초 넘게 늦게 옴 → 보일 때까지 3초까지 기다림
+    let bl;
+    for (let i = 0; i < 30 && !bl; i++) {
+      await sleep(100);
+      const bb = await S(A, () => { const out = []; window.__game.room.state.buildings.forEach((b, id) => out.push({ id, kind: b.kind, tx: b.tx, ty: b.ty })); return out; });
+      bl = bb.find(b => b.id === bid);
+    }
     check('③ 무대에 노포는 지어짐 (맵 밖 칸)', r.ok && bl?.kind === 'sky_ballista' && bl.tx * T > mapW, `${r.text || r.reason} · ${bid} · ${JSON.stringify(bl)}`);
     r = await admin(A, 'tp', { x: 500, y: 500 });
     check('⑧ 무대에서는 순간이동 안 됨', !r.ok, r.reason);
