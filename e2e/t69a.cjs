@@ -101,11 +101,11 @@ const allItems = (g) => [...Object.values(g?.eq ?? {}).filter(Boolean), ...(g?.b
     check('화면: 상자가 열리며 장비 아이콘 (A)', popA?.shown && popA.open && popA.chest && popA.icon, JSON.stringify(popA));
     check('부드러운 화면이면 반짝이는 빛 없음', popA?.soft && popA.rays === 'none');
     await A.screenshot({ path: OUT + 'reward_soft.png' });
+    await B.screenshot({ path: OUT + 'reward_gold.png' });
     await B.waitForFunction(() => { const el = document.getElementById('gg-reward'); return el && !el.hidden && el.classList.contains('open'); }, null, { timeout: 6000 }).catch(() => {});
     await sleep(1300);
     const popB = await B.evaluate(() => { const el = document.getElementById('gg-reward'); return el && { shown: !el.hidden, soft: el.classList.contains('soft'), rays: getComputedStyle(el.querySelector('.gg-rays')).opacity, border: getComputedStyle(el).borderTopColor }; });
     check('부드러운 화면 끔(B): 금빛 빛 · 금빛 테두리', popB?.shown && !popB.soft && Number(popB.rays) > 0.5 && /255, 215, 106/.test(popB.border), JSON.stringify(popB));
-    await B.screenshot({ path: OUT + 'reward_gold.png' });
     // 빨강 없음: 연출 안의 모든 글자·테두리·배경 색에 빨강 계열(빨강이 크고 초록이 작음)이 없음
     const reds = await B.evaluate(() => {
       const bad = [];

@@ -6,7 +6,7 @@ import { isSoftScreen } from "../settings";
 import { gearIconHtml } from "./gearPanel";
 import { sfx } from "../audio/sfx";
 
-const SHOW_MS = 4200;
+const SHOW_MS = 5000;
 const queue: GuardianGearEvent[] = [];
 let box: HTMLDivElement | null = null;
 let busy = false;
