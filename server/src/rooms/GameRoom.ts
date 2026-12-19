@@ -220,6 +220,12 @@ import {
   buildCost,
   computeReward,
   damageFor,
+  damageBonusFor,
+  DEEP,
+  classPowerFor,
+  nightShieldFor,
+  sturdyFor,
+  turretUpFor,
   emptyLevels,
   gatherMultiplier,
   maxHpFor,
@@ -641,7 +647,7 @@ export class GameRoom extends Room<GameState> {
     gain: (amount) => this.gain(amount),
     destroy: (id) => this.removeBuilding(id),
     // 21단계 환생 "포탑 정비" (팀에서 가장 높은 사람 기준)
-    turretMul: () => 1 + this.teamBestLevel("turret_up") * SPECIAL.turretUpPerLv,
+    turretMul: () => 1 + turretUpFor(this.teamBestLevel("turret_up")),
     // 61단계: 플레이어가 놓은 짓기 자리는 동시에 1곳 (건축가 5곳 · 가까운 곳부터). 떠난 사람·봇은 제한 없음
     builderOf: (owner) => {
       const p = this.state.players.get(owner);
@@ -1422,7 +1428,7 @@ export class GameRoom extends Room<GameState> {
     // 환생 "밤의 보호막"
     this.state.players.forEach((p, id) => {
       const rt = this.runtime.get(id);
-      if (rt && !p.dead) p.shield = Math.round(rt.levels.night_shield * SPECIAL.nightShieldPerLv);
+      if (rt && !p.dead) p.shield = nightShieldFor(rt.levels.night_shield);
     });
     // 14단계 15일 엔딩: 15일차 밤이면 끝판왕이 저절로 (아직 안 불렀을 때만, 피해량 3배)
     if (this.state.day >= FINAL.autoDay && this.state.finalState === 0 && !this.state.endlessFrom) {
@@ -2980,7 +2986,7 @@ export class GameRoom extends Room<GameState> {
       }
       const hits = dir ? this.rayHits(player.x, player.y, dir.x, dir.y, cls.beam.range, 12) : [];
       if (dir && hits.length > 0) {
-        const damage = cls.beam.damage + rt.levels.damage + this.bonusDamage(rt);
+        const damage = cls.beam.damage + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt);
         const shot: ShotEvent = {
           x1: Math.round(player.x), y1: Math.round(player.y),
           x2: Math.round(player.x + dir.x * cls.beam.range), y2: Math.round(player.y + dir.y * cls.beam.range),
@@ -3015,7 +3021,7 @@ export class GameRoom extends Room<GameState> {
       );
       if (hits.length > 0) {
         const n = 1 + Math.round(rt.perk.pierce);
-        const damage = cls.bow.damage + rt.levels.damage + this.bonusDamage(rt);
+        const damage = cls.bow.damage + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt);
         const shown = hits.slice(0, n);
         // 화살 그림은 하나 (마지막으로 맞는 몬스터까지 관통)
         shown.forEach((h, i) => this.fireArrow(client.sessionId, rt, player, h, damage, i === shown.length - 1, cls.bow!.kind));
@@ -3183,7 +3189,7 @@ export class GameRoom extends Room<GameState> {
       this.broadcast("foxMark", { by, id: hit.id, ms: F.markMs, drop });
     }
     rt.marks = marks;
-    this.hitMonster(by, rt, hit.id, F.damage + rt.levels.damage + this.bonusDamage(rt), dir.x, dir.y);
+    this.hitMonster(by, rt, hit.id, F.damage + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt), dir.x, dir.y);
     return true;
   }
 
@@ -3229,7 +3235,7 @@ export class GameRoom extends Room<GameState> {
       return true;
     }
     const h = hit!;
-    this.hitMonster(by, rt, h.id, t.damage + rt.levels.damage + this.bonusDamage(rt), dir.x, dir.y);
+    this.hitMonster(by, rt, h.id, t.damage + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt), dir.x, dir.y);
     this.monsters.slow(h.id, t.slowMul, t.slowMs, this.gameTime);
     return true;
   }
@@ -4166,7 +4172,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 스킬 피해 (능력 "스킬 강화" · 환생 직업 숙련 · 레벨 · 보너스) */
   private skillDamage(rt: PlayerRuntime, base: number): number {
-    return Math.round(base * (1 + rt.perk.skillPower + rt.levels.class_power * SPECIAL.classPowerPerLv)) + rt.levels.damage + this.bonusDamage(rt);
+    return Math.round(base * (1 + rt.perk.skillPower + classPowerFor(rt.levels.class_power))) + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt);
   }
 
   /** 61단계 하늘 사냥 한 발: 조준 방향으로 range 까지, 반폭 width 안의 모든 적 (보스도) — 큰 피해 + 느려짐 */
@@ -4616,7 +4622,7 @@ export class GameRoom extends Room<GameState> {
 
   /** 스킬 효과 (Q · 39단계부터 두 번째 스킬 키에서도). 이벤트에 더 실을 값 */
   private castSkill(client: Client, player: Player, rt: PlayerRuntime, skill: SkillDef, aim: { x: number; y: number }, now: number, dist?: number): Partial<SkillEvent> {
-    const power = (dmg: number) => Math.round(dmg * (1 + rt.perk.skillPower + rt.levels.class_power * SPECIAL.classPowerPerLv)) + rt.levels.damage + this.bonusDamage(rt);
+    const power = (dmg: number) => Math.round(dmg * (1 + rt.perk.skillPower + classPowerFor(rt.levels.class_power))) + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt);
     switch (skill.id) {
       case "paint_summon": {
         // 42단계 숨은 화가 "그림 소환": 랜덤 보스가 그림으로 — 43-2단계: 동시에 PAINT_SUMMON.max 마리까지 (넘으면 가장 오래된 그림이 녹음)
@@ -4749,7 +4755,7 @@ export class GameRoom extends Room<GameState> {
           const dx = Math.cos(a);
           const dy = Math.sin(a);
           const hit = this.rayHit(player.x, player.y, dx, dy, skill.range!, 4);
-          if (hit) this.fireArrow(client.sessionId, rt, player, hit, Math.round(skill.damage! * (1 + rt.perk.skillPower + rt.levels.class_power * SPECIAL.classPowerPerLv)) + rt.levels.damage + this.bonusDamage(rt));
+          if (hit) this.fireArrow(client.sessionId, rt, player, hit, Math.round(skill.damage! * (1 + rt.perk.skillPower + classPowerFor(rt.levels.class_power))) + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt));
           else {
             const shot: ShotEvent = {
               x1: Math.round(player.x), y1: Math.round(player.y),
@@ -4789,7 +4795,7 @@ export class GameRoom extends Room<GameState> {
           const dy = m.y - player.y;
           const d = Math.hypot(dx, dy);
           if (d > radius + m.radius) return;
-          this.hitMonster(client.sessionId, rt, id, Math.round(skill.damage! * (1 + rt.perk.skillPower + rt.levels.class_power * SPECIAL.classPowerPerLv)) + rt.levels.damage + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
+          this.hitMonster(client.sessionId, rt, id, Math.round(skill.damage! * (1 + rt.perk.skillPower + classPowerFor(rt.levels.class_power))) + damageBonusFor(rt.levels.damage) + this.bonusDamage(rt), dx / (d || 1), dy / (d || 1));
           this.monsters.stun(id, skill.stunMs!, now);
         });
         // 팀 창고에 모든 자원 +30 씩 (회복식은 제외, 창고 한도를 넘는 건 버려짐)
@@ -4802,7 +4808,7 @@ export class GameRoom extends Room<GameState> {
       case "heal_aura": {
         this.state.players.forEach((p) => {
           if (p.dead || Math.hypot(p.x - player.x, p.y - player.y) > skill.radius!) return;
-          const healed = Math.min(p.maxHp - p.hp, Math.round((skill.heal! + rt.perk.skillHeal) * (1 + rt.levels.class_power * SPECIAL.classPowerPerLv)));
+          const healed = Math.min(p.maxHp - p.hp, Math.round((skill.heal! + rt.perk.skillHeal) * (1 + classPowerFor(rt.levels.class_power))));
           if (healed <= 0) return;
           p.hp += healed;
           this.floatAt(p.x, p.y - 30, `+${healed}`, "#5cff8a");
@@ -6682,6 +6688,20 @@ export class GameRoom extends Room<GameState> {
         const lost = Math.round(before - (p.hp + p.shield));
         return done(`큰 피해 100 → 실제로 ${lost} 받았어요${rt?.giantUntil !== undefined && this.gameTime < rt.giantUntil ? " (거인의 분노)" : ""}`, { lost });
       }
+      // 70단계: 90레벨 능력치(공격력·직업 스킬 강화·체력·밤의 보호막·튼튼한 건물·포탑 정비)를 이 판에서만 n 레벨로 (저장된 환생 레벨은 그대로)
+      case "deepLv": {
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt) return fail("나를 찾을 수 없어요");
+        const n = Math.max(0, Math.min(DEEP.maxLevel, Math.round(Number(m.n)) || 0));
+        this.adminTouch();
+        const levels = { ...rt.levels };
+        for (const id of DEEP.ids) levels[id] = n;
+        this.applyLevels(p, rt, levels);
+        p.hp = p.maxHp;
+        const fx = { damage: damageBonusFor(n), skill: Math.round(classPowerFor(n) * 100), hp: maxHpFor(n), shield: nightShieldFor(n), sturdy: Math.round(sturdyFor(n) * 100), turret: Math.round(turretUpFor(n) * 100) };
+        return done(`90레벨 능력치 모두 Lv${n} (이 판만): 공격 +${fx.damage} · 스킬 +${fx.skill}% · 체력 ${fx.hp} · 보호막 ${fx.shield} · 건물 체력 +${fx.sturdy}% · 포탑 +${fx.turret}%`, { n, fx, maxHp: p.maxHp });
+      }
       case "ultCharge": {
         // 61단계: 궁극기 바로 충전 (쿨타임 · 채집 게이지 · 밤마다 1번 · 하늘 사냥 남은 발)
         const rt = this.runtime.get(client.sessionId);
@@ -7074,7 +7094,7 @@ export class GameRoom extends Room<GameState> {
     building.tx = tx;
     building.ty = ty;
     // 환생 "튼튼한 건물": 내가 지은 건물 최대 체력 +
-    building.maxHp = Math.min(65000, Math.round(def.maxHp * (1 + rt.levels.sturdy * SPECIAL.sturdyPerLv)));
+    building.maxHp = Math.min(65000, Math.round(def.maxHp * (1 + sturdyFor(rt.levels.sturdy))));
     building.hp = building.maxHp;
     building.owner = client.sessionId;
     const id = `b${this.nextBuildingId++}`;

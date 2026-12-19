@@ -249,6 +249,8 @@ function paneHtml(): string {
         <button type="button" data-op="fast" data-flag="fast">👟 빠른 이동</button>
         <button type="button" data-op="noCd" data-flag="noCd">⚡ 쿨타임 없음 (궁극기 포함)</button>
         <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
+        <button type="button" data-op="deepLv" data-n="30">📈 환생 90레벨 능력치 Lv30 (이 판만)</button>
+        <button type="button" data-op="deepLv" data-n="90">📈 환생 90레벨 능력치 Lv90 (이 판만)</button>
         <button type="button" data-op="guardDot">☠️ 수호자 독 웅덩이 밟기 (난이도별 지속 피해 · 피해 배율 보기)</button>
         <button type="button" data-op="bigHit">💢 큰 피해 1번 맞기 (100 · 거인의 분노 최대 10 시험)</button>
         <button type="button" data-local="ultFx">✨ 궁극기 연출 보기 (내 화면만 · 6초)</button>
@@ -450,6 +452,7 @@ function ensurePanel(): HTMLElement {
     if (op === "skyCast") msg.p = b.dataset.p;
     if (op === "guardCast") msg.p = val("admin-guard-cast");
     if (op === "guardGim") msg.g = b.dataset.g;
+    if (op === "deepLv") msg.n = Number(b.dataset.n);
     if (op === "setClass") msg.cls = val("admin-cls");
     if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");

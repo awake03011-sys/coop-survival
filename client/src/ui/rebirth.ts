@@ -346,7 +346,15 @@ class RebirthPanel {
     lv.textContent = `Lv.${level}/${max}`;
     const pips = document.createElement("span");
     pips.className = "stat-pips";
-    for (let i = 0; i < max; i++) {
+    // 70단계: 90레벨 능력치는 칸 대신 막대 (예전 최대치까지는 보통 색, 그 위는 별빛 색)
+    if (max > 12) {
+      pips.className = "stat-pips deep";
+      const fill = document.createElement("b");
+      fill.style.width = `${Math.round((level / max) * 100)}%`;
+      if (level > def.maxLevel) fill.className = "star";
+      pips.append(fill);
+    }
+    for (let i = 0; i < (max > 12 ? 0 : max); i++) {
       const pip = document.createElement("i");
       // 21단계: 별빛 등급으로 늘어난 칸은 별빛 색
       if (i < level) pip.className = i >= def.maxLevel ? "on star" : "on";
@@ -363,7 +371,7 @@ class RebirthPanel {
     }
     const effect = document.createElement("div");
     effect.className = "stat-effect";
-    effect.textContent = cost === null ? `${def.effect} ${def.value(level)}` : `${def.effect} ${def.value(level)} → ${def.value(level + 1)}${level >= def.maxLevel ? " ✨" : ""}`;
+    effect.textContent = cost === null ? `${def.effect} ${def.value(level)}` : `${def.effect} ${def.value(level)} → ${def.value(level + 1)}${level >= def.maxLevel && max <= 12 ? " ✨" : ""}`;
     info.prepend(name);
     info.append(effect);
 

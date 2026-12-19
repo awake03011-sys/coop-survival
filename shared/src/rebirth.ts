@@ -165,7 +165,7 @@ export const STATS: Record<StatId, StatDef> = {
   second_life: { name: "불굴", icon: "💫", category: "survival", maxLevel: 1, baseCost: 8, special: "쓰러지면 체력 50%로 즉시 부활 (판마다 1회)",
     effect: "즉시 부활", value: (lv) => (lv > 0 ? "1회" : "없음") },
   night_shield: { name: "밤의 보호막", icon: "🛡️", category: "survival", maxLevel: 3, baseCost: 2, special: "밤이 될 때마다 피해를 먼저 막는 보호막",
-    effect: "보호막", value: (lv) => `${Math.round(lv * SPECIAL.nightShieldPerLv)}` },
+    effect: "보호막", value: (lv) => `${nightShieldFor(lv)}` },
   tough: { name: "단단한 몸", icon: "⛑️", category: "survival", maxLevel: 3, baseCost: 3, special: "받는 피해 감소",
     effect: "받는 피해", value: (lv) => `-${pct(lv * SPECIAL.toughPerLv)}` },
   // ── 특수: 건설 ──
@@ -174,7 +174,7 @@ export const STATS: Record<StatId, StatDef> = {
   quick_build: { name: "빠른 건설", icon: "🏗️", category: "build", maxLevel: 3, baseCost: 2, special: "건설 속도 증가",
     effect: "건설 속도", value: (lv) => `+${pct(lv * SPECIAL.quickBuildPerLv)}` },
   sturdy: { name: "튼튼한 건물", icon: "🧱", category: "build", maxLevel: 3, baseCost: 2, special: "내가 지은 건물 최대 체력 증가",
-    effect: "건물 체력", value: (lv) => `+${pct(lv * SPECIAL.sturdyPerLv)}` },
+    effect: "건물 체력", value: (lv) => `+${pct(sturdyFor(lv))}` },
   // ── 특수: 경제 ──
   bounty: { name: "현상금", icon: "💰", category: "economy", maxLevel: 3, baseCost: 2, special: `몬스터를 잡으면 확률로 목재·돌·철광석 ${SPECIAL.bounty.amount}개`,
     effect: "처치 시 자원", value: (lv) => pct(lv * SPECIAL.bounty.chancePerLv) },
@@ -196,9 +196,9 @@ export const STATS: Record<StatId, StatDef> = {
   pad_quick: { name: "빠른 패드", icon: "🌀", category: "build", maxLevel: 2, baseCost: 2, special: "텔레포트 패드를 다시 탈 때까지 기다리는 시간 감소",
     effect: "패드 대기", value: (lv) => `-${pct(lv * SPECIAL.padQuickPerLv)}` },
   turret_up: { name: "포탑 정비", icon: "🏹", category: "build", maxLevel: 3, baseCost: 3, special: "포탑 피해 증가 (팀에서 가장 높은 사람 기준)",
-    effect: "포탑 피해", value: (lv) => `+${pct(lv * SPECIAL.turretUpPerLv)}` },
+    effect: "포탑 피해", value: (lv) => `+${pct(turretUpFor(lv))}` },
   class_power: { name: "직업 스킬 강화", icon: "✨", category: "combat", maxLevel: 3, baseCost: 3, special: "Q 직업 스킬의 피해·회복 증가",
-    effect: "스킬 세기", value: (lv) => `+${pct(lv * SPECIAL.classPowerPerLv)}` },
+    effect: "스킬 세기", value: (lv) => `+${pct(classPowerFor(lv))}` },
   // 61단계: 대시는 모든 직업 2번으로 고정 → 더 살 수 없음 (최대 0 · 목록에서 숨김). 이미 산 것은 포인트로 돌려줌 (DASH_CHARGE_REFUND)
   dash_charge_r: { name: "대시 한 번 더", icon: "💨", category: "combat", maxLevel: 0, baseCost: 6, special: "대시 충전 +1 (61단계에 없어짐 · 산 포인트는 돌려받음)",
     effect: "대시 충전", value: (lv) => `+${lv * SPECIAL.dashChargePerLv}` },
@@ -209,6 +209,49 @@ export const STATS: Record<StatId, StatDef> = {
   fast_learner: { name: "빠른 성장", icon: "📈", category: "survival", maxLevel: 3, baseCost: 2, special: "레벨업 경험치 증가",
     effect: "경험치", value: (lv) => `+${pct(lv * SPECIAL.fastLearnerPerLv)}` },
 };
+
+// ───────────────────────── 70단계: 90레벨까지 올리는 능력치 ─────────────────────────
+// 공격력 · 직업 스킬 강화 · 체력 · 밤의 보호막 · 튼튼한 건물 · 포탑 정비는 별빛 등급과 상관없이 90레벨까지.
+// 가격은 65단계 공식 그대로 이어서 (별빛 ×3 없이). 원래 최대치(STATS.maxLevel)까지는 레벨당 효과 그대로,
+// 그 위로는 1레벨당 효과가 1 / (1 + (넘은 레벨) / falloff) 로 조금씩 줄어듦 → 90레벨이어도 너무 커지지 않음.
+// 별빛 등급이 열리는 조건(모두 다 찍기)은 이 능력치들도 예전 최대치(별빛 칸 포함) 기준 그대로.
+export const DEEP = {
+  maxLevel: 90,
+  ids: ["damage", "class_power", "hp", "night_shield", "sturdy", "turret_up"] as StatId[],
+  /** 클수록 천천히 줄어듦 */
+  falloff: 8,
+};
+
+export function isDeepStat(id: StatId): boolean {
+  return DEEP.ids.includes(id);
+}
+
+/** 70단계: 효과 계산에 쓰는 "효과 레벨" (원래 최대치까지는 레벨 그대로, 그 위로는 레벨당 효과가 줄어듦 · 소수) */
+export function effLevel(id: StatId, lv: number): number {
+  if (!isDeepStat(id)) return lv;
+  const m = STATS[id].maxLevel;
+  if (lv <= m) return lv;
+  let s = m;
+  for (let i = m + 1; i <= lv; i++) s += 1 / (1 + (i - m) / DEEP.falloff);
+  return s;
+}
+
+/** 레벨에 따른 효과들 (서버·화면이 같은 값을 씀) */
+export function damageBonusFor(lv: number): number {
+  return Math.round(effLevel("damage", lv) * REBIRTH_BASE.damagePerLv);
+}
+export function classPowerFor(lv: number): number {
+  return effLevel("class_power", lv) * SPECIAL.classPowerPerLv;
+}
+export function nightShieldFor(lv: number): number {
+  return Math.round(effLevel("night_shield", lv) * SPECIAL.nightShieldPerLv);
+}
+export function sturdyFor(lv: number): number {
+  return effLevel("sturdy", lv) * SPECIAL.sturdyPerLv;
+}
+export function turretUpFor(lv: number): number {
+  return effLevel("turret_up", lv) * SPECIAL.turretUpPerLv;
+}
 
 // ───────────────────────── 21단계: 별빛 등급 ─────────────────────────
 // 모든 능력치를 다 찍으면 별빛 등급이 하나 열리고, 각 능력치 최대치가 조금 더 올라감 (비용은 크게).
@@ -228,22 +271,28 @@ export function starStep(id: StatId): number {
   return m >= 2 ? Math.max(1, Math.round(m * STAR.stepFrac)) : 0;
 }
 
-/** 별빛 등급 tier 에서의 최대 레벨 */
+/** 별빛 등급 tier 에서의 최대 레벨 (70단계: 90레벨 능력치는 언제나 90) */
 export function maxLevelAt(id: StatId, tier: number): number {
+  if (isDeepStat(id)) return DEEP.maxLevel;
+  return starGateAt(id, tier);
+}
+
+/** 별빛 등급이 열리는 기준 레벨 (예전 최대치 · 별빛 칸 포함) */
+export function starGateAt(id: StatId, tier: number): number {
   return STATS[id].maxLevel + starStep(id) * Math.max(0, Math.min(STAR.maxTier, tier));
 }
 
 /** 열린 별빛 등급 (0 = 아직, 모두 다 찍을 때마다 +1) */
 export function starTier(levels: StatLevels): number {
   let t = 0;
-  while (t < STAR.maxTier && STAT_IDS.every((id) => levels[id] >= maxLevelAt(id, t))) t++;
+  while (t < STAR.maxTier && STAT_IDS.every((id) => levels[id] >= starGateAt(id, t))) t++;
   return t;
 }
 
-/** 지금 등급에서 모든 능력치를 다 찍었는지 */
+/** 지금 등급에서 모든 능력치를 다 찍었는지 (별빛 기준) */
 export function allMaxed(levels: StatLevels): boolean {
   const t = starTier(levels);
-  return STAT_IDS.every((id) => levels[id] >= maxLevelAt(id, t));
+  return STAT_IDS.every((id) => levels[id] >= starGateAt(id, t));
 }
 
 export type StatLevels = Record<StatId, number>;
@@ -268,7 +317,8 @@ export function nextCost(stat: StatId, level: number, tier = 0): number | null {
   if (level >= maxLevelAt(stat, tier)) return null;
   // 21단계: 별빛 등급(기본 최대치 위)은 비용이 크게
   // 65단계: 약 1.5배 · 단계마다 배율 +30% (PRICE 참고)
-  return Math.round(def.baseCost * (level + 1) * PRICE.mul * (1 + PRICE.stepUp * level) * (level >= def.maxLevel ? STAR.costMul : 1));
+  // 70단계: 90레벨 능력치는 별빛 ×3 없이 65단계 공식 그대로 이어서
+  return Math.round(def.baseCost * (level + 1) * PRICE.mul * (1 + PRICE.stepUp * level) * (level >= def.maxLevel && !isDeepStat(stat) ? STAR.costMul : 1));
 }
 
 /** 레벨 합계 (이름 옆에 표시, 따라잡기 보너스 기준) */
@@ -314,7 +364,7 @@ export function levelsFromArray(arr: Iterable<number> | undefined): StatLevels {
 // ───────────────────────── 효과 ─────────────────────────
 
 export function maxHpFor(hpLevel: number): number {
-  return PLAYER_MAX_HP + hpLevel * REBIRTH_BASE.hpPerLv;
+  return PLAYER_MAX_HP + Math.round(effLevel("hp", hpLevel) * REBIRTH_BASE.hpPerLv);
 }
 
 export function speedFor(speedLevel: number): number {
@@ -322,7 +372,7 @@ export function speedFor(speedLevel: number): number {
 }
 
 export function damageFor(damageLevel: number): number {
-  return PLAYER_DAMAGE + Math.round(damageLevel * REBIRTH_BASE.damagePerLv);
+  return PLAYER_DAMAGE + damageBonusFor(damageLevel);
 }
 
 /** 한 번 때릴 때 채집량 배율 (소수점은 서버가 누적했다가 지급) */
