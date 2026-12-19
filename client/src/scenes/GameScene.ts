@@ -182,6 +182,7 @@ import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
 import { NAME_RANKS } from "../../../shared/src/data/nameRank";
+import { formatPlayTime } from "../../../shared/src/data/playTime";
 import { getSettings, isSoftScreen, onSettingsChange, spaceIsAttack, updateSettings } from "../settings";
 import { savedMyPetHidden, sendSavedPetHidden } from "../petHide";
 import { createTextures, GRASS_VARIANTS, HD_FIELD_SCALE, preloadAssets } from "../assets";
@@ -1853,6 +1854,15 @@ export class GameScene extends Phaser.Scene {
     // 70단계: 게임 속도 (팀 설정 · 여럿이면 방장만)
     const speedState = () => window.dispatchEvent(new CustomEvent("gamespeed:state", { detail: { x: this.gameSpeed(), can: this.canSetSpeed(), max: GAME_SPEED.max } }));
     $(state.run).listen("speed", () => { speedState(); this.updateSpeedBadge(); });
+    // 71단계: 플레이 시간 (화면 왼쪽 위 구석 · 설정에서 끄기)
+    $(state.run).listen("playSec", () => this.updatePlayTime());
+    const offPlay = onSettingsChange(() => this.updatePlayTime());
+    this.events.once("shutdown", () => {
+      offPlay?.();
+      const pt = document.getElementById("play-time");
+      if (pt) pt.hidden = true;
+    });
+    this.updatePlayTime();
     $(state.run).listen("host", speedState);
     $(state).players.onAdd(() => this.time.delayedCall(0, speedState));
     $(state).players.onRemove(() => this.time.delayedCall(0, speedState));
@@ -3645,6 +3655,19 @@ export class GameScene extends Phaser.Scene {
     if (!(x >= 1 && x <= GAME_SPEED.max)) return;
     if (!this.canSetSpeed()) return showToast("⏩ 여럿이 할 때는 방장만 게임 속도를 바꿀 수 있어요", 2200);
     this.room.send("gameSpeed", { x });
+  }
+
+  /** 71단계: 화면 구석 플레이 시간 (이 판을 한 시간 · 1:23:45) */
+  private updatePlayTime() {
+    // 왼쪽 위 체력 칸 안 (구석 · 다른 칸과 겹치지 않게 그 칸과 함께 움직임)
+    const el = document.getElementById("play-time");
+    if (!el) return;
+    if (!getSettings().showPlayTime) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.textContent = `⏱️ ${formatPlayTime(this.room.state.run?.playSec ?? 0)}`;
   }
 
   /** 70단계: 게임 속도가 ×1 이 아니면 화면 위에 작은 표시 */

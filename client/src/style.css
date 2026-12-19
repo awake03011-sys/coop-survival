@@ -8069,3 +8069,11 @@ body.touch #todo-line { font-size: 12px; }
 .drag-dots { font-style: normal; }
 .bpe-item .drag-dots { display: none; }
 .bpe-item .bpe-iname { min-width: 2.5em; }
+
+/* 71단계: 플레이 시간 (왼쪽 위 체력 칸 안 · 체력 숫자 아래 작게) */
+/* 시간 글씨는 칸 너비를 늘리지 않게 체력 숫자 바로 아래에 띄워 둔다 (옆 칸과 겹침 방지) */
+#hp .hp-num { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+#play-time { position: absolute; top: calc(100% - 3px); left: 50%; transform: translateX(-50%); line-height: 1; pointer-events: none; color: #e8e0ff; opacity: 0.85; font-size: 9px; letter-spacing: -0.03em; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.touch #play-time { font-size: calc(8px * var(--hud-k)); }
+#play-time[hidden] { display: none; }
+#gameover-playtime { margin: 2px 0 6px; font-size: 15px; opacity: 0.9; font-variant-numeric: tabular-nums; }

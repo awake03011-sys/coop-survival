@@ -1,3 +1,4 @@
+import { formatPlayTime } from "../../../shared/src/data/playTime";
 import { isSoftScreen } from "../settings";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, isGameDifficulty, difficultyOf, daysUntilFinal, LEVEL, xpToNext, FINAL, MAX_PLAYERS, MONSTERS, MonsterKind, RESOURCE_TYPE_IDS, RESOURCE_TYPES, weaponBonus } from "../../../shared/src/constants";
@@ -342,6 +343,8 @@ export function setupHud(room: Room) {
         : `${state.day}일차 ${state.phase === "night" ? "밤" : "낮"}에 ${altarLost ? "제단이 부서졌어요" : "모두 쓰러졌어요"}`;
     $id("gameover-big").firstChild!.textContent = win ? "걸린 날 " : endlessOver ? "버틴 무한 날 " : "생존한 날 ";
     $id("gameover-survived").textContent = String(endlessOver ? n : state.survivedDays);
+    // 71단계: 플레이 시간
+    $id("gameover-playtime").textContent = `⏱️ 플레이 시간 ${formatPlayTime(state.run?.playSec ?? 0)}`;
     if (!win) $id("clear-stats").hidden = true;
     // 53단계: "계속 살아남아 볼까요?" — 방장만 버튼, 다른 사람은 "방장이 고르는 중"
     let picking = false;

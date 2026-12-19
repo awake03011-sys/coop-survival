@@ -267,6 +267,7 @@ import type { BossKind } from "../../../shared/src/data/difficulty";
 import { GUARDIAN_GIMMICK } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
 import { NAME_RANK_MAX, NAME_RANK_RULE, NAME_RANKS, endlessRankFor, isNameRank } from "../../../shared/src/data/nameRank";
+import { formatPlayTime } from "../../../shared/src/data/playTime";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { transferCodes } from "../save/IdLink";
 import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
@@ -489,6 +490,8 @@ export class GameRoom extends Room<GameState> {
   }
   /** 틱 처리 시간 기록 (디버그 perf 명령용) */
   private tickTimes: number[] = [];
+  /** 71단계: 이 판을 한 시간 (ms) */
+  private playMs = 0;
   /** 게임 시각 (ms). 일시정지 동안 멈춤 → 보스 패턴·쿨타임이 멈춘 동안 흘러가지 않음 */
   private gameTime = 0;
   /** 10단계: 지금 접속해 있지 않은 팀원 (불러온 판 / 나간 사람). 다시 들어오면 이어서 */
@@ -886,6 +889,12 @@ export class GameRoom extends Room<GameState> {
       // 70단계: 게임 속도 ×N — 한 틱에 게임을 N 번 돌림 (몹 · 낮밤 · 건설 · 쿨타임 모두 N 배)
       const n = gameSpeedOk(this.state.run.speed) ? this.state.run.speed : 1;
       for (let i = 0; i < n; i++) this.update();
+      // 71단계: 플레이 시간 (실제 시간 — 게임 속도와 상관없이 한 틱 = TICK_MS · 멈춤·끝난 뒤·아무도 없을 때는 안 셈)
+      if (!this.state.paused && !this.state.gameOver && this.state.players.size > 0) {
+        this.playMs += TICK_MS;
+        const sec = Math.floor(this.playMs / 1000);
+        if (sec !== this.state.run.playSec) this.state.run.playSec = sec;
+      }
       const ms = performance.now() - t0;
       this.tickTimes.push(ms);
       if (this.tickTimes.length > 200) this.tickTimes.shift();
@@ -1519,6 +1528,8 @@ export class GameRoom extends Room<GameState> {
   /** 새 판: 맵/건물/자원/몬스터 초기화 */
   private newGame() {
     this.state.adminUsed = false; // 55-12단계: 새 판은 깨끗하게
+    this.playMs = 0; // 71단계: 플레이 시간도 새로
+    this.state.run.playSec = 0;
     this.sky.reset();
     if (this.dim) this.dimRestore(this.dim, false);
     this.skyDone = 0;
@@ -6629,6 +6640,15 @@ export class GameRoom extends Room<GameState> {
         if (mine.length < 2 || bot.length < 2) return fail("옆에 빈칸이 모자라요");
         return done("🔨 내 짓기 자리 2곳(왼쪽) + 건설 봇 자리 2곳(오른쪽) — 내 것은 1곳씩(건축가 5곳), 봇 것은 내 차례와 상관없이 따로 지어져요", { mine, bot });
       }
+      case "playTime": {
+        // 71단계: 플레이 시간 +n분 (시간 표시 · 결과 화면 시험)
+        const add = Math.floor(Number(m.min));
+        if (!(add >= 1 && add <= 600)) return fail("1~600분까지 돼요");
+        this.adminTouch();
+        this.playMs += add * 60_000;
+        this.state.run.playSec = Math.floor(this.playMs / 1000);
+        return done(`⏱️ 플레이 시간 +${add}분 (지금 ${formatPlayTime(this.state.run.playSec)})`, { sec: this.state.run.playSec });
+      }
       case "nameRank": {
         // 71단계: 이름 색 칭호 미리 보기 (이 판에서 내 이름만 · 서버 기록은 바꾸지 않음)
         const me = this.state.players.get(client.sessionId);
@@ -9022,6 +9042,7 @@ export class GameRoom extends Room<GameState> {
       endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts), sky: this.skyDone || undefined, skyNow: this.skyNowSave() } : undefined,
       adminUsed: this.state.adminUsed || undefined,
       runId: this.runId,
+      playMs: Math.round(this.playMs),
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
       score: { helper: this.scoreHelper, bosses: this.scoreBosses },
@@ -9203,6 +9224,9 @@ export class GameRoom extends Room<GameState> {
     const ef = Math.floor(Number(data.endless?.from) || 0);
     this.state.endlessFrom = !this.adv && ef > 0 && ef <= data.day ? ef : 0;
     this.state.adminUsed = data.adminUsed === true;
+    // 71단계: 플레이 시간 이어서
+    this.playMs = Number.isFinite(data.playMs) && (data.playMs ?? 0) > 0 ? Math.min(data.playMs!, 4e9) : 0;
+    this.state.run.playSec = Math.floor(this.playMs / 1000);
     this.endlessAsk = false;
     this.endlessHost = "";
     this.clearPts.clear();

@@ -397,6 +397,8 @@ export class RunInfo extends Schema {
   @type("string") host = "";
   /** 70단계: 게임 속도 (1 · 2 · 3) — 여럿이면 방장만 바꿈 */
   @type("uint8") speed = 1;
+  /** 71단계: 이 판을 한 시간 (초, 실제 시간 · 멈춤·끝난 뒤는 안 셈 · 저장·이어하기에 이어짐) */
+  @type("uint32") playSec = 0;
   /** 56단계: 무한 생존 히든 보스 */
   @type(SkyState) sky = new SkyState();
 }

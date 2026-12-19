@@ -248,6 +248,8 @@ function paneHtml(): string {
         <button type="button" data-op="timeScale" data-x="2">⏩ ×2</button>
         <button type="button" data-op="timeScale" data-x="5">⏩ ×5</button>
         <button type="button" data-op="timeScale" data-x="0">⏸️ 시간 멈추기</button>
+        <button type="button" data-op="playTime" data-min="60">⏱️ 플레이 시간 +60분 (시간 표시 · 결과 화면 시험)</button>
+        <button type="button" data-local="playTimeToggle">⏱️ 플레이 시간 보이기 켜기/끄기 (내 화면 설정)</button>
         <button type="button" data-op="gameSpeed" data-x="1">🎮 게임 속도 ×1</button>
         <button type="button" data-op="gameSpeed" data-x="2">🎮 게임 속도 ×2</button>
         <button type="button" data-op="gameSpeed" data-x="3">🎮 게임 속도 ×3 (서버 틱 재기)</button>
@@ -472,6 +474,12 @@ function ensurePanel(): HTMLElement {
         (err) => showToast(`💲 화면: ${local} · 서버(${MARKET_PRICE_MAX + 1}): ${err instanceof Error ? err.message : err}`, 5000),
       );
     }
+    if (b.dataset.local === "playTimeToggle") {
+      // 71단계: 플레이 시간 (설정과 같은 값)
+      const on = !getSettings().showPlayTime;
+      updateSettings({ showPlayTime: on });
+      showToast(on ? "⏱️ 플레이 시간 켬" : "⏱️ 플레이 시간 끔", 1500);
+    }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)
       panel!.hidden = true;
@@ -515,6 +523,7 @@ function ensurePanel(): HTMLElement {
     if (op === "guardCast") msg.p = val("admin-guard-cast");
     if (op === "guardGim") msg.g = b.dataset.g;
     if (op === "deepLv" || op === "nameRank") msg.n = Number(b.dataset.n);
+    if (op === "playTime") msg.min = Number(b.dataset.min);
     if (op === "setClass") msg.cls = val("admin-cls");
     if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");

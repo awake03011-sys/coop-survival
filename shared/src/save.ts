@@ -140,6 +140,8 @@ export interface SaveData {
   runId?: string;
   /** 55-12단계: 운영자 기능을 쓴 판 (환생 점수·업적·기록 없음) */
   adminUsed?: boolean;
+  /** 71단계: 이 판을 한 시간 (ms) */
+  playMs?: number;
 }
 
 /**
