@@ -1,3 +1,4 @@
+import { NAME_RANKS, isNameRank } from "../../../shared/src/data/nameRank";
 // 53단계: 무한 생존 최고 기록 (버틴 무한 일수) — 혼자 / 함께 따로, 이 브라우저에 저장
 // 54단계: 서버에도 사람 id 로 저장 (환생 보상·타이틀에서 받아 와 더 큰 값으로 합침)
 const KEY = "coop-survival.endlessBest";
@@ -58,8 +59,9 @@ export async function fetchEndlessBest(base: string, pid: string): Promise<Endle
   try {
     const res = await fetch(`${base}/api/endless/best?pid=${encodeURIComponent(pid)}`);
     if (!res.ok) return loadEndlessBest();
-    const body = (await res.json()) as Partial<EndlessBest> & { sky?: Partial<SkyRecordLocal> | null };
+    const body = (await res.json()) as Partial<EndlessBest> & { sky?: Partial<SkyRecordLocal> | null; rank?: unknown };
     saveSkyRecord(body.sky);
+    saveNameRank(body.rank);
     return mergeEndlessBest(body);
   } catch {
     return loadEndlessBest();
@@ -103,4 +105,29 @@ export function skyRecordText(): string {
   const d = r.firstAt ? new Date(r.firstAt) : null;
   const day = d ? `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}` : "";
   return `🌌 별빛 용을 물리친 날 · ${day}${r.firstDay ? ` (무한 ${r.firstDay}일째)` : ""} · ${r.wins}번`;
+}
+
+// ───────────────────────── 71단계: 이름 색 칭호 (서버 사람 id 기록을 이 브라우저에도) ─────────────────────────
+const RANK_KEY = "coop-survival.nameRank";
+
+export function loadNameRank(): number {
+  const n = Number(localStorage.getItem(RANK_KEY) ?? 0);
+  return isNameRank(n) ? n : 0;
+}
+
+export function saveNameRank(v: unknown) {
+  if (!isNameRank(v)) return;
+  try {
+    localStorage.setItem(RANK_KEY, String(v));
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** "🏷️ 내 이름 색: 하늘색 이름 (무한 모드 들어가기)" (없으면 빈 글) */
+export function nameRankText(): string {
+  const r = loadNameRank();
+  if (!r) return "";
+  const d = NAME_RANKS[r];
+  return `🏷️ 내 이름 색: ${d.name} (${d.how})`;
 }

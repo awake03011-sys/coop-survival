@@ -212,7 +212,9 @@ app.get("/api/endless/best", async (req, res) => {
   const best = await endlessLedger.getBest(pid).catch(() => ({ solo: 0, team: 0 }));
   // 56단계: 히든 보스 기록 (타이틀에 보여 줌)
   const sky = await endlessLedger.getSky(pid).catch(() => null);
-  res.json({ ...best, sky });
+  // 71단계: 이름 색 칭호
+  const rank = await endlessLedger.getRank(pid).catch(() => 0);
+  res.json({ ...best, sky, rank });
 });
 
 // 프로덕션: 빌드된 클라이언트(client/dist)를 같은 서버에서 서빙

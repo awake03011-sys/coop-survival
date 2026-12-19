@@ -266,6 +266,7 @@ import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady }
 import type { BossKind } from "../../../shared/src/data/difficulty";
 import { GUARDIAN_GIMMICK } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
+import { NAME_RANK_MAX, NAME_RANK_RULE, NAME_RANKS, endlessRankFor, isNameRank } from "../../../shared/src/data/nameRank";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { transferCodes } from "../save/IdLink";
 import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
@@ -1173,6 +1174,7 @@ export class GameRoom extends Room<GameState> {
     // 54단계: 지난 판에서 못 받은 무한 점수 (창을 닫았거나 끊겼던 판) + 지금 판의 쌓인 점수 표시
     void this.endlessOnJoin(client, rt.pid);
     void this.skyTitleOnJoin(client, rt.pid);
+    void this.nameRankOnJoin(client, rt.pid);
     if (ach) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("achInfo", { stats: ach }), 600);
     // 60단계: 30일 히든 보스가 와 있으면 지금 별가루 자리
     if (this.sky.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("skyDust", { list: this.sky.dustList() }), 800);
@@ -1502,6 +1504,13 @@ export class GameRoom extends Room<GameState> {
       }
       // 54단계: 무한 생존 — 아침마다 지금 있는 사람마다 "쌓인 점수" 하루 더 (서버 장부에 저장)
       if (this.state.endlessFrom > 0) void this.bankEndlessDay();
+      // 71단계: 이름 색 칭호 — 헬 15일 버티기 (15번째 밤을 넘긴 아침) · 무한 10/100/200일 넘기기
+      if (!this.adv) {
+        if (this.state.difficulty === "hell" && day - 1 >= NAME_RANK_RULE.hellDays) this.awardNameRank(1, `헬 ${NAME_RANK_RULE.hellDays}일 버티기`);
+        const en = endlessDay(day, this.state.endlessFrom);
+        const er = endlessRankFor(en);
+        if (er > 0) this.awardNameRank(er, `무한 ${en}일 넘기기`);
+      }
       // 10단계: 아침마다 자동 저장
       void this.saveGame("dawn").catch(() => undefined);
     }
@@ -1926,6 +1935,8 @@ export class GameRoom extends Room<GameState> {
     }
     // 계속하기: 날짜가 이어지고 (무한 1일째부터), 쓰러진 사람은 일어남
     this.state.endlessFrom = this.state.day;
+    // 71단계: 무한 모드 들어가기 → 하늘색 이름
+    this.awardNameRank(2, "무한 모드 들어가기");
     this.state.gameOver = false;
     this.state.victory = false;
     this.state.run.restartIn = 0;
@@ -2386,6 +2397,35 @@ export class GameRoom extends Room<GameState> {
         client.send("skyRecord", { ...got.record, first: got.first, title: SKY.title, points: r.total });
       }
     })();
+  }
+
+  /** 71단계: 들어올 때 이름 색 칭호 (서버 장부) */
+  private async nameRankOnJoin(client: Client, pid: string) {
+    if (!isPlayerId(pid)) return;
+    const rank = await endlessLedger.getRank(pid).catch(() => 0);
+    const p = this.state.players.get(client.sessionId);
+    if (p && rank > p.nameRank) p.nameRank = rank;
+  }
+
+  /**
+   * 71단계: 이름 색 칭호 주기 — 지금 판에 있는 사람 모두 (사람 id 로 서버에 영구 저장, 더 높을 때만).
+   * 운영자 사용 판·모험 모드는 기록하지 않음.
+   */
+  private awardNameRank(rank: number, why: string) {
+    if (this.state.adminUsed || this.adv || !(rank >= 1 && rank <= NAME_RANK_MAX)) return;
+    for (const client of this.clients) {
+      const rt = this.runtime.get(client.sessionId);
+      if (!rt || !isPlayerId(rt.pid)) continue;
+      void endlessLedger.raiseRank(rt.pid, rank).then(
+        (r) => {
+          const p = this.state.players.get(client.sessionId);
+          if (!p || r.rank <= p.nameRank) return;
+          p.nameRank = r.rank;
+          if (r.up) client.send("nameRankUp", { rank: r.rank, why });
+        },
+        (err) => console.error(`[room ${this.roomId}] name rank save failed`, err),
+      );
+    }
   }
 
   /** 들어올 때: 히든 보스를 이긴 적이 있으면 칭호 */
@@ -6588,6 +6628,23 @@ export class GameRoom extends Room<GameState> {
         }
         if (mine.length < 2 || bot.length < 2) return fail("옆에 빈칸이 모자라요");
         return done("🔨 내 짓기 자리 2곳(왼쪽) + 건설 봇 자리 2곳(오른쪽) — 내 것은 1곳씩(건축가 5곳), 봇 것은 내 차례와 상관없이 따로 지어져요", { mine, bot });
+      }
+      case "nameRank": {
+        // 71단계: 이름 색 칭호 미리 보기 (이 판에서 내 이름만 · 서버 기록은 바꾸지 않음)
+        const me = this.state.players.get(client.sessionId);
+        const n = Number(m.n);
+        if (!me || !isNameRank(n)) return fail("0~5 중에서 골라 주세요");
+        this.adminTouch();
+        me.nameRank = n;
+        return done(n ? `🏷️ 이름 색: ${NAME_RANKS[n].name} (${NAME_RANKS[n].how}) — 이 판에서만 · 기록은 그대로` : "🏷️ 이름 색 칭호 없음으로 (이 판에서만)", { rank: n });
+      }
+      case "nameRankInfo": {
+        // 71단계: 서버에 저장된 내 칭호 (읽기만 — 판에 손대지 않음)
+        const pid = this.runtime.get(client.sessionId)?.pid ?? "";
+        void endlessLedger.getRank(pid).then((r) =>
+          client.send("adminResult", { op: "nameRankInfo", ok: true, rank: r, text: `🏷️ 저장된 칭호: ${r ? `${NAME_RANKS[r as 1].name} (${NAME_RANKS[r as 1].how})` : "없음"} · 지금 이름 ${NAME_RANKS[this.state.players.get(client.sessionId)?.nameRank as 0]?.name || "칭호 없음"}` }),
+        );
+        return;
       }
       case "bpGhosts": {
         // 71단계: 내 발밑에 추천 배치도 1장을 바로 놓기 (잠금·코인 없이) → [배치도 취소] 시험

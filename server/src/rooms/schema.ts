@@ -29,6 +29,8 @@ export class Player extends Schema {
   /** 21단계: 환생 꾸미기 — 이름표 색 · 펫 장식 (능력 없음) */
   @type("string") nameColor = "";
   @type("string") petDeco = "";
+  /** 71단계: 기록 이름 색 칭호 (0 없음 · 1 노랑 · 2 하늘 · 3 보라 · 4 반짝이 · 5 무지개) — 서버 장부에서 */
+  @type("uint8") nameRank = 0;
   @type("uint16") xp = 0;
   /** 42단계: 오늘의 영감 상태 비트 (PAINT_BIT: 신나는 발걸음·꼬마·미끌·낮잠) */
   @type("uint8") paint = 0;
