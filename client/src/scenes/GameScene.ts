@@ -1,4 +1,5 @@
 import { extrudedTileset, EXTRUDE_MARGIN, EXTRUDE_SPACING } from "../assets/extrude";
+import { RangeRing } from "./rangeRing";
 import Phaser from "phaser";
 import { getStateCallbacks, Room } from "colyseus.js";
 import { drawBossZone } from "./bossZone";
@@ -686,6 +687,7 @@ export class GameScene extends Phaser.Scene {
     this.updateSelection();
     this.updateUnicornAura(time);
     this.updateUltFx();
+    this.updateRangeRing();
     this.checkBotsHello();
     this.updateOreLabel(time);
     this.sendUsingBld(time);
@@ -3888,6 +3890,19 @@ export class GameScene extends Phaser.Scene {
   private skyNextLocal = 0;
 
   /** 70단계: 궁극기 쓰는 동안의 몸 빛 · 발밑 고리 (사람마다 하나) */
+  /** 70단계: 내 공격 사거리 원 */
+  rangeRing?: RangeRing;
+  private updateRangeRing() {
+    const me = this.localPlayer;
+    const v = this.localView?.container;
+    if (!me || !v) return;
+    if (!this.rangeRing) {
+      this.rangeRing = new RangeRing(this);
+      this.events.once("shutdown", () => (this.rangeRing = undefined));
+    }
+    this.rangeRing.update(v.x, v.y, me.cls, this.myPerks().bowRange, me.dead || me.picking);
+  }
+
   private ultFx = new Map<string, { until: number; total: number; glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Graphics; tween: Phaser.Tweens.Tween; mine: boolean }>();
 
   private startUltFx(id: string, ms: number, mine: boolean) {

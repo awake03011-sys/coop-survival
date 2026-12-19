@@ -6,6 +6,7 @@
  *   공지·방 목록·플레이어 목록·서버 상태는 판에 손대지 않음.
  */
 import { showRotateHintNow } from "./rotateHint";
+import { getSettings, updateSettings } from "../settings";
 import { showOverlaps } from "./overlapCheck";
 import { setPhotoMode } from "./photoMode";
 import { getStateCallbacks, type Room } from "colyseus.js";
@@ -257,6 +258,7 @@ function paneHtml(): string {
         <button type="button" data-op="guardDot">☠️ 수호자 독 웅덩이 밟기 (난이도별 지속 피해 · 피해 배율 보기)</button>
         <button type="button" data-op="bigHit">💢 큰 피해 1번 맞기 (100 · 거인의 분노 최대 10 시험)</button>
         <button type="button" data-local="ultFx">✨ 궁극기 연출 보기 (내 화면만 · 6초)</button>
+        <button type="button" data-local="rangeRing">🎯 공격 사거리 원 켜기/끄기 (내 화면 설정)</button>
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
         <button type="button" data-op="hungerZero">🍙 배고픔 0으로 (난이도별 피해 시험)</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
@@ -414,6 +416,12 @@ function ensurePanel(): HTMLElement {
       // 70단계: 궁극기 연출 (금빛 테두리 · 소리 · 몸 빛 · 발밑 고리 · 끝 글자) — 내 화면만
       panel!.hidden = true;
       window.dispatchEvent(new CustomEvent("admin-ult-fx", { detail: 6000 }));
+    }
+    if (b.dataset.local === "rangeRing") {
+      // 70단계: 공격 사거리 원 (설정과 같은 값)
+      const on = !getSettings().showRange;
+      updateSettings({ showRange: on });
+      showToast(on ? "🎯 공격 사거리 원 켬" : "🎯 공격 사거리 원 끔", 1500);
     }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)

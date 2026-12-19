@@ -476,3 +476,4 @@ export function ultFxMs(def: SkillDef | undefined): number {
   if (!def) return ULT_FX.instantMs;
   return def.durationMs ?? def.windowMs ?? def.delayMs ?? ULT_FX.instantMs;
 }
+
