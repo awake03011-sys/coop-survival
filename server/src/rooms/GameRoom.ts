@@ -3647,6 +3647,8 @@ export class GameRoom extends Room<GameState> {
       // 68단계: 주 직업과 보조 직업은 같을 수 없음 (화면에서도 회색으로 막지만 서버가 다시 확인)
       if (cls2 === cls) return client.send("classError", { reason: "주 직업과 보조 직업은 달라야 해요" });
       player.cls2 = isClassId(cls2) && cls2 !== cls && this.classOpen(cls2, player) ? cls2 : "";
+      // 70단계: 혼자일 때 보조 직업을 골랐으면 나중에 사람이 들어와도 계속 바꾸기
+      player.subKeep = !!player.cls2 && this.soloRun();
       player.onSub = false;
       player.swapping = false;
       rt.cdStore = undefined;
@@ -4053,6 +4055,11 @@ export class GameRoom extends Room<GameState> {
     return this.state.players.size === 1;
   }
 
+  /** 70단계: 직업을 바꿀 수 있는 사람 — 혼자이거나, 혼자 시작해서 보조 직업을 고른 사람 */
+  private canSwap(p: Player): boolean {
+    return this.soloRun() || p.subKeep;
+  }
+
   /** 싸우는 중인가: 최근에 맞았거나 때렸거나, 가까이에 몬스터가 있으면 */
   private inFight(p: Player, rt: PlayerRuntime): boolean {
     const now = this.gameTime;
@@ -4069,7 +4076,7 @@ export class GameRoom extends Room<GameState> {
     if (!p || !rt) return;
     const err = (reason: string) => client.send("swapError", { reason });
     if (!p.cls2) return err("보조 직업이 없어요");
-    if (!this.soloRun()) return err("여럿이 하는 판에서는 주 직업만 쓸 수 있어요");
+    if (!this.canSwap(p)) return err("여럿이 하는 판에서는 주 직업만 쓸 수 있어요 (혼자 시작해 보조 직업을 고른 사람만 계속 바꿀 수 있어요)");
     if (p.picking || p.dead || this.state.gameOver) return err("지금은 바꿀 수 없어요");
     if (p.swapping) return;
     const now = this.gameTime;
@@ -4089,8 +4096,8 @@ export class GameRoom extends Room<GameState> {
     this.runtime.forEach((rt, sid) => {
       const p = this.state.players.get(sid);
       if (!p) return;
-      // 사람이 2명 이상이면 주 직업으로 돌아감
-      if (!solo && (p.onSub || p.swapping)) {
+      // 사람이 2명 이상이면 주 직업으로 돌아감 (70단계: 혼자 시작해 보조 직업을 고른 사람은 그대로)
+      if (!solo && !p.subKeep && (p.onSub || p.swapping)) {
         p.swapping = false;
         rt.swapAt = undefined;
         if (p.onSub) this.doSwap(sid, p, rt, true);
@@ -6722,6 +6729,7 @@ export class GameRoom extends Room<GameState> {
         if (cls === p.cls) return fail("지금 직업과 다른 직업을 골라 주세요");
         this.adminTouch();
         p.cls2 = cls;
+        p.subKeep = !!cls && this.soloRun();
         if (!cls) p.onSub = false;
         p.swapping = false;
         rt.swapAt = undefined;
@@ -6747,6 +6755,15 @@ export class GameRoom extends Room<GameState> {
         rt.swapAt = undefined;
         this.doSwap(client.sessionId, p, rt);
         return done(`${classOf(p.cls).icon} ${classOf(p.cls).name}(으)로 바꿨어요 (${p.onSub ? "보조" : "주"} 직업)`);
+      }
+      // 70단계: 혼자 시작해 보조 직업을 고른 것처럼 (여럿이어도 계속 바꾸기) 켜기/끄기
+      case "subKeep": {
+        const p = this.state.players.get(client.sessionId);
+        if (!p) return fail("나를 찾을 수 없어요");
+        if (!isClassId(p.cls2)) return fail("보조 직업이 없어요 (먼저 보조 직업을 정해 주세요)");
+        this.adminTouch();
+        p.subKeep = !p.subKeep;
+        return done(p.subKeep ? "여럿이어도 계속 직업 바꾸기: 켬" : "여럿이어도 계속 직업 바꾸기: 끔 (혼자일 때만)", { on: p.subKeep });
       }
       case "swapCd": {
         const rt = this.runtime.get(client.sessionId);
@@ -8772,6 +8789,7 @@ export class GameRoom extends Room<GameState> {
       // 64단계: 주 직업 · 보조 직업 (보조로 바꿔 쓰던 중이어도 주 직업이 cls)
       cls: p.onSub ? p.cls2 : p.cls,
       cls2: (p.onSub ? p.cls : p.cls2) || undefined,
+      subKeep: p.subKeep || undefined,
       perks: Array.from(p.perks),
       perkVer: PERK_VERSION,
       perkPending: p.perkPending + (p.perkOptions.length > 0 ? 1 : 0),
@@ -9051,6 +9069,7 @@ export class GameRoom extends Room<GameState> {
     if (isClassId(saved.cls) && this.classOpen(saved.cls, p)) p.cls = saved.cls;
     // 64단계: 보조 직업도 기억 (주 직업으로 시작)
     p.cls2 = isClassId(saved.cls2) && saved.cls2 !== p.cls && this.classOpen(saved.cls2, p) ? saved.cls2 : "";
+    p.subKeep = !!p.cls2 && saved.subKeep === true;
     p.onSub = false;
     p.swapping = false;
     p.picking = false;

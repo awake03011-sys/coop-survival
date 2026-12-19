@@ -70,6 +70,8 @@ export interface SavedPlayer {
   cls: string;
   /** 64단계: 보조 직업 (없으면 보조 없음) */
   cls2?: string;
+  /** 70단계: 혼자 시작해서 보조 직업을 골랐음 (사람이 들어와도 계속 바꾸기) */
+  subKeep?: boolean;
   /** 능력 (PERK_IDS 순서의 고른 횟수) */
   perks: number[];
   /** 능력 저장 형식 (없으면 17단계 이전 순서) */

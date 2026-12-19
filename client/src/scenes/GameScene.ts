@@ -3600,7 +3600,7 @@ export class GameScene extends Phaser.Scene {
     const me = this.localPlayer;
     if (!me || me.picking) return;
     if (!me.cls2) return showToast("보조 직업이 없어요 (다음 판에 직업 고르기에서 정할 수 있어요)");
-    if (this.room.state.players.size !== 1) return showToast("직업 바꾸기는 혼자 할 때만 돼요");
+    if (this.room.state.players.size !== 1 && !me.subKeep) return showToast("직업 바꾸기는 혼자 할 때만 돼요 (혼자 시작해 보조 직업을 고른 사람은 계속)");
     this.room.send("swapClass", {});
   }
 
@@ -3609,7 +3609,7 @@ export class GameScene extends Phaser.Scene {
     const btn = document.getElementById("btn-swap-class");
     if (!btn) return;
     const me = this.localPlayer;
-    const show = !!me && !!me.cls2 && !me.picking && this.room.state.players.size === 1 && !this.room.state.gameOver;
+    const show = !!me && !!me.cls2 && !me.picking && (this.room.state.players.size === 1 || !!me.subKeep) && !this.room.state.gameOver;
     const now = performance.now();
     const channel = !!me?.swapping;
     const left = channel ? Math.max(0, this.swapEndAt - now) : Math.max(0, this.swapReadyAt - now);

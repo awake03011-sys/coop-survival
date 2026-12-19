@@ -272,6 +272,7 @@ function paneHtml(): string {
         <button type="button" data-op="elsewhere" data-go="1">📵 "다른 곳에서 접속" 시험 (나를 끊음 · 판은 이어하기로 남음)</button>
         <button type="button" data-op="swapNow">🔁 주↔보조 바로 바꾸기</button>
         <button type="button" data-op="swapCd">⏱️ 직업 바꾸기 쿨타임 0</button>
+        <button type="button" data-op="subKeep">👥 여럿이어도 계속 직업 바꾸기 (켜기/끄기)</button>
         <label>펫<select id="admin-pet">${pets}</select></label>
         <button type="button" data-op="pet">🐾 펫 받기</button>
       </div>

@@ -1,6 +1,6 @@
 // 64단계 ⑥: 직업 2개 (주 직업 + 보조 직업)
 //   - 직업 고르기 화면: 보조 직업 줄에서 고르고 → 주 직업 카드 → [▶ 시작] (68단계)
-//   - 혼자일 때만 [직업 바꾸기] (쿨타임 30초 · 싸우는 중이면 3초 동안 바꾸는 동작)
+//   - 혼자일 때만 [직업 바꾸기] (70단계: 쿨타임 5초 · 혼자 시작해 보조 직업을 고른 사람은 사람이 들어와도 계속 · 싸우는 중이면 3초 동안 바꾸는 동작)
 //   - 체력 비율 유지 · 스킬 쿨타임은 직업마다 따로
 //   - 사람이 2명 이상이면 주 직업만 · 버튼 안 보임 · 다시 혼자가 되면 다시 씀
 //   - 이어하기 저장도 두 직업을 기억
@@ -17,7 +17,7 @@ const C = require(E2E.ROOT + '/server/dist/shared/src/data/classes.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);
 const errors = [];
-const me = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.state.players.get(r.sessionId); return { cls: m.cls, cls2: m.cls2, onSub: m.onSub, swapping: m.swapping, hp: m.hp, maxHp: m.maxHp, picking: m.picking, x: m.x, y: m.y }; });
+const me = (p) => p.evaluate(() => { const r = window.__game.room; const m = r.state.players.get(r.sessionId); return { cls: m.cls, cls2: m.cls2, onSub: m.onSub, swapping: m.swapping, hp: m.hp, maxHp: m.maxHp, picking: m.picking, subKeep: m.subKeep, x: m.x, y: m.y }; });
 const ev = (p, k) => p.evaluate((k) => window.__ev[k] || [], k);
 const swapBtn = (p) => p.evaluate(() => { const b = document.getElementById('btn-swap-class'); if (!b) return null; const r = b.getBoundingClientRect(); return { hidden: b.hidden, shown: !b.hidden && r.width > 0, icon: b.querySelector('.icon')?.textContent, cd: b.querySelector('.cd-text')?.textContent, title: b.title }; });
 
@@ -44,7 +44,7 @@ async function newCtx(browser, name) {
 const skipModals = (p) => p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); });
 
 (async () => {
-  check('데이터: 쿨타임 30초 · 싸우는 중 3초', C.CLASS_SWAP.cooldownMs === 30000 && C.CLASS_SWAP.channelMs === 3000);
+  check('데이터: 쿨타임 5초 · 싸우는 중 3초', C.CLASS_SWAP.cooldownMs === 5000 && C.CLASS_SWAP.channelMs === 3000);
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1500', NIGHT_SECONDS: '900', ADMIN_KEY: KEY });
   const browser = await chromium.launch();
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
@@ -62,7 +62,7 @@ const skipModals = (p) => p.evaluate(() => { for (const b of document.querySelec
     await dbg(A, { action: 'bots', on: false });
     await dbg(A, { action: 'nuke' }); await sleep(300);
     let a = await me(A);
-    check('주 직업 전사 · 보조 직업 사냥꾼', a.cls === 'warrior' && a.cls2 === 'hunter' && !a.onSub && !a.picking, JSON.stringify(a));
+    check('주 직업 전사 · 보조 직업 사냥꾼 (혼자 골랐음 → subKeep)', a.cls === 'warrior' && a.cls2 === 'hunter' && !a.onSub && !a.picking && a.subKeep, JSON.stringify(a));
     let sb = await swapBtn(A);
     check('혼자: [직업 바꾸기] 버튼 보임 (보조 직업 아이콘)', sb?.shown && sb.icon === C.CLASSES.hunter.icon, JSON.stringify(sb));
     await A.screenshot({ path: OUT + 'swap_button.png' });
@@ -86,10 +86,10 @@ const skipModals = (p) => p.evaluate(() => { for (const b of document.querySelec
     check('스킬 쿨타임 직업마다 따로: 사냥꾼 Q 는 바로 씀', wq >= 1 && hq.length === wq + 1 && hq[hq.length - 1].skill === C.CLASSES.hunter.skill.id, JSON.stringify(hq.map(e => e.skill)));
     sb = await swapBtn(A);
     check('바꾼 뒤 버튼: 전사 아이콘 · 쿨타임 숫자', sb?.shown && sb.icon === C.CLASSES.warrior.icon && /^\d+$/.test(sb.cd || ''), JSON.stringify(sb));
-    // 쿨타임 30초
+    // 쿨타임 5초
     await send(A, 'swapClass', {}); await sleep(300);
     const se = await ev(A, 'swapError');
-    check('쿨타임 30초 동안은 못 바꿈', se.length >= 1 && /초 뒤/.test(se[se.length - 1].reason) && (await me(A)).cls === 'hunter', JSON.stringify(se));
+    check('쿨타임 5초 동안은 못 바꿈', se.length >= 1 && /초 뒤/.test(se[se.length - 1].reason) && (await me(A)).cls === 'hunter', JSON.stringify(se));
 
     // ── 운영자: 쿨타임 0 → 싸우는 중 바꾸기 (3초)
     await send(A, 'adminLogin', { key: KEY }); await sleep(400);
@@ -136,16 +136,33 @@ const skipModals = (p) => p.evaluate(() => { for (const b of document.querySelec
     const B = await open(ctxB, 'B', `${URL}&room=${code}`);
     await send(B, 'chooseClass', { cls: 'gatherer', cls2: 'unicorn' }); await sleep(800); await skipModals(B);
     a = await me(A);
-    const forced = (await ev(A, 'classSwapped')).filter(e => e.forced);
-    check('둘이 되면 보조로 바꿔 쓰던 사람은 주 직업(전사)으로', a.cls === 'warrior' && a.cls2 === 'hunter' && !a.onSub && forced.length >= 1, JSON.stringify(a));
+    let forced = (await ev(A, 'classSwapped')).filter(e => e.forced);
+    check('70단계: 혼자 시작해 보조 직업을 고른 A 는 둘이 되어도 보조(사냥꾼) 그대로', a.cls === 'hunter' && a.onSub && a.subKeep && forced.length === 0, JSON.stringify(a));
     await A.bringToFront(); await sleep(500);
     sb = await swapBtn(A);
     await B.bringToFront(); await sleep(500);
     const sbB = await swapBtn(B);
-    check('둘일 때 [직업 바꾸기] 버튼 안 보임 (A · B 모두)', sb && !sb.shown && sbB && !sbB.shown, JSON.stringify([sb, sbB]));
+    const b0 = await me(B);
+    check('둘일 때: A 는 [직업 바꾸기] 보임 · 여럿일 때 들어온 B 는 안 보임', sb?.shown && sbB && !sbB.shown && !b0.subKeep, JSON.stringify([sb, sbB, b0.subKeep]));
+    await dbg(A, { action: 'nuke' }); await send(A, 'admin', { op: 'swapCd' }); await sleep(200);
+    await send(A, 'swapClass', {});
+    await A.waitForFunction(() => { const r = window.__game.room; const m = r.state.players.get(r.sessionId); return m.cls === 'warrior' && !m.swapping; }, null, { timeout: 5000 }).catch(() => {});
+    a = await me(A);
+    check('둘일 때도 A 는 계속 바꿈 (사냥꾼 → 전사)', a.cls === 'warrior' && !a.onSub, JSON.stringify(a));
     await send(B, 'swapClass', {}); await sleep(300);
     const seB = await ev(B, 'swapError');
-    check('둘일 때 바꾸려 하면 거절', seB.length >= 1 && /여럿/.test(seB[0].reason) && (await me(B)).cls === 'gatherer', JSON.stringify(seB));
+    check('B 는 바꾸려 하면 거절', seB.length >= 1 && /여럿/.test(seB[0].reason) && (await me(B)).cls === 'gatherer', JSON.stringify(seB));
+    // 운영자 [여럿이어도 계속 직업 바꾸기] 끄기 → 보조로 쓰던 중이면 주 직업으로
+    await send(A, 'admin', { op: 'swapNow' }); await sleep(300);
+    await send(A, 'admin', { op: 'subKeep' }); await sleep(600);
+    a = await me(A);
+    forced = (await ev(A, 'classSwapped')).filter(e => e.forced);
+    check('운영자 [여럿이어도 계속 바꾸기] 끄면 주 직업(전사)으로 돌아감', a.cls === 'warrior' && a.cls2 === 'hunter' && !a.onSub && !a.subKeep && forced.length >= 1, JSON.stringify(a));
+    await A.bringToFront(); await sleep(500);
+    sb = await swapBtn(A);
+    check('끈 뒤 A 도 버튼 안 보임', sb && !sb.shown, JSON.stringify(sb));
+    await send(A, 'admin', { op: 'subKeep' }); await sleep(300);
+    check('다시 켜기', (await me(A)).subKeep);
     await A.screenshot({ path: OUT + 'two_players.png' });
     // B 가 나가면 다시 혼자
     await B.evaluate(() => window.__game.room.leave()).catch(() => {});
@@ -166,12 +183,12 @@ const skipModals = (p) => p.evaluate(() => { for (const b of document.querySelec
     const files = fs.readdirSync(dir).filter(f => f.endsWith('.save.json'));
     let saved = null;
     for (const f of files) { const raw = fs.readFileSync(dir + f, 'utf8'); const j = JSON.parse(raw.startsWith('z1:') ? require('zlib').inflateRawSync(Buffer.from(raw.slice(3), 'base64')).toString('utf8') : raw); const pl = (j.players || []).find(p => p.name === '두직업'); if (pl) saved = pl; }
-    check('저장 파일: 주 직업 전사 · 보조 직업 사냥꾼', saved && saved.cls === 'warrior' && saved.cls2 === 'hunter', JSON.stringify(saved && { cls: saved.cls, cls2: saved.cls2, files }));
+    check('저장 파일: 주 직업 전사 · 보조 직업 사냥꾼 · 계속 바꾸기', saved && saved.cls === 'warrior' && saved.cls2 === 'hunter' && saved.subKeep === true, JSON.stringify(saved && { cls: saved.cls, cls2: saved.cls2, files }));
     await A.close(); await sleep(2500);
     A = await open(ctxA, 'A2', `${URL}&room=${code}`);
     await sleep(800); await skipModals(A);
     a = await me(A);
-    check('이어하기: 주 직업 전사 · 보조 사냥꾼으로 되살아남', a.cls === 'warrior' && a.cls2 === 'hunter' && !a.onSub && !a.picking, JSON.stringify(a));
+    check('이어하기: 주 직업 전사 · 보조 사냥꾼으로 되살아남', a.cls === 'warrior' && a.cls2 === 'hunter' && !a.onSub && !a.picking && a.subKeep, JSON.stringify(a));
     sb = await swapBtn(A);
     check('이어하기 뒤에도 [직업 바꾸기] 보임', sb?.shown, JSON.stringify(sb));
     check('페이지 오류 없음', errors.length === 0, errors.join(' | '));

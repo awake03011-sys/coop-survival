@@ -94,7 +94,7 @@ export function setupClassPicker(room: Room) {
   const subLabel = document.createElement("span");
   subLabel.className = "cs-label";
   subLabel.textContent = "🎒 보조 직업:";
-  subLabel.title = "혼자 할 때 화면의 [직업 바꾸기]로 주 직업과 바꿔 쓸 수 있어요 (여럿이 하는 판은 주 직업만)";
+  subLabel.title = "혼자 할 때 화면의 [직업 바꾸기]로 주 직업과 바꿔 쓸 수 있어요 (혼자 시작해 보조 직업을 고르면 나중에 사람이 들어와도 계속 · 여럿이 시작한 판은 주 직업만)";
   subRow.append(subLabel);
   const subChips = new Map<string, HTMLButtonElement>();
   const markSub = () => refreshSteps();

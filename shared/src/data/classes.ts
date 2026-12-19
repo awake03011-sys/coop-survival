@@ -389,7 +389,7 @@ export const DEFAULT_CLASS: ClassId = "warrior";
  * cooldownMs: 바꾼 뒤 다시 바꿀 수 있을 때까지 · channelMs: 싸우는 중이면 이만큼 바꾸는 동작
  * fightMs: 최근 이 시간 안에 맞았거나 때렸으면 싸우는 중 · fightRadius: 이 안에 몬스터가 있으면 싸우는 중
  */
-export const CLASS_SWAP = { cooldownMs: 30_000, channelMs: 3_000, fightMs: 5_000, fightRadius: 320 } as const;
+export const CLASS_SWAP = { cooldownMs: 5_000, channelMs: 3_000, fightMs: 5_000, fightRadius: 320 } as const;
 
 export function isClassId(v: unknown): v is ClassId {
   return typeof v === "string" && v in CLASSES;
