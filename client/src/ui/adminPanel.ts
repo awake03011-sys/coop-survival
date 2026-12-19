@@ -6,6 +6,8 @@
  *   공지·방 목록·플레이어 목록·서버 상태는 판에 손대지 않음.
  */
 import { showRotateHintNow } from "./rotateHint";
+import { openReportNote } from "./bpMarket";
+import { marketApi } from "../net/marketApi";
 import { getSettings, updateSettings } from "../settings";
 import { showOverlaps } from "./overlapCheck";
 import { setPhotoMode } from "./photoMode";
@@ -295,6 +297,7 @@ function paneHtml(): string {
         <button type="button" data-op="buildLanes">🔨 내 건설 · 봇 건설 따로 시험 (짓는 중 2곳씩)</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
+        <button type="button" data-local="bpReportNote">🚩 배치도 신고 "기타" 사유 창 (서버 검사 결과 보기)</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
@@ -422,6 +425,19 @@ function ensurePanel(): HTMLElement {
       const on = !getSettings().showRange;
       updateSettings({ showRange: on });
       showToast(on ? "🎯 공격 사거리 원 켬" : "🎯 공격 사거리 원 끔", 1500);
+    }
+    if (b.dataset.local === "bpReportNote") {
+      // 71단계: "기타" 신고 사유 창 → 없는 배치도로 보내서 서버 검사(100자 · 나쁜 말)만 확인 (아무것도 바뀌지 않음)
+      panel!.hidden = true;
+      openReportNote("운영자 시험", async (note) => {
+        try {
+          await marketApi.report("admintest00", "etc", note);
+          showToast("🚩 서버: 신고됨", 2500);
+        } catch (err) {
+          const m = err instanceof Error ? err.message : String(err);
+          showToast(m === "없는 배치도예요" ? `🚩 서버 검사 통과 (${[...note].length}자) — 시험용이라 실제 신고는 안 돼요` : `🚩 서버: ${m}`, 3500);
+        }
+      });
     }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)

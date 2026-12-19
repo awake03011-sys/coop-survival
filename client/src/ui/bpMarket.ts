@@ -12,6 +12,8 @@ import {
   MARKET_MIN_PARTS,
   MARKET_PRICES,
   MARKET_REASONS,
+  MARKET_REPORT_NOTE_MAX,
+  reportNoteProblem,
   type MarketItem,
   type MarketMineItem,
   type MarketReason,
@@ -229,19 +231,67 @@ function card(it: MarketItem, mine: MyBlueprint[], ctx: MarketCtx, showPoints: (
         value: r,
       })),
       async (reason) => {
-        try {
-          const r = await marketApi.report(it.id, reason as MarketReason);
-          it.reported = true;
-          ctx.say(r.hidden ? "🚩 신고했어요. 신고가 쌓여 장터에서 숨겨졌어요" : "🚩 신고했어요. 고마워요");
-          if (r.hidden) c.classList.add("gone");
-        } catch (e) {
-          ctx.say(`❌ ${errText(e)}`);
-        }
-        paint();
+        const send = async (note?: string) => {
+          try {
+            const r = await marketApi.report(it.id, reason as MarketReason, note);
+            it.reported = true;
+            ctx.say(r.hidden ? "🚩 신고했어요. 신고가 쌓여 장터에서 숨겨졌어요" : "🚩 신고했어요. 고마워요");
+            if (r.hidden) c.classList.add("gone");
+          } catch (e) {
+            ctx.say(`❌ ${errText(e)}`);
+          }
+          paint();
+        };
+        // 71단계: 기타 → 사유 적는 칸
+        if (reason === "etc") openReportNote(it.name, send);
+        else await send();
       },
     );
   });
   return c;
+}
+
+/**
+ * 71단계: "기타" 신고 사유 창 (최대 100자 · 나쁜 말 필터 — 서버도 다시 검사).
+ * send 는 적은 사유로 신고를 보냄 (운영자 도구 시험에서도 씀)
+ */
+export function openReportNote(name: string, send: (note: string) => void | Promise<void>) {
+  setTimeout(() => {
+    document.querySelector(".mk-dialog")?.remove();
+    const d = document.createElement("div");
+    d.className = "mk-dialog mk-note";
+    d.innerHTML = `<div class="mk-box"><h3>🚩 기타 사유 적기</h3>
+      <p>"${esc(name)}" — 무엇이 문제인지 적어 주세요.</p>
+      <textarea class="mk-note-text" maxlength="${MARKET_REPORT_NOTE_MAX}" rows="3" placeholder="예: 설명과 다른 배치예요"></textarea>
+      <p class="mk-note-info"><small class="mk-note-warn"></small><small class="mk-note-count">0/${MARKET_REPORT_NOTE_MAX}</small></p>
+      <div class="mk-choices"><button type="button" class="primary mk-note-send" disabled>🚩 신고 보내기</button></div>
+      <button type="button" class="mk-cancel">취소</button></div>`;
+    const ta = d.querySelector<HTMLTextAreaElement>(".mk-note-text")!;
+    const btn = d.querySelector<HTMLButtonElement>(".mk-note-send")!;
+    const warn = d.querySelector<HTMLElement>(".mk-note-warn")!;
+    const count = d.querySelector<HTMLElement>(".mk-note-count")!;
+    const check = () => {
+      const n = [...ta.value.trim()].length;
+      count.textContent = `${n}/${MARKET_REPORT_NOTE_MAX}`;
+      const why = n ? reportNoteProblem(ta.value, hasBadWord) : "";
+      warn.textContent = why;
+      btn.disabled = !n || !!why;
+    };
+    ta.addEventListener("input", check);
+    ta.addEventListener("keydown", (e) => e.stopPropagation());
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      await send(ta.value.trim());
+      d.remove();
+    });
+    d.querySelector(".mk-cancel")!.addEventListener("click", () => d.remove());
+    d.addEventListener("pointerdown", (e) => {
+      if (e.target === d) d.remove();
+    });
+    (document.getElementById("bp-editor") ?? document.body).appendChild(d);
+    ta.focus();
+  }, 0);
 }
 
 // ───────── 📈 내 장터 ─────────
@@ -289,7 +339,8 @@ export async function renderMarketMine(el: HTMLElement, ctx: MarketCtx) {
       <b class="mk-name">${esc(it.name)}</b>
       <span class="mk-tags">${modeText(it.mode)} · 건물 ${it.parts.length}개 · ${priceText(it.price)}</span>
       <span class="mk-stats">🛒 판매 <b class="mk-sales">${it.sales}</b> · 받은 포인트 <b class="mk-earned">${it.earned}</b> · 👍 <b class="mk-likes">${it.likes}</b></span>
-      <span class="mk-status">${it.hidden ? `🙈 신고 ${it.reports}번으로 숨겨졌어요` : `✅ 장터에 있어요${it.reports ? ` · 🚩 ${it.reports}` : ""}`}</span>`;
+      <span class="mk-status">${it.hidden ? `🙈 신고 ${it.reports}번으로 숨겨졌어요` : `✅ 장터에 있어요${it.reports ? ` · 🚩 ${it.reports}` : ""}`}</span>
+      ${it.notes?.length ? `<small class="mk-notes">🚩 기타 사유: ${it.notes.map((n) => `“${esc(n)}”`).join(" · ")}</small>` : ""}`;
     const btns = document.createElement("div");
     btns.className = "mk-btns";
     const down = document.createElement("button");

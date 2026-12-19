@@ -102,7 +102,7 @@ const pts = (p, k) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{
     const other = `.mk-card[data-id="${ids[3]}"]`;
     await A.click(`${other} .mk-report`); await sleep(200);
     const reasons = await A.$$eval('.mk-dialog .mk-choices button', bs => bs.map(b => b.textContent));
-    check('🚩 신고 이유: 이름이 이상함 / 똑같은 배치 베끼기', reasons.join('|') === '이름이 이상함|똑같은 배치 베끼기', reasons.join('|'));
+    check('🚩 신고 이유: 이름이 이상함 / 똑같은 배치 베끼기 / 기타', reasons.join('|') === '이름이 이상함|똑같은 배치 베끼기|기타 (직접 적기)', reasons.join('|'));
     await A.click('.mk-dialog .mk-choices button[data-v="name"]'); await sleep(500);
     check('🚩 신고하면 버튼 꺼짐', await A.$eval(`${other} .mk-report`, b => b.disabled));
     // 보유 중 → 만들기 탭에서 열기 · 🛒 구입함 · 10개 제한에 안 셈 · 코드/올리기 막힘

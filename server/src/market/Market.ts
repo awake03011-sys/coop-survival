@@ -11,6 +11,7 @@
  *   mk:owned:<pid>      산(받은) id 들 — SADD 가 1일 때만 결제 → 두 번 결제 안 됨
  *   mk:ownhash:<pid>    산 배치도의 모양 (산 걸 그대로 다시 올리기 막기)
  *   mk:liked:<pid> · mk:reported:<pid>   한 번만 누르기
+ *   mk:rnotes:<id>      71단계: "기타" 신고 사유 (해시: 신고한 pid → 사유 100자)
  *   mk:pending:<pid>    받을 포인트 (GETDEL 로 한 번에 받음)
  *   mk:auth:<pid>       이 pid 를 처음 쓴 브라우저 열쇠의 해시 (pid 는 다른 사람도 볼 수 있어서)
  *   mk:rl:<종류>:<pid>  속도 제한 (SET NX PX)
@@ -23,6 +24,7 @@ import {
   MARKET_PAGE,
   MARKET_REASONS,
   MARKET_REPORT_HIDE,
+  reportNoteProblem,
   PRESET_HASHES,
   isMarketPrice,
   shapeHash,
@@ -265,14 +267,21 @@ export class Market {
     return { likes };
   }
 
-  async report(b: { pid?: unknown; key?: unknown; id?: unknown; reason?: unknown }): Promise<{ hidden: boolean }> {
+  async report(b: { pid?: unknown; key?: unknown; id?: unknown; reason?: unknown; note?: unknown }): Promise<{ hidden: boolean }> {
     const pid = await this.auth(b.pid, b.key);
     if (typeof b.reason !== "string" || !(b.reason in MARKET_REASONS)) throw new MarketError(400, "신고 이유를 골라 주세요");
+    // 71단계: "기타"는 사유(100자 · 나쁜 말 필터)가 있어야 함
+    const note = b.reason === "etc" ? String(b.note ?? "").trim() : "";
+    if (b.reason === "etc") {
+      const why = reportNoteProblem(b.note, hasBadWord);
+      if (why) throw new MarketError(400, why);
+    }
     const { s, st } = await this.item(b.id);
     if (s.pid === pid) throw new MarketError(400, "내 배치도는 신고할 수 없어요");
     await this.rate("report", pid);
     const first = await this.kv.cmd(["SADD", `mk:reported:${pid}`, s.id]);
     if (first !== 1) return { hidden: st.hidden };
+    if (note) await this.kv.cmd(["HSET", `mk:rnotes:${s.id}`, pid, note]);
     const n = Number(await this.kv.cmd(["HINCRBY", `mk:stats:${s.id}`, "reports", 1]));
     if (n >= MARKET_REPORT_HIDE && !st.hidden) {
       // 숨겨도 모양 자리(mk:hash)는 그대로 → 같은 모양을 다시 올리지 못함
@@ -295,15 +304,17 @@ export class Market {
       ["SMEMBERS", `mk:userall:${pid}`],
       ["GET", `mk:pending:${pid}`],
     ])) as [string[], string | null];
-    const res = await this.kv.pipeline((ids ?? []).flatMap((id) => [["GET", `mk:item:${id}`], ["HGETALL", `mk:stats:${id}`]]));
+    const res = await this.kv.pipeline((ids ?? []).flatMap((id) => [["GET", `mk:item:${id}`], ["HGETALL", `mk:stats:${id}`], ["HGETALL", `mk:rnotes:${id}`]]));
     const items: MarketMineItem[] = [];
     (ids ?? []).forEach((_, i) => {
-      const raw = res[i * 2];
+      const raw = res[i * 3];
       if (typeof raw !== "string") return;
-      const st = stats(hashObj(res[i * 2 + 1]));
+      const st = stats(hashObj(res[i * 3 + 1]));
       if (st.unlisted) return;
       const s = JSON.parse(raw) as Stored;
-      items.push({ ...this.out(s, st), mine: true, earned: st.earned, reports: st.reports, hidden: st.hidden });
+      // 71단계: "기타" 신고 사유 (누가 썼는지는 빼고 글만)
+      const notes = Object.values(hashObj(res[i * 3 + 2])).slice(0, 10);
+      items.push({ ...this.out(s, st), mine: true, earned: st.earned, reports: st.reports, hidden: st.hidden, ...(notes.length ? { notes } : {}) });
     });
     items.sort((a, b) => b.at - a.at);
     return { items, pending: Number(pending ?? 0) || 0 };

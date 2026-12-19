@@ -23,8 +23,20 @@ export const MARKET_CACHE_MS = 30_000;
 export const MARKET_RATE = { upload: 60_000, buy: 1_000, like: 1_000, report: 1_000 } as const;
 
 export type MarketSort = "hot" | "new" | "cheap";
-export type MarketReason = "name" | "copy";
-export const MARKET_REASONS: Record<MarketReason, string> = { name: "이름이 이상함", copy: "똑같은 배치 베끼기" };
+export type MarketReason = "name" | "copy" | "etc";
+export const MARKET_REASONS: Record<MarketReason, string> = { name: "이름이 이상함", copy: "똑같은 배치 베끼기", etc: "기타 (직접 적기)" };
+/** 71단계: "기타" 신고 사유 최대 글자 수 */
+export const MARKET_REPORT_NOTE_MAX = 100;
+
+/** 71단계: "기타" 사유 검사 (화면·서버 같이 씀). 문제 없으면 "" */
+export function reportNoteProblem(note: unknown, hasBad: (s: string) => boolean): string {
+  if (typeof note !== "string") return "사유를 적어 주세요";
+  const t = note.trim();
+  if (!t) return "사유를 적어 주세요";
+  if ([...t].length > MARKET_REPORT_NOTE_MAX) return `사유는 ${MARKET_REPORT_NOTE_MAX}자까지 적을 수 있어요`;
+  if (hasBad(t)) return "사유에 쓸 수 없는 말이 있어요";
+  return "";
+}
 
 export function isMarketPrice(v: unknown): v is (typeof MARKET_PRICES)[number] {
   return typeof v === "number" && (MARKET_PRICES as readonly number[]).includes(v);
@@ -57,6 +69,8 @@ export interface MarketMineItem extends MarketItem {
   earned: number;
   reports: number;
   hidden: boolean;
+  /** 71단계: "기타" 신고 사유 (최대 10개) */
+  notes?: string[];
 }
 
 // ───────── 모양 해시 (돌리기·뒤집기·옮기기만 한 것은 같은 것으로) ─────────
