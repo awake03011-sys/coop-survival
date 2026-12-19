@@ -7,6 +7,7 @@
  */
 import { showRotateHintNow } from "./rotateHint";
 import { showOverlaps } from "./overlapCheck";
+import { setPhotoMode } from "./photoMode";
 import { getStateCallbacks, type Room } from "colyseus.js";
 import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
@@ -252,6 +253,7 @@ function paneHtml(): string {
       <div class="admin-grid">
         <button type="button" data-local="rotateHint">📱 세로 화면 안내 보기</button>
         <button type="button" data-local="overlap">📐 화면 겹침 검사</button>
+        <button type="button" data-local="photo">📷 UI 숨기기 시험 (3초 뒤 다시 보임)</button>
       </div>
       <div class="admin-form">
         <label>직업<select id="admin-cls">${classes}</select></label>
@@ -383,6 +385,12 @@ function ensurePanel(): HTMLElement {
     if (b.dataset.local === "rotateHint") {
       panel!.hidden = true;
       showRotateHintNow();
+    }
+    if (b.dataset.local === "photo") {
+      // 68단계: F9 와 같은 UI 숨기기 → 3초 뒤 저절로 다시 보임
+      panel!.hidden = true;
+      setPhotoMode(true);
+      window.setTimeout(() => setPhotoMode(false), 3000);
     }
     if (b.dataset.local === "overlap") {
       panel!.hidden = true;

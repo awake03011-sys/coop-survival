@@ -214,8 +214,9 @@ async function start() {
   const syncViewport = setupViewportFix(game);
 
   // ?debug=1 이면 콘솔/자동 테스트에서 상태를 볼 수 있게 노출
+  // 68단계: F9 UI 숨기기 · F12 사진 저장 — 예전엔 ?debug=1 일 때만 켜져서 실제 게임에선 F9 가 안 먹었음
+  setupPhotoMode(game);
   if (new URLSearchParams(window.location.search).has("debug")) {
-    setupPhotoMode(game);
     Object.assign(window, { __game: { syncViewport, room, game, progression, audio, music, sfx, fog: fogStore, resIconUrl, setPhotoMode } });
   }
 }
