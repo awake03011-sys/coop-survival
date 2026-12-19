@@ -80,6 +80,8 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   check('초대 링크: 코드 미리 채움', (await B.inputValue('#title-code')) === code);
   check('초대 링크: 안내 + 참가 강조', (await B.textContent('#title-invite')).includes(code) && await B.evaluate(() => document.getElementById('title-join').classList.contains('primary')));
   await B.screenshot({ path: SHOT + 's6_title_m.png' });
+  // 67단계: 세로 폰은 "가로로 돌려 주세요" 안내가 덮음 → [그래도 계속]
+  await B.click('#rotate-hint .rh-go').catch(() => {});
   await B.fill('#title-name', '아주아주긴닉네임입니다요');
   await B.click('#title-join');
   await waitGame(B);

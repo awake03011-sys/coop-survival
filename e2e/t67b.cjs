@@ -148,7 +148,7 @@ const noticeHits = (p) => p.evaluate(() => {
         /* 68단계: 히든 보스의 "갈라진 땅" 알림이 바로 뒤에 덮어쓸 수 있어 → 나온 알림을 모두 모아서 봄 */
         await p.evaluate(() => { window.__toasts = []; const t = document.getElementById('toast'); new MutationObserver(() => window.__toasts.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true }); });
         await p.evaluate(() => document.querySelector('#admin-panel button[data-local="overlap"]')?.click());
-        await sleep(500);
+        await p.waitForFunction(() => window.__toasts.some((x) => x.includes('겹침')), null, { timeout: 4000 }).catch(() => undefined); // 바쁠 때 느림
         const res = await p.evaluate(() => ({ toast: (window.__toasts.find((x) => x.includes('겹침')) ?? document.getElementById('toast')?.textContent) ?? '', layer: !!document.getElementById('overlap-layer'), panel: !document.getElementById('admin-panel').hidden }));
         check('④ 누르면 패널이 닫히고 결과 알림 ("겹침 없음")', !res.panel && res.toast.includes('겹침 없음'), JSON.stringify(res));
         const after = await p.evaluate(() => window.__game.room.state.adminUsed);

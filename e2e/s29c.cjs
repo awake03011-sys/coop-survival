@@ -24,7 +24,8 @@ const waitFor = async (fn, ms = 20000, step = 300) => { const t = Date.now(); le
 const monsters = (p) => p.evaluate(() => { const o = []; window.__game.room.state.monsters.forEach((m, id) => o.push({ id, kind: m.kind, x: m.x, y: m.y, hp: m.hp, maxHp: m.maxHp })); return o; });
 
 async function join(ctx, url, cls, errors) {
-  const P = await ctx.newPage();
+  // 68단계: 같은 창 묶음(context)은 사람 id 를 같이 써서 서로 밀어냄 → 사람마다 새 묶음
+  const P = await (await ctx.browser().newContext({ viewport: { width: 1200, height: 800 } })).newPage();
   P.on('pageerror', e => errors.push(e.message));
   await P.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
   await P.goto(BASE + url); await inGame(P);
@@ -106,8 +107,16 @@ async function join(ctx, url, cls, errors) {
     await dbg(A, { action: 'finishBuilds' }); await sleep(300);
     const mine = await A.evaluate((tile) => { let k = ''; window.__game.room.state.buildings.forEach((b) => { if (b.tx === tile.tx && b.ty === tile.ty) k = b.kind; }); return k; }, tile);
     console.log('blocked tile', JSON.stringify(tile), parts[LI].kind, '→ placed', mine);
+    /* 68단계: 짓는 중인 건물을 봇이 지나가게 되어 막힌 칸에 더 일찍 가고, 말풍선이 다음 일로 금방 바뀜
+       → 250ms 마다 물어보는 대신 상태(말풍선)가 바뀔 때마다 기록 */
+    await A.evaluate(() => {
+      window.__says = [];
+      const rec = () => window.__game.room.state.bots.list.forEach((b) => { if (b.role === 'builder' && b.say && window.__says[window.__says.length - 1] !== b.say) window.__says.push(b.say); });
+      window.__sayTimer = setInterval(rec, 16);
+    });
     await dbg(A, { action: 'give', res: { wood: 500, stone: 500 } });
-    const blk = await waitFor(async () => { const b = await bot(A, 'builder'); return b.say.includes('막혀서') ? b : null; }, 90000, 250);
+    const blk = await waitFor(async () => { const said = await A.evaluate(() => window.__says.find((x) => x.includes('막혀서'))); if (said) return { say: said }; const b = await bot(A, 'builder'); return b.say.includes('막혀서') ? b : null; }, 90000, 250);
+    await A.evaluate(() => clearInterval(window.__sayTimer));
     check('지을 자리가 막혀 있으면 건너뛰고 나중에 (말풍선)', !!blk, JSON.stringify(blk ?? await bot(A, 'builder')));
     if (!blk) console.log('   diag queue', await A.evaluate(() => window.__game.room.state.bots.queue), JSON.stringify(await A.evaluate((tile) => { const o = []; window.__game.room.state.buildings.forEach((b) => { if (Math.abs(b.tx - tile.tx) < 4 && Math.abs(b.ty - tile.ty) < 4) o.push([b.kind, b.tx, b.ty, b.progress]); }); return o; }, tile)), JSON.stringify(await A.evaluate(() => ({ bx: window.__game.room.state.bots.bx, by: window.__game.room.state.bots.by }))));
     const next = await waitFor(async () => { const qq = await A.evaluate(() => JSON.parse(window.__game.room.state.bots.queue)); return qq[0] && qq[0].d.slice(0, LI).split('').every(c => c === '1') ? qq[0] : null; }, 90000, 500);

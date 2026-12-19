@@ -1,6 +1,6 @@
 // 54단계: 무한 생존 점수 지키기 + 점수 악용 막기
 //   ① 아침마다 "쌓인 점수"를 서버 장부에 저장 · 화면 위 "♾️ 무한 n일째" 옆에 🦋 +점수
-//   ② 같은 사람이 두 창으로 들어와도 하루에 한 번만 쌓임 (사람 id)
+//   ② 같은 사람이 두 창으로 들어와도 하루에 한 번만 쌓임 (사람 id) — 68단계: 이제 먼저 창은 "다른 곳에서 접속" 으로 끊기고 새 창이 이어받음
 //   ③ 나갔다 다른 방에 들어오면 나간 날까지의 점수를 받음 · 한 번만 (다시 접속해도 또 안 줌)
 //   ④ 같은 판에 다시 들어와도 이미 받은 날은 다시 안 줌 · 손님 "여기서 마치기" → 그 뒤 몫만 받고 나감 · 그 뒤로 안 쌓임
 //   ⑤ 이어하기로 예전 날 저장을 열어도 장부의 날짜로 (예전 날로 못 돌아감) · 같은 날 두 번 안 쌓임
@@ -67,7 +67,7 @@ open.errors = [];
   const URL = `http://localhost:${PORT}/?debug=1&quick=1`;
   const ROOM = (code) => `${URL}&room=${code}`;
   try {
-    const A = await open(browser, '방장', URL);
+    let A = await open(browser, '방장', URL);
     const code = await A.evaluate(() => window.__game.room.roomId);
     const B = await open(browser, '손님', ROOM(code));
     let storeA = await keep(A);
@@ -97,10 +97,13 @@ open.errors = [];
 
     // ② 두 창
     const A2 = await open(browser, '방장', ROOM(code), storeA);
+    await sleep(600);
+    check('② 같은 사람이 또 들어오면 먼저 창은 끊김 (68단계)', /다른 곳에서 접속/.test(await txt(A, '#overlay')), await txt(A, '#overlay'));
+    await A.context().close();
+    A = A2; host = A2; // 새 창이 이어받음 (방장 그대로)
     await dawn(); // 2일째
     rA = runOf(pidA);
     check('② 같은 사람이 두 창 → 하루에 한 번만 (A 2일, 3 아님)', rA?.people[pidA]?.earned === 2 && rA?.people[pidB]?.earned === 2, JSON.stringify(rA?.people));
-    await A2.context().close(); await sleep(500);
 
     // ③ B 나감 → 다른 방에서 받음 (한 번만)
     let storeB = await keep(B);
@@ -161,22 +164,24 @@ open.errors = [];
     rA = runOf(pidA);
     check('⑤ 같은 날 두 번 안 쌓임 (A 7일)', rA?.people[pidA]?.earned === 7 && rA?.people[pidA]?.paid === 0, JSON.stringify(rA?.people[pidA]));
 
-    // ⑥ 방장 여기서 마치기 (두 창: 점수는 한 창에만)
+    // ⑥ 방장 여기서 마치기 (두 창: 68단계부터 먼저 창은 끊기고 새 창에서 마침 · 점수는 한 번만)
     const A4 = await open(browser, '방장', ROOM(code), storeA); await sleep(800);
-    await A3.evaluate(() => (window.__rw = []));
-    await send(A3, 'endlessFinish'); await sleep(2000);
-    check('⑥ 방장 여기서 마치기 → 모두 끝', (await S(A3, 'gameOver')) === true);
-    const fin = (await rewards(A3)).filter(r => r.endless?.how === 'finish');
-    const fin2 = (await rewards(A4)).filter(r => r.endless);
+    check('⑥ 같은 사람 새 창 → 먼저 창 끊김', /다른 곳에서 접속/.test(await txt(A3, '#overlay')));
+    host = A4;
+    await A4.evaluate(() => (window.__rw = []));
+    await send(A4, 'endlessFinish'); await sleep(2000);
+    check('⑥ 방장 여기서 마치기 → 모두 끝', (await S(A4, 'gameOver')) === true);
+    const fin = (await rewards(A4)).filter(r => r.endless?.how === 'finish');
+    const fin2 = (await rewards(A3)).filter(r => r.endless);
     check('⑥ 쌓인 점수 모두 (무한 7일 = +' + P(7) + ')', fin.length === 1 && fin[0].total === P(7) && fin[0].endless.days === 7, JSON.stringify(fin.map(r => [r.total, r.endless])));
-    check('⑥ 같은 사람의 두 번째 창은 점수 없음', fin2.length === 0, JSON.stringify(fin2.map(r => r.total)));
-    check('⑥ 결과 화면 "여기서 마치기"', (await txt(A3, '#reward')).includes('여기서 마치기'));
-    await A3.screenshot({ path: OUT + 'endless_finish.png' });
+    check('⑥ 끊긴 먼저 창은 점수 없음', fin2.length === 0, JSON.stringify(fin2.map(r => r.total)));
+    check('⑥ 결과 화면 "여기서 마치기"', (await txt(A4, '#reward')).includes('여기서 마치기'));
+    await A4.screenshot({ path: OUT + 'endless_finish.png' });
     rA = runOf(pidA);
     check('⑥ 장부: 판 끝남 · A 받은 날 7', rA?.ended === true && rA?.people[pidA]?.paid === 7, JSON.stringify({ ended: rA?.ended, a: rA?.people[pidA] }));
-    const savesNow = await A3.evaluate(async (c) => (await (await fetch('/api/saves?codes=' + c)).json()).saves ?? [], code).catch(() => []);
+    const savesNow = await A4.evaluate(async (c) => (await (await fetch('/api/saves?codes=' + c)).json()).saves ?? [], code).catch(() => []);
     check('⑥ 끝난 판은 이어하기 목록에서 빠짐', savesNow.length === 0, JSON.stringify(savesNow));
-    storeA = await keep(A3); // 받은 포인트가 든 브라우저 저장
+    storeA = await keep(A4); // 받은 포인트가 든 브라우저 저장
     await A3.context().close(); await A4.context().close(); await sleep(3500);
     // 끝난 판의 저장을 억지로 되살려도 열 수 없음
     fs.writeFileSync(saveFile, oldSave); fs.writeFileSync(metaFile, oldMeta);
