@@ -17,7 +17,7 @@ const step = (p) => p.evaluate(() => window.__classStep?.());
 
 (async () => {
   check('키 데이터: 직업 바꾸기 = T · 이모티콘(고급) = X · 기본 키 겹침 없음',
-    H.KEY_ACTION_BY_ID.swapClass?.code === 'KeyT' && H.KEY_ACTION_BY_ID.advEmote?.code === 'KeyX' && H.allClashes({}).length === 0, JSON.stringify(H.allClashes({})));
+    H.KEY_ACTION_BY_ID.swapClass?.code === 'KeyT' && H.KEY_ACTION_BY_ID.advEmote?.code === 'Backquote' && H.allClashes({}).length === 0, JSON.stringify(H.allClashes({})));
   await E2E.startServer(PORT, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '1500', NIGHT_SECONDS: '900', ADMIN_KEY: KEY });
   const browser = await chromium.launch();
   try {
@@ -79,21 +79,21 @@ const step = (p) => p.evaluate(() => window.__classStep?.());
     await p.evaluate(() => { window.__ar = []; window.__game.room.onMessage('adminResult', (e) => window.__ar.push(e)); document.getElementById('settings-modal').hidden = false; });
     await p.fill('#set-admin-key', KEY); await p.click('#set-admin-go'); await sleep(600);
     await p.evaluate(() => { document.getElementById('settings-modal').hidden = true; });
-    // 키 설정에서 바꾸기 (T → Backquote)
+    // 키 설정에서 바꾸기 (T → ; · ` 는 고급 단축키 이모티콘)
     await p.click('#btn-settings'); await sleep(250);
     await p.click('#set-keys'); await sleep(250);
     const kt = () => p.evaluate(() => document.querySelector('#key-settings .ks-row[data-action="swapClass"] .ks-key')?.textContent.trim());
     check('키 설정에 "직업 바꾸기" 줄 (T)', (await kt()) === 'T', await kt());
     await p.click('#key-settings .ks-row[data-action="swapClass"] .ks-key'); await sleep(150);
-    await p.keyboard.press('Backquote'); await sleep(200);
-    check('키 설정: 직업 바꾸기 → ` 로 바뀜 · 버튼 글자도', (await kt()) === '`' && await p.evaluate(() => document.querySelector('#btn-swap-class .key')?.textContent) === '`', await kt());
+    await p.keyboard.press('Semicolon'); await sleep(200);
+    check('키 설정: 직업 바꾸기 → ; 로 바뀜 · 버튼 글자도', (await kt()) === ';' && await p.evaluate(() => document.querySelector('#btn-swap-class .key')?.textContent) === ';', await kt());
     await p.click('#key-settings .ks-close'); await sleep(150);
     await p.evaluate(() => { document.getElementById('settings-modal').hidden = true; });
     await p.evaluate(() => window.__game.room.send('admin', { op: 'swapCd' }));
     await p.mouse.click(683, 384); await sleep(100);
-    await p.keyboard.press('Backquote'); await sleep(900);
+    await p.keyboard.press('Semicolon'); await sleep(900);
     m = await me(p);
-    check('바꾼 키(`)로 다시 바꾸기 → 주 직업(전사)', m.cls === 'warrior' && !m.onSub, JSON.stringify(m));
+    check('바꾼 키(;)로 다시 바꾸기 → 주 직업(전사)', m.cls === 'warrior' && !m.onSub, JSON.stringify(m));
 
     // 운영자 [나] 탭: 직업 고르기 다시 열기
     await p.click('#admin-btn'); await sleep(300);

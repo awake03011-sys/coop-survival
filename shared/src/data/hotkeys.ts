@@ -163,7 +163,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   // 64단계: G 가 상호작용이 되어 순간이동은 비어 있던 C
   { id: "advWarp", name: "순간이동", group: "adv", code: "KeyC", adv: true },
   { id: "advGive", name: "건네주기", group: "adv", code: "KeyH", adv: true },
-  { id: "advEmote", name: "이모티콘", group: "adv", code: "KeyX", adv: true },
+  // 68단계: T 는 [직업 바꾸기] · X 는 늘 쓰는 키(철거)라 비어 있던 ` 로
+  { id: "advEmote", name: "이모티콘", group: "adv", code: "Backquote", adv: true },
   { id: "advTame", name: "길들이기", group: "adv", code: "KeyY", adv: true },
   { id: "advShop", name: "상점", group: "adv", code: "KeyO", adv: true },
   { id: "advBag", name: "가방", group: "adv", code: "KeyI", adv: true },
