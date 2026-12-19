@@ -247,7 +247,7 @@ import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
 import { MASTER_DROP, PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, masterDropShort, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
-import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill, starveDamage } from "../../../shared/src/constants";
+import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BLUEPRINT_IDS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill, starveDamage } from "../../../shared/src/constants";
 import { emptyTotals, ENHANCE, GEAR, GEAR_BASES, GEAR_CARRY_BETWEEN_RUNS, GEAR_DROP, GUARDIAN_GEAR, sanitizeGear, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -1020,7 +1020,14 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("bpBuy", (client, msg: unknown) => this.handleBlueprintBuy(client, msg));
     this.onMessage("bpCtl", (client, msg: unknown) => {
       const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown; at?: unknown };
-      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir, parseBlueprintAt(m.at, this.mapTiles));
+      if (!this.state.players.has(client.sessionId)) return;
+      // 71단계: [배치도 취소] 안 지은 유령 모두 지우기 (지은 건물은 그대로)
+      if (m.op === "cancelAll") {
+        const r = this.bots.cancelGhosts();
+        this.broadcast("bpCancelled", { ...r, by: this.state.players.get(client.sessionId)?.name ?? "" });
+        return;
+      }
+      this.bots.control(m.op, m.u, m.dir, parseBlueprintAt(m.at, this.mapTiles));
     });
     this.onMessage("botPref", (client, msg: unknown) => {
       if (this.state.players.has(client.sessionId)) this.bots.setPref((msg as { res?: unknown } | null)?.res);
@@ -6581,6 +6588,17 @@ export class GameRoom extends Room<GameState> {
         }
         if (mine.length < 2 || bot.length < 2) return fail("옆에 빈칸이 모자라요");
         return done("🔨 내 짓기 자리 2곳(왼쪽) + 건설 봇 자리 2곳(오른쪽) — 내 것은 1곳씩(건축가 5곳), 봇 것은 내 차례와 상관없이 따로 지어져요", { mine, bot });
+      }
+      case "bpGhosts": {
+        // 71단계: 내 발밑에 추천 배치도 1장을 바로 놓기 (잠금·코인 없이) → [배치도 취소] 시험
+        if (!playing) return fail("지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        this.adminTouch();
+        const id = BLUEPRINT_IDS[0];
+        const err = this.bots.buy(id, { tx: Math.floor(me.x / TILE_SIZE), ty: Math.floor(me.y / TILE_SIZE) - 6, r: 0 });
+        if (err) return fail(err);
+        return done(`👻 "${BLUEPRINTS[id].name}" 배치도를 내 위쪽에 놓았어요 (유령 ${BLUEPRINTS[id].parts.length}칸) — 📐 창의 🧹 배치도 취소로 지워 보세요`, { parts: BLUEPRINTS[id].parts.length });
       }
       case "guardLight": {
         // 62단계: 내 옆에 다 지은 조명탑 (그림자 마법사는 빛 안에서만 맞음)

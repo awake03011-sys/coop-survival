@@ -128,6 +128,25 @@ export function parseQueue(raw: string | undefined): QueueEntry[] {
   }
 }
 
+/** 71단계: 화면에 보이는 배치도 유령 칸 수 (GameScene 유령 그리기와 같은 기준) */
+export function ghostCount(q: QueueEntry[]): number {
+  let n = 0;
+  for (const e of q) {
+    if (e.f && e.g === 0) continue;
+    for (const c of e.d) if (c !== "1") n++;
+  }
+  return n;
+}
+
+/** 71단계: [배치도 취소] — 안 지은 유령을 한꺼번에 지움 (지은 건물은 그대로) */
+export function cancelAllGhosts(r: Room) {
+  const n = ghostCount(parseQueue(r.state.bots?.queue));
+  if (!n) return showToast("👻 지울 배치도 유령이 없어요", 1500);
+  if (!confirm(`아직 안 지은 배치도 유령 ${n}칸을 모두 지울까요?\n이미 지은 건물은 그대로 남아요.`)) return;
+  sfx.click();
+  r.send("bpCtl", { op: "cancelAll" });
+}
+
 const PREF_OPTS: { id: string; label: string }[] = [
   { id: "", label: "🤖 알아서" },
   { id: "wood", label: "🌲 나무" },
@@ -468,6 +487,20 @@ function renderQueue(el: HTMLElement, r: Room) {
     el.innerHTML = `<p class="bp-empty">비어 있어요. 아래에서 배치도를 사면 건축봇이 지어요 (최대 ${BLUEPRINT_QUEUE_MAX}장)</p>`;
     return;
   }
+  // 71단계: 🧹 배치도 취소 (안 지은 유령 모두)
+  const ghosts = ghostCount(q);
+  if (ghosts > 0) {
+    const bar = document.createElement("div");
+    bar.className = "bp-qbar";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "bp-cancel-all";
+    b.textContent = `🧹 배치도 취소 (안 지은 유령 ${ghosts}칸)`;
+    b.title = "아직 안 지은 배치도 유령을 모두 지워요. 이미 지은 건물은 그대로예요";
+    b.addEventListener("click", () => cancelAllGhosts(r));
+    bar.append(b);
+    el.append(bar);
+  }
   q.forEach((e, i) => {
     const done = [...e.d].filter((c) => c === "1").length;
     const skip = [...e.d].filter((c) => c === "2").length;
@@ -603,10 +636,19 @@ export function openKickConfirm(r: Room, id: string, name: string) {
 // ───────── 오른쪽 위 파티 목록 (늘 보임) ─────────
 
 let party: HTMLDivElement | undefined;
+const heardCancel = new WeakSet<Room>();
 let partyKey = "";
 
 export function setupPartyList(r: Room) {
   room = r;
+  if (!heardCancel.has(r)) {
+    heardCancel.add(r);
+    // 71단계: 누가 배치도를 취소했는지 모두에게
+    r.onMessage("bpCancelled", (e: { removed?: number; ghosts?: number; by?: string }) => {
+      if (!e?.removed) return showToast("👻 지울 배치도 유령이 없었어요", 1500);
+      showToast(`🧹 ${e.by ? `${e.by} 님이 ` : ""}배치도 ${e.removed}장의 유령 ${e.ghosts ?? 0}칸을 지웠어요 (지은 건물은 그대로)`, 3000);
+    });
+  }
   if (!party) {
     party = document.createElement("div");
     party.id = "party-list";

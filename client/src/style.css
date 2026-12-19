@@ -8049,3 +8049,7 @@ body.touch #todo-line { font-size: 12px; }
 .dragging { opacity: 0.75; outline: 2px dashed #bfe6ff; outline-offset: 1px; }
 .bp-card.mine { position: relative; }
 .bp-card.mine > .drag-h { align-self: flex-start; }
+
+/* 71단계: 🧹 배치도 취소 */
+.bp-qbar { display: flex; justify-content: flex-end; margin: 0 0 6px; }
+.bp-cancel-all { min-height: 34px; padding: 4px 10px !important; font-weight: 800 !important; }
