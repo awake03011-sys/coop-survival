@@ -69,9 +69,12 @@ const use = (p, item, extra = {}) => send(p, 'useItem', { item, ...extra });
   const start = { x: village.x + 40, y: village.y + 120 };
   const walk = async () => {
     await dbg(A, { action: 'tp', x: start.x, y: start.y }); await sleep(500);
+    // 66단계: 키를 누른 뒤 0.3초(입력·첫 틱 지연)는 빼고, 걷는 중간 0.8초만 잼 — 지연이 섞이면 비율이 ×1.2 쯤으로 흐려짐
+    await A.keyboard.down('d'); await sleep(300);
     const a = await st(A);
-    await A.keyboard.down('d'); await sleep(700); await A.keyboard.up('d'); await sleep(400);
+    await sleep(800);
     const b = await st(A);
+    await A.keyboard.up('d'); await sleep(400);
     return b.x - a.x;
   };
   await A.keyboard.press('Escape'); await sleep(200); // 가방 닫기

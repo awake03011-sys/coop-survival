@@ -126,7 +126,8 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     await dbg(P, { action: 'botGoto', role: 'archer', x: n.x + 60, y: n.y + 380, holdMs: 1, tp: true });
     await P.evaluate(() => (window.__h = []));
     for (let i = 0; i < 5; i++) { await dbg(P, { action: 'nuke', id, amount: 5, nest: true, by: me }); await sleep(2000); }
-    hs = await hitsOn(P, id);
+    // 66단계: 62단계부터 화살봇은 수호자 곁 졸개·화로를 먼저 쏨 → 수호자만이 아니라 구역 안 모든 몬스터에 준 봇 피해를 봄
+    hs = await P.evaluate(() => window.__h);
     const bh = bots(hs);
     check('구역 안 사람 + 봇: 봇도 정상 피해', bh.length > 0 && sum(bh) > 0 && bh.every(e => !e.zone), `봇 타격 ${bh.length} · 피해 ${sum(bh)}`);
     // 사람이 싸우는 중이라도 구역 밖 봇은 피해 0

@@ -42,7 +42,7 @@ T0=$(date +%s)
 : > "$RES"
 touch "$TIMES"
 ALL=()
-for t in "$@"; do ALL+=("${t%.cjs}"); done
+for t in "$@"; do t="${t%.cjs}"; [[ " ${ALL[*]} " == *" $t "* ]] || ALL+=("$t"); done # 같은 이름은 한 번만
 [ "$JOBS" -gt "${#ALL[@]}" ] && JOBS=${#ALL[@]}
 
 # 지난 실행 시간 (모르면 120초)
