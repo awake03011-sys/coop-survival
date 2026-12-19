@@ -344,6 +344,19 @@ export interface GuardianDefeatedEvent {
   perks: number;
   cores: number;
 }
+/** 69단계: 수호자 보상 장비 (받은 사람에게만) — 상자가 열리며 장비가 솟아오름 */
+export interface GuardianGearEvent {
+  /** NESTS 순서 (-1 = 운영자 도구) */
+  index: number;
+  /** 받은 (또는 강화된) 장비 — id 없음 */
+  item: { b: string; r: number; s: [string, number][]; fx?: string; e?: number };
+  name: string;
+  enhanced: boolean;
+  /** 이미 +5강 (또는 가방이 가득) → 재료로 바꿈 (팀 창고) */
+  salvaged: boolean;
+  salvage?: Record<string, number>;
+  equipped: boolean;
+}
 /** 65단계: 보스 구역에 고급 자원이 솟아남 (index: NESTS 순서 · 구역 가운데·반지름 · 새 자원) */
 export interface ZoneBloomEvent {
   index: number;

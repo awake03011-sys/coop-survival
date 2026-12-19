@@ -8,6 +8,8 @@ import {
   GEAR_STAT_DEFS,
   GEAR_STATS,
   gearName,
+  gearLines,
+  ENHANCE,
   gearScore,
   GearItem,
   GearSlot,
@@ -156,7 +158,8 @@ function render() {
 }
 
 function lines(it: GearItem) {
-  const out = it.s.map(([s, v]) => `<li>${statText(s, v)}</li>`);
+  const out = gearLines(it).map(([s, v]) => `<li>${statText(s, v)}</li>`);
+  if (it.e) out.unshift(`<li class="enh">⭐ +${it.e}강 (능력치 +${Math.round(ENHANCE.perLevel * it.e * 100)}%)</li>`);
   if (it.fx) out.push(`<li class="fx">✦ ${LEGEND_DEFS[it.fx as LegendFx].icon} <b>${LEGEND_DEFS[it.fx as LegendFx].name}</b>: ${LEGEND_DEFS[it.fx as LegendFx].desc}</li>`);
   return `<ul>${out.join("")}</ul>`;
 }

@@ -1,7 +1,8 @@
 // 27단계: 장비 — 생존 모드는 환생처럼 브라우저(플레이어)별로 저장해서 다음 판 · 다른 방에도 가져감.
+// 69단계: 기본은 "판이 끝나면 사라짐" (GEAR_CARRY_BETWEEN_RUNS = false) — 그때는 가져가지도, 저장하지도 않음.
 // 모험 모드는 세계 저장에 들어가므로 여기 저장하지 않음. "환생 끄고 시작"한 방은 장비도 끄고 시작 (저장해 둔 것은 그대로 둠).
 import { Room } from "colyseus.js";
-import { emptyTotals, GEAR_SLOTS, gearTotals, GearItem, GearSlot, GearTotals } from "../../../shared/src/constants";
+import { emptyTotals, GEAR_CARRY_BETWEEN_RUNS, GEAR_SLOTS, gearTotals, GearItem, GearSlot, GearTotals } from "../../../shared/src/constants";
 
 const KEY = "coop-survival.gear.v1";
 
@@ -25,6 +26,7 @@ export function onGearChange(fn: () => void) {
 }
 
 export function loadCarriedGear(): unknown {
+  if (!GEAR_CARRY_BETWEEN_RUNS) return undefined;
   try {
     return JSON.parse(window.localStorage.getItem(KEY) ?? "null") ?? undefined;
   } catch {
@@ -41,7 +43,7 @@ export function watchGear(room: Room) {
     for (const fn of listeners) fn();
     // 생존 모드 (환생 켬) 만 브라우저에 저장
     const st = room.state as { mode?: string; noRebirth?: boolean };
-    if (st.mode === "adventure" || st.noRebirth) return;
+    if (!GEAR_CARRY_BETWEEN_RUNS || st.mode === "adventure" || st.noRebirth) return;
     try {
       const strip = (it: GearItem) => {
         const { id: _id, ...rest } = it;

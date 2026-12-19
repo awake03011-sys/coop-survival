@@ -200,6 +200,28 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
         }
         return got;
       });
+      // 69단계 밸런스: BOSS_PERKS=id:n,… 면 고른 능력을 지우고 이것으로 고정 (무작위 능력 때문에 흔들리지 않게)
+      if (process.env.BOSS_PERKS) {
+        for (const id of new Set(perks)) await dbg(F, { action: 'setPerk', id, n: 0 });
+        for (const pair of process.env.BOSS_PERKS.split(',')) { const [id, n] = pair.split(':'); await dbg(F, { action: 'setPerk', id, n: Number(n) }); }
+        await sleep(300);
+      }
+      // 69단계 밸런스: BOSS_BOTS=0 이면 진짜 혼자 · BOSS_GEAR=등급:강화 (예 2:5) 면 6칸 장비를 같은 능력치(가운데 값)로 끼고 싸움
+      if (process.env.BOSS_BOTS === '0') { await dbg(F, { action: 'bots', on: false }); await sleep(300); }
+      if (process.env.BOSS_GEAR) {
+        const [gr, ge] = process.env.BOSS_GEAR.split(':').map(Number);
+        const wpn = { hunter: 'bow', warrior: 'sword', builder: 'hammer', gatherer: 'pickaxe' }[process.env.BOSS_CLS || 'hunter'] || 'bow';
+        for (const base of [wpn, 'helm', 'body', 'boots', 'ring', 'amulet']) await dbg(F, { action: 'gearGive', r: gr, base, e: ge, mid: true });
+        await sleep(500);
+        await F.evaluate(() => { window.__gi = null; window.__game.room.onMessage('gearInfo', (e) => (window.__gi = e)); window.__game.room.send('debug', { action: 'gearInfo' }); });
+        await F.waitForFunction(() => window.__gi, null, { timeout: 3000 }).catch(() => {});
+        const bag = await F.evaluate(() => (window.__gi?.bag ?? []).map((it) => it.id));
+        for (const id of bag) await F.evaluate((id) => window.__game.room.send('gearEquip', { id }), id);
+        await sleep(600);
+        await F.evaluate(() => { window.__gi = null; window.__game.room.send('debug', { action: 'gearInfo' }); });
+        await F.waitForFunction(() => window.__gi, null, { timeout: 3000 }).catch(() => {});
+        console.log('   장비 ' + JSON.stringify(await F.evaluate(() => window.__gi?.totals)));
+      }
       const lv = await F.evaluate(() => window.__game.game.scene.getScene('game').localPlayer?.lv);
       const maxHp = await F.evaluate(() => window.__game.game.scene.getScene('game').localPlayer?.maxHp);
       console.log(`   준비: Lv${lv} · 최대 체력 ${maxHp} · 능력 ${perks.join(',')}`);
@@ -215,7 +237,7 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
       await F.evaluate(({ id, home }) => { Object.assign(window.__ap, { on: true, target: id, home, homeR: 420, want: 250 }); }, { id: g.id, home: { x: nest.x, y: nest.y } });
       const t0 = Date.now();
       let won = false, rage = false, minFrac = 1;
-      while (Date.now() - t0 < 240000) {
+      while (Date.now() - t0 < Number(process.env.BOSS_SECS || 240) * 1000) {
         await sleep(1000);
         const m = await monster(F, kind);
         if (!m) { won = true; break; }

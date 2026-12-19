@@ -186,6 +186,8 @@ function paneHtml(): string {
         <button type="button" data-op="guardGim" data-g="clones">🌿 덩굴 여왕 분신 부르기</button>
         <button type="button" data-op="guardLight">💡 내 옆에 조명탑 놓기</button>
         <button type="button" data-op="zoneBloom">✨ 보스 구역 자원 생기기 (가장 가까운 구역)</button>
+        <button type="button" data-op="guardianGear">🎁 수호자 보상 받기 (나만 · 난이도 등급)</button>
+        <button type="button" data-op="guardianGear" data-b="helm">🎁 수호자 보상: 투구 (또 누르면 +1강)</button>
       </div>
       <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
       <div class="admin-grid">
@@ -440,6 +442,7 @@ function ensurePanel(): HTMLElement {
     if (op === "mystery") msg.roll = val("admin-mystery");
     if (op === "bots") msg.n = Number(val("admin-bots"));
     if (op === "setDiff") msg.d = val("admin-diff");
+    if (op === "guardianGear" && b.dataset.b) msg.b = b.dataset.b;
     if (op === "hidden") Object.assign(msg, { k: val("admin-hidden"), on: b.dataset.on === "1" });
     if (op === "code") {
       const t = $id("admin-code") as HTMLInputElement;
