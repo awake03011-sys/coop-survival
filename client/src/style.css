@@ -8023,3 +8023,14 @@ body.touch #todo-line { font-size: 12px; }
 .stat-pips.deep b.star {
   background: linear-gradient(90deg, #ffd34d, #c8a0ff);
 }
+
+/* 70단계: 게임 속도 표시 (낮/밤 시계 옆) */
+#speed-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(120, 200, 255, 0.25);
+  color: #d8f2ff;
+  font-weight: 700;
+  font-size: 0.9em;
+}

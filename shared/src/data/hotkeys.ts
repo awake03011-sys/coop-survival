@@ -133,6 +133,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   { id: "bots", name: "배치도·봇 창", group: "basic", code: "KeyK" },
   // 68단계: [직업 바꾸기] (보조 직업이 있고 혼자일 때) — 건물을 고르면 그 건물의 [돌리기]가 먼저
   { id: "swapClass", name: "🔁 직업 바꾸기", group: "basic", code: "KeyT" },
+  // 70단계: 게임 속도 ×1 → ×2 → ×3 (여럿이면 방장만)
+  { id: "gameSpeed", name: "⏩ 게임 속도 바꾸기", group: "basic", code: "Equal" },
   { id: "menu", name: "메뉴", group: "basic", code: "Tab" },
   { id: "chat", name: "채팅", group: "basic", code: "Enter", alt: ["NumpadEnter"] },
   { id: "quick1", name: "빠른 칸 1", group: "basic", code: "Digit1" },

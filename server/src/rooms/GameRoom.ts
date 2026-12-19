@@ -104,6 +104,8 @@ import {
   isBuildingKind,
   isClassId,
   CLASS_SWAP,
+  GAME_SPEED,
+  gameSpeedOk,
   GUARDIAN_DIFF,
   MAP_SIZE,
   MAP_TILES,
@@ -880,7 +882,9 @@ export class GameRoom extends Room<GameState> {
     this.setPatchRate(TICK_MS);
     this.setSimulationInterval(() => {
       const t0 = performance.now();
-      this.update();
+      // 70단계: 게임 속도 ×N — 한 틱에 게임을 N 번 돌림 (몹 · 낮밤 · 건설 · 쿨타임 모두 N 배)
+      const n = gameSpeedOk(this.state.run.speed) ? this.state.run.speed : 1;
+      for (let i = 0; i < n; i++) this.update();
       const ms = performance.now() - t0;
       this.tickTimes.push(ms);
       if (this.tickTimes.length > 200) this.tickTimes.shift();
@@ -915,6 +919,7 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("merge", act((client, msg) => this.handleMerge(client, msg)));
     this.onMessage("summonFinal", act((client) => this.handleSummonFinal(client)));
     this.onMessage("pause", (client, msg: unknown) => this.handlePause(client, msg));
+    this.onMessage("gameSpeed", (client, msg: unknown) => this.handleGameSpeed(client, msg));
     this.onMessage("setStats", (client, msg: unknown) => this.handleSetStats(client, msg));
     this.onMessage("ready", (client) => this.handleReady(client));
     this.onMessage("overChoice", act((client, msg) => this.handleOverChoice(client, msg)));
@@ -1270,7 +1275,7 @@ export class GameRoom extends Room<GameState> {
           boost = { x: rt.dashDir.x * step, y: rt.dashDir.y * step };
           rt.dashLeft!--;
         }
-        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1) * (1 + player.gearSpd / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1), boost);
+        const next = moveStep(player.x, player.y, input, TICK_DT, this.world, player.dead, speedFor(rt.levels.speed) * perkSpeedMul(player.perks) * chill * haste * (classOf(player.cls).speedMul ?? 1) * (1 + player.gearSpd / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1) * this.state.run.speed, boost);
         if (boost && rt.gear.fx.includes("flame")) this.dropFlame(sessionId, rt, player.x, player.y);
         if (boost) this.dashShove(sessionId, player, rt, next);
         player.x = next.x;
@@ -6069,6 +6074,21 @@ export class GameRoom extends Room<GameState> {
     this.handleOverChoice(client, { go: "restart" });
   }
 
+  /** 70단계: 게임 속도 ×1 · ×2 · ×3 — 혼자면 누구나, 여럿이면 방장만 */
+  private handleGameSpeed(client: Client, msg: unknown) {
+    const x = Number((msg as { x?: unknown } | null)?.x);
+    const err = (reason: string) => client.send("gameSpeedError", { reason });
+    if (!gameSpeedOk(x)) return err(`게임 속도는 ×1 ~ ×${GAME_SPEED.max} 까지예요`);
+    if (this.state.players.size > 1 && client.sessionId !== this.hostSid()) return err("여럿이 할 때는 방장만 게임 속도를 바꿀 수 있어요");
+    this.setGameSpeed(x, this.state.players.get(client.sessionId)?.name ?? "");
+  }
+
+  private setGameSpeed(x: number, by: string) {
+    if (this.state.run.speed === x) return;
+    this.state.run.speed = x;
+    this.broadcast("gameSpeed", { x, by });
+  }
+
   /** 55단계: 방장은 언제든 강퇴 — 그 사람은 이 판에 다시 못 들어옴 */
   private handleKick(client: Client, msg: unknown) {
     if (client.sessionId !== this.hostSid()) return;
@@ -6639,6 +6659,19 @@ export class GameRoom extends Room<GameState> {
         this.adminTouch();
         this.state.day = this.state.endlessFrom + n;
         return done(`무한 ${n}일째로 갔어요 (다음 밤이 그날 밤)`);
+      }
+      // 70단계: 게임 속도 (방장이 아니어도) + 최근 서버 틱 시간 · 몹 수
+      case "gameSpeed": {
+        const x = Number(m.x);
+        if (!gameSpeedOk(x)) return fail(`게임 속도는 ×1 ~ ×${GAME_SPEED.max} 까지예요`);
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        this.setGameSpeed(x, "운영자");
+        const tt = this.tickTimes.slice(-100);
+        const avg = tt.reduce((a, b) => a + b, 0) / Math.max(1, tt.length);
+        const max = tt.reduce((a, b) => Math.max(a, b), 0);
+        const mobs = this.state.monsters.size;
+        return done(`게임 속도 ×${x} — 최근 서버 틱 평균 ${avg.toFixed(1)}ms · 최대 ${max.toFixed(1)}ms (한 틱 ${TICK_MS}ms) · 몹 ${mobs}마리`, { x, avg, max, mobs });
       }
       case "timeScale": {
         const x = Number(m.x);

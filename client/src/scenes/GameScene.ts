@@ -166,7 +166,7 @@ import { SURPRISE_BOX, TTEOK_PARTY, nightOnceReady } from "../../../shared/src/d
 import { PainterFx, PASTEL } from "./PainterFx";
 import { openScratch } from "../ui/scratchCard";
 import { LOTTERY } from "../../../shared/src/data/painter";
-import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile, ADMIN_FAST_MUL } from "../../../shared/src/constants";
+import { GEAR_BASE_DEFS, RARITY_KEYS, BOTS, BLUEPRINTS, BOT_PASS_ROLES, BOT_PASS_ALPHA, placedPartTile, ADMIN_FAST_MUL, GAME_SPEED } from "../../../shared/src/constants";
 import type { GearBase } from "../../../shared/src/constants";
 import { music, type Mood } from "../audio/music";
 import { sfx } from "../audio/sfx";
@@ -1711,7 +1711,7 @@ export class GameScene extends Phaser.Scene {
           player.y,
           this.world,
           () => !!player.dead,
-          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.onIce && !player.dead ? GUARDIAN_GIMMICK.frost.iceSpeedMul : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1),
+          () => speedFor(this.myLevels().speed) * perkSpeedMul(player.perks) * (player.chilled ? CHILL_MUL : 1) * (player.onIce && !player.dead ? GUARDIAN_GIMMICK.frost.iceSpeedMul : 1) * (player.speedSec > 0 && !player.dead ? POTION.speed.mul : 1) * (player.dark && !player.dead ? DARKNESS.speedMul : 1) * (classOf(player.cls).speedMul ?? 1) * (1 + (player.gearSpd ?? 0) / 100) * paintSpeedMul(player.paint) * (player.fast ? ADMIN_FAST_MUL : 1) * this.gameSpeed(),
         );
         this.cameras.main.startFollow(view.container, true, 0.2, 0.2);
         $(player).onChange(() => this.prediction!.reconcile(player.x, player.y, player.lastSeq));
@@ -1842,6 +1842,17 @@ export class GameScene extends Phaser.Scene {
     const onAutoMerge = (e: Event) => this.room.send("botSet", { autoMerge: !!(e as CustomEvent<boolean>).detail });
     window.addEventListener("automerge:set", onAutoMerge);
     this.events.once("shutdown", () => window.removeEventListener("automerge:set", onAutoMerge));
+    // 70단계: 게임 속도 (팀 설정 · 여럿이면 방장만)
+    const speedState = () => window.dispatchEvent(new CustomEvent("gamespeed:state", { detail: { x: this.gameSpeed(), can: this.canSetSpeed(), max: GAME_SPEED.max } }));
+    $(state.run).listen("speed", () => { speedState(); this.updateSpeedBadge(); });
+    $(state.run).listen("host", speedState);
+    $(state).players.onAdd(() => this.time.delayedCall(0, speedState));
+    $(state).players.onRemove(() => this.time.delayedCall(0, speedState));
+    const onSpeedSet = (e: Event) => this.setGameSpeed(Number((e as CustomEvent<number>).detail));
+    window.addEventListener("gamespeed:set", onSpeedSet);
+    this.events.once("shutdown", () => window.removeEventListener("gamespeed:set", onSpeedSet));
+    this.room.onMessage("gameSpeedError", (e: { reason: string }) => { showToast(`⏩ ${e.reason}`, 2200); speedState(); });
+    this.room.onMessage("gameSpeed", (e: { x: number; by: string }) => showToast(`⏩ 게임 속도 ×${e.x}${e.by && this.room.state.players.size > 1 ? ` (${e.by})` : ""}`, 1800));
     $(state.bots).list.onAdd((bot: any, key: string) => {
       const view = new PlayerView(this, bot.x, bot.y, 0, bot.name, false);
       view.markBot(BOTS.scale);
@@ -2488,18 +2499,18 @@ export class GameScene extends Phaser.Scene {
       this.swapEndAt = performance.now() + e.ms;
       showToast(`🔁 싸우는 중이라 ${Math.round(e.ms / 1000)}초 동안 직업을 바꿔요…`, 1800);
     });
-    this.room.onMessage("classSwapCd", (e: { cd: number }) => (this.swapReadyAt = performance.now() + e.cd));
+    this.room.onMessage("classSwapCd", (e: { cd: number }) => (this.swapReadyAt = performance.now() + this.realMs(e.cd)));
     this.room.onMessage("classSwapped", (e: { cls: string; onSub: boolean; forced: boolean; cd: number; cdTotal: number; ready: number[]; night: number }) => {
       const now = performance.now();
       this.swapEndAt = 0;
-      this.swapReadyAt = now + e.cd;
-      this.swapTotalMs = e.cdTotal || CLASS_SWAP.cooldownMs;
+      this.swapReadyAt = now + this.realMs(e.cd);
+      this.swapTotalMs = this.realMs(e.cdTotal || CLASS_SWAP.cooldownMs);
       // 스킬 쿨타임은 직업마다 따로 — 서버가 준 이 직업의 남은 시간으로
       const [r1, r2, r3, r4] = e.ready;
-      this.skillReadyAt = now + (r1 ?? 0);
-      this.skill2ReadyAt = now + (r2 ?? 0);
-      this.skill3ReadyAt = now + (r3 ?? 0);
-      this.skill4ReadyAt = now + (r4 ?? 0);
+      this.skillReadyAt = now + this.realMs(r1 ?? 0);
+      this.skill2ReadyAt = now + this.realMs(r2 ?? 0);
+      this.skill3ReadyAt = now + this.realMs(r3 ?? 0);
+      this.skill4ReadyAt = now + this.realMs(r4 ?? 0);
       this.skillTotalMs = this.skill2TotalMs = this.skill3TotalMs = 0;
       this.skill3NightDay = e.night;
       this.bountyUntilLocal = 0;
@@ -3195,7 +3206,7 @@ export class GameScene extends Phaser.Scene {
     // 능력 "빠른 손놀림" 만큼 빨리
     // 43단계: 신사의 품격을 받는 동안 공격 속도 +
     const grace = performance.now() < this.graceUntil ? FOX_GRACE.aspd : 0;
-    if (now - this.lastAttackAt < ATTACK_COOLDOWN_MS / (1 + this.myPerks().attackSpeed + grace)) return;
+    if (now - this.lastAttackAt < this.realMs(ATTACK_COOLDOWN_MS / (1 + this.myPerks().attackSpeed + grace))) return;
     this.lastAttackAt = now;
 
     const me = this.localView.container;
@@ -3595,6 +3606,52 @@ export class GameScene extends Phaser.Scene {
     return slot === 1 ? this.skillReadyAt : slot === 2 ? this.skill2ReadyAt : this.skill3ReadyAt;
   }
 
+  /** 70단계: 게임 시간(ms) → 실제 시간(ms) (게임 속도 ×N 이면 1/N) */
+  private realMs(ms: number): number {
+    return ms / this.gameSpeed();
+  }
+
+  /** 70단계: 게임 속도 (서버 값 · 1~3) */
+  gameSpeed(): number {
+    const x = Number(this.room.state.run?.speed);
+    return x >= 1 ? x : 1;
+  }
+
+  /** 70단계: 혼자면 누구나, 여럿이면 방장만 */
+  private canSetSpeed(): boolean {
+    const st = this.room.state;
+    if (st.players.size <= 1) return true;
+    const host = st.run?.host || [...st.players.keys()][0];
+    return host === this.room.sessionId;
+  }
+
+  private setGameSpeed(x: number) {
+    if (!(x >= 1 && x <= GAME_SPEED.max)) return;
+    if (!this.canSetSpeed()) return showToast("⏩ 여럿이 할 때는 방장만 게임 속도를 바꿀 수 있어요", 2200);
+    this.room.send("gameSpeed", { x });
+  }
+
+  /** 70단계: 게임 속도가 ×1 이 아니면 화면 위에 작은 표시 */
+  private updateSpeedBadge() {
+    let el = document.getElementById("speed-badge");
+    const x = this.gameSpeed();
+    if (x <= 1) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      // 낮/밤 시계 옆에 (따로 자리를 차지하지 않게)
+      el = document.createElement("span");
+      el.id = "speed-badge";
+      const at = document.getElementById("phase-time");
+      if (at?.parentElement) at.after(el);
+      else document.body.append(el);
+      this.events.once("shutdown", () => document.getElementById("speed-badge")?.remove());
+    }
+    el.textContent = `⏩ ×${x}`;
+    el.title = `게임 속도 ×${x} (${keyLabel("gameSpeed")} 키로 바꾸기)`;
+  }
+
   /** 68단계: [직업 바꾸기] 단축키 (기본 T) — 버튼이 보일 때만 */
   private trySwapClass() {
     const me = this.localPlayer;
@@ -3668,10 +3725,10 @@ export class GameScene extends Phaser.Scene {
     if (e.slot === 4) {
       // 70단계: 명화 낙하도 궁극기 연출 (떨어질 때까지)
       const d4 = skillById(e.cls ?? this.room.state.players.get(e.id)?.cls, e.skill as SkillId);
-      this.startUltFx(e.id, e.dur ?? ultFxMs(d4), mine);
+      this.startUltFx(e.id, this.realMs(e.dur ?? ultFxMs(d4)), mine);
       if (mine) {
-        this.skill4ReadyAt = performance.now() + e.cooldownMs;
-        this.skill4TotalMs = e.cooldownMs;
+        this.skill4ReadyAt = performance.now() + this.realMs(e.cooldownMs);
+        this.skill4TotalMs = this.realMs(e.cooldownMs);
         if (e.left !== undefined) this.skill4Left = e.left;
         gameEvents.emit("skill", { skill: e.skill });
       }
@@ -3681,12 +3738,14 @@ export class GameScene extends Phaser.Scene {
     const clsId = e.cls ?? this.room.state.players.get(e.id)?.cls;
     const def = skillById(clsId, e.skill as SkillId) ?? skillInSlot(clsId, slot);
     if (mine) {
-      const at = performance.now() + e.cooldownMs;
-      if (slot === 1) (this.skillReadyAt = at), (this.skillTotalMs = e.cooldownMs);
-      else if (slot === 2) (this.skill2ReadyAt = at), (this.skill2TotalMs = e.cooldownMs);
+      // 70단계: 게임 속도 ×N 이면 실제 시간으로는 1/N
+      const cdMs = this.realMs(e.cooldownMs);
+      const at = performance.now() + cdMs;
+      if (slot === 1) (this.skillReadyAt = at), (this.skillTotalMs = cdMs);
+      else if (slot === 2) (this.skill2ReadyAt = at), (this.skill2TotalMs = cdMs);
       else {
         this.skill3ReadyAt = at;
-        this.skill3TotalMs = e.cooldownMs;
+        this.skill3TotalMs = cdMs;
         if (e.night !== undefined) this.skill3NightDay = e.night;
       }
       gameEvents.emit("skill", { skill: e.skill });
@@ -3696,7 +3755,7 @@ export class GameScene extends Phaser.Scene {
     const followUp = e.skill === "sky_hunt" && (e.left ?? 0) < ((def?.shots ?? 3) - 1);
     if (slot === 3 && def && !e.cls && !followUp && (mine || this.hearVolume(e.x, e.y) > 0.25)) this.ultCutIn(e.id, clsId, def, mine);
     // 70단계: 궁극기 큰 연출 (금빛 테두리 · 큰 소리 · 몸 빛 맥박 · 발밑 남은 시간 고리 · "궁극기 끝")
-    if (slot === 3 && def && !e.cls && !followUp) this.startUltFx(e.id, e.dur && e.dur > 0 ? e.dur : ultFxMs(def), mine);
+    if (slot === 3 && def && !e.cls && !followUp) this.startUltFx(e.id, this.realMs(e.dur && e.dur > 0 ? e.dur : ultFxMs(def)), mine);
     const color = slot === 3 ? "#ffe9a8" : slot === 2 ? "#ffd08a" : "#9ad0ff";
     const p = this.players.get(e.id);
     if (p && def) this.floatText(p.container.x, p.container.y - 40, `${def.icon} ${def.name}!`, mine, color);
@@ -4383,6 +4442,7 @@ export class GameScene extends Phaser.Scene {
       case "interact": return this.doInteract();
       case "duelChallenge": return this.tryDuel();
       case "swapClass": return this.trySwapClass();
+      case "gameSpeed": return this.setGameSpeed(this.gameSpeed() >= GAME_SPEED.max ? 1 : this.gameSpeed() + 1);
       case "bots":
         if (isBlueprintsOpen()) {
           if (isMenuOpen()) closeMenu();
@@ -6131,7 +6191,7 @@ const PIN_KEEP_DIST = TILE_SIZE * 6;
 /** 39단계: 키 설정 동작 묶음 */
 const MOVE_ACTIONS = ["up", "down", "left", "right"];
 const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
-const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "swapClass", "menu", ...QUICK_ACTIONS,
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "swapClass", "gameSpeed", "menu", ...QUICK_ACTIONS,
   "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
 const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "ult"]);
 /** 61단계: 칸 번호 → 서버에 보내는 이름 */

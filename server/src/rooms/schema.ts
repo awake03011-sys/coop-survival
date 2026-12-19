@@ -393,6 +393,8 @@ export class RunInfo extends Schema {
   @type("string") lost = "";
   /** 55단계: 방장 (세션 id) — 끝난 뒤 [다시 시작]/[타이틀로] 고르기 · 강퇴. 방장이 나가면 다음 사람 */
   @type("string") host = "";
+  /** 70단계: 게임 속도 (1 · 2 · 3) — 여럿이면 방장만 바꿈 */
+  @type("uint8") speed = 1;
   /** 56단계: 무한 생존 히든 보스 */
   @type(SkyState) sky = new SkyState();
 }

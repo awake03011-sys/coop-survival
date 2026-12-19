@@ -240,6 +240,9 @@ function paneHtml(): string {
         <button type="button" data-op="timeScale" data-x="2">⏩ ×2</button>
         <button type="button" data-op="timeScale" data-x="5">⏩ ×5</button>
         <button type="button" data-op="timeScale" data-x="0">⏸️ 시간 멈추기</button>
+        <button type="button" data-op="gameSpeed" data-x="1">🎮 게임 속도 ×1</button>
+        <button type="button" data-op="gameSpeed" data-x="2">🎮 게임 속도 ×2</button>
+        <button type="button" data-op="gameSpeed" data-x="3">🎮 게임 속도 ×3 (서버 틱 재기)</button>
       </div>
     </section>
     <section data-pane="me" hidden>
@@ -450,6 +453,7 @@ function ensurePanel(): HTMLElement {
     if (op === "bossSpawn") Object.assign(msg, { which: val("admin-boss"), kind: val("admin-duel-kind"), mul: Number(val("admin-boss-mul")), hp: Number(val("admin-boss-hp")) });
     if (op === "mobs") Object.assign(msg, { kind: val("admin-mob"), n: Number(val("admin-mob-n")), at: val("admin-mob-at") });
     if (op === "timeScale") msg.x = Number(b.dataset.x);
+    if (op === "gameSpeed") msg.x = Number(b.dataset.x);
     if (op === "skyCast") msg.p = b.dataset.p;
     if (op === "guardCast") msg.p = val("admin-guard-cast");
     if (op === "guardGim") msg.g = b.dataset.g;
