@@ -112,8 +112,14 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     await dbg(P, { action: 'tp', x: n.x, y: n.y + 300 }); await sleep(500);
     await P.evaluate(() => (window.__h = []));
     const me = await P.evaluate(() => window.__game.room.sessionId);
-    await dbg(P, { action: 'nuke', id, amount: 20, nest: true, by: me }); await sleep(400);
-    hs = await hitsOn(P, id);
+    // 66단계: 62단계부터 수호자가 하늘로 뛰어오른 동안(air)은 누구의 공격도 안 맞음 → 내려올 때까지 몇 번 더 때려 봄
+    for (let i = 0; i < 8; i++) {
+      await P.evaluate(() => (window.__h = []));
+      await dbg(P, { action: 'nuke', id, amount: 20, nest: true, by: me }); await sleep(400);
+      hs = await hitsOn(P, id);
+      if (!(hs[0] && hs[0].gim === 'air')) break;
+      await sleep(600);
+    }
     check('구역 안 사람: 정상 피해', hs.length >= 1 && hs[0].damage > 0 && !hs[0].zone, JSON.stringify(hs[0]));
     const zi1 = await zoneInfo(P, id);
     check('사람이 구역 안에서 싸우면 봇이 도와도 됨', zi1?.botOk === true, JSON.stringify(zi1));
@@ -126,12 +132,13 @@ const progress = JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned
     // 사람이 싸우는 중이라도 구역 밖 봇은 피해 0
     await dbg(P, { action: 'botGoto', role: 'archer', x: n.x, y: n.y + 700, holdMs: 60000, tp: true }); await sleep(500);
     // 봇 순간이동은 봇 판단 틱에 적용됨 — 정말 구역 밖(700)에 있을 때 때려 봄 (예전엔 가끔 아직 안쪽에서 때려서 실패)
-    await P.waitForFunction(([nx, ny]) => { const r = window.__game.room; let ok = false; r.state.bots.list.forEach((b) => { if (b.role === 'archer' && b.owner === r.sessionId && Math.hypot(b.x - nx, b.y - ny) > 650) ok = true; }); return ok; }, [n.x, n.y], { timeout: 6000 }).catch(() => {});
+    await P.waitForFunction(([nx, ny]) => { const r = window.__game.room; let ok = false; r.state.bots.list.forEach((b) => { if (b.role === 'archer' && b.owner === r.sessionId && Math.hypot(b.x - nx, b.y - ny) > 650) ok = true; }); return ok; }, [n.x, n.y], { timeout: 15000 }).catch(() => {});
     await sleep(300);
+    // 66단계: 0.4초 사이 봇이 안쪽에서 쏜 화살(피해 5)이 늦게 닿는 때가 있어서, 운영자 타격(50)만 봄 — 50 짜리가 들어가면 실패
     await P.evaluate(() => (window.__h = []));
     await dbg(P, { action: 'nuke', id, amount: 50, nest: true, by: archer }); await sleep(400);
     hs = (await hitsOn(P, id)).filter(e => e.by === archer);
-    check('사람이 싸우는 중이어도 구역 밖 봇은 피해 0', hs.length === 1 && hs[0].damage === 0, JSON.stringify(hs));
+    check('사람이 싸우는 중이어도 구역 밖 봇은 피해 0', hs.some(e => e.damage === 0 && e.zone) && !hs.some(e => e.damage >= 20), JSON.stringify(hs));
     // 구역 경계 그림 (화면을 조금 멀리)
     await P.evaluate(() => { const s = window.__game.game.scene.getScene('game'); s.cameras.main.setZoom(0.55); });
     await sleep(500);

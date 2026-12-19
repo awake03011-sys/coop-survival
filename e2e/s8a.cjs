@@ -234,7 +234,8 @@ function scanSources() {
   const hpA = (await me(A)).hp;
   await dbg(A, { action: 'spawn', kind: 'zombie', dx: 30, dy: 0 });
   const dropped = await waitFor(async () => { const h = (await me(A)).hp; return h < hpA ? hpA - h : null; }, 4000, 30);
-  check('5일차 좀비 한 대 ≈ 18 (12 × 1.54, 레벨업 방어력만큼 덜)', dropped >= 12 && dropped <= 18, `${dropped}`); /* 35단계: 레벨업 보너스 '방어력'(고정 감소)이 붙을 수 있음 */
+  const z5 = Math.round(12 * 1.54 * PB2); /* 66단계: 63단계 인원 배율도 곱함 (예전 기준 18 은 인원 배율 전) */
+  check(`5일차 좀비 한 대 ≈ ${z5} (12 × 1.54 × 인원 ${PB2}, 레벨업 방어력만큼 덜)`, dropped >= 12 && dropped <= z5, `${dropped}`); /* 35단계: 레벨업 보너스 '방어력'(고정 감소)이 붙을 수 있음 */
   await dbg(A, { action: 'god' });
   await dbg(A, { action: 'nuke' });
 
