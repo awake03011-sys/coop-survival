@@ -14,7 +14,7 @@ import { registerGame, setupSaveUi, takePendingChoice } from "./ui/saveGame";
 import { rememberSave } from "./progress/savedGames";
 import { fogStore, setupFog } from "./adventure/fogStore";
 import { lastClass, setupClassPicker } from "./ui/classPicker";
-import { setupBossBar } from "./ui/bossBar";
+import { setupAltarBadge, setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
 import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
@@ -182,6 +182,7 @@ async function start() {
   setupClassPicker(room);
   setupPerkPicker(room);
   setupBossBar(room);
+  setupAltarBadge(room);
   setupTutorial(room);
   setupSaveUi(room);
   setupEndlessScore(room); // 54단계

@@ -6251,6 +6251,17 @@ export class GameRoom extends Room<GameState> {
         return done(`${this.state.players.get(id)?.name ?? ""} 무적 ${rt.god ? "켜짐" : "꺼짐"}`, { god: rt.god, id });
       }
       // ───────── 59-2단계: [보스] ─────────
+      case "bossStack": {
+        // 68단계: 보스 3마리를 같이 (날짜 보스 · 수호자 · 무한 보스) — 체력 줄이 가까운 순으로 쌓이는지 시험
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        this.adminTouch();
+        this.monsters.adminBoss("golem", { x: me.x + 260, y: me.y }, 1, 1);
+        this.monsters.adminBoss("fire_guardian", { x: me.x - 420, y: me.y }, 1, 1);
+        this.monsters.adminBoss("lich", { x: me.x, y: me.y - 620 }, 1, 1);
+        return done("보스 3마리를 불렀어요 (가까운 순: 바위곰 · 수호자 · 마녀 고양이)");
+      }
       case "bossSpawn": {
         const which = m.which;
         if (!isAdminBoss(which)) return fail("부를 보스를 골라 주세요");
@@ -6736,6 +6747,16 @@ export class GameRoom extends Room<GameState> {
         if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
         this.adminTouch();
         const r = this.state.run;
+        // 68단계: 제단 조금 맞히기 (위쪽 제단 체력 강조 시험 · 진짜로 맞은 것처럼 알림도)
+        if (m.to === "hit") {
+          if (r.altarHp <= 1) return fail("제단 체력이 거의 없어요 ([재단 체력 회복] 먼저)");
+          const was = this.altarGod;
+          this.altarGod = false;
+          this.altarAlertAt = -Infinity;
+          this.damageAltar(Math.min(r.altarHp - 1, Math.max(1, Math.round(r.altarMax * 0.05))));
+          this.altarGod = was;
+          return done(`제단을 조금 맞혔어요 (${r.altarHp} / ${r.altarMax})`);
+        }
         r.altarHp = m.to === "half" ? Math.max(1, Math.floor(r.altarMax / 2)) : r.altarMax;
         return done(m.to === "half" ? "재단 체력을 반으로" : "재단 체력을 가득");
       }

@@ -165,6 +165,7 @@ function paneHtml(): string {
         <button type="button" data-op="bossSpawn">👑 고른 보스 바로 부르기</button>
         <button type="button" data-op="bossHalf">💔 보스 체력 반으로</button>
         <button type="button" data-op="bossNext">⏭️ 보스 다음 페이즈로</button>
+        <button type="button" data-op="bossStack">📊 보스 3마리 같이 (체력 줄 쌓기 시험)</button>
         <button type="button" data-op="bossKill">💨 보스 모두 없애기</button>
         <button type="button" data-op="boss">👑 보스 부르기 (오늘 밤 보스)</button>
         <button type="button" data-op="winFinal">🏆 최종 보스 이기기</button>
@@ -276,6 +277,7 @@ function paneHtml(): string {
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
+        <button type="button" data-op="altar" data-to="hit">🔮 제단 조금 맞히기 (위쪽 제단 체력 강조 시험)</button>
       </div>
       <div class="admin-form">
         <label>상자 결과<select id="admin-mystery">${opt("mobs", "몹")}${opt("res", "자원")}${opt("jackpot", "전체 자원")}</select></label>

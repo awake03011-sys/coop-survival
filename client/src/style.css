@@ -7829,3 +7829,30 @@ body.touch #controls button > .key { display: none; }
   border-radius: 50%;
   background: linear-gradient(to top, rgba(0, 0, 0, 0.6) calc(var(--cd, 0) * 100%), transparent 0);
 }
+
+/* 68단계: 같이 싸우는 보스 체력 줄 (2 · 3번째는 작게 · 가까운 순) — 빨강 없음 */
+#boss-more { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+#boss-more:empty { display: none; }
+.boss-row { background: rgba(14, 16, 40, 0.5); border-radius: 6px; padding: 1px 6px 3px; }
+.boss-row[hidden] { display: none; }
+.boss-row .br-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: #fff; text-shadow: 0 1px 2px #000; }
+.boss-row .br-name { color: #ffd84a; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boss-row .br-hp { flex: none; opacity: 0.9; }
+.boss-row[data-kind="guardian"] .br-name { color: #ffb070; }
+.boss-row[data-kind="overlord"] .br-name { color: #ff9be8; }
+.boss-row[data-kind="sky"] .br-name, .boss-row[data-kind="moon"] .br-name { color: #cfe0ff; }
+.boss-row .br-track { height: 8px; border: 1.5px solid rgba(0, 0, 0, 0.8); border-radius: 5px; background: rgba(20, 22, 44, 0.8); overflow: hidden; }
+.boss-row .br-fill { height: 100%; background: linear-gradient(#ffd27a, #e08a2a); transition: width 0.15s linear; }
+.boss-row[data-kind="sky"] .br-fill, .boss-row[data-kind="moon"] .br-fill { background: linear-gradient(#cfe0ff, #8a9cff); }
+
+/* 68단계: 위쪽 정보 줄의 제단 체력 — 맞으면 잠깐 노랗게 (깜빡임 없이 천천히 돌아옴) */
+#altar-badge { padding: 0 6px; border-radius: 8px; border: 1px solid transparent; transition: background-color 0.9s ease-out, border-color 0.9s ease-out, color 0.9s ease-out; white-space: nowrap; }
+#altar-badge small { opacity: 0.75; margin-left: 1px; }
+#altar-badge.low b { color: #ffe066; }
+#altar-badge.hit { background-color: rgba(255, 214, 80, 0.4); border-color: #ffd84a; color: #fff6c8; transition-duration: 0.15s; }
+body.soft-screen #altar-badge.hit { transition-duration: 0.4s; }
+#hud-mini .hm-altar { padding: 0 4px; border-radius: 6px; transition: background-color 0.9s ease-out; }
+#hud-mini .hm-altar.hit { background-color: rgba(255, 214, 80, 0.45); transition-duration: 0.15s; }
+#hud-mini .hm-altar.low b, #hud-mini .hm-altar.low { color: #ffe066; }
+/* 68단계: 좁은 화면에선 최대 체력을 빼서 위 정보창이 넓어지지 않게 (마우스를 올리면 설명) */
+@media (max-width: 1599px) { #altar-badge small { display: none; } }

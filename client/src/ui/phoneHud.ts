@@ -98,10 +98,13 @@ export function setupPhoneHud(room: Room) {
       }
     }
     const res = [...MAIN_RES, ...(low ? [low] : [])].map((id) => `<span class="hm-res" data-res="${id}">${icon(id)}<b>${Number(s[id] ?? 0)}</b></span>`).join("");
-    const key = `${phase}|${finTxt}|${res}`;
+    // 68단계: 제단 체력 (맞으면 잠깐 노랗게 — 위쪽 정보 줄의 제단 표시를 따라감)
+    const ab = $("altar-badge");
+    const altar = ab && !ab.hidden ? `<span class="hm-altar${ab.classList.contains("hit") ? " hit" : ""}${ab.classList.contains("low") ? " low" : ""}">🔮${ab.querySelector("b")?.textContent ?? ""}</span>` : "";
+    const key = `${phase}|${finTxt}|${res}|${altar}`;
     if (key !== lastKey) {
       lastKey = key;
-      mini!.innerHTML = `<span class="hm-phase">${phase}</span>${finTxt ? `<span class="hm-final">${finTxt}</span>` : ""}${res}<span class="hm-more">▾</span>`;
+      mini!.innerHTML = `<span class="hm-phase">${phase}</span>${finTxt ? `<span class="hm-final">${finTxt}</span>` : ""}${altar}${res}<span class="hm-more">▾</span>`;
     }
     // 방 코드 줄: 메뉴가 열려 있으면 메뉴 탭 줄 위, 직업 고르는 중이면 직업 창 안, 아니면 숨김
     const me = s.players?.get(room.sessionId);
