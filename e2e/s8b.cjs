@@ -86,11 +86,18 @@ function scanSources() {
   await dbg(A, { action: 'give', res: { wood: 900, stone: 900, iron: 300, copper: 300, gold: 100, crystal: 50, food: 200 } });
   const tile = (dx, dy) => ({ tx: tx0 + dx, ty: ty0 + dy });
   // 짓기 (멀면 잠깐 걸어가서). 지은 건물 id
-  const build = async (kind, dx, dy, finish = true) => {
+  let hadWorkbench = false;
+  const build = async (kind, dx, dy, finish = true, again = false) => {
     const before = new Set((await buildingsOf(A)).map(b => b.id));
     await clearEv(A);
     await send(A, 'build', { kind, ...tile(dx, dy) }); await sleep(200);
     let errs = await ev(A, 'buildError');
+    // 66단계: 느린 환경에선 3일차 밤 몹이 작업대를 부수기도 함 → 다시 짓고 한 번 더
+    if (!again && kind !== 'workbench' && hadWorkbench && errs.some(e => e.reason.includes('작업대를 먼저'))) {
+      console.log('   작업대가 부서져 있음 → 다시 지음');
+      await build('workbench', -2, -2);
+      return build(kind, dx, dy, finish, true);
+    }
     if (errs.some(e => e.reason.includes('멀어요'))) {
       await dbg(A, { action: 'tp', x: (tx0 + dx * 0.5 + 0.5) * T, y: (ty0 + dy * 0.5 + 0.5) * T }); await sleep(200);
       await send(A, 'build', { kind, ...tile(dx, dy) }); await sleep(200);
@@ -98,6 +105,7 @@ function scanSources() {
     }
     if (finish) { await dbg(A, { action: 'finishBuilds' }); await sleep(150); }
     const made = (await buildingsOf(A)).find(b => !before.has(b.id));
+    if (made && kind === 'workbench') hadWorkbench = true;
     if (!made) console.log(`   ⚠️ ${kind} (${dx},${dy}) 못 지음: ${JSON.stringify(await ev(A, 'buildError'))}`);
     return made;
   };
@@ -144,9 +152,25 @@ function scanSources() {
   await dbg(A, { action: 'nuke' }); await sleep(300);
 
   // ───────── 독 거미 ─────────
-  await clearEv(A);
-  await dbg(A, { action: 'spawn', kind: 'spider', dx: 140, dy: 0 });
-  const pz = await waitFor(async () => (await ev(A, 'poison'))[0], 6000);
+  // 66단계 안정화: 가끔 실패하던 원인 — ① 거미가 B 를 노려 장판이 A 발밑이 아님 ② 거미가 다가와 때린 넉백으로 A 가 장판·토템 범위 밖으로 밀림
+  // ③ 남은 거미가 또 뱉음 → B 는 멀리 보내고, A 는 가운데로, 뱉으면 거미를 바로 없앰 (장판은 남음). 장판이 A 발밑이 아니면 다시
+  const spit = async () => {
+    for (let k = 0; k < 3; k++) {
+      await dbg(A, { action: 'nuke' }); await sleep(200);
+      await dbg(B, { action: 'tp', x: CX - 600, y: CY + 300 });
+      await dbg(A, { action: 'tp', x: CX, y: CY }); await sleep(300);
+      await clearEv(A);
+      await dbg(A, { action: 'spawn', kind: 'spider', dx: 140, dy: 0 });
+      const e = await waitFor(async () => (await ev(A, 'poison'))[0], 8000);
+      await dbg(A, { action: 'nuke' }); // 뱉은 거미는 바로 없앰 → 넉백·다음 침 없음
+      const m = await me(A);
+      if (e && Math.hypot(e.x - m.x, e.y - m.y) < 20) return e;
+      console.log('   독 장판이 A 발밑이 아님 → 다시', JSON.stringify({ e, a: [Math.round(m.x), Math.round(m.y)] }));
+      await sleep(5200); // 남은 장판 사라지게
+    }
+    return null;
+  };
+  const pz = await spit();
   check('독 거미: 독 뱉기 (장판)', !!pz, pz ? `r ${pz.radius}, ${pz.durationMs}ms` : '');
   const poisoned = await waitFor(async () => (await me(A)).poisoned, 3000);
   check('독 장판 위: 중독 표시', !!poisoned);
@@ -154,17 +178,15 @@ function scanSources() {
   const hpP0 = (await me(A)).hp; await sleep(1600); const hpP1 = (await me(A)).hp;
   await dbg(A, { action: 'god' });
   check('독 장판: 체력이 깎임', hpP1 < hpP0, `${hpP0} → ${hpP1}`);
-  await dbg(A, { action: 'nuke' }); await sleep(300);
   // 회복 토템 근처: 독 면역
   await sleep(4500); // 남은 장판 사라지게
   const totem = await build('heal_totem', 2, -1);
-  await clearEv(A);
-  await dbg(A, { action: 'spawn', kind: 'spider', dx: 140, dy: 0 });
-  await waitFor(async () => (await ev(A, 'poison'))[0], 6000);
-  await sleep(1500);
+  const pz2 = await spit();
+  await sleep(1500); // 장판이 켜지고(0.6초) 피해 틱(0.5초)이 지나도록
   const imm = await me(A);
-  check('회복 토템 근처: 독 면역', totem && (await ev(A, 'poison')).length > 0 && !imm.poisoned, `poisoned=${imm.poisoned}`);
+  check('회복 토템 근처: 독 면역', totem && !!pz2 && !imm.poisoned, `poisoned=${imm.poisoned}`);
   await dbg(A, { action: 'nuke' }); await sleep(300);
+  await dbg(B, { action: 'tp', x: CX - 20, y: CY + 30 }); await sleep(200);
 
   // ───────── 방패병 ─────────
   await clearEv(A);
