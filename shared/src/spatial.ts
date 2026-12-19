@@ -32,6 +32,20 @@ export class SpatialGrid<T extends { x: number; y: number }> {
     if (i >= 0) cell.splice(i, 1);
   }
 
+  /** 68단계: 항목 옮기기 (옛 칸에서 빼고 지금 좌표 칸에 넣음). 옛 좌표 칸에 없으면 모든 칸에서 찾아 뺌 (겹쳐 들어가지 않게) */
+  move(item: T, oldX: number, oldY: number) {
+    const k = this.key(Math.floor(oldX / this.cellSize), Math.floor(oldY / this.cellSize));
+    const cell = this.cells.get(k);
+    const i = cell ? cell.indexOf(item) : -1;
+    if (cell && i >= 0) cell.splice(i, 1);
+    else
+      for (const c of this.cells.values()) {
+        const j = c.indexOf(item);
+        if (j >= 0) c.splice(j, 1);
+      }
+    this.insert(item);
+  }
+
   /** (x, y) 에서 range 안에 있을 수 있는 항목들 (대략적 후보, 거리 검사는 호출하는 쪽에서) */
   query(x: number, y: number, range: number, cb: (item: T) => void) {
     const minCx = Math.floor((x - range) / this.cellSize);

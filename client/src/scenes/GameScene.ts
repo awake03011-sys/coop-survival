@@ -326,6 +326,8 @@ export class GameScene extends Phaser.Scene {
   private effects!: Effects;
   /** 56단계: 히든 보스 화면 */
   private skyView?: SkyDragonView;
+  /** 68단계: 마지막 조준이 하늘의 용 머리 · 하늘 앞발 위였나 */
+  private skyAimPart?: "head" | "air";
   /** 62단계: 30일 히든 보스 무대 (소용돌이 · 별과 성운 무대) */
   private dimView?: SkyDimView;
   private painterFx!: PainterFx;
@@ -1605,8 +1607,15 @@ export class GameScene extends Phaser.Scene {
   private aimAtPointer(p: Phaser.Input.Pointer): Vec2 | undefined {
     if (!this.localView) return;
     p.updateWorldPoint(this.cameras.main);
-    const dx = p.worldX - this.localView.container.x;
-    const dy = p.worldY - this.localView.container.y;
+    // 68단계: 30일 히든 보스 — 머리는 화면 위쪽(카메라 기준)에 그려지고 서버 판정 자리는 모두의 가운데 위.
+    // 그려진 머리를 누르면 판정 자리 쪽으로 조준 (여럿이 떨어져 있거나 브레스로 머리가 옆으로 가도 맞게)
+    const sky = this.skyView?.aimAt(p.worldX, p.worldY);
+    this.skyAimPart = sky?.part;
+    const head = sky?.part === "head" ? this.skyView?.headFor(this.localView.container) : undefined;
+    const tx = head ? head.x : p.worldX;
+    const ty = head ? head.y : p.worldY;
+    const dx = tx - this.localView.container.x;
+    const dy = ty - this.localView.container.y;
     const d = Math.hypot(dx, dy);
     return d > 1 ? { x: dx / d, y: dy / d } : undefined;
   }
@@ -3200,6 +3209,9 @@ export class GameScene extends Phaser.Scene {
       harvestRes = res;
     }
 
+    // 68단계: 근접만 있는 직업이 하늘 머리를 겨눔 → 안 닿는다고 알려 줌 (별가루 · 노포로)
+    if (this.skyAimPart === "head" && !this.rangedClass()) this.skyView?.headHint("근접은 안 닿아요 · ✨ 별가루를 던져요");
+    this.skyAimPart = undefined;
     this.localView.swing(aim.x, aim.y);
     // 42단계 숨은 화가: 붓 휘두르기 — 붓끝에서 물감 반짝 (피해 없음)
     if (classOf(this.localPlayer?.cls).noAttack) this.brushSparkle(me.x, me.y, aim);
@@ -3821,6 +3833,11 @@ export class GameScene extends Phaser.Scene {
     const pointer = this.input.activePointer;
     if (this.mouseActive && !pointer.wasTouch) {
       pointer.updateWorldPoint(this.cameras.main);
+      // 68단계: 하늘 용 머리를 누르면 판정 자리(내 머리 위)까지의 거리
+      if (this.skyView?.aimAt(pointer.worldX, pointer.worldY)?.part === "head") {
+        const h = this.skyView.headFor(me);
+        if (h) return Math.hypot(h.x - me.x, h.y - me.y);
+      }
       return Math.hypot(pointer.worldX - me.x, pointer.worldY - me.y);
     }
     const t = this.findMonsterTarget(400);
@@ -3842,22 +3859,30 @@ export class GameScene extends Phaser.Scene {
     return aim ?? { x: 0, y: 1 };
   }
 
-  private findMonsterTarget(maxRange?: number): MonsterView | undefined {
+  /** 68단계: 기본 공격이 멀리 닿는 직업 (활 · 빔 · 떡 · 지목) */
+  private rangedClass(): boolean {
+    const lc = classOf(this.localPlayer?.cls);
+    return !!(lc.bow || lc.beam || lc.tteok || lc.foxPoint);
+  }
+
+  /** 가까운 몬스터 자리 (68단계: 하늘 용 머리는 "내 머리 위" — 서버도 공격한 사람 기준으로 판정) */
+  private findMonsterTarget(maxRange?: number): { x: number; y: number } | undefined {
     if (!this.prediction) return;
     // 42단계 숨은 화가: 공격을 못 하니 몬스터를 노리지 않음 (붓은 나무·돌 쪽으로)
     if (classOf(this.localPlayer?.cls).noAttack) return;
     const me = this.prediction.position;
-    let best: MonsterView | undefined;
+    let best: { x: number; y: number } | undefined;
     let bestDist = Infinity;
-    this.monsters.forEach((m) => {
+    this.monsters.forEach((m, mid) => {
       if (m.isAlly) return; // 우리 편 그림
-      const d = Math.hypot(m.x - me.x, m.y - me.y);
+      const at = this.skyView?.headFor(me, mid) ?? m;
+      const d = Math.hypot(at.x - me.x, at.y - me.y);
       const lc = classOf(this.localPlayer?.cls);
       const far = lc.bow?.range ?? lc.tteok?.range ?? (lc.foxPoint ? FOX_POINT.range : undefined); // 39단계: 떡 던지기도 원거리 · 43단계 지목
       const range = maxRange ?? (far ? far : PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH);
       if (d <= range && d < bestDist) {
         bestDist = d;
-        best = m;
+        best = { x: at.x, y: at.y };
       }
     });
     return best;

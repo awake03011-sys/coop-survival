@@ -877,7 +877,9 @@ export class GameRoom extends Room<GameState> {
 
     // 일시정지 동안에는 게임 행동을 받지 않음 (설정·환생·능력 선택 등은 됨)
     const act = (fn: (client: Client, msg: unknown) => void) => (client: Client, msg: unknown) => {
-      if (!this.state.paused && !this.duels.active && !this.duels.isDazed(client.sessionId)) fn(client, msg);
+      if (this.state.paused || this.duels.active || this.duels.isDazed(client.sessionId)) return;
+      // 68단계: 30일 히든 보스 머리는 공격한 사람 화면 기준 자리(그 사람 머리 위)로 판정
+      this.asSeenBy(client.sessionId, () => fn(client, msg));
     };
     this.onMessage("input", (client, msg: unknown) => this.handleInput(client, msg));
     this.onMessage("attack", act((client, msg) => this.handleAttack(client, msg)));
@@ -3937,6 +3939,12 @@ export class GameRoom extends Room<GameState> {
   /** 61단계 사냥꾼 화살비 (자리 · 끝 · 다음 피해) */
   private arrowRains: { sid: string; x: number; y: number; r: number; until: number; nextAt: number; dmg: number; slowMul: number; slowMs: number; tickMs: number }[] = [];
 
+  /** 68단계: 30일 히든 보스 머리를 이 사람 화면 기준 자리(그 사람 머리 위)에 두고 판정 (나중에 터지는 스킬도) */
+  private asSeenBy<T>(sid: string, fn: () => T): T {
+    const p = this.state.players.get(sid);
+    return p && this.sky.stage === 2 ? this.sky.withViewOf(p.x, p.y, fn) : fn();
+  }
+
   private updateArrowRains(now: number) {
     if (!this.arrowRains.length) return;
     for (const a of this.arrowRains) {
@@ -3944,19 +3952,23 @@ export class GameRoom extends Room<GameState> {
       a.nextAt = now + a.tickMs;
       const rt = this.runtime.get(a.sid);
       if (!rt) continue;
-      const ids: string[] = [];
-      this.monsters.forEachNear(a.x, a.y, a.r + 30, (id, m) => {
-        if (Math.hypot(m.x - a.x, m.y - a.y) <= a.r + m.radius) ids.push(id);
-      });
-      for (const id of ids) {
-        const m = this.state.monsters.get(id);
-        if (!m) continue;
-        const dx = m.x - a.x, dy = m.y - a.y, d = Math.hypot(dx, dy) || 1;
-        this.monsters.slow(id, a.slowMul, a.slowMs, now);
-        this.hitMonster(a.sid, rt, id, a.dmg, (dx / d) * 0.2, (dy / d) * 0.2);
-      }
+      this.asSeenBy(a.sid, () => this.arrowRainTick(a, rt, now));
     }
     this.arrowRains = this.arrowRains.filter((a) => now <= a.until);
+  }
+
+  private arrowRainTick(a: GameRoom["arrowRains"][number], rt: PlayerRuntime, now: number) {
+    const ids: string[] = [];
+    this.monsters.forEachNear(a.x, a.y, a.r + 30, (id, m) => {
+      if (Math.hypot(m.x - a.x, m.y - a.y) <= a.r + m.radius) ids.push(id);
+    });
+    for (const id of ids) {
+      const m = this.state.monsters.get(id);
+      if (!m) continue;
+      const dx = m.x - a.x, dy = m.y - a.y, d = Math.hypot(dx, dy) || 1;
+      this.monsters.slow(id, a.slowMul, a.slowMs, now);
+      this.hitMonster(a.sid, rt, id, a.dmg, (dx / d) * 0.2, (dy / d) * 0.2);
+    }
   }
 
   /** 61단계 거인의 분노: 주변 적에게 계속 피해 · 끝나면 몸 · 최대 체력 원래대로 */
@@ -4150,7 +4162,7 @@ export class GameRoom extends Room<GameState> {
     for (const d of this.masterDrops) {
       if (!d.boomed && now >= d.at) {
         d.boomed = true;
-        this.masterBoom(d);
+        this.asSeenBy(d.sid, () => this.masterBoom(d));
       }
       // 물감 바닥: 그 위 몬스터 느려짐 (아군 그림 · 펫은 안 느려짐 — forEachNear 가 우리 편은 빼고 줌)
       if (d.boomed && now < d.until && now >= d.slowAt) {
@@ -4566,7 +4578,7 @@ export class GameRoom extends Room<GameState> {
         const ty = Math.round(player.y + aim.y * d);
         const radius = skill.radius ?? 110;
         const sid = client.sessionId;
-        this.clock.setTimeout(() => {
+        this.clock.setTimeout(() => this.asSeenBy(sid, () => {
           const rt2 = this.runtime.get(sid);
           if (!rt2 || this.state.gameOver) return;
           const t = this.gameTime;
@@ -4578,7 +4590,7 @@ export class GameRoom extends Room<GameState> {
             this.hitMonster(sid, rt2, id, power(skill.damage ?? 55), dx / (dd || 1), dy / (dd || 1));
             this.monsters.stomp(id, skill.stunMs ?? 1500, skill.bossStunMs ?? 750, t);
           });
-        }, skill.delayMs ?? 800);
+        }), skill.delayMs ?? 800);
         return { tx, ty };
       }
       case "gent_grace": {
@@ -6316,6 +6328,16 @@ export class GameRoom extends Room<GameState> {
           this.sky.addDust(me.x + Math.cos(a) * 50, me.y + Math.sin(a) * 50);
         }
         return done("✨ 별가루 3덩어리를 놓았어요 (공격 키로 캐기)");
+      }
+      case "skyPaw": {
+        // 68단계: 왼쪽 앞발을 내 옆 땅에 1분 동안 (근접 · 원거리로 맞는지 · 하늘 앞발은 "지금은 안 맞아요")
+        if (!playing) return fail("지금은 할 수 없어요");
+        if (this.sky.stage !== 2) return fail(this.sky.active ? "등장 연출이 끝난 뒤에 눌러 주세요" : "먼저 30일 히든 보스를 불러 주세요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        this.adminTouch();
+        this.sky.debugGround("L", me.x - 110, me.y);
+        return done("🐾 왼쪽 앞발을 내 옆 땅에 내렸어요 (1분 · 때려 보세요)");
       }
       case "skyBallista": {
         // 60단계: 내 옆 빈칸에 다 지은 별 사냥 노포 (시험)

@@ -117,6 +117,11 @@ export class SkyDragonView {
   private rig?: SkyRig;
   private groundPaw: Partial<Record<Side, { root: Phaser.GameObjects.Container; flash?: Phaser.GameObjects.Image }>> = {};
   private downTag: Partial<Record<Side, Phaser.GameObjects.Text>> = {};
+  /** 68단계: 일부러 안 맞는 때 작은 글자 ("지금은 안 맞아요") — 하늘 앞발 · 등장 중 머리 · 근접이 안 닿는 머리 */
+  private noHitTag: Partial<Record<Side | "head", Phaser.GameObjects.Text>> = {};
+  private headHintUntil = 0;
+  private headHit = { x: 0, y: 0, rx: 0, ry: 0 };
+  private headHintText = "";
   private dim?: Phaser.GameObjects.Rectangle;
   private fx?: Phaser.GameObjects.Graphics;
   /** 비네트 · 밝아짐 (화면 가장자리) */
@@ -426,6 +431,7 @@ export class SkyDragonView {
     rig?.paws.L.setVisible(visible);
     rig?.paws.R.setVisible(visible);
     if (!visible) {
+      for (const t of Object.values(this.noHitTag)) t?.setVisible(false);
       this.clearGround();
       this.fx.clear();
       this.screenFx?.clear();
@@ -504,6 +510,15 @@ export class SkyDragonView {
     }
     rig.head.setRotation(this.weakT * 0.08 * Math.sin(now / 600));
     this.headScreen = { x: hx, y: hy + A.head.h * 0.55 * hs };
+    // 68단계: 누르면 머리를 겨누는 범위 (그림 상자는 투명한 둘레까지 커서 얼굴 둘레 타원만)
+    this.headHit = { x: hx, y: hy + A.head.h * 0.5 * hs, rx: A.head.w * 0.36 * hs, ry: A.head.h * 0.42 * hs };
+    // 68단계: 머리가 지금 안 맞는 때 (등장 중 · 근접으로 쳤는데 하늘이라 안 닿음) 작은 글자
+    {
+      const intro = (sky?.stage ?? 0) === 1;
+      const hint = !intro && now < this.headHintUntil ? this.headHintText : "";
+      this.setNoHit("head", intro ? "지금은 안 맞아요" : hint, hx, hy + A.head.h * 1.02 * hs, cam.zoom);
+      if (intro) rig.head.setAlpha(this.alpha * 0.6);
+    }
     // 금빛 눈: 평소 은은하게 · 분노면 더 밝게 (천천히 숨 쉬듯 — 깜박임 아님)
     const ga = (this.rage ? 0.75 : 0.18) + (this.rage ? 0.15 : 0.06) * Math.sin(now / 500) + this.lift * 0.2;
     for (const e of this.eyeGlow) e.setAlpha(Math.min(1, ga) * (1 - this.weakT));
@@ -562,7 +577,10 @@ export class SkyDragonView {
       // 다 올라갔고 한동안 새 목표가 없으면 잊음 (노란 원 → 내려찍기 사이에는 남겨 둠)
       const sa = this.slamAt[side];
       if (sa && !ground && an.drop < 0.01 && now - sa.at > 4000) this.slamAt[side] = undefined;
-      sp.setPosition(px, py).setScale(ps).setAlpha(this.alpha * (1 - an.drop * 0.85));
+      // 68단계: 하늘에 든 앞발은 안 맞음 → 반투명 + "지금은 안 맞아요" (내려오기 시작하면 또렷하게)
+      const airborne = !ground && an.drop < 0.05 && an.wind < 0.3;
+      sp.setPosition(px, py).setScale(ps).setAlpha(this.alpha * (1 - an.drop * 0.85) * (airborne ? 0.55 : 1));
+      this.setNoHit(side, airborne && this.desc > 0.9 ? "지금은 안 맞아요" : "", px, py + part.h * ps * 0.55, cam.zoom);
       sp.setVisible(an.drop < 0.98);
       rig.headSides[side]?.setAlpha(1 - an.drop);
       const hpFrac = side === "L" ? sky?.pawLHp ?? 1 : sky?.pawRHp ?? 1;
@@ -590,6 +608,55 @@ export class SkyDragonView {
       }
       this.downTag[side]?.setPosition(p.x, p.y - 80 + Math.sin(now / 400) * 4);
     }
+  }
+
+  /** 68단계: 작은 "안 맞아요" 글자 (화면에선 늘 같은 크기 · 노랑/흰 글자 · 깜빡임 없음) */
+  private setNoHit(key: Side | "head", text: string, x: number, y: number, zoom: number) {
+    let t = this.noHitTag[key];
+    if (!text) {
+      t?.setVisible(false);
+      return;
+    }
+    if (!t) {
+      t = this.host.scene.add
+        .text(x, y, text, { fontSize: "13px", color: "#fff4c2", fontStyle: "bold", stroke: "#1a1530", strokeThickness: 4 })
+        .setOrigin(0.5, 0)
+        .setDepth(D_PAW + 1);
+      this.noHitTag[key] = t;
+    }
+    if (t.text !== text) t.setText(text);
+    t.setPosition(x, y).setScale(1 / zoom).setAlpha(0.9).setVisible(true);
+  }
+
+  /** 68단계: 이 세상 점이 하늘에 그려진 용 위인가 — 머리면 서버 판정 자리(조준을 거기로), 하늘 앞발이면 "air" */
+  aimAt(wx: number, wy: number): { part: "head" } | { part: "air"; side: Side } | null {
+    const sky = this.skyState();
+    const rig = this.rig;
+    if (!sky || sky.stage === 0 || !rig || this.desc < 0.5) return null;
+    const inEllipse = (cx: number, cy: number, rx: number, ry: number) => rx > 0 && ry > 0 && ((wx - cx) / rx) ** 2 + ((wy - cy) / ry) ** 2 <= 1;
+    const h = this.headHit;
+    if (sky.head && rig.head.visible && !sky.weak && inEllipse(h.x, h.y, h.rx, h.ry)) return { part: "head" };
+    for (const s of ["L", "R"] as Side[]) {
+      const ground = s === "L" ? sky.pawLDown : sky.pawRDown;
+      const b = rig.paws[s].getBounds();
+      if (!ground && rig.paws[s].visible && inEllipse(b.centerX, b.centerY, b.width * 0.32, b.height * 0.32)) return { part: "air", side: s };
+    }
+    return null;
+  }
+
+  /** 68단계: 공격 판정용 머리 자리 = 그 사람 머리 위 SKY.headUp (서버도 공격한 사람 기준으로 판정 · 약해져 내려왔으면 실제 자리).
+   *  id 를 주면 그게 하늘 머리일 때만 */
+  headFor(me: { x: number; y: number }, id?: string): { x: number; y: number } | undefined {
+    const sky = this.skyState();
+    if (!sky || sky.stage !== 2 || !sky.head || sky.weak) return;
+    if (id !== undefined && id !== sky.head) return;
+    return { x: me.x, y: me.y - SKY.headUp };
+  }
+
+  /** 68단계: 근접으로 하늘 머리를 쳤는데 안 닿음 → 머리 아래 잠깐 안내 */
+  headHint(text: string, ms = 2500) {
+    this.headHintText = text;
+    this.headHintUntil = this.host.scene.time.now + ms;
   }
 
   private removeGround(side: Side) {
@@ -1130,6 +1197,8 @@ export class SkyDragonView {
     this.dust.clear();
     this.screenFx?.destroy();
     this.screenFx = undefined;
+    for (const t of Object.values(this.noHitTag)) t?.destroy();
+    this.noHitTag = {};
     for (const b of this.breathPool) b.destroy();
     this.breathPool = [];
     for (const c of this.stars) c.destroy();

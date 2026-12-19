@@ -191,6 +191,7 @@ function paneHtml(): string {
       <div class="admin-grid">
         <button type="button" data-op="skyDust">✨ 별가루 놓기</button>
         <button type="button" data-op="skyBallista">🌠 노포 바로 짓기</button>
+        <button type="button" data-op="skyPaw">🐾 앞발 하나 내 옆 땅으로 (맞히기 시험)</button>
       </div>
       <p class="admin-hint">🌌 30일 히든 보스 무대 (위에서 [30일 히든 보스]를 불러 무대로 간 뒤)</p>
       <div class="admin-grid">
