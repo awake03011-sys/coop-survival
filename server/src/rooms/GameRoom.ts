@@ -6575,8 +6575,6 @@ export class GameRoom extends Room<GameState> {
         return done(x === 0 ? "시간(낮/밤 시계)을 멈췄어요" : `시간 빠르기 ×${x}`, { time: x });
       }
       // ───────── [나] ─────────
-      case "oneHit":
-      case "noCd":
       case "hungerZero": {
         // 68단계: 내 배고픔을 0으로 (배고픔 끄기도 풀음) — 이 판 난이도의 3초마다 피해 확인
         const p = this.state.players.get(client.sessionId);
@@ -6590,6 +6588,8 @@ export class GameRoom extends Room<GameState> {
         const g = difficultyOf(this.state.difficulty);
         return done(`배고픔 0 — ${g.icon} ${g.name}: ${Math.round(HUNGER.starveEveryMs / 1000)}초마다 체력 ${starveDamage(this.state.difficulty)} (1까지만)`, { flag: "noHunger", on: false });
       }
+      case "oneHit":
+      case "noCd":
       case "noHunger":
       case "fast": {
         const rt = this.runtime.get(client.sessionId);
