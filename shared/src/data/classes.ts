@@ -66,6 +66,8 @@ export interface SkillDef {
   meleeMul?: number;
   scale?: number;
   auraDamage?: number;
+  /** 70단계 거인의 분노: 쓰는 동안 한 번에 받는 피해 최대 (어떤 공격이든) */
+  hitCap?: number;
 }
 
 export interface ClassDef {
@@ -182,8 +184,8 @@ export const CLASSES: Record<ClassId, ClassDef> = {
     },
     // 61단계 R 거인의 분노: 20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5
     ult: {
-      id: "giant_rage", name: "거인의 분노", icon: "💪", description: "20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5",
-      cooldownMs: 120000, durationMs: 20000, hpMul: 1.5, meleeMul: 1.5, scale: 1.35, radius: 90, auraDamage: 10, tickMs: 500,
+      id: "giant_rage", name: "거인의 분노", icon: "💪", description: "20초 동안 몸이 커지고 최대 체력 +50% · 주변 적에게 계속 피해 · 근접 피해 ×1.5 · 어떤 공격이든 한 번에 받는 피해 최대 10",
+      cooldownMs: 120000, durationMs: 20000, hpMul: 1.5, meleeMul: 1.5, scale: 1.35, radius: 90, auraDamage: 10, tickMs: 500, hitCap: 10,
     },
   },
   hunter: {
@@ -455,4 +457,22 @@ export function skillInSlot(cls: string | undefined, slot: number | undefined): 
 /** 39단계: 유니콘 능력 보유 (유니콘 · 아기 달토끼) */
 export function hasUnicornPowers(id: string | undefined): boolean {
   return isClassId(id) && !!CLASSES[id].unicornPowers;
+}
+
+/** 70단계: 궁극기 연출 — 쓰는 동안(지속 시간이 없는 궁극기는 이만큼) 몸이 은은하게 빛나고 발밑 고리가 줄어듦 */
+export const ULT_FX = {
+  /** 지속 시간이 없는 궁극기의 빛 시간 (ms) */
+  instantMs: 3000,
+  /** 빛 맥박 한 번 (밝아졌다 어두워짐) ms — 1초에 2번 이하 (500 이상) */
+  pulseMs: 900,
+  /** 화면 가장자리 금빛 테두리 (ms) */
+  edgeMs: 1200,
+  /** 금빛 */
+  color: 0xffd76a,
+};
+
+/** 70단계: 궁극기 연출 시간 (ms) — 지속 시간 → 연속 쏘기 창 → 떨어지는 시간 → 기본 */
+export function ultFxMs(def: SkillDef | undefined): number {
+  if (!def) return ULT_FX.instantMs;
+  return def.durationMs ?? def.windowMs ?? def.delayMs ?? ULT_FX.instantMs;
 }

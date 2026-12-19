@@ -110,6 +110,8 @@ import {
   COMMAND_CARD,
   GROUP_DOUBLE_MS,
   skillById,
+  ULT_FX,
+  ultFxMs,
   skillInSlot,
   skillStatsText,
   type SkillDef,
@@ -526,6 +528,10 @@ export class GameScene extends Phaser.Scene {
     const onTip = (e: Event) => this.controls.showTipFor((e as CustomEvent<BuildingKind>).detail, 5000);
     window.addEventListener("admin-build-tip", onTip);
     this.events.once("shutdown", () => window.removeEventListener("admin-build-tip", onTip));
+    // 70단계 운영자: 궁극기 연출 보기 (내 화면만)
+    const onUltFx = (ev: Event) => this.startUltFx(this.room.sessionId, Number((ev as CustomEvent).detail) || 6000, true);
+    window.addEventListener("admin-ult-fx", onUltFx);
+    this.events.once("shutdown", () => window.removeEventListener("admin-ult-fx", onUltFx));
     this.effects = new Effects(this);
     // 42단계: 숨은 화가 효과 (액자 테두리 · 물감 · 붓 자국 · 오늘의 영감)
     this.painterFx = new PainterFx(this, this.effects);
@@ -679,6 +685,7 @@ export class GameScene extends Phaser.Scene {
     this.flushMonsterAdds();
     this.updateSelection();
     this.updateUnicornAura(time);
+    this.updateUltFx();
     this.checkBotsHello();
     this.updateOreLabel(time);
     this.sendUsingBld(time);
@@ -3659,6 +3666,9 @@ export class GameScene extends Phaser.Scene {
     const mine = e.id === this.room.sessionId;
     // 48단계: 숨은 화가 명화 낙하 (컷인 · 표적은 masterDrop 이벤트로)
     if (e.slot === 4) {
+      // 70단계: 명화 낙하도 궁극기 연출 (떨어질 때까지)
+      const d4 = skillById(e.cls ?? this.room.state.players.get(e.id)?.cls, e.skill as SkillId);
+      this.startUltFx(e.id, e.dur ?? ultFxMs(d4), mine);
       if (mine) {
         this.skill4ReadyAt = performance.now() + e.cooldownMs;
         this.skill4TotalMs = e.cooldownMs;
@@ -3685,6 +3695,8 @@ export class GameScene extends Phaser.Scene {
     // 궁극기: 짧은 컷인 (초상화 + 이름) — 내 것 · 가까운 동료 것
     const followUp = e.skill === "sky_hunt" && (e.left ?? 0) < ((def?.shots ?? 3) - 1);
     if (slot === 3 && def && !e.cls && !followUp && (mine || this.hearVolume(e.x, e.y) > 0.25)) this.ultCutIn(e.id, clsId, def, mine);
+    // 70단계: 궁극기 큰 연출 (금빛 테두리 · 큰 소리 · 몸 빛 맥박 · 발밑 남은 시간 고리 · "궁극기 끝")
+    if (slot === 3 && def && !e.cls && !followUp) this.startUltFx(e.id, e.dur && e.dur > 0 ? e.dur : ultFxMs(def), mine);
     const color = slot === 3 ? "#ffe9a8" : slot === 2 ? "#ffd08a" : "#9ad0ff";
     const p = this.players.get(e.id);
     if (p && def) this.floatText(p.container.x, p.container.y - 40, `${def.icon} ${def.name}!`, mine, color);
@@ -3815,6 +3827,80 @@ export class GameScene extends Phaser.Scene {
   private skyLeftLocal = 0;
   private skyUntilLocal = 0;
   private skyNextLocal = 0;
+
+  /** 70단계: 궁극기 쓰는 동안의 몸 빛 · 발밑 고리 (사람마다 하나) */
+  private ultFx = new Map<string, { until: number; total: number; glow: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Graphics; tween: Phaser.Tweens.Tween; mine: boolean }>();
+
+  private startUltFx(id: string, ms: number, mine: boolean) {
+    const view = this.players.get(id);
+    if (!view) return;
+    const soft = isSoftScreen();
+    if (mine) {
+      sfx.ultBurst();
+      // 화면 가장자리 금빛 테두리 (잠깐 · 천천히 사라짐)
+      document.getElementById("ult-edge")?.remove();
+      const edge = document.createElement("div");
+      edge.id = "ult-edge";
+      if (soft) edge.className = "soft";
+      edge.style.setProperty("--ue-ms", `${ULT_FX.edgeMs}ms`);
+      document.body.appendChild(edge);
+      window.setTimeout(() => edge.remove(), ULT_FX.edgeMs + 100);
+    } else sfx.ultBurst(this.hearVolume(view.container.x, view.container.y) * 0.5);
+    this.endUltFx(id, false);
+    const now = performance.now();
+    const glow = this.add.image(view.container.x, view.container.y - 6, "glow").setTint(ULT_FX.color).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3).setAlpha(0.2);
+    glow.setDepth(view.container.depth + 1);
+    // 맥박: 밝아졌다 어두워짐 한 번 = pulseMs (1초에 2번 이하) · 부드러운 화면이면 더 은은하고 느리게
+    const tween = this.tweens.add({ targets: glow, alpha: soft ? 0.32 : 0.5, duration: (soft ? ULT_FX.pulseMs * 1.5 : ULT_FX.pulseMs) / 2, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    const ring = this.add.graphics().setDepth(view.container.depth - 1);
+    this.ultFx.set(id, { until: now + ms, total: ms, glow, ring, tween, mine });
+  }
+
+  private endUltFx(id: string, done: boolean) {
+    const f = this.ultFx.get(id);
+    if (!f) return;
+    f.tween.stop();
+    f.glow.destroy();
+    f.ring.destroy();
+    this.ultFx.delete(id);
+    const view = this.players.get(id);
+    if (done && f.mine && view) this.floatText(view.container.x, view.container.y - 30, "궁극기 끝", true, "#fff3c4");
+  }
+
+  private updateUltFx() {
+    if (!this.ultFx.size) return;
+    const now = performance.now();
+    for (const [id, f] of this.ultFx) {
+      const view = this.players.get(id);
+      if (!view || now >= f.until) {
+        this.endUltFx(id, !!view);
+        continue;
+      }
+      const c = view.container;
+      f.glow.setPosition(c.x, c.y - 6).setDepth(c.depth + 1);
+      const left = Math.max(0, (f.until - now) / f.total);
+      f.ring.clear().setDepth(c.depth - 1);
+      f.ring.lineStyle(5, 0x000000, 0.22).strokeEllipse(c.x, c.y + 14, 46, 18);
+      f.ring.lineStyle(3, ULT_FX.color, 0.9);
+      f.ring.beginPath();
+      // 발밑 납작한 고리: 위에서부터 남은 만큼 (시계 방향으로 줄어듦)
+      const steps = Math.max(2, Math.ceil(40 * left));
+      for (let i = 0; i <= steps; i++) {
+        const a = -Math.PI / 2 + (i / steps) * Math.PI * 2 * left;
+        const x = c.x + Math.cos(a) * 23;
+        const y = c.y + 14 + Math.sin(a) * 9;
+        if (i === 0) f.ring.moveTo(x, y);
+        else f.ring.lineTo(x, y);
+      }
+      f.ring.strokePath();
+    }
+  }
+
+  /** 70단계 테스트 · 운영자: 지금 궁극기 연출 상태 */
+  ultFxInfo() {
+    const now = performance.now();
+    return [...this.ultFx].map(([id, f]) => ({ id, left: Math.max(0, Math.round(f.until - now)), total: f.total, alpha: f.glow.alpha, tint: f.glow.tintTopLeft, pulseMs: (f.tween as unknown as { data?: { duration: number }[] }).data?.[0]?.duration ?? 0 }));
+  }
 
   private ultCutIn(id: string, cls: string | undefined, def: SkillDef, mine: boolean) {
     const who = this.room.state.players.get(id)?.name ?? "";

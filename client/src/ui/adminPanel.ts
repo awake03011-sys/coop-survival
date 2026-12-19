@@ -249,6 +249,8 @@ function paneHtml(): string {
         <button type="button" data-op="fast" data-flag="fast">👟 빠른 이동</button>
         <button type="button" data-op="noCd" data-flag="noCd">⚡ 쿨타임 없음 (궁극기 포함)</button>
         <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
+        <button type="button" data-op="bigHit">💢 큰 피해 1번 맞기 (100 · 거인의 분노 최대 10 시험)</button>
+        <button type="button" data-local="ultFx">✨ 궁극기 연출 보기 (내 화면만 · 6초)</button>
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
         <button type="button" data-op="hungerZero">🍙 배고픔 0으로 (난이도별 피해 시험)</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
@@ -398,6 +400,11 @@ function ensurePanel(): HTMLElement {
     if (b.dataset.local === "buildTip") {
       panel!.hidden = true;
       window.dispatchEvent(new CustomEvent("admin-build-tip", { detail: val("admin-tip-kind") }));
+    }
+    if (b.dataset.local === "ultFx") {
+      // 70단계: 궁극기 연출 (금빛 테두리 · 소리 · 몸 빛 · 발밑 고리 · 끝 글자) — 내 화면만
+      panel!.hidden = true;
+      window.dispatchEvent(new CustomEvent("admin-ult-fx", { detail: 6000 }));
     }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)

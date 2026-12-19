@@ -2742,6 +2742,11 @@ export class GameRoom extends Room<GameState> {
       return;
     }
     if (!plain && rt && rt.lvBonus.flatArmor > 0) amount = Math.max(1, amount - rt.lvBonus.flatArmor);
+    // 70단계 전사 "거인의 분노": 쓰는 동안 어떤 공격이든 한 번에 받는 피해 최대 hitCap (위험 지형 포함 · 디버그 자살 제외)
+    if (!dbgKill && rt?.giantUntil !== undefined && this.gameTime < rt.giantUntil) {
+      const cap = (skillById(p.cls, "giant_rage") ?? CLASSES.warrior.ult)?.hitCap;
+      if (cap !== undefined) amount = Math.min(amount, cap);
+    }
     // 환생 "밤의 보호막": 먼저 흡수
     if (!dbgKill && p.shield > 0) {
       const absorbed = Math.min(p.shield, amount);
@@ -3765,7 +3770,8 @@ export class GameRoom extends Room<GameState> {
     if (aim.x === 0 && aim.y === 0) aim = { x: 0, y: 1 };
     const extra = this.castAny(client, player, rt, skill, aim, now, msg);
     if (extra === null) return; // 쓸 수 없었음 (이유는 castAny 가 보냄 · 쿨타임 안 듦)
-    if (gauge) player.ultGauge = 0;
+    // 70단계: 쿨타임 감소(능력 "집중" · 환생 "숙련" · 장비)는 궁극기에도 — 게이지 궁극기는 그만큼 차 있는 채로 다시 시작
+    if (gauge) player.ultGauge = rt.noCd ? 0 : Math.max(0, Math.round(gauge * (1 - this.skillCooldownMs(rt, 1000) / 1000)));
     // 능력 "집중" · 환생 "숙련" · 장비: 쿨타임 감소 · 61단계 회오리 베기 연속 명중
     // 운영자 "쿨타임 없음": 화면도 바로 다시 누를 수 있게 0 으로 알림
     const cooldownMs = rt.noCd ? 0 : Math.max(500, this.skillCooldownMs(rt, skill.cooldownMs) - (rt.nextCdCut ?? 0));
@@ -3963,13 +3969,15 @@ export class GameRoom extends Room<GameState> {
     }
     for (const id of M.ores) this.state[id] -= M.cost;
     rt.skill4Used = (rt.skill4Used ?? 0) + 1;
-    rt.skill4ReadyAt = now + M.cooldownMs;
+    // 70단계: 쿨타임 감소는 궁극기(명화 낙하)에도
+    const cd4 = rt.noCd ? 0 : this.skillCooldownMs(rt, M.cooldownMs);
+    rt.skill4ReadyAt = now + cd4;
     this.achAdd(rt, "skills", 1);
     const tx = Math.round(Math.max(0, Math.min(this.state.mapWidth, x)));
     const ty = Math.round(Math.max(0, Math.min(this.state.mapHeight || this.state.mapWidth, y)));
     const id = this.masterDropId++;
     this.masterDrops.push({ id, sid, x: tx, y: ty, at: now + M.delayMs, boomed: false, until: now + M.delayMs + M.puddleMs, slowAt: 0 });
-    const event: SkillEvent = { id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs: M.cooldownMs, slot: 4, tx, ty, dur: M.delayMs, left: M.perRun - rt.skill4Used };
+    const event: SkillEvent = { id: sid, skill: skill.id, x: Math.round(player.x), y: Math.round(player.y), ax: 0, ay: 0, cooldownMs: cd4, slot: 4, tx, ty, dur: M.delayMs, left: M.perRun - rt.skill4Used };
     this.monsters.skillFlash(event.x, event.y);
     if (event.tx !== undefined && event.ty !== undefined) this.monsters.skillFlash(event.tx, event.ty);
     this.broadcast("skill", event);
@@ -6636,6 +6644,21 @@ export class GameRoom extends Room<GameState> {
         if (op === "noHunger" && on) p.hunger = HUNGER.max;
         const label = { oneHit: "한 방에 쓰러뜨리기", noCd: "쿨타임 없음 (궁극기 포함)", noHunger: "배고픔 끄기", fast: "빠른 이동" }[op];
         return done(`${label} ${on ? "켜짐" : "꺼짐"}`, { flag: op, on });
+      }
+      case "bigHit": {
+        // 70단계: 큰 피해 한 번 (거인의 분노 동안은 최대 10)
+        const p = this.state.players.get(client.sessionId);
+        if (!p || p.dead) return fail("내 캐릭터가 없어요");
+        if (!playing) return fail("지금은 할 수 없어요");
+        this.adminTouch();
+        const rt = this.runtime.get(client.sessionId);
+        const safe = rt?.safeUntil;
+        if (rt) rt.safeUntil = 0;
+        const before = p.hp + p.shield;
+        this.damagePlayer(client.sessionId, 100);
+        if (rt) rt.safeUntil = safe;
+        const lost = Math.round(before - (p.hp + p.shield));
+        return done(`큰 피해 100 → 실제로 ${lost} 받았어요${rt?.giantUntil !== undefined && this.gameTime < rt.giantUntil ? " (거인의 분노)" : ""}`, { lost });
       }
       case "ultCharge": {
         // 61단계: 궁극기 바로 충전 (쿨타임 · 채집 게이지 · 밤마다 1번 · 하늘 사냥 남은 발)

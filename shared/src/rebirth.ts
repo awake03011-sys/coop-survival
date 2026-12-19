@@ -157,7 +157,7 @@ export const STATS: Record<StatId, StatDef> = {
   // ── 특수: 전투 ──
   boss_slayer: { name: "보스 사냥꾼", icon: "🐉", category: "combat", maxLevel: 3, baseCost: 3, special: "보스에게 주는 피해 증가",
     effect: "보스 피해", value: (lv) => `+${pct(lv * SPECIAL.bossDamagePerLv)}` },
-  skill_master: { name: "숙련", icon: "⏱️", category: "combat", maxLevel: 3, baseCost: 3, special: "직업 스킬 쿨타임 감소",
+  skill_master: { name: "숙련", icon: "⏱️", category: "combat", maxLevel: 3, baseCost: 3, special: "직업 스킬 쿨타임 감소 (궁극기 포함)",
     effect: "스킬 쿨타임", value: (lv) => `-${pct(lv * SPECIAL.skillCooldownPerLv)}` },
   execute: { name: "처형", icon: "🗡️", category: "combat", maxLevel: 2, baseCost: 3, special: `체력 ${pct(SPECIAL.execute.threshold)} 이하 몬스터에게 피해 증가`,
     effect: "약한 적 피해", value: (lv) => `+${pct(lv * SPECIAL.execute.perLv)}` },
