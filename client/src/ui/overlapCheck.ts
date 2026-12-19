@@ -32,6 +32,9 @@ export const OVERLAP_PIECES: [string, string][] = [
   ["명령 버튼판", "#cmd-card"],
   ["도움말 줄", "#help"],
   ["운영자 버튼", "#admin-btn"],
+  // 69단계: 초보자 안내 말풍선 · 지금 할 일
+  ["초보자 안내", "#tutorial"],
+  ["지금 할 일", "#todo-line"],
 ];
 
 export interface OverlapRect { name: string; sel: string; x: number; y: number; w: number; h: number }

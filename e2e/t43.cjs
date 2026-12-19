@@ -206,7 +206,7 @@ function watchReveal() {
       if (name !== 'PC') { await E2E.confirmPick(p); }
       await sleep(1200);
       const tt = await p.evaluate(() => { const t = document.getElementById('tutorial'); const img = t.querySelector('.tut-fox'); return { hidden: t.hidden, step: document.getElementById('tutorial-step').textContent, text: document.getElementById('tutorial-text').textContent, img: img?.getAttribute('src'), loaded: img?.naturalWidth, iw: img?.getBoundingClientRect().width }; });
-      check(`${name}: 튜토리얼은 여우신사 말풍선 (큰 그림 + 신사 말투)`, !tt.hidden && /gentfox_reveal_x2/.test(tt.img) && tt.loaded === 256 && tt.iw >= 40 && /1\/9/.test(tt.step) && /게나|라네|흠~/.test(tt.text) && (name === 'PC' ? /WASD/.test(tt.text) : /왼쪽 아래/.test(tt.text)), JSON.stringify(tt));
+      check(`${name}: 안내는 여우신사 말풍선 (큰 그림 + 신사 말투 · 69단계 5단계)`, !tt.hidden && /gentfox_reveal_x2/.test(tt.img) && tt.loaded === 256 && tt.iw >= 40 && /1\/5/.test(tt.step) && /라네/.test(tt.text) && (name === 'PC' ? /WASD/.test(tt.text) : /왼쪽 아래/.test(tt.text)), JSON.stringify(tt));
       await p.screenshot({ path: `${OUT}t43_tutorial_${name}.png` });
       if (name === 'PC') {
         await p.click('#btn-settings'); await sleep(300);

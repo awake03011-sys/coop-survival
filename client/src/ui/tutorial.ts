@@ -2,200 +2,233 @@ import { getStateCallbacks, Room } from "colyseus.js";
 import { label as keyLabel } from "../keymap";
 import { sfx } from "../audio/sfx";
 import { gameEvents } from "../gameEvents";
-import { isTutorialDone, setTutorialDone } from "../settings";
+import { isSoftScreen, isTutorialDone, setTutorialDone } from "../settings";
+import { MEAL_RECIPE } from "../../../shared/src/constants";
 
 /**
- * 처음 하는 사람용 단계별 힌트.
- * 첫 판 1일차 낮에만 나오고, 다 끝내거나 건너뛰거나 밤이 오면 다시 안 나온다 (설정에서 다시 보기 가능).
+ * 69단계: 처음 하는 사람을 위한 짧은 안내 (5단계).
+ * 화면 아래 작은 말풍선 + 가리키는 화살표 + [다음]/[건너뛰기]. 안내 중에도 게임은 그대로 진행된다.
+ * 처음 접속한 사람에게만 자동으로 (설정 [안내 다시 보기] · 운영자 [안내 처음부터] 로 다시).
+ * 그리고 첫날 동안 화면 왼쪽 위에 "지금 할 일" 한 줄.
  */
 interface Step {
+  title: string;
   /** PC 안내 */
-  pc: string;
+  pc: () => string;
   /** 폰 안내 */
-  touch: string;
-  /** 진행 상황 표시 (예: 3/10) */
-  progress?: () => string;
+  touch: () => string;
+  /** 화살표가 가리킬 곳 (없으면 화살표 없음) — "me" = 내 캐릭터 (화면 가운데) */
+  target: () => string | null;
+  /** 해 봤으면 ✅ (다음으로 넘어가는 건 [다음]) */
+  done: () => boolean;
 }
 
-const WOOD_GOAL = 10;
 const MOVE_GOAL = 120;
 
 const $id = (id: string) => document.getElementById(id)!;
+const touch = () => document.body.classList.contains("touch");
+/** 보이는 요소인가 (숨김 · 크기 0 이면 아님) */
+const visible = (sel: string) => {
+  const el = document.querySelector<HTMLElement>(sel);
+  if (!el || el.closest("[hidden]")) return false;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0;
+};
 
 export function setupTutorial(room: Room) {
   const box = $id("tutorial");
   const textEl = $id("tutorial-text");
   const stepEl = $id("tutorial-step");
   const skipBtn = $id("tutorial-skip") as HTMLButtonElement;
+  const nextBtn = $id("tutorial-next") as HTMLButtonElement;
+  const arrow = document.createElement("div");
+  arrow.id = "tut-arrow";
+  arrow.hidden = true;
+  arrow.setAttribute("aria-hidden", "true");
+  document.body.appendChild(arrow);
+  const todo = $id("todo-line");
 
+  const state = room.state as any;
   let moved = 0;
-  let wood = 0;
+  let gathered = false;
+  let ate = false;
+  let rebirthOpened = false;
+  let picking = true;
+  const has = (pred: (kind: string) => boolean) => {
+    let found = false;
+    state.buildings?.forEach((b: { kind: string }) => {
+      if (!found && pred(b.kind)) found = true;
+    });
+    return found;
+  };
+  const hasWall = () => has((k) => k.includes("wall"));
 
-  const STEPS: (Step & { done: () => boolean; on?: () => () => void })[] = [
+  const STEPS: Step[] = [
     {
-      pc: "흠~ 반갑네! 👣 WASD 로 이리저리 걸어 보게나",
-      touch: "흠~ 반갑네! 👣 화면 왼쪽 아래를 끌어서 걸어 보게나",
-      done: () => moved >= MOVE_GOAL,
+      title: "움직이고 캐기",
+      pc: () => `👣 WASD 로 걷고, 🌲 나무·⛰️ 돌 옆에서 마우스 왼쪽 클릭으로 공격·채집해요. 💨 ${keyLabel("dash")} 는 대시라네`,
+      touch: () => "👣 화면 왼쪽 아래를 끌어서 걷고, 🌲 나무·⛰️ 돌 옆에서 ⚔️ 버튼으로 공격·채집해요. 💨 버튼은 대시라네",
+      target: () => (touch() ? "#btn-action" : "me"),
+      done: () => moved >= MOVE_GOAL && gathered,
     },
     {
-      get pc() {
-        return `좋아! 이번엔 💨 ${keyLabel("dash")} 로 대시해 보게나. 걷는 쪽으로 휙! 가는 거라네 (멈춰 있으면 보는 쪽)`;
-      },
-      touch: "좋아! 이번엔 오른쪽 💨 대시 버튼을 눌러 보게나. 조이스틱 쪽으로 휙! 간다네",
-      done: () => dashed,
+      title: "첫 건물 짓기",
+      pc: () => `🔨 ${keyLabel("buildBasic")} 키(또는 건설 버튼)로 지어요. 순서는 🛠️ 작업대 → 🌾 농장 → 🧱 벽 이라네`,
+      touch: () => "🔨 건설 버튼으로 지어요. 순서는 🛠️ 작업대 → 🌾 농장 → 🧱 벽 이라네",
+      target: () => "#btn-build",
+      done: () => has((k) => k === "workbench") && has((k) => k === "farm") && hasWall(),
     },
     {
-      pc: "흠~ 집을 지으려면 나무가 필요하다네. 🌲 나무 옆에서 마우스 왼쪽 클릭으로 목재를 모아 보게나",
-      touch: "흠~ 집을 지으려면 나무가 필요하다네. 🌲 나무 옆에서 ⚔️ 버튼으로 목재를 모아 보게나",
-      progress: () => `${Math.min(wood, WOOD_GOAL)}/${WOOD_GOAL}`,
-      done: () => wood >= WOOD_GOAL,
+      title: "식량 → 요리 → 먹기",
+      pc: () => `🌾 농장은 낮마다 🍖 식량을 만들어요. ${keyLabel("menu")} 메뉴 → 🍳 요리 에서 [🍖 식량 ${MEAL_RECIPE.food}개로 회복식] → 배고프면 [😋 하나 먹기] (숫자키 1 로도 먹어요)`,
+      touch: () => `🌾 농장은 낮마다 🍖 식량을 만들어요. ☰ 메뉴 → 🍳 요리 에서 [🍖 식량 ${MEAL_RECIPE.food}개로 회복식] → 배고프면 [😋 하나 먹기]`,
+      target: () => "#btn-menu",
+      done: () => ate,
     },
     {
-      pc: "훌륭하네! 🔨 B 를 눌러 건설 모드를 열어 보게나",
-      touch: "훌륭하네! 🔨 건설 버튼을 눌러 보게나",
-      done: () => buildModeOpened,
+      title: "밤에는 제단 지키기",
+      pc: () => "🌙 밤이 오면 몬스터가 몰려와요. 맵 가운데 🔮 제단이 부서지면 지니까, 벽과 모닥불로 제단을 함께 지켜요 (첫날 낮엔 오지 않아요)",
+      touch: () => "🌙 밤이 오면 몬스터가 몰려와요. 맵 가운데 🔮 제단이 부서지면 지니까, 벽과 모닥불로 제단을 함께 지켜요 (첫날 낮엔 오지 않아요)",
+      target: () => (visible("#altar-badge") ? "#altar-badge" : null),
+      done: () => false,
     },
     {
-      pc: "🧱 아래 줄에서 벽을 고르고 땅을 클릭하면 지어진다네. 하나 지어 보게나",
-      touch: "🧱 아래 줄에서 벽을 고르고, 땅을 탭한 뒤 🧱 설치 버튼을 누르게나",
-      done: () => builtAny,
-    },
-    {
-      pc: "흠~ 밤은 어둡고 무섭다네. '🔥생존·지원' 에서 🔥 모닥불을 지어 두게나. 불빛 옆이 안전하다네",
-      touch: "흠~ 밤은 어둡고 무섭다네. 건설 줄의 '🔥생존·지원' 에서 🔥 모닥불을 지어 두게나. 불빛 옆이 안전하다네",
-      done: () => builtCampfire,
-    },
-    {
-      pc: "✨ Q 로 직업 스킬을 써 보게나. 한 번 쓰면 잠깐 쉬어야 한다네 (쿨타임)",
-      touch: "✨ 파란 스킬 버튼으로 직업 스킬을 써 보게나. 한 번 쓰면 잠깐 쉬어야 한다네 (쿨타임)",
-      done: () => usedSkill,
-    },
-    {
-      pc: "📋 Tab 으로 큰 메뉴를 열어 보게나. 가방·장비·요리·펫·도감·모자·지도가 다 있다네",
-      touch: "📋 ☰ 메뉴 버튼을 눌러 보게나. 가방·장비·요리·펫·도감·모자·지도가 다 있다네",
-      done: () => openedMenu,
-    },
-    {
-      get pc() { return `마지막이라네! ✋ 무언가 가까이 가면 '${keyLabel("interact")} ...' 안내가 뜬다네. ${keyLabel("interact")} 를 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)`; },
-      touch: "마지막이라네! ✋ 무언가 가까이 가면 ✋ 버튼 그림이 바뀐다네. 눌러 보게나 (방금 지은 모닥불 옆도 좋다네)",
-      done: () => interacted,
+      title: "환생 상점",
+      pc: () => "🦋 판이 끝나면 환생 포인트를 받아요. 위쪽 🦋 환생 버튼(또는 일시정지 메뉴)에서 영구 능력을 사서 다음 판을 더 쉽게!",
+      touch: () => "🦋 판이 끝나면 환생 포인트를 받아요. ☰ 메뉴 → 🌟 환생 에서 영구 능력을 사서 다음 판을 더 쉽게!",
+      target: () => (touch() ? "#btn-menu" : "#btn-rebirth"),
+      done: () => rebirthOpened,
     },
   ];
 
-  let buildModeOpened = false;
-  let builtAny = false;
-  let builtCampfire = false;
-  let usedSkill = false;
-  let dashed = false;
-  let openedMenu = false;
-  let interacted = false;
-
   let active = false;
   let index = 0;
-  let finishTimer: number | undefined;
+  let arrowTimer = 0;
 
-  const touch = () => document.body.classList.contains("touch");
+  const placeArrow = () => {
+    if (!active) {
+      arrow.hidden = true;
+      return;
+    }
+    const t = STEPS[index]?.target();
+    let x = 0;
+    let y = 0;
+    let up = false;
+    if (t === "me") {
+      const c = document.querySelector("#game canvas, canvas")?.getBoundingClientRect();
+      if (!c) return void (arrow.hidden = true);
+      x = c.left + c.width / 2;
+      y = c.top + c.height / 2 - 44; // 머리 위
+    } else if (t && visible(t)) {
+      const r = document.querySelector(t)!.getBoundingClientRect();
+      x = r.left + r.width / 2;
+      // 위쪽 절반에 있는 것은 아래에서 위로 가리킴
+      up = r.top + r.height / 2 < window.innerHeight / 2;
+      y = up ? r.bottom + 4 : r.top - 4;
+    } else {
+      arrow.hidden = true;
+      return;
+    }
+    arrow.hidden = false;
+    arrow.textContent = up ? "⬆" : "⬇";
+    arrow.classList.toggle("up", up);
+    arrow.classList.toggle("soft", isSoftScreen());
+    arrow.style.left = `${Math.round(x)}px`;
+    arrow.style.top = `${Math.round(y)}px`;
+    arrow.dataset.target = t ?? "";
+  };
 
   const render = () => {
     if (!active) return;
-    if (index >= STEPS.length) {
-      stepEl.textContent = "🎩 안내 완료!";
-      textEl.textContent = "✅ 흠~ 준비 끝이라네! 밤이 오면 몬스터가 몰려온다네. 모닥불을 벽으로 둘러싸고 함께 버티게나";
-      skipBtn.textContent = "닫기";
-      return;
-    }
     const step = STEPS[index];
-    stepEl.textContent = `🎩 여우신사의 안내 ${index + 1}/${STEPS.length}`;
-    textEl.textContent = (touch() ? step.touch : step.pc) + (step.progress ? ` (${step.progress()})` : "");
-    skipBtn.textContent = "건너뛰기";
-  };
-
-  /** 지금 단계가 끝났는지 확인하고 다음으로 */
-  const check = () => {
-    if (!active || index >= STEPS.length) return;
-    let advanced = false;
-    while (index < STEPS.length && STEPS[index].done()) {
-      index++;
-      advanced = true;
-    }
-    if (advanced) {
-      sfx.ding();
-      box.classList.remove("pop");
-      void box.offsetWidth;
-      box.classList.add("pop");
-      if (index >= STEPS.length) {
-        setTutorialDone(true);
-        finishTimer = window.setTimeout(() => finish(), 8000);
-      }
-    }
-    render();
+    const mark = step.done() ? " ✅" : "";
+    stepEl.textContent = `🎩 안내 ${index + 1}/${STEPS.length} · ${step.title}${mark}`;
+    textEl.textContent = touch() ? step.touch() : step.pc();
+    nextBtn.textContent = index === STEPS.length - 1 ? "끝" : "다음";
+    box.dataset.step = String(index + 1);
+    placeArrow();
   };
 
   const finish = () => {
     if (!active) return;
     active = false;
-    window.clearTimeout(finishTimer);
+    window.clearInterval(arrowTimer);
     setTutorialDone(true);
     box.hidden = true;
+    arrow.hidden = true;
   };
 
   const begin = () => {
     if (active || isTutorialDone()) return;
     active = true;
     index = 0;
-    moved = 0;
-    wood = 0;
-    buildModeOpened = builtAny = builtCampfire = usedSkill = openedMenu = interacted = false;
     box.hidden = false;
     render();
+    window.clearInterval(arrowTimer);
+    // 화살표가 가리키는 버튼이 움직이거나 생겨도 따라감 · ✅ 갱신
+    arrowTimer = window.setInterval(render, 400);
   };
 
+  const pop = () => {
+    box.classList.remove("pop");
+    void box.offsetWidth;
+    if (!isSoftScreen()) box.classList.add("pop");
+  };
+
+  nextBtn.addEventListener("click", () => {
+    if (!active) return;
+    if (index >= STEPS.length - 1) return finish();
+    index++;
+    sfx.ding();
+    pop();
+    render();
+  });
   skipBtn.addEventListener("click", () => finish());
 
   gameEvents.on("moved", (e) => {
     moved += e.distance;
-    if (index === 0) check();
   });
-  gameEvents.on("harvest", (e) => {
-    if (e.resource === "wood") wood += e.amount;
-    check();
+  gameEvents.on("harvest", () => {
+    gathered = true;
   });
-  gameEvents.on("buildMode", (e) => {
-    if (e.on) buildModeOpened = true;
-    check();
+  room.onMessage("ate", () => {
+    ate = true;
   });
-  gameEvents.on("built", (e) => {
-    builtAny = true;
-    if (e.kind === "campfire") builtCampfire = true;
-    check();
-  });
-  gameEvents.on("dash", () => {
-    dashed = true;
-    check();
-  });
-  gameEvents.on("skill", () => {
-    usedSkill = true;
-    check();
-  });
-  gameEvents.on("menu", () => {
-    openedMenu = true;
-    check();
-  });
-  gameEvents.on("interact", () => {
-    interacted = true;
-    check();
-  });
+  document.getElementById("btn-rebirth")?.addEventListener("click", () => (rebirthOpened = true));
+  document.getElementById("pause-rebirth")?.addEventListener("click", () => (rebirthOpened = true));
 
-  // 시작 조건: 1일차 낮, 직업을 고른 뒤. 밤이 오거나 게임 오버면 끝
+  // ───────── 지금 할 일 (첫날 동안 · 생존 모드) ─────────
+  const todoText = (): string | null => {
+    if (state.mode === "adventure" || state.gameOver || state.day !== 1 || picking) return null;
+    if (state.phase === "night") return "🌙 몬스터가 와요! 🔮 제단을 함께 지켜요";
+    if (!has((k) => k === "workbench")) return `🛠️ 작업대를 지어 보세요 (${touch() ? "🔨 건설 버튼" : `${keyLabel("buildBasic")} 건설`} · 목재 20 · 돌 5)`;
+    if (!has((k) => k === "farm")) return "🌾 농장을 지어 보세요 (식량이 나와요)";
+    if (!hasWall()) return "🧱 벽을 지어 제단 둘레를 막아 보세요";
+    const meal = Number(state.meal ?? 0);
+    const food = Number(state.food ?? 0);
+    if (meal <= 0 && food < MEAL_RECIPE.food) return `🍖 농장에서 식량을 모아요 (${food}/${MEAL_RECIPE.food})`;
+    if (meal <= 0) return "🍳 메뉴 → 요리 에서 회복식을 만들어요";
+    return "🔮 해가 지기 전에 제단 둘레를 준비해요";
+  };
+  const renderTodo = () => {
+    const t = todoText();
+    todo.hidden = !t;
+    if (t) {
+      const html = `<small>지금 할 일</small> ${t}`;
+      if (todo.innerHTML !== html) todo.innerHTML = html;
+    }
+  };
+  window.setInterval(renderTodo, 500);
+
+  // 시작 조건: 직업을 고른 뒤 (안내 중에도 게임은 그대로). 게임 오버면 끝
   const $ = getStateCallbacks(room);
-  const state = room.state;
-  let picking = true;
   const evaluate = () => {
-    if (state.phase === "night" || state.gameOver) {
+    if (state.gameOver) {
       if (active) finish();
       return;
     }
-    if (!picking && state.day === 1 && state.phase === "day") begin();
+    if (!picking) begin();
+    renderTodo();
   };
   $(state).listen("phase", evaluate);
   $(state).listen("day", evaluate);
@@ -208,10 +241,11 @@ export function setupTutorial(room: Room) {
     });
   });
 
-  // 설정의 "튜토리얼 다시 보기"
+  // 설정의 "안내 다시 보기" · 운영자 "안내 처음부터"
   window.addEventListener("tutorial:restart", () => {
     setTutorialDone(false);
-    active = false;
-    if (state.phase === "day" && !state.gameOver) begin();
+    finish();
+    setTutorialDone(false);
+    if (!state.gameOver) begin();
   });
 }

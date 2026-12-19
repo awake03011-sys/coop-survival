@@ -258,6 +258,7 @@ function paneHtml(): string {
         <button type="button" data-local="rotateHint">📱 세로 화면 안내 보기</button>
         <button type="button" data-local="overlap">📐 화면 겹침 검사</button>
         <button type="button" data-local="photo">📷 UI 숨기기 시험 (3초 뒤 다시 보임)</button>
+        <button type="button" data-local="tutorial">🎩 안내 처음부터 (초보자 안내 5단계)</button>
       </div>
       <div class="admin-form">
         <label>직업<select id="admin-cls">${classes}</select></label>
@@ -397,6 +398,11 @@ function ensurePanel(): HTMLElement {
     if (b.dataset.local === "buildTip") {
       panel!.hidden = true;
       window.dispatchEvent(new CustomEvent("admin-build-tip", { detail: val("admin-tip-kind") }));
+    }
+    if (b.dataset.local === "tutorial") {
+      // 69단계: 초보자 안내를 처음부터 (내 화면만)
+      panel!.hidden = true;
+      window.dispatchEvent(new Event("tutorial:restart"));
     }
     if (b.dataset.local === "photo") {
       // 68단계: F9 와 같은 UI 숨기기 → 3초 뒤 저절로 다시 보임

@@ -7920,3 +7920,74 @@ body.soft-screen #altar-badge.hit { transition-duration: 0.4s; }
 #gg-reward.soft .gg-item { filter: none; transition: transform 1.2s ease-out 0.5s, opacity 0.8s ease-out 0.5s; }
 #gg-reward.soft .gg-lid { transition-duration: 0.9s; }
 #gear-panel li.enh { color: #ffd76a; }
+
+/* 69단계: 초보자 안내 — 화면 아래 작은 말풍선 + [다음]/[건너뛰기] + 가리키는 화살표 */
+#tutorial {
+  top: auto;
+  left: 50%;
+  bottom: 100px;
+  width: min(460px, calc(100vw - 24px));
+  transform: translateX(-50%) scale(var(--ui-scale, 1));
+  transform-origin: bottom center;
+  z-index: 13;
+}
+body.touch #tutorial {
+  top: auto;
+  left: 50%;
+  bottom: 56px;
+  width: min(460px, calc(100vw - 24px));
+}
+/* 아래에 자리가 없으면 (가로 폰) 위 정보창 아래 가운데 — layout.ts */
+#tutorial.at-top { transform-origin: top center; }
+#tutorial .tut-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+#tutorial .tut-btns button {
+  border: 1px solid rgba(255, 231, 168, 0.6);
+  border-radius: 8px;
+  padding: 3px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+}
+#tutorial #tutorial-next { background: #ffd76a; color: #3a2a08; border-color: #ffd76a; font-weight: 700; }
+#tutorial #tutorial-skip { padding: 3px 10px; }
+#tut-arrow {
+  position: fixed;
+  z-index: 14;
+  font-size: 30px;
+  line-height: 1;
+  color: #ffd76a;
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.7), 0 0 2px #000;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  animation: tut-arrow-bob 1.6s ease-in-out infinite alternate;
+}
+#tut-arrow.up { transform: translate(-50%, 0); animation-name: tut-arrow-bob-up; }
+#tut-arrow[hidden] { display: none; }
+#tut-arrow.soft { animation: none; }
+@keyframes tut-arrow-bob { from { margin-top: -8px; } to { margin-top: 0; } }
+@keyframes tut-arrow-bob-up { from { margin-top: 8px; } to { margin-top: 0; } }
+/* 지금 할 일 (첫날 · 왼쪽 위) */
+#todo-line {
+  position: fixed;
+  top: 58px;
+  left: 12px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 231, 168, 0.7);
+  background: rgba(28, 30, 60, 0.85);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.35;
+  z-index: 11;
+  pointer-events: none;
+  box-sizing: border-box;
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: top left;
+}
+#todo-line[hidden] { display: none; }
+#todo-line small { color: #ffd76a; font-weight: 700; margin-right: 4px; }
+/* 폰: 왼쪽 작은 줄 묶음 맨 위 (자리는 layout.ts 가 정함 · 자리가 없으면 접음) */
+body.touch #todo-line { font-size: 12px; }

@@ -63,7 +63,8 @@ export function layout() {
   // 28단계: 물약 줄 · 어둠 표시는 체력 줄 바로 아래에 차례로 (겹치지 않게)
   {
     let top = shown(hp) ? hp.getBoundingClientRect().bottom + 6 : hudR.bottom + 6;
-    for (const id of ["potion-row", "dark-row"]) {
+    // 69단계: 첫날 "지금 할 일" 이 맨 위
+    for (const id of ["todo-line", "potion-row", "dark-row"]) {
       const el = document.getElementById(id);
       if (!el || !shown(el)) continue;
       setPx(el, "top", top);
@@ -97,7 +98,6 @@ export function layout() {
   const chat = $("chat");
   const quick = $("quickbar");
   const help = $("help");
-  const tut = $("tutorial");
   const h = window.innerHeight;
   // PC: 빠른 칸은 아래 설명 줄 위
   if (quick) {
@@ -105,7 +105,7 @@ export function layout() {
     setPx(quick, "left", null);
     setPx(quick, "bottom", shown(help) ? h - help.getBoundingClientRect().top + 6 : 14);
   }
-  for (const el of [tut, perk, pet]) {
+  for (const el of [perk, pet]) {
     if (!el) continue;
     el.classList.remove("squeezed");
     if (el.style.maxWidth) el.style.maxWidth = "";
@@ -128,8 +128,9 @@ export function layout() {
   if (emote) setPx(emote, "bottom", y);
   if (chat) setPx(chat, "bottom", y);
   topHud = hudR;
-  placeTopCenter(hudR.bottom);
+  const topEnd = placeTopCenter(hudR.bottom);
   placeAdminButton();
+  placeTutorial(topEnd);
 }
 
 /**
@@ -350,7 +351,7 @@ function phoneLayout() {
   placeSwapButton();
   placeAdminButton();
   let top = Math.max(shown(hp) ? hp.getBoundingClientRect().bottom : topBottom, stackBottom) + 4;
-  for (const id of ["potion-row", "dark-row", "perk-row", "tutorial", "pet-badge"]) {
+  for (const id of ["potion-row", "dark-row", "perk-row", "pet-badge"]) {
     const el = $(id);
     if (!el) continue;
     el.classList.remove("squeezed");
@@ -361,8 +362,7 @@ function phoneLayout() {
     let right = w - 6;
     if (mmR && top < mmR.bottom + 4) right = Math.min(right, mmR.left - 8);
     if (cr && top < cr.bottom + 4) right = Math.min(right, cr.left - 8);
-    // 43-2단계: 튜토리얼은 --ui-scale 로 줄여 그리니, 남는 자리(화면 px)를 줄이기 전 px 로 바꿔야 그만큼 넓게 씀
-    const k = id === "tutorial" ? Math.max(0.3, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1) : 1;
+    const k = 1;
     const maxW = (right - 6) / k;
     const want = `${Math.max(120, Math.round(maxW))}px`;
     if (el.style.boxSizing !== "border-box") el.style.boxSizing = "border-box";
@@ -374,6 +374,105 @@ function phoneLayout() {
     }
     top = r.bottom + 4;
   }
+  // 69단계: 폰은 왼쪽 줄이 빽빽해서 "지금 할 일" 은 위 정보창(보스 줄 · 제단 알림) 바로 아래 가운데
+  let topEnd = stackBottom;
+  const todo = $("todo-line");
+  todo?.classList.remove("squeezed");
+  if (shown(todo)) {
+    const k = Math.max(0.3, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1);
+    let left = 8;
+    let right = w - 8;
+    if (shown(hp)) left = Math.max(left, Math.min(w / 2 - 120, hp.getBoundingClientRect().right + 8));
+    if (mmR) right = Math.min(right, mmR.left - 8);
+    if (cr) right = Math.min(right, cr.left - 8);
+    const half = Math.min(w / 2 - left, right - w / 2);
+    const mw = `${Math.max(160, Math.floor((half * 2) / k))}px`;
+    if (todo.style.maxWidth !== mw) todo.style.maxWidth = mw;
+    if (todo.style.bottom !== "auto") todo.style.bottom = "auto";
+    setPx(todo, "top", stackBottom + 4);
+    const tw = todo.getBoundingClientRect().width;
+    setPx(todo, "left", w / 2 - tw / 2);
+    // 보스 줄 · 제단 알림이 길게 쌓여 버튼 자리까지 내려가면 접음 (그 사이엔 안 보여도 괜찮음)
+    const tr = todo.getBoundingClientRect();
+    const clash = ["btn-swap-class", "admin-btn", "btn-chat", "btn-emote", "quickbar", ...FAN_IDS].some((id) => {
+      const o = $(id);
+      return shown(o) && !o.closest("[hidden]") && overlaps(tr, o.getBoundingClientRect(), 2);
+    });
+    if (clash || tr.bottom > h * 0.45) todo.classList.add("squeezed");
+    else topEnd = tr.bottom;
+  }
+  placeTutorial(topEnd);
+}
+
+/**
+ * 69단계: 초보자 안내 말풍선 — 화면 아래 가운데. 빠른 칸 · 설명 줄 · 버튼 · 조이스틱과 겹치면 그 위로 올리고,
+ * 옆의 것과 겹치면 폭을 줄임 (260px 아래로 줄어야 하면 한 칸 위로). 화면 가운데(45%)보다 위로 가야 하면
+ * 위 정보창(보스 줄 · 제단 알림 포함) 바로 아래 가운데로.
+ */
+function placeTutorial(topEnd: number) {
+  const el = $("tutorial");
+  if (!shown(el)) return;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const cx = w / 2;
+  const k = Math.max(0.3, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1);
+  const ids = ["quickbar", "help", "cmd-card", "btn-emote", "btn-chat", "chat", "perk-row", "pet-badge", "btn-swap-class", "admin-btn", "party-list", "btn-menu", "boss-bar", ...FAN_IDS];
+  const obs: DOMRect[] = [];
+  for (const id of ids) {
+    const o = $(id);
+    if (!shown(o) || o.closest("[hidden]")) continue;
+    const r = o.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    let x0 = r.left;
+    let x1 = r.right;
+    let y1 = r.bottom;
+    const lbl = o.querySelector(":scope > small");
+    if (lbl && lbl.textContent?.trim()) {
+      const q = lbl.getBoundingClientRect();
+      x0 = Math.min(x0, q.left);
+      x1 = Math.max(x1, q.right);
+      y1 = Math.max(y1, q.bottom);
+    }
+    obs.push(new DOMRect(x0, r.top, x1 - x0, y1 - r.top));
+  }
+  if (document.body.classList.contains("touch")) {
+    const tk = parseFloat(getComputedStyle(document.body).getPropertyValue("--tap-k")) || 1;
+    const size = (22 + 2 * (50 + 46)) * tk;
+    obs.push(new DOMRect(0, h - size, size, size));
+  }
+  // CSS 기본 폭(줄이기 전)으로 잰 높이
+  if (el.style.maxWidth) el.style.maxWidth = "";
+  const want = Math.min(460 * k, w - 24);
+  const hgt = el.getBoundingClientRect().height + 8 * k; // 폭이 줄면 한 줄 늘 수 있어 넉넉히
+  let bottomY = h - 8;
+  for (let i = 0; i < 12; i++) {
+    const topY = bottomY - hgt;
+    if (topY < h * 0.45) break;
+    const band = obs.filter((o) => o.top < bottomY + 4 && o.bottom > topY - 4);
+    const mid = band.filter((o) => o.left < cx + 130 && o.right > cx - 130);
+    if (mid.length) {
+      bottomY = Math.min(...mid.map((o) => o.top)) - 6;
+      continue;
+    }
+    let half = want / 2;
+    for (const o of band) half = Math.min(half, o.left >= cx ? o.left - cx - 8 : cx - o.right - 8);
+    if (half * 2 < 260) {
+      bottomY = Math.min(...band.map((o) => o.top)) - 6;
+      continue;
+    }
+    if (el.style.top !== "auto") el.style.top = "auto";
+    setPx(el, "bottom", h - bottomY);
+    const mw = `${Math.floor((half * 2) / k)}px`;
+    if (el.style.maxWidth !== mw) el.style.maxWidth = mw;
+    el.classList.remove("at-top");
+    return;
+  }
+  // 아래에 자리가 없음 → 위 정보창 아래 가운데
+  el.classList.add("at-top");
+  if (el.style.bottom !== "auto") el.style.bottom = "auto";
+  setPx(el, "top", topEnd + 6);
+  const mw = `${Math.floor(Math.min(want, w - 24) / k)}px`;
+  if (el.style.maxWidth !== mw) el.style.maxWidth = mw;
 }
 
 /**
@@ -427,7 +526,7 @@ function placeAdminButton() {
   setPx(btn, "top", null);
   if (!shown(btn)) return;
   const others: DOMRect[] = [];
-  for (const id of ["btn-chat", "btn-emote", "quickbar", "hp", "hud", "hud-mini", "potion-row", "dark-row", "perk-row", "pet-badge", "tutorial", "chat"]) {
+  for (const id of ["btn-chat", "btn-emote", "quickbar", "hp", "hud", "hud-mini", "potion-row", "dark-row", "perk-row", "pet-badge", "tutorial", "todo-line", "chat"]) {
     const el = $(id);
     if (shown(el)) others.push(el.getBoundingClientRect());
   }
