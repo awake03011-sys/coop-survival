@@ -201,6 +201,7 @@ function layout(n, kindAt = () => 'wood_wall') {
 
     // ── 폰
     const pctx = await browser.newContext({ ...devices['iPhone 13'] });
+    await pctx.addInitScript(() => sessionStorage.setItem('coop-survival.rotateHintOff', '1')); // 67단계: 세로 폰 "가로로 돌려 주세요" 안내는 닫은 채로
     const P = await pctx.newPage();
     P.on('pageerror', e => errors.push(e.message));
     await P.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
