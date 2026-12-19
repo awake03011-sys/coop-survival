@@ -91,7 +91,7 @@ const noticeHits = (p) => p.evaluate(() => {
       await sleep(200);
       await p.evaluate(() => document.querySelector('[data-cls="warrior"]')?.click());
       await sleep(300);
-      await p.evaluate(() => document.querySelector('#class-detail .cd-go')?.click());
+      await E2E.confirmPick(p);
       await sleep(800);
       await p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); });
       await p.evaluate(() => { window.__game.room.send('debug', { action: 'god' }); window.__game.room.send('debug', { action: 'bots', on: false }); });

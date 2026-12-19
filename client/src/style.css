@@ -7785,3 +7785,14 @@ body.sky-fight #toast {
   top: auto;
   bottom: 28%;
 }
+
+/* 68단계: 직업 고르기 순서 ① 주 직업 → ② 보조 직업 → ③ [▶ 시작] (빨강 없음) */
+.class-sub button.same, .class-sub button:disabled { opacity: 0.35; filter: grayscale(1); cursor: not-allowed; box-shadow: none; }
+.class-sub.step-on { border-radius: 10px; box-shadow: 0 0 0 2px rgba(255, 213, 106, 0.55); padding: 2px 4px; }
+#class-start-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 2px; flex-wrap: wrap; }
+#class-start-row[hidden] { display: none; }
+#class-start-row .cs-summary { font-size: 13px; color: #ffe6a8; }
+#class-start { padding: 6px 18px; border-radius: 10px; border: 2px solid #ffd56a; background: rgba(255, 200, 90, 0.3); color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+#class-start:disabled, #class-detail .cd-go:disabled { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; border-color: rgba(255, 255, 255, 0.3); }
+#btn-swap-class .key { position: absolute; top: -6px; right: -6px; font-size: 10px; padding: 0 4px; border-radius: 6px; background: rgba(20, 24, 40, 0.85); color: #ffe27a; }
+body.touch #btn-swap-class .key { display: none; }

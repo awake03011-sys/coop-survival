@@ -131,6 +131,8 @@ export const KEY_ACTIONS: KeyAction[] = [
   // 45단계: 여우신사 — 보스 근처에서 결투 신청 (비어 있던 J)
   { id: "duelChallenge", name: "🧤 결투 신청 (여우신사)", group: "basic", code: "KeyJ" },
   { id: "bots", name: "배치도·봇 창", group: "basic", code: "KeyK" },
+  // 68단계: [직업 바꾸기] (보조 직업이 있고 혼자일 때) — 건물을 고르면 그 건물의 [돌리기]가 먼저
+  { id: "swapClass", name: "🔁 직업 바꾸기", group: "basic", code: "KeyT" },
   { id: "menu", name: "메뉴", group: "basic", code: "Tab" },
   { id: "chat", name: "채팅", group: "basic", code: "Enter", alt: ["NumpadEnter"] },
   { id: "quick1", name: "빠른 칸 1", group: "basic", code: "Digit1" },
@@ -161,7 +163,7 @@ export const KEY_ACTIONS: KeyAction[] = [
   // 64단계: G 가 상호작용이 되어 순간이동은 비어 있던 C
   { id: "advWarp", name: "순간이동", group: "adv", code: "KeyC", adv: true },
   { id: "advGive", name: "건네주기", group: "adv", code: "KeyH", adv: true },
-  { id: "advEmote", name: "이모티콘", group: "adv", code: "KeyT", adv: true },
+  { id: "advEmote", name: "이모티콘", group: "adv", code: "KeyX", adv: true },
   { id: "advTame", name: "길들이기", group: "adv", code: "KeyY", adv: true },
   { id: "advShop", name: "상점", group: "adv", code: "KeyO", adv: true },
   { id: "advBag", name: "가방", group: "adv", code: "KeyI", adv: true },
@@ -183,7 +185,7 @@ export const KEY_ACTIONS: KeyAction[] = [
 export const KEY_ACTION_BY_ID: Record<string, KeyAction> = Object.fromEntries(KEY_ACTIONS.map((a) => [a.id, a]));
 
 /** 골랐을 때(건물·봇) 버튼판 키가 가려도 되는 늘 켜진 동작 (스타크래프트처럼 고른 것의 명령이 먼저) */
-export const SHADOWABLE = new Set(["skill2", "ult", "menu", "bots"]);
+export const SHADOWABLE = new Set(["skill2", "ult", "menu", "bots", "swapClass"]);
 /** 설정에서 고를 수 없는 키 */
 export const RESERVED_CODES = new Set(["Escape", "MetaLeft", "MetaRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight", "ContextMenu", "CapsLock", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"]);
 

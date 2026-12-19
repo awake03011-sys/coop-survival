@@ -115,7 +115,7 @@ async function open(browser, name, url, opts = {}) {
     await A.hover('#class-cards .class-card[data-cls="warrior"]').catch(() => {});
     await sleep(300);
     await A.screenshot({ path: OUT + 'picker_stats.png' });
-    await A.click('#class-cards .class-card[data-cls="warrior"]');
+    await A.click('#class-cards .class-card[data-cls="warrior"]'); await E2E.confirmPick(A);
     await sleep(800);
     await A.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); });
     await dbg(A, { action: 'bots', on: false });

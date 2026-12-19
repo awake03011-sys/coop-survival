@@ -51,7 +51,7 @@ const railFrac = (d) => d.rail;
       await sleep(600);
       await p.evaluate(() => document.querySelector('[data-cls="warrior"]')?.click());
       await sleep(300);
-      await p.evaluate(() => document.querySelector('#class-detail .cd-go')?.click());
+      await E2E.confirmPick(p);
       await sleep(800);
       await p.evaluate(() => { for (const b of document.querySelectorAll('button')) if (b.textContent.trim() === '건너뛰기' && b.offsetParent) b.click(); });
       await p.evaluate(() => { window.__game.room.send('debug', { action: 'god' }); window.__game.room.send('debug', { action: 'bots', on: false }); });
@@ -132,11 +132,14 @@ const railFrac = (d) => d.rail;
           const v = g.skyView, wv = g.cameras.main.worldView, sky = window.__game.room.state.run.sky;
           const out = [];
           for (const [s, fx, fy] of [['L', 0.3, 0.75], ['R', 0.7, 0.6]]) {
-            if (s === 'L' ? sky.pawLDown : sky.pawRDown) { out.push({ s, skip: '땅에 있음' }); continue; }
+            // 68단계: 용이 앞발 공격을 이어서 하면 앞발이 땅에 있을 수 있음 → 그때는 땅 앞발 자리(서버)가 목표
+            const grounded = s === 'L' ? sky.pawLDown : sky.pawRDown;
+            const gp = grounded ? v.host.monsterPos(s === 'L' ? sky.pawL : sky.pawR) : null;
+            if (grounded && !gp) { out.push({ s, skip: '땅에 있음' }); continue; }
             const an = v.pawAnim[s];
             const keep = { drop: an.drop, wind: an.wind, slam: v.slamAt[s] };
             an.tween?.stop();
-            const target = { x: wv.x + wv.width * fx, y: wv.y + wv.height * fy, at: g.time.now };
+            const target = gp ? { x: gp.x, y: gp.y, at: g.time.now } : { x: wv.x + wv.width * fx, y: wv.y + wv.height * fy, at: g.time.now };
             v.slamAt[s] = target;
             an.drop = 0.999; an.wind = 0;
             // 같은 순간에 한 번 그려서 바로 잼 (진짜 공격이 끼어들지 않게)

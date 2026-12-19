@@ -99,7 +99,7 @@ function watchReveal() {
         const c1 = await me(p);
         check(`${name}: 한 번 누르면 자세한 설명 펼침 (아직 안 고름)`, o.open && /시점 비틀기/.test(o.txt) && o.go && c1.cls !== 'boxcat', JSON.stringify({ ...o, txt: undefined, cls: c1.cls }));
         await p.screenshot({ path: `${OUT}t41_picker_${name.replace(/ /g, '')}.png` });
-        await p.locator('#class-detail .cd-go').tap();
+        await E2E.confirmPick(p);
         await sleep(700);
         check(`${name}: "이 친구로 시작" → 고름`, (await me(p)).cls === 'boxcat');
       } else {
@@ -107,8 +107,8 @@ function watchReveal() {
         const t = await p.evaluate(() => document.getElementById('class-detail').innerText);
         check('PC: 올리면 자세한 설명', /사냥꾼/.test(t));
         await p.screenshot({ path: `${OUT}t41_picker_PC.png` });
-        await p.click('#class-cards .class-card[data-cls="boxcat"]'); await sleep(700);
-        check('PC: 누르면 바로 고름', (await me(p)).cls === 'boxcat');
+        await p.click('#class-cards .class-card[data-cls="boxcat"]'); await E2E.confirmPick(p); await sleep(700);
+        check('PC: 누르고 [▶ 시작] → 고름', (await me(p)).cls === 'boxcat');
       }
       await p.context().close();
     }
@@ -157,7 +157,7 @@ function watchReveal() {
     // ══ ⑤ 능력 ══
     const P = await open();
     await dbg(P, { action: 'hiddenOpen', k: 'box' }); await sleep(800);
-    await P.click('#class-cards .class-card[data-cls="boxcat"]'); await sleep(800);
+    await P.click('#class-cards .class-card[data-cls="boxcat"]'); await E2E.confirmPick(P); await sleep(800);
     const m0 = await me(P);
     const look = await P.evaluate(() => {
       const g = window.__game.game.scene.getScene('game'); const v = g.localView;

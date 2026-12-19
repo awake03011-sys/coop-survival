@@ -44,14 +44,15 @@ export function lastClass(): ClassId {
   }
 }
 
-/** 64단계: 지난번 보조 직업 ("" = 없음) */
+/** 64단계: 지난번 보조 직업 ("" = 없음 · 68단계: null = 아직 안 고름) */
 const KEY_SUB = "coop-survival.class2";
-function lastSub(): ClassId | "" {
+function lastSub(): ClassId | "" | null {
   try {
     const v = window.localStorage.getItem(KEY_SUB);
+    if (v === null) return null;
     return isClassId(v) ? v : "";
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -83,8 +84,10 @@ export function setupClassPicker(room: Room) {
   const cards = $id("class-cards");
   const row = $id("gameover-class");
 
-  // 64단계: 보조 직업 (주 직업 카드를 누르기 전에 고름 · 혼자 할 때 [직업 바꾸기]로 바꿔 씀)
-  let sub: ClassId | "" = lastSub();
+  // 64단계: 보조 직업 (혼자 할 때 [직업 바꾸기]로 바꿔 씀)
+  // 68단계: 순서 ① 주 직업 카드 → ② 보조 직업 → ③ [▶ 시작] (카드를 눌러도 바로 시작하지 않음)
+  let sub: ClassId | "" | null = lastSub();
+  let main: ClassId | undefined;
   const subRow = document.createElement("div");
   subRow.id = "class-sub";
   subRow.className = "class-sub";
@@ -94,7 +97,7 @@ export function setupClassPicker(room: Room) {
   subLabel.title = "혼자 할 때 화면의 [직업 바꾸기]로 주 직업과 바꿔 쓸 수 있어요 (여럿이 하는 판은 주 직업만)";
   subRow.append(subLabel);
   const subChips = new Map<string, HTMLButtonElement>();
-  const markSub = () => subChips.forEach((b, k) => b.classList.toggle("on", k === sub));
+  const markSub = () => refreshSteps();
   const addSubChip = (id: ClassId | "") => {
     if (subChips.has(id)) return;
     const b = document.createElement("button");
@@ -104,6 +107,7 @@ export function setupClassPicker(room: Room) {
     b.title = id ? `${CLASSES[id].name} (보조 직업)` : "보조 직업 없이";
     b.addEventListener("click", (ev) => {
       ev.stopPropagation();
+      if (id && id === main) return showToast("주 직업과 보조 직업은 달라야 해요");
       sub = id;
       try {
         window.localStorage.setItem(KEY_SUB, id);
@@ -118,22 +122,62 @@ export function setupClassPicker(room: Room) {
   };
   const subHint = document.createElement("small");
   subHint.className = "cs-hint";
-  subHint.textContent = "고른 뒤 아래에서 주 직업을 누르면 시작";
-  cards.before(subRow);
+  // 68단계: 단계 안내 · [▶ 시작] 줄 (카드 아래)
+  const startRow = document.createElement("div");
+  startRow.id = "class-start-row";
+  const summary = document.createElement("span");
+  summary.className = "cs-summary";
+  const startBtn = document.createElement("button");
+  startBtn.type = "button";
+  startBtn.id = "class-start";
+  startBtn.textContent = "▶ 시작";
+  startRow.append(summary, startBtn);
+  cards.after(subRow);
   subRow.after(subHint);
+  subHint.after(startRow);
 
   const choose = (cls: ClassId) => {
     remember(cls);
     const cls2 = sub && sub !== cls && canPick(sub) ? sub : undefined;
     room.send("chooseClass", cls2 ? { cls, cls2 } : { cls });
   };
+  const ready = () => !!main && sub !== null && sub !== main;
+  /** 68단계: 지금 단계에 맞게 카드 · 보조 칩 · 시작 버튼 */
+  function refreshSteps() {
+    cardOf.forEach((c, k) => c.classList.toggle("selected", k === main));
+    subChips.forEach((b, k) => {
+      const same = !!k && k === main;
+      b.classList.toggle("on", k === sub);
+      b.classList.toggle("same", same);
+      b.disabled = same;
+      b.title = same ? `${CLASSES[k as ClassId].name} — 주 직업과 같아서 고를 수 없어요` : k ? `${CLASSES[k as ClassId].name} (보조 직업)` : "보조 직업 없이";
+    });
+    subRow.classList.toggle("step-on", !!main && sub === null);
+    modal.dataset.step = !main ? "1" : sub === null ? "2" : "3";
+    subHint.textContent = !main ? "① 위에서 주 직업을 골라 주세요" : sub === null ? "② 보조 직업을 골라 주세요 (없어도 돼요)" : "③ [▶ 시작] 을 누르면 시작해요";
+    const nm = (id: ClassId | "" | null | undefined) => (id ? `${CLASSES[id].icon} ${CLASSES[id].name}` : id === "" ? "없음" : "—");
+    summary.textContent = `주 직업: ${nm(main)} · 보조: ${nm(sub)}`;
+    startBtn.disabled = !ready();
+    detail.querySelectorAll<HTMLButtonElement>(".cd-go").forEach((g) => (g.disabled = !ready()));
+  }
+  const selectMain = (id: ClassId) => {
+    main = id;
+    if (sub === id) sub = null;
+    refreshSteps();
+  };
+  const start = () => {
+    if (!main) return showToast("먼저 주 직업을 골라 주세요");
+    if (sub === null) return showToast("보조 직업을 골라 주세요 (없음도 돼요)");
+    choose(main);
+  };
+  startBtn.addEventListener("click", start);
 
   // 41단계: 작은 카드 (아이콘 · 이름 · 한 줄) — 자세한 설명은 아래 칸에 펼침
   // PC: 마우스를 올리면 펼쳐지고 누르면 시작 · 터치: 한 번 누르면 펼쳐지고, 한 번 더(또는 "시작") 누르면 시작
   const detail = document.createElement("div");
   detail.id = "class-detail";
   detail.hidden = true;
-  cards.after(detail);
+  startRow.after(detail); // 68단계: 카드 → 보조 직업 → [▶ 시작] → 자세한 설명
   let openId: ClassId | undefined;
   const showDetail = (id: ClassId | undefined, pinned: boolean) => {
     if (!id) {
@@ -152,19 +196,23 @@ export function setupClassPicker(room: Room) {
     head.textContent = `${CLASSES[id].icon} ${CLASSES[id].name}`;
     detail.append(head, ...[...more.children].map((n) => n.cloneNode(true)));
     if (pinned) {
-      const go = document.createElement("button");
-      go.type = "button";
-      go.className = "cd-go";
-      go.textContent = "▶ 이 친구로 시작";
-      go.addEventListener("click", () => choose(id));
-      detail.append(go);
+      // 터치: 설명 아래에도 [▶ 시작] (손가락이 닿는 곳) · PC 는 위의 [▶ 시작] 줄만
+      if (touchNow()) {
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "cd-go";
+        go.textContent = "▶ 시작";
+        go.disabled = !ready();
+        go.addEventListener("click", start);
+        detail.append(go);
+      }
       openId = id;
       cardOf.forEach((c, k) => c.classList.toggle("open", k === id));
     }
     detail.dataset.cls = id;
     detail.hidden = false;
     // 낮은 화면(가로 폰): 펼친 설명이 창 아래로 넘치면 창 안에서만 내려 보여 줌 (페이지는 안 움직임)
-    if (pinned) {
+    if (pinned && touchNow()) {
       const box = modal.querySelector<HTMLElement>(".modal-card");
       if (box && box.scrollHeight > box.clientHeight) box.scrollTop = box.scrollHeight;
     }
@@ -293,7 +341,7 @@ export function setupClassPicker(room: Room) {
     card.type = "button";
     card.className = "class-card";
     card.dataset.cls = id;
-    card.classList.toggle("selected", id === preselect);
+    card.classList.toggle("selected", id === main);
     const add = (parent: HTMLElement, cls: string, text: string) => {
       const el = document.createElement("span");
       el.className = cls;
@@ -338,8 +386,11 @@ export function setupClassPicker(room: Room) {
     add(more, "c-level", `⬆️ 레벨업마다 ${CLASS_LEVEL_BONUS[id].text}`);
     card.append(more);
     card.addEventListener("click", () => {
-      if (touchNow() && openId !== id) return showDetail(id, true);
-      choose(id);
+      // 39-4단계: 게임 중 숨은 친구로 한 번 바꾸기는 바로
+      if (swapTo) return choose(id);
+      // 68단계: 누르면 주 직업으로 고르기만 (시작은 [▶ 시작])
+      selectMain(id);
+      showDetail(id, true);
     });
     card.addEventListener("mouseenter", () => {
       if (!touchNow() && !openId) showDetail(id, false);
@@ -379,6 +430,8 @@ export function setupClassPicker(room: Room) {
   for (const id of CLASS_IDS) if (canPick(id)) addRowButton(id);
   addSubChip("");
   for (const id of CLASS_IDS) if (canPick(id)) addSubChip(id);
+  refreshSteps();
+  (window as unknown as { __classStep?: () => unknown }).__classStep = () => ({ main, sub, ready: ready(), step: modal.dataset.step });
 
   /** 해금되면 직업 칸·다음 판 버튼에 히든 친구 추가 */
   const showHidden = (cls: ClassId, fresh: boolean) => {
@@ -399,6 +452,7 @@ export function setupClassPicker(room: Room) {
     if (!swapTo) return;
     swapTo = undefined;
     modal.classList.remove("swap");
+    startRow.hidden = false;
     cardOf.forEach((c) => c.classList.remove("swap-ok"));
     keepBtn.hidden = true;
     const me = room.state.players.get(room.sessionId);
@@ -410,6 +464,7 @@ export function setupClassPicker(room: Room) {
     if (!me || me.picking || room.state.gameOver || me.cls === cls) return;
     swapTo = cls;
     modal.classList.add("swap");
+    startRow.hidden = true;
     cardOf.forEach((c, k) => c.classList.toggle("swap-ok", k === cls));
     keepBtn.hidden = false;
     modal.hidden = false;
@@ -420,6 +475,11 @@ export function setupClassPicker(room: Room) {
     if (sessionId !== room.sessionId) return;
     $(player).listen("picking", (picking: boolean) => {
       if (swapTo && !picking) return;
+      if (picking && modal.hidden) {
+        // 68단계: 고르기 화면을 새로 열 때마다 ① 주 직업부터
+        main = undefined;
+        refreshSteps();
+      }
       modal.hidden = !picking;
       showDetail(picking ? restId() : undefined, false);
     });

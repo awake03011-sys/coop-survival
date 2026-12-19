@@ -255,6 +255,7 @@ function paneHtml(): string {
         <button type="button" data-op="setClass">🔄 직업 바꾸기</button>
         <label>보조 직업<select id="admin-cls2"><option value="">없음</option>${classes}</select></label>
         <button type="button" data-op="setSub">🎒 보조 직업 정하기</button>
+        <button type="button" data-op="repick">🎓 직업 고르기 다시 열기 (순서 시험)</button>
         <button type="button" data-op="swapNow">🔁 주↔보조 바로 바꾸기</button>
         <button type="button" data-op="swapCd">⏱️ 직업 바꾸기 쿨타임 0</button>
         <label>펫<select id="admin-pet">${pets}</select></label>

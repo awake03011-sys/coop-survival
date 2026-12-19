@@ -2445,6 +2445,18 @@ export class GameScene extends Phaser.Scene {
       ev.stopPropagation();
       this.room.send("swapClass", {});
     });
+    // 68단계: 버튼에 단축키 글자 (키 설정을 바꾸면 따라감)
+    if (swapBtn && !swapBtn.querySelector(".key")) {
+      const k = document.createElement("span");
+      k.className = "key";
+      swapBtn.append(k);
+    }
+    const swapKey = () => {
+      const k = swapBtn?.querySelector(".key");
+      if (k) k.textContent = keyLabel("swapClass");
+    };
+    swapKey();
+    onKeysChange(swapKey);
     this.room.onMessage("swapError", (e: { reason: string }) => {
       this.swapEndAt = 0;
       showToast(e.reason);
@@ -3558,6 +3570,15 @@ export class GameScene extends Phaser.Scene {
     return slot === 1 ? this.skillReadyAt : slot === 2 ? this.skill2ReadyAt : this.skill3ReadyAt;
   }
 
+  /** 68단계: [직업 바꾸기] 단축키 (기본 T) — 버튼이 보일 때만 */
+  private trySwapClass() {
+    const me = this.localPlayer;
+    if (!me || me.picking) return;
+    if (!me.cls2) return showToast("보조 직업이 없어요 (다음 판에 직업 고르기에서 정할 수 있어요)");
+    if (this.room.state.players.size !== 1) return showToast("직업 바꾸기는 혼자 할 때만 돼요");
+    this.room.send("swapClass", {});
+  }
+
   /** 64단계: [직업 바꾸기] 버튼 — 보조 직업이 있고 사람이 혼자인 판에서만 보임 */
   private updateSwapButton() {
     const btn = document.getElementById("btn-swap-class");
@@ -4244,6 +4265,7 @@ export class GameScene extends Phaser.Scene {
       case "ult": return this.trySlot(3);
       case "interact": return this.doInteract();
       case "duelChallenge": return this.tryDuel();
+      case "swapClass": return this.trySwapClass();
       case "bots":
         if (isBlueprintsOpen()) {
           if (isMenuOpen()) closeMenu();
@@ -5973,7 +5995,7 @@ const PIN_KEEP_DIST = TILE_SIZE * 6;
 /** 39단계: 키 설정 동작 묶음 */
 const MOVE_ACTIONS = ["up", "down", "left", "right"];
 const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
-const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "menu", ...QUICK_ACTIONS,
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "swapClass", "menu", ...QUICK_ACTIONS,
   "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
 const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "ult"]);
 /** 61단계: 칸 번호 → 서버에 보내는 이름 */

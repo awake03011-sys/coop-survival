@@ -3596,6 +3596,8 @@ export class GameRoom extends Room<GameState> {
     // 64단계: 처음 고를 때 보조 직업도 (없거나 같은 직업이면 보조 없음)
     if (fresh) {
       const cls2 = (msg as { cls2?: unknown } | null)?.cls2;
+      // 68단계: 주 직업과 보조 직업은 같을 수 없음 (화면에서도 회색으로 막지만 서버가 다시 확인)
+      if (cls2 === cls) return client.send("classError", { reason: "주 직업과 보조 직업은 달라야 해요" });
       player.cls2 = isClassId(cls2) && cls2 !== cls && this.classOpen(cls2, player) ? cls2 : "";
       player.onSub = false;
       player.swapping = false;
@@ -6561,6 +6563,15 @@ export class GameRoom extends Room<GameState> {
         p.swapping = false;
         rt.swapAt = undefined;
         return done(cls ? `보조 직업: ${classOf(cls).icon} ${classOf(cls).name}` : "보조 직업을 뺐어요");
+      }
+      // 68단계: 직업 고르기 화면 다시 (① 주 → ② 보조 → ③ 시작 순서 · 같은 직업 막기 시험)
+      case "repick": {
+        const p = this.state.players.get(client.sessionId);
+        if (!p || !playing) return fail("판이 진행 중일 때만 돼요");
+        if (p.dead) return fail("쓰러진 동안은 못 해요");
+        this.adminTouch();
+        p.picking = true;
+        return done("직업 고르기 화면을 다시 열었어요");
       }
       case "swapNow": {
         const p = this.state.players.get(client.sessionId);

@@ -47,7 +47,7 @@ const OLD_SONGS = ['1_lullaby', '2_day_village', '3_night_wave', '4_boss_moon', 
   };
   const dbg = (p, o) => p.evaluate((o) => window.__game.room.send('debug', o), o);
   const send = (p, t, o) => p.evaluate(([t, o]) => window.__game.room.send(t, o), [t, o]);
-  const pick = async (p, cls = 'warrior') => { await p.locator(`#class-cards .class-card[data-cls="${cls}"]`).click(); await sleep(900); };
+  const pick = async (p, cls = 'warrior') => { await p.locator(`#class-cards .class-card[data-cls="${cls}"]`).click(); await E2E.confirmPick(p); await sleep(900); };
   const mus2 = (p) => p.evaluate(() => { const { music, audio } = window.__game ?? window.__audio; const pl = music.playing; return { mood: music.currentMood, song: music.playingSong, url: music.playingUrl, file: music.playingFile, gain: pl ? pl.gain.gain.value : 0, ctx: audio.ctx?.state ?? 'none', bus: audio.musicBus?.gain.value ?? -1 }; });
   const waitMood = (p, mood, ms = 8000) => p.waitForFunction((m) => { const mu = (window.__game ?? window.__audio).music; return mu.playingFile && mu.currentMood === m; }, mood, { timeout: ms }).then(() => true, () => false);
 
