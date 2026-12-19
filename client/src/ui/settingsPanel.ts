@@ -128,8 +128,8 @@ export function setupSettingsPanel() {
   tutorialBtn.addEventListener("click", () => {
     setTutorialDone(false);
     window.dispatchEvent(new Event("tutorial:restart"));
-    tutorialBtn.textContent = "튜토리얼을 다시 켰어요 (1일차 낮)";
-    setTimeout(() => (tutorialBtn.textContent = "튜토리얼 다시 보기"), 2000);
+    tutorialBtn.textContent = "안내를 처음부터 다시 보여 줘요";
+    setTimeout(() => (tutorialBtn.textContent = "안내 다시 보기"), 2000);
   });
 
   const close = () => {

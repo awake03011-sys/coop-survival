@@ -82,6 +82,7 @@ import {
   PETS,
   type PetKind,
   isGameDifficulty,
+  GAME_DIFFICULTIES,
   difficultyOf,
   type GameDifficulty,
   ADV,
@@ -204,7 +205,7 @@ import {
 import type { ItemId, CropId, ResourceType } from "../../../shared/src/constants";
 import type { BuildingKind, ClassDef } from "../../../shared/src/constants";
 import type {
-  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, ZoneBloomEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, InspireEvent, ScratchResult, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
+  BossDefeatedEvent, EliteKilledEvent, FinalSummonEvent, FloatEvent, GameClearEvent, GuardianDefeatedEvent, GuardianGearEvent, ZoneBloomEvent, HarvestEvent, AuraEvent, ShotEvent, SkillEvent, InspireEvent, ScratchResult, SwingEvent, TameEvent, TameStartEvent, EmoteEvent, TeleportEvent,
   CampConqueredEvent, StoneLitEvent, RegionFoundEvent, DashEvent,
 } from "../../../shared/src/messages";
 import { CollisionWorld, circleIntersectsTile, clampInput, findFreeSpot, isStuck, moveCircle, moveStep } from "../../../shared/src/movement";
@@ -237,7 +238,7 @@ import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
 import { MASTER_DROP, PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, masterDropShort, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
 import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill, starveDamage } from "../../../shared/src/constants";
-import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
+import { emptyTotals, ENHANCE, GEAR, GEAR_BASES, GEAR_CARRY_BETWEEN_RUNS, GEAR_DROP, GUARDIAN_GEAR, sanitizeGear, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
 import { DuelSystem } from "../game/DuelSystem";
@@ -1129,9 +1130,9 @@ export class GameRoom extends Room<GameState> {
         client.send("skyDim", { stage: this.dim.stage, ms: Math.max(0, this.dim.until - this.gameTime), x: sk.dimX, y: sk.dimY, r: sk.dimR, join: true });
       }, 900);
     }
-    // 27단계: 장비 — 이어하기면 저장한 것, 생존 모드면 브라우저에 저장된 것 (환생 끄고 시작한 방은 장비도 끔)
+    // 27단계: 장비 — 이어하기면 저장한 것 (69단계: 판이 끝나면 사라지는 게 기본 — GEAR_CARRY_BETWEEN_RUNS 를 켜야 브라우저에 저장된 것을 가져옴)
     if (back?.gear) this.gear.load(client.sessionId, back.gear, player.cls);
-    else if (!this.adv && !this.state.noRebirth) this.gear.load(client.sessionId, options?.gear, player.cls);
+    else if (GEAR_CARRY_BETWEEN_RUNS && !this.adv && !this.state.noRebirth) this.gear.load(client.sessionId, options?.gear, player.cls);
     this.gear.changed(client.sessionId);
     this.clock.setTimeout(() => this.clients.some((c) => c === client) && this.gear.resend(client.sessionId), 900);
     if (firstDay) this.placeFreeBuildings(client.sessionId, player, levels.free_building);
@@ -1496,8 +1497,9 @@ export class GameRoom extends Room<GameState> {
     this.monsters.clearAll();
     this.fieldEvents.reset();
     this.combos.clear();
-    // 27단계: 장비는 판이 끝나도 그대로 (생존은 브라우저에도 저장) — 떨어진 것만 치움
+    // 27단계: 떨어진 장비는 치움 · 69단계: 장비는 그 판에서만 (GEAR_CARRY_BETWEEN_RUNS 를 켜면 다음 판에도 그대로)
     this.gear.clearDrops();
+    if (!GEAR_CARRY_BETWEEN_RUNS) this.gear.clearAll();
     this.flames = [];
     for (const id of [...this.state.buildings.keys()]) this.state.buildings.delete(id);
     this.occupancy.clear();
@@ -1813,10 +1815,38 @@ export class GameRoom extends Room<GameState> {
       index, kind, reward: GUARDIAN_REWARD.stock as Record<string, number>, bonusKills: GUARDIAN_REWARD.bonusKills, perks: GUARDIAN_REWARD.perks, cores: this.state.cores,
     };
     this.broadcast("guardianDefeated", e);
+    // 69단계: 그 판에 참여한 모두에게 장비 (같은 장비면 +1강)
+    this.giveGuardianGear(index);
     // 65단계: 그 보스 구역에만 고급 자원이 솟아남
     this.bloomZone(index);
     this.floatAt(x, y - 50, `💠 수호자의 핵 (${this.state.cores}/${FINAL.coresNeeded})`, "#7fe0ff");
     console.log(`[room ${this.roomId}] guardian ${kind} defeated on day ${this.state.day} (cores ${this.state.cores})`);
+  }
+
+  /** 69단계: 수호자 보상 장비 — 지금 있는 모두 + 잠깐 나간 사람(돌아오면 받아 있음). 등급은 맵 난이도 */
+  private giveGuardianGear(index: number, only?: string, base?: GearBase) {
+    const r = GUARDIAN_GEAR.rarity[this.state.difficulty] ?? GUARDIAN_GEAR.rarity.normal;
+    const salvageOf = () => GEAR.salvage[r] ?? {};
+    const addSalvage = (mat: Record<string, number>) => this.gain(mat as Partial<Stock>);
+    this.state.players.forEach((p, sid) => {
+      if (only && sid !== only) return;
+      const res = this.gear.reward(sid, r, p.cls, Math.random, base);
+      const salvage = res.salvaged ? salvageOf() : undefined;
+      if (salvage) addSalvage(salvage);
+      const client = this.clients.find((c) => c.sessionId === sid);
+      const ev: GuardianGearEvent = { index, item: res.item, name: gearName(res.item), enhanced: res.enhanced, salvaged: res.salvaged, salvage, equipped: res.equipped };
+      client?.send("guardianGear", ev);
+    });
+    if (only) return;
+    for (const a of this.absent.values()) {
+      const saved = {
+        eq: (a.gear?.eq ?? []).map((x) => sanitizeGear(x)).filter((x): x is Omit<GearItem, "id"> => !!x),
+        bag: (a.gear?.bag ?? []).map((x) => sanitizeGear(x)).filter((x): x is Omit<GearItem, "id"> => !!x),
+      };
+      const res = this.gear.rewardSaved(saved, r, a.cls);
+      if (res.salvaged) addSalvage(salvageOf());
+      a.gear = saved;
+    }
   }
 
   /** 끝판왕 처치 = 게임 클리어 (클리어 화면 + 큰 환생 포인트) */
@@ -5863,7 +5893,8 @@ export class GameRoom extends Room<GameState> {
       if (p) this.offerPerks(p, Math.max(1, Math.min(20, Number((msg as { n?: unknown }).n) || 1)));
     } else if (action === "gearGive") {
       // { action: "gearGive", r: 0~4, base?, n?, drop?: true } — 27단계: 장비 바로 가방에 (drop 이면 내 발 옆에 떨어뜨림)
-      const g = msg as { r?: unknown; base?: unknown; n?: unknown; drop?: unknown; dx?: unknown; dy?: unknown; fx?: unknown };
+      // 69단계: e = 강화 (+0~+5) · mid = 능력치 가운데 값 고정 (밸런스 측정용, 같은 장비로 비교)
+      const g = msg as { r?: unknown; base?: unknown; n?: unknown; drop?: unknown; dx?: unknown; dy?: unknown; fx?: unknown; e?: unknown; mid?: unknown };
       const r = Math.max(0, Math.min(4, Number(g.r) | 0)) as Rarity;
       const n = Math.max(1, Math.min(30, Number(g.n) || 1));
       const p = this.state.players.get(client.sessionId);
@@ -5871,7 +5902,9 @@ export class GameRoom extends Room<GameState> {
       for (let i = 0; i < n; i++) {
         if (g.drop) this.gear.drop(client.sessionId, p.x + (Number(g.dx) || 0), p.y + (Number(g.dy) || 0), r, p.cls);
         else {
-          const it = makeGear(this.gear.newId(), r, { base: (GEAR_BASES as string[]).includes(String(g.base)) ? (g.base as GearBase) : undefined, favorCls: p.cls });
+          const it = makeGear(this.gear.newId(), r, { base: (GEAR_BASES as string[]).includes(String(g.base)) ? (g.base as GearBase) : undefined, favorCls: p.cls, rnd: g.mid ? () => 0.5 : undefined });
+          const e = Math.max(0, Math.min(ENHANCE.max, Number(g.e) | 0));
+          if (e) it.e = e;
           if (it.fx && typeof g.fx === "string" && (LEGEND_FX as string[]).includes(g.fx)) it.fx = g.fx as LegendFx;
           if (!this.gear.bagFull(client.sessionId)) this.gear.of(client.sessionId).bag.unshift(it);
         }
@@ -6763,6 +6796,16 @@ export class GameRoom extends Room<GameState> {
         return done(`건물 ${n}개를 최고 레벨(Lv${UPGRADE_MAX_LEVEL})로`);
       }
       // 65단계: 보스 구역 자원 생기기 (가장 가까운 수호자 구역 · 수호자를 잡은 것처럼 자원만)
+      case "guardianGear": {
+        // 69단계: 수호자 보상 받기 (나만) — b 를 주면 그 종류로 (같은 걸 또 받아 +1강 시험)
+        if (!playing || this.adv) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me) return fail("내 캐릭터가 없어요");
+        const b = typeof m.b === "string" && (GEAR_BASES as string[]).includes(m.b) ? (m.b as GearBase) : undefined;
+        this.adminTouch();
+        this.giveGuardianGear(-1, client.sessionId, b);
+        return done(`수호자 보상을 받았어요 (${GAME_DIFFICULTIES[this.state.difficulty as GameDifficulty]?.name ?? this.state.difficulty} 난이도 등급)`);
+      }
       case "zoneBloom": {
         if (!playing || this.adv || !config.nests) return fail(this.adv ? "생존 모드에서만 돼요" : "지금은 할 수 없어요");
         const me = this.state.players.get(client.sessionId);

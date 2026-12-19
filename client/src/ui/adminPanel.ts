@@ -186,6 +186,8 @@ function paneHtml(): string {
         <button type="button" data-op="guardGim" data-g="clones">🌿 덩굴 여왕 분신 부르기</button>
         <button type="button" data-op="guardLight">💡 내 옆에 조명탑 놓기</button>
         <button type="button" data-op="zoneBloom">✨ 보스 구역 자원 생기기 (가장 가까운 구역)</button>
+        <button type="button" data-op="guardianGear">🎁 수호자 보상 받기 (나만 · 난이도 등급)</button>
+        <button type="button" data-op="guardianGear" data-b="helm">🎁 수호자 보상: 투구 (또 누르면 +1강)</button>
       </div>
       <p class="admin-hint">🌌 30일 히든 보스 기술 바로 쓰기 (불러 놓은 뒤)</p>
       <div class="admin-grid">
@@ -256,6 +258,7 @@ function paneHtml(): string {
         <button type="button" data-local="rotateHint">📱 세로 화면 안내 보기</button>
         <button type="button" data-local="overlap">📐 화면 겹침 검사</button>
         <button type="button" data-local="photo">📷 UI 숨기기 시험 (3초 뒤 다시 보임)</button>
+        <button type="button" data-local="tutorial">🎩 안내 처음부터 (초보자 안내 5단계)</button>
       </div>
       <div class="admin-form">
         <label>직업<select id="admin-cls">${classes}</select></label>
@@ -396,6 +399,11 @@ function ensurePanel(): HTMLElement {
       panel!.hidden = true;
       window.dispatchEvent(new CustomEvent("admin-build-tip", { detail: val("admin-tip-kind") }));
     }
+    if (b.dataset.local === "tutorial") {
+      // 69단계: 초보자 안내를 처음부터 (내 화면만)
+      panel!.hidden = true;
+      window.dispatchEvent(new Event("tutorial:restart"));
+    }
     if (b.dataset.local === "photo") {
       // 68단계: F9 와 같은 UI 숨기기 → 3초 뒤 저절로 다시 보임
       panel!.hidden = true;
@@ -440,6 +448,7 @@ function ensurePanel(): HTMLElement {
     if (op === "mystery") msg.roll = val("admin-mystery");
     if (op === "bots") msg.n = Number(val("admin-bots"));
     if (op === "setDiff") msg.d = val("admin-diff");
+    if (op === "guardianGear" && b.dataset.b) msg.b = b.dataset.b;
     if (op === "hidden") Object.assign(msg, { k: val("admin-hidden"), on: b.dataset.on === "1" });
     if (op === "code") {
       const t = $id("admin-code") as HTMLInputElement;

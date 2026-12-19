@@ -1,7 +1,11 @@
 // 27단계: 장비 — 사람마다 장착 6칸 + 가방, 개인 드롭(내 것은 나만 보고 나만 주움), 팔기·분해, 저장.
 import {
   canEquip,
+  CLASS_WEAPON,
   emptyTotals,
+  ENHANCE,
+  GearBase,
+  GUARDIAN_GEAR,
   GEAR,
   GEAR_SLOTS,
   gearName,
@@ -43,6 +47,35 @@ export interface GearContext {
   onTotals(sid: string, totals: GearTotals, eq: Record<GearSlot, GearItem | null>): void;
   /** 그 사람 위치 · 직업 (없거나 쓰러졌으면 null) */
   player(sid: string): { x: number; y: number; cls: string; dead: boolean; name: string } | null;
+}
+
+/** 69단계: 수호자 보상 결과 */
+export interface GuardianGearResult {
+  /** 받은 (또는 강화된) 장비 */
+  item: Omit<GearItem, "id">;
+  /** 같은 장비가 있어서 +1강 */
+  enhanced: boolean;
+  /** 같은 장비가 이미 +5강 (또는 가방이 가득) → 재료로 바꿈 */
+  salvaged: boolean;
+  /** 새 장비를 빈 칸에 바로 장착 */
+  equipped: boolean;
+}
+
+type GearLike = Omit<GearItem, "id"> & { id?: string };
+
+/** 수호자 보상 종류 고르기: 6칸 중 하나 (무기는 그 사람 직업 무기) */
+export function guardianGearBase(cls: string, rnd: () => number = Math.random): GearBase {
+  const slots = GUARDIAN_GEAR.slots;
+  const slot = slots[Math.floor(rnd() * slots.length) % slots.length];
+  return slot === "weapon" ? (CLASS_WEAPON[cls] ?? "sword") : (slot as GearBase);
+}
+
+/** 같은 장비(같은 종류 · 같은 등급) 중 강화할 것 — 강화가 가장 높은 것 (+5강은 빼고). 없으면 undefined, 모두 +5강이면 "max" */
+function enhanceTarget(items: GearLike[], b: GearBase, r: Rarity): GearLike | "max" | undefined {
+  const same = items.filter((it) => it.b === b && it.r === r);
+  if (same.length === 0) return undefined;
+  const open = same.filter((it) => (it.e ?? 0) < ENHANCE.max).sort((a, c) => (c.e ?? 0) - (a.e ?? 0));
+  return open[0] ?? "max";
 }
 
 function emptyEq(): Record<GearSlot, GearItem | null> {
@@ -148,6 +181,57 @@ export class GearSystem {
       n++;
     }
     return n;
+  }
+
+  // ───────────────────────── 69단계: 수호자 보상 ─────────────────────────
+
+  /** 수호자 보상 한 개: 같은 장비가 있으면 +1강, 없으면 새 장비 (그 칸이 비었으면 바로 장착, 아니면 가방) */
+  reward(sid: string, r: Rarity, cls: string, rnd: () => number = Math.random, base?: GearBase): GuardianGearResult {
+    const o = this.of(sid);
+    const b = base ?? guardianGearBase(cls, rnd);
+    const all: GearItem[] = [...GEAR_SLOTS.map((s) => o.eq[s]).filter((x): x is GearItem => !!x), ...o.bag];
+    const t = enhanceTarget(all, b, r);
+    const strip = (it: GearItem): Omit<GearItem, "id"> => {
+      const { id: _id, ...rest } = it;
+      return rest;
+    };
+    let res: GuardianGearResult;
+    if (t && t !== "max") {
+      t.e = (t.e ?? 0) + 1;
+      res = { item: strip(t as GearItem), enhanced: true, salvaged: false, equipped: false };
+    } else {
+      const item = makeGear(this.newId(), r, { base: b, rnd });
+      const slot = slotOf(b);
+      if (t === "max") res = { item: strip(item), enhanced: false, salvaged: true, equipped: false };
+      else if (!o.eq[slot] && canEquip(item, cls)) {
+        o.eq[slot] = item;
+        res = { item: strip(item), enhanced: false, salvaged: false, equipped: true };
+      } else if (o.bag.length < GEAR.bagMax) {
+        o.bag.unshift(item);
+        res = { item: strip(item), enhanced: false, salvaged: false, equipped: false };
+      } else res = { item: strip(item), enhanced: false, salvaged: true, equipped: false };
+    }
+    this.changed(sid);
+    return res;
+  }
+
+  /** 잠깐 나간 사람(저장된 장비)에게도 같은 보상 — 돌아오면 받아 있음 */
+  rewardSaved(saved: SavedGear, r: Rarity, cls: string, rnd: () => number = Math.random): GuardianGearResult {
+    const b = guardianGearBase(cls, rnd);
+    const t = enhanceTarget([...saved.eq, ...saved.bag], b, r);
+    if (t && t !== "max") {
+      t.e = (t.e ?? 0) + 1;
+      return { item: { ...t }, enhanced: true, salvaged: false, equipped: false };
+    }
+    const { id: _id, ...item } = makeGear("x", r, { base: b, rnd });
+    if (t === "max" || saved.bag.length >= GEAR.bagMax) return { item, enhanced: false, salvaged: true, equipped: false };
+    const slot = slotOf(b);
+    if (!saved.eq.some((it) => slotOf(it.b) === slot)) {
+      saved.eq.push(item);
+      return { item, enhanced: false, salvaged: false, equipped: true };
+    }
+    saved.bag.unshift(item);
+    return { item, enhanced: false, salvaged: false, equipped: false };
   }
 
   // ───────────────────────── 장착 · 팔기 · 분해 ─────────────────────────

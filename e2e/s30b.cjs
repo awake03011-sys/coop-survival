@@ -1,4 +1,4 @@
-// 27단계 2부: 장비 — 장착·능력치 적용·직업 무기·분해·팔기·저장(모험 세계 · 생존 브라우저)·환생 끄고 시작
+// 27단계 2부: 장비 — 장착·능력치 적용·직업 무기·분해·팔기·저장(모험 세계 · 생존은 69단계부터 판마다)·환생 끄고 시작
 const E2E = require('./lib.cjs');
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -77,28 +77,26 @@ const lastErr = (p) => p.evaluate(() => window.__ev.err[window.__ev.err.length -
     await send(A, 'gearUnequip', { slot: 'helm' }); await sleep(400); g = await gi(A);
     check('빼기 → 가방으로', !g.eq.helm && g.bag.some(i => i.id === helm.id));
     await send(A, 'gearEquip', { id: helm.id }); await sleep(400);
-    // 브라우저에 저장
+    // 69단계: 생존 장비는 그 판에서만 — 브라우저에 저장하지 않음 · 다른 방(다음 판)에 가져가지 않음
     const saved = await A.evaluate(() => JSON.parse(localStorage.getItem('coop-survival.gear.v1')));
-    check('생존: 브라우저에 장비 저장', saved && saved.eq.length === 3 && saved.bag.length === 1, JSON.stringify(saved && [saved.eq.length, saved.bag.length]));
-    const ls = await A.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])));
+    check('생존: 브라우저에 장비 저장 안 함 (판이 끝나면 사라짐)', saved === null, JSON.stringify(saved));
+    await sleep(300); g = await gi(A);
+    const planted = { eq: g.eq ? Object.values(g.eq).filter(Boolean).map(({ id, ...it }) => it) : [], bag: [] };
+    const ls = { ...(await A.evaluate(() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)])))), 'coop-survival.gear.v1': JSON.stringify(planted) };
     await ctx.close();
 
-    // 새 방(생존): 장비를 가져옴
+    // 새 방(생존): 예전에 저장된 장비가 있어도 가져오지 않음
     ({ ctx, p: A } = await open('?debug=1&quick=1', ls));
     await send(A, 'chooseClass', { cls: 'warrior' }); await sleep(1200);
     g = await gi(A);
-    check('다른 방에도 장비를 가져감', g.eq.weapon?.b === 'sword' && g.eq.helm?.b === 'helm' && g.bag.length === 1, JSON.stringify(Object.values(g.eq).map(x => x && x.b)));
+    check('다른 방에는 장비를 가져가지 않음', planted.eq.length === 3 && Object.values(g.eq).every(x => !x) && g.bag.length === 0, JSON.stringify(Object.values(g.eq).map(x => x && x.b)));
     await ctx.close();
-    // 위조한 장비 (범위 밖 수치)는 버림
-    const forged = JSON.parse(ls['coop-survival.gear.v1']);
-    forged.eq[0].s[0][1] = 999;
-    ({ ctx, p: A } = await open('?debug=1&quick=1', { ...ls, 'coop-survival.gear.v1': JSON.stringify(forged) }));
-    await send(A, 'chooseClass', { cls: 'warrior' }); await sleep(1200);
-    g = await gi(A);
-    const n = Object.values(g.eq).filter(Boolean).length + g.bag.length;
-    check('위조한 장비는 버림', n === 3, `${n}`);
-    await ctx.close();
-    // 환생 끄고 시작: 장비도 끔 (브라우저 저장은 그대로)
+    // 위조한 장비 (범위 밖 수치)는 버림 — 이어하기 저장에서 불러올 때 쓰는 검사
+    const EQ = require(E2E.ROOT + '/server/dist/shared/src/data/equipment.js');
+    const forged = JSON.parse(JSON.stringify(planted.eq[0]));
+    forged.s[0][1] = 999;
+    check('위조한 장비는 버림', EQ.sanitizeGear(forged) === null && !!EQ.sanitizeGear(planted.eq[0]));
+    // 환생 끄고 시작: 장비도 끔
     ({ ctx, p: A } = await open('?debug=1&quick=1&norebirth=1', ls));
     await send(A, 'chooseClass', { cls: 'warrior' }); await sleep(1200);
     g = await gi(A);
@@ -106,7 +104,7 @@ const lastErr = (p) => p.evaluate(() => window.__ev.err[window.__ev.err.length -
     check('환생 끄고 시작: 장비 없이 · 저장은 그대로', Object.values(g.eq).every(x => !x) && g.bag.length === 0 && keep.eq.length === 3);
     await dbg(A, { action: 'gearGive', r: 1, base: 'ring' }); await sleep(500);
     const keep2 = await A.evaluate(() => JSON.parse(localStorage.getItem('coop-survival.gear.v1')));
-    check('환생 끈 판에서 얻은 장비는 브라우저에 저장 안 함', keep2.bag.length === 1);
+    check('환생 끈 판에서 얻은 장비는 브라우저에 저장 안 함', keep2.bag.length === 0);
     await ctx.close();
 
     // ───────── 모험: 세계에 저장 · 상점에 팔기 ─────────

@@ -125,6 +125,26 @@ export interface GearItem {
   /** 능력치 줄 (첫 줄 = 칸의 주 능력치) */
   s: [GearStat, number][];
   fx?: LegendFx;
+  /** 69단계: 강화 단계 (+1 ~ +5강, 없으면 +0) — 능력치 줄마다 ENHANCE.perLevel 씩 더 셈 */
+  e?: number;
+}
+
+/** 69단계: 강화 (수호자 보상 장비가 또 나오면 +1강) */
+export const ENHANCE = {
+  max: 5,
+  /** 1강마다 능력치 줄 값이 이만큼 (비율) 늘어남 — 너무 세면 이 값을 줄인다 */
+  perLevel: 0.08,
+};
+
+/** 강화를 더한 줄 값 */
+export function enhancedValue(v: number, e: number | undefined): number {
+  const lv = Math.max(0, Math.min(ENHANCE.max, Math.floor(e ?? 0)));
+  return lv ? Math.round(v * (1 + ENHANCE.perLevel * lv)) : v;
+}
+
+/** 강화를 더한 능력치 줄들 (화면 · 합계는 이걸로) */
+export function gearLines(item: Pick<GearItem, "s" | "e">): [GearStat, number][] {
+  return item.s.map(([st, v]) => [st, enhancedValue(v, item.e)]);
 }
 
 export const GEAR = {
@@ -159,7 +179,7 @@ export function canEquip(item: GearItem, cls: string): boolean {
 }
 
 /** 이름 자동 생성: "<앞말> <등급> <종류>" — 전설은 특별 효과, 아니면 두 번째 줄(없으면 첫 줄) 능력치 */
-export function gearName(item: Pick<GearItem, "b" | "r" | "s" | "fx">): string {
+export function gearName(item: Pick<GearItem, "b" | "r" | "s" | "fx" | "e">): string {
   const base = GEAR_BASE_DEFS[item.b]?.name ?? "장비";
   let prefix = "";
   if (item.fx) prefix = LEGEND_DEFS[item.fx].prefix;
@@ -167,7 +187,7 @@ export function gearName(item: Pick<GearItem, "b" | "r" | "s" | "fx">): string {
     const line = item.s[1] ?? item.s[0];
     if (line) prefix = GEAR_STAT_DEFS[line[0]].prefix;
   }
-  return `${prefix ? prefix + " " : ""}${RARITY_NAMES[item.r]} ${base}`;
+  return `${item.e ? `+${item.e} ` : ""}${prefix ? prefix + " " : ""}${RARITY_NAMES[item.r]} ${base}`;
 }
 
 /** 줄 하나 글자: "⚔️ 공격력 +12%" */
@@ -178,13 +198,13 @@ export function statText(stat: GearStat, v: number): string {
 
 /** 팔 때 받는 코인 */
 export function sellPrice(item: GearItem): number {
-  return GEAR.sellCoins[item.r] + Math.round(item.s.reduce((a, [, v]) => a + v, 0) * GEAR.sellPerPoint);
+  return GEAR.sellCoins[item.r] + Math.round(gearLines(item).reduce((a, [, v]) => a + v, 0) * GEAR.sellPerPoint);
 }
 
 /** 장비 점수 (머리 위 · 비교용): 등급과 수치 */
 export function gearScore(item: GearItem): number {
   let s = 0;
-  for (const [st, v] of item.s) s += v / statRange(st, 0).max;
+  for (const [st, v] of gearLines(item)) s += v / statRange(st, 0).max;
   return Math.round(s * 10 + (item.fx ? 25 : 0));
 }
 
@@ -203,7 +223,7 @@ export function gearTotals(items: (GearItem | null | undefined)[]): GearTotals {
   const t = emptyTotals();
   for (const it of items) {
     if (!it) continue;
-    for (const [s, v] of it.s) t[s] += v;
+    for (const [s, v] of gearLines(it)) t[s] += v;
     if (it.fx && !t.fx.includes(it.fx)) t.fx.push(it.fx);
   }
   for (const s of GEAR_STATS) {
@@ -217,7 +237,7 @@ export function gearTotals(items: (GearItem | null | undefined)[]): GearTotals {
 export function compareGear(next: GearItem, cur: GearItem | null | undefined): { stat: GearStat; diff: number }[] {
   const sum = (it: GearItem | null | undefined) => {
     const m = new Map<GearStat, number>();
-    for (const [s, v] of it?.s ?? []) m.set(s, (m.get(s) ?? 0) + v);
+    for (const [s, v] of it ? gearLines(it) : []) m.set(s, (m.get(s) ?? 0) + v);
     return m;
   };
   const a = sum(next);
@@ -286,7 +306,7 @@ export function makeGear(id: string, r: Rarity, opts: { base?: GearBase; favorCl
 /** 브라우저에서 가져온 장비 검사 (잘못되면 null) — 서버가 만든 범위 안의 값만 */
 export function sanitizeGear(raw: unknown): Omit<GearItem, "id"> | null {
   if (!raw || typeof raw !== "object") return null;
-  const o = raw as { b?: unknown; r?: unknown; s?: unknown; fx?: unknown };
+  const o = raw as { b?: unknown; r?: unknown; s?: unknown; fx?: unknown; e?: unknown };
   if (typeof o.b !== "string" || !(GEAR_BASES as string[]).includes(o.b)) return null;
   const b = o.b as GearBase;
   const r = Number(o.r);
@@ -312,7 +332,14 @@ export function sanitizeGear(raw: unknown): Omit<GearItem, "id"> | null {
     if (typeof o.fx !== "string" || !(LEGEND_FX as string[]).includes(o.fx)) return null;
     fx = o.fx as LegendFx;
   } else if (o.fx !== undefined) return null;
-  return fx ? { b, r: r as Rarity, s, fx } : { b, r: r as Rarity, s };
+  let e: number | undefined;
+  if (o.e !== undefined) {
+    e = Number(o.e);
+    if (!Number.isInteger(e) || e < 1 || e > ENHANCE.max) return null;
+  }
+  const out: Omit<GearItem, "id"> = fx ? { b, r: r as Rarity, s, fx } : { b, r: r as Rarity, s };
+  if (e) out.e = e;
+  return out;
 }
 
 // ───────────────────────── 떨어지는 곳 (3부) ─────────────────────────
@@ -340,3 +367,16 @@ export const GEAR_DROP = {
   /** 모험: 다시 일어난(재건한) 마을을 다시 정복하면 확정 등급 + (재건 횟수) */
   rebuildBonusR: 1,
 };
+
+// ───────────────────────── 69단계: 수호자 보상 ─────────────────────────
+
+/** 수호자(11시·1시·5시·7시)를 잡으면 그 판에 있는 모두가 받는 장비 — 맵 난이도별 등급 */
+export const GUARDIAN_GEAR = {
+  /** 난이도 → 등급 (쉬움·보통 = 희귀, 어려움 = 영웅, 악몽·헬 = 전설) */
+  rarity: { easy: 2, normal: 2, hard: 3, nightmare: 4, hell: 4 } as Record<string, Rarity>,
+  /** 받을 칸 (무기는 그 사람 직업 무기) — 6칸 중 하나, 같은 장비(같은 종류·등급)가 또 나오면 +1강 */
+  slots: ["weapon", "helm", "body", "boots", "ring", "amulet"] as GearSlot[],
+};
+
+/** 69단계: 장비를 다음 판에도 가져가나 — 기본은 판이 끝나면 사라짐 (false) */
+export const GEAR_CARRY_BETWEEN_RUNS = false;

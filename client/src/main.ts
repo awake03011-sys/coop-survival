@@ -18,6 +18,7 @@ import { setupAltarBadge, setupBossBar } from "./ui/bossBar";
 import { setupHud } from "./ui/hud";
 import { setupPerkPicker } from "./ui/perkPicker";
 import { setupRebirth } from "./ui/rebirth";
+import { setupGuardianReward } from "./ui/guardianReward";
 import { setupEndlessScore } from "./ui/endlessScore";
 import { setupSettingsPanel } from "./ui/settingsPanel";
 import { setupTransferCode, startProgressCloud } from "./ui/transferCode";
@@ -182,6 +183,7 @@ async function start() {
   setupRebirth(room, progression);
   watchCarriedPets(room);
   watchGear(room);
+  setupGuardianReward(room);
   setupClassPicker(room);
   setupPerkPicker(room);
   setupBossBar(room);

@@ -114,30 +114,28 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
 
   // ── 튜토리얼 (A) ──
   let t = await tut(A);
-  check('튜토리얼 1단계 표시', !t.hidden && t.step.includes('1/9') && t.text.includes('WASD'), JSON.stringify(t));
+  check('안내 1단계 표시 (69단계: 5단계 안내)', !t.hidden && t.step.includes('1/5') && t.text.includes('WASD'), JSON.stringify(t));
   const tb = await tut(B);
   check('폰 튜토리얼 문구', !tb.hidden && tb.text.includes('왼쪽 아래'), tb.text);
   await A.keyboard.down('d'); await sleep(900); await A.keyboard.up('d'); await sleep(200);
   t = await tut(A);
-  check('이동 → 2단계 (대시)', t.step.includes('2/9') && t.text.includes('대시'), JSON.stringify(t));
-  check('단계 완료 효과음', (await popSfx(A)).includes('ding'));
+  check('걸어도 안내는 [다음] 을 누를 때까지 그대로', t.step.includes('1/5'), JSON.stringify(t));
   await A.keyboard.down('d'); await A.keyboard.press('Shift'); await sleep(300); await A.keyboard.up('d'); await sleep(300);
-  t = await tut(A);
-  check('대시 → 3단계 (목재)', t.step.includes('3/9') && t.text.includes('0/10'), JSON.stringify(t));
   // 나무 베기
   for (let i = 0; i < 8; i++) {
     const n = await nearest(A, 'tree');
     await walkTo(A, n.x, n.y - 34, 10);
     for (let k = 0; k < 6; k++) { await A.mouse.click(550, 360 + 70); await sleep(420); } // 35단계: 공격 = 왼쪽 클릭 (대시는 Shift)
-    t = await tut(A);
-    if (t.step.includes('4/9')) break;
+    if (await A.evaluate(() => window.__game.room.state.wood >= 10)) break;
   }
   const s1 = await popSfx(A);
   check('채집 효과음 (나무)', s1.includes('chopWood') && s1.includes('swing'), [...new Set(s1)].join(','));
-  check('목재 10 → 4단계 (건설 모드)', t.step.includes('4/9'), JSON.stringify(t));
-  await A.keyboard.press('b'); await sleep(200);
   t = await tut(A);
-  check('B → 5단계 (벽)', t.step.includes('5/9'), JSON.stringify(t));
+  check('걷고 채집하면 1단계에 ✅', t.step.includes('1/5') && t.step.includes('✅'), JSON.stringify(t));
+  await A.click('#tutorial-next'); await sleep(200);
+  t = await tut(A);
+  check('[다음] → 2단계 (첫 건물) · 단계 효과음', t.step.includes('2/5') && t.text.includes('작업대') && (await popSfx(A)).includes('ding'), JSON.stringify(t));
+  await A.keyboard.press('b'); await sleep(200);
   await A.screenshot({ path: SHOT + 's6_tutorial_pc.png' });
   // 벽 짓기: 내 앞 빈 칸
   const tryBuild = async (kind) => {
@@ -151,32 +149,26 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
     return false;
   };
   await tryBuild('wood_wall');
-  t = await tut(A);
-  check('벽 설치 → 6단계 (모닥불)', t.step.includes('6/9'), JSON.stringify(t));
   const s2 = await popSfx(A);
   check('설치 효과음', s2.includes('buildPlace'), s2.join(','));
   await sleep(5600); /* 61단계: 나무 벽 5초 */
   check('건설 완료 효과음', (await popSfx(A)).includes('buildDone'));
   await tryBuild('campfire');
   await A.evaluate(() => window.__game.room.send('debug', { action: 'finishBuilds' })); await sleep(300); /* 61단계: 건설이 길어짐 */
-  t = await tut(A);
-  check('모닥불 → 7단계 (스킬)', t.step.includes('7/9'), JSON.stringify(t));
   await A.keyboard.press('Escape');
   await A.keyboard.press('q'); await sleep(400);
   await A.keyboard.press('e'); await sleep(400); /* 64단계: 전사 회오리는 E (흔들림 확인용) */
-  t = await tut(A);
-  check('스킬 → 8단계 (Tab 메뉴)', t.step.includes('8/9'), JSON.stringify(t));
   await A.keyboard.press('Tab'); await sleep(300);
-  t = await tut(A);
-  check('Tab → 9단계 (E 상호작용)', t.step.includes('9/9') && await A.evaluate(() => !document.getElementById('menu-tabs').hidden), JSON.stringify(t));
+  check('Tab → 큰 메뉴', await A.evaluate(() => !document.getElementById('menu-tabs').hidden));
   await A.keyboard.press('Escape'); await sleep(200);
   // 방금 지은 모닥불 옆에서 E (내 건물 정보)
   const cf = await A.evaluate(() => { let p; window.__game.room.state.buildings.forEach(b => { if (b.kind === 'campfire') p = { x: b.tx * 32 + 16, y: b.ty * 32 + 16 }; }); return p; });
   await A.evaluate((p) => window.__game.room.send('debug', { action: 'tp', x: p.x + 40, y: p.y }), cf); await sleep(600);
   await A.keyboard.press('g'); await sleep(400);
   await A.keyboard.press('Escape'); await sleep(200);
+  for (let i = 0; i < 4; i++) { await A.click('#tutorial-next'); await sleep(150); }
   t = await tut(A);
-  check('E → 튜토리얼 완료', t.step.includes('완료') && await A.evaluate(() => localStorage.getItem('coop-survival.tutorialDone') === '1'), JSON.stringify(t));
+  check('[다음] 끝까지 → 안내 닫힘 · 다 봤다고 저장', t.hidden && await A.evaluate(() => localStorage.getItem('coop-survival.tutorialDone') === '1'), JSON.stringify(t));
   /* 61단계: 회오리 베기는 X — 튜토리얼 넘기는 중 눌린 키가 씹힐 수 있어 쿨타임을 지우고 한 번 더 */
   if (!(await A.evaluate(() => window.__shakes > 0))) { await A.evaluate(() => window.__game.room.send('debug', { action: 'skillReset' })); await sleep(200); await A.keyboard.press('e'); await sleep(600); }
   { const sx = await popSfx(A), shk = await A.evaluate(() => window.__shakes); check('스킬 효과음 + 회오리 흔들림', sx.includes('skill') && shk > 0, JSON.stringify({ sx, shk })); }
@@ -264,8 +256,11 @@ const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.
   check('텍스처 생성', tex.length === 0, tex.join(','));
 
   // ── 튜토리얼 건너뛰기 (C, 데스크톱) ──
+  // 69단계: 안내는 날짜와 상관없이 다 보거나 건너뛸 때까지 (안내 중에도 게임은 그대로)
+  const tc0 = await tut(C);
+  if (!tc0.hidden) { await C.click('#tutorial-skip'); await sleep(300); }
   const tc = await tut(C);
-  check('C: 밤이 지나 2일차라 튜토리얼 없음', tc.hidden, JSON.stringify(tc));
+  check('C: [건너뛰기] → 안내 닫힘 · 다시 안 나옴', !tc0.hidden && tc.hidden && await C.evaluate(() => localStorage.getItem('coop-survival.tutorialDone') === '1'), JSON.stringify(tc0));
 
   console.log('errors:', errors.length ? errors : 'none');
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
