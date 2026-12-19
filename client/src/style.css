@@ -7745,3 +7745,43 @@ body.soft-screen #rotate-hint .rh-phone { animation: none; transform: rotate(90d
 #rotate-hint .rh-title { display: block; margin: 12px 0 6px; font-size: 22px; color: #ffe9a0; }
 #rotate-hint .rh-sub { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #d8cfff; }
 #rotate-hint .rh-go { min-width: 150px; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 2px solid #ffe9a0; background: #3a3280; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+
+/* 67단계: 30일 히든 보스 전투 중 — 위쪽 정보창 · 메뉴 아이콘 · 미니맵을 반투명하게 (용 얼굴 · 앞발이 비쳐 보이게).
+   마우스를 올리거나 누르는 동안은 또렷하게. 천천히 바뀜 (깜빡임 없음) */
+#hud,
+#hp,
+#hud-mini,
+#corner-icons,
+#minimap,
+#party-list {
+  transition: opacity 0.6s ease;
+}
+body.sky-fight #hud,
+body.sky-fight #hp,
+body.sky-fight #hud-mini,
+body.sky-fight #corner-icons,
+body.sky-fight #minimap,
+body.sky-fight #party-list {
+  opacity: 0.42;
+}
+body.sky-fight #hud:hover,
+body.sky-fight #hp:hover,
+body.sky-fight #hud-mini:hover,
+body.sky-fight #corner-icons:hover,
+body.sky-fight #minimap:hover,
+body.sky-fight #party-list:hover,
+body.sky-fight #corner-icons:focus-within {
+  opacity: 1;
+}
+/* 히든 보스 체력 줄은 화면 아래 가운데 (layout.ts 가 빠른 칸 위 · 버튼 사이로 맞춤) — 용 얼굴을 안 가림 */
+body.sky-fight #boss-bar.sky.at-bottom {
+  background: rgba(14, 16, 48, 0.55);
+  border-radius: 10px;
+  padding: 3px 10px 5px;
+  box-sizing: border-box;
+}
+/* 히든 보스 전투 중 짧은 알림은 용 얼굴 대신 화면 아래쪽 (보스 줄 위) */
+body.sky-fight #toast {
+  top: auto;
+  bottom: 28%;
+}

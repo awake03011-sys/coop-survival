@@ -33,11 +33,12 @@ export const SKY_ART = {
   fullW: 2824,
   cx: 1412,
   railY: 768,
-  /** 화면 1280×720 일 때 원본 1px 이 몇 px 인지 */
-  screenScale: 0.24,
-  /** 그림 위쪽을 화면 위에서 얼마나 내릴지 (화면 높이 비율) — 위쪽 정보창 · 보스 막대에 눈이 가리지 않게.
-   *  난간(몸 아래 가로선)은 화면 위 약 1/3 에 걸침 */
-  topPad: 0.09,
+  /** 67단계: 게임 확대 배율과 상관없이 화면 크기에 맞춤 — 머리+앞발 전체 폭이 화면 폭의 screenW,
+   *  단 난간(몸 아래 가로선)이 화면 높이의 screenH 를 넘지 않게 (16:9 · 16:10 은 폭 80% · 난간 약 36~39%) */
+  screenW: 0.8,
+  screenH: 0.4,
+  /** 그림 위쪽을 화면 위에서 얼마나 내릴지 (화면 높이 비율) — 위쪽 정보창은 용 전투 동안 반투명 */
+  topPad: 0,
   /** 부위 (왼쪽 위 기준 · 크기) */
   head: { x: 801, y: 0, w: 1220, h: 772 },
   pawL: { x: 0, y: 0, w: 801, h: 863 },
@@ -347,4 +348,9 @@ function makeSkyPaw(scene: Phaser.Scene, side: number, withArm = true): Phaser.G
   star(g, -W * 0.22, -H * 0.12, 6, SKY_COLORS.starGold, 0.9);
   star(g, W * 0.2, -H * 0.2, 5, SKY_COLORS.star, 0.9);
   return scene.add.container(0, 0, [g]);
+}
+
+/** 67단계: 화면(게임 캔버스) 크기 W×H 에서 원본 1px 이 화면 몇 px 인지 — 폭 screenW · 난간 높이 screenH 중 작은 쪽 */
+export function skyScreenScale(W: number, H: number): number {
+  return Math.min((SKY_ART.screenW * W) / SKY_ART.fullW, (SKY_ART.screenH * H) / SKY_ART.railY);
 }

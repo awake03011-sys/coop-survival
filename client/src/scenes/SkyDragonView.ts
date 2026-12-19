@@ -18,7 +18,7 @@ import { BOSS_WARN, SKY } from "../../../shared/src/constants";
 import { isSoftScreen } from "../settings";
 import { sfx } from "../audio/sfx";
 import type { Effects } from "./Effects";
-import { loadSkyArt, makeGroundPaw, makeSkyRig, SKY_ART, SKY_COLORS, SKY_KEYS, skyArtReady, type SkyRig } from "./SkyDragonArt";
+import { loadSkyArt, makeGroundPaw, makeSkyRig, SKY_ART, SKY_COLORS, SKY_KEYS, skyArtReady, skyScreenScale, type SkyRig } from "./SkyDragonArt";
 
 type Side = "L" | "R";
 
@@ -152,6 +152,12 @@ export class SkyDragonView {
   private alpha = 1;
   private breathUntil = 0;
   private shown = false;
+  /** 67단계: 앞발이 내려찍는 자리 (서버 판정 자리 — 하늘 앞발 그림이 여기로 날아감) */
+  private slamAt: Record<Side, { x: number; y: number; at: number } | undefined> = { L: undefined, R: undefined };
+  /** 67단계: 용 전투 중 위쪽 정보창 반투명 (body.sky-fight) */
+  private fightClass = false;
+  /** 67단계 (테스트용): 난간(몸 아래 가로선)의 세상 y */
+  railWorld = 0;
   private stars: Phaser.GameObjects.Arc[] = [];
   private pawAnim: Record<Side, PawAnim> = { L: { drop: 0, wind: 0, wasGround: false }, R: { drop: 0, wind: 0, wasGround: false } };
   private nextBlink = 0;
@@ -405,6 +411,11 @@ export class SkyDragonView {
     if (!this.dim || !this.fx) return;
     const visible = this.shown || this.desc > 0.001;
     this.dim.setVisible(visible && this.dimAlpha > 0.005);
+    const fight = visible && stage > 0;
+    if (fight !== this.fightClass) {
+      this.fightClass = fight;
+      document.body.classList.toggle("sky-fight", fight);
+    }
     const rig = this.rig;
     // 프레임 수와 상관없이 같은 빠르기로 따라가기 (느린 폰에서도)
     const dt = Math.min(250, Math.max(0, now - (this.lastNow || now)));
@@ -434,16 +445,23 @@ export class SkyDragonView {
     const A = SKY_ART;
     const W = scene.scale.width;
     const H = scene.scale.height;
-    // 원본 1px → 세상 px
-    const k = (Math.min(W / 1280, H / 720) * A.screenScale) / cam.zoom;
+    // 원본 1px → 세상 px (67단계: 화면 크기에 맞춤 · 확대 배율로 나눠서 화면에선 늘 같은 크기)
+    const k = skyScreenScale(W, H) / cam.zoom;
     // 폰: 평소 반투명 · 공격할 때만 또렷하게
     const phone = document.body.classList.contains("touch");
-    const want = phone && now > this.attackUntil ? 0.5 : 1;
+    // 67단계: 앞발 그림자 · 노란 원이 용 그림 밑(화면 위쪽)에 있으면 용을 조금 비침 (예고가 가려지지 않게)
+    const railWorld = v.y + v.height * A.topPad + A.railY * k;
+    const hidden = (["L", "R"] as Side[]).some((s) => {
+      const t = this.tracks[s];
+      return !!t && (t.lock ? t.lock.y : t.y) < railWorld + 30;
+    });
+    const want = phone && now > this.attackUntil ? 0.5 : hidden ? 0.62 : 1;
     this.alpha += (want - this.alpha) * ease(0.08);
     // 난간(몸 아래 가로선) — 그림 위쪽이 화면 위 가장자리에 닿게. 등장 · 퇴장 땐 위로 빠짐
     const off = (1 - this.desc) * (A.railY * k + v.height * A.topPad + 40);
     const top = v.y + v.height * A.topPad - off;
     const railY = top + A.railY * k;
+    this.railWorld = railY;
     // 브레스: 용이 광선을 따라 화면 위 가장자리에서 좌우로 (화면 안에서만 · 카메라는 그대로)
     let wantDX = 0;
     const beam0 = this.beams[0];
@@ -524,18 +542,34 @@ export class SkyDragonView {
       if (!ground && an.wasGround) this.pawTween(side, { drop: 0 }, 480, "Back.easeOut");
       if (ground && !an.wasGround && an.drop < 0.5) this.pawTween(side, { drop: 1, wind: 0 }, 160, "Quad.easeIn");
       an.wasGround = ground;
-      const dy = (an.drop * A.slamDrop - an.wind * A.windUp) * k;
-      const ds = 1 + an.drop * 0.18;
-      sp.setPosition(cx + (part.x + part.w / 2 - A.cx) * k, top + part.y * k + dy).setScale(k * ds).setAlpha(this.alpha * (1 - an.drop * 0.85));
+      const id = side === "L" ? sky?.pawL : sky?.pawR;
+      const p = ground && id ? this.host.monsterPos(id) : null;
+      // 67단계: 하늘 자리에서 실제 내려찍는 자리(서버 판정 · 노란 원)로 날아가며 땅 앞발 크기로 줄어듦
+      const baseX = cx + (part.x + part.w / 2 - A.cx) * k;
+      const baseY = top + part.y * k - an.wind * A.windUp * k;
+      const land = p ?? this.slamAt[side];
+      let px = baseX;
+      let py = baseY + an.drop * A.slamDrop * k;
+      let ps = k * (1 + an.drop * 0.18);
+      if (land && an.drop > 0) {
+        ps = k + (A.groundScale * 1.15 - k) * an.drop;
+        // 땅 앞발 원점(발 가운데 아래쪽: 폭 0.43/0.57 · 높이 0.62)과 같은 자리에 닿게
+        const ly = land.y + 8 - part.h * ps * 0.62;
+        const lx = land.x + (side === "L" ? 0.07 : -0.07) * part.w * ps;
+        px = baseX + (lx - baseX) * an.drop;
+        py = baseY + (ly - baseY) * an.drop;
+      }
+      // 다 올라갔고 한동안 새 목표가 없으면 잊음 (노란 원 → 내려찍기 사이에는 남겨 둠)
+      const sa = this.slamAt[side];
+      if (sa && !ground && an.drop < 0.01 && now - sa.at > 4000) this.slamAt[side] = undefined;
+      sp.setPosition(px, py).setScale(ps).setAlpha(this.alpha * (1 - an.drop * 0.85));
       sp.setVisible(an.drop < 0.98);
       rig.headSides[side]?.setAlpha(1 - an.drop);
-      const id = side === "L" ? sky?.pawL : sky?.pawR;
       const hpFrac = side === "L" ? sky?.pawLHp ?? 1 : sky?.pawRHp ?? 1;
       if (!ground) {
         this.removeGround(side);
         continue;
       }
-      const p = id ? this.host.monsterPos(id) : null;
       if (!p) continue;
       let gp = this.groundPaw[side];
       if (!gp) {
@@ -591,6 +625,7 @@ export class SkyDragonView {
       const side = e.side!;
       const t = this.tracks[side];
       if (t) t.lock = { x: e.x!, y: e.y!, until: now + (e.warnMs ?? 500), r: e.r! };
+      this.slamAt[side] = { x: e.x!, y: e.y!, at: now };
       const g = scene.add.graphics().setDepth(D_WARN);
       g.fillStyle(Y, 0.16);
       g.fillCircle(e.x!, e.y!, e.r!);
@@ -696,6 +731,7 @@ export class SkyDragonView {
       t.g.destroy();
       this.tracks[e.side] = undefined;
     }
+    this.slamAt[e.side] = { x: e.x, y: e.y, at: this.host.scene.time.now };
     if (!e.rings?.length) return;
     const colors = [SKY_COLORS.starGold, SKY_COLORS.fire[1]];
     e.rings.forEach((r, i) => {
@@ -1078,6 +1114,8 @@ export class SkyDragonView {
 
   destroy() {
     this.cam?.off(Phaser.Cameras.Scene2D.Events.FOLLOW_UPDATE, this.onFollow);
+    document.body.classList.remove("sky-fight");
+    this.fightClass = false;
     this.rig?.destroy();
     this.rig = undefined;
     this.clearGround();

@@ -161,6 +161,14 @@ function placeTopCenter(startBottom: number): number {
     setPx(el, "width", null);
     const visible = shown(el) && (id !== "altar-alert" || el.classList.contains("show"));
     if (!visible) continue;
+    // 67단계: 30일 히든 보스 체력 줄은 화면 아래 가운데 (위쪽은 용 얼굴 자리) — 자리가 없으면 원래대로 위
+    if (id === "boss-bar") {
+      const bottom = el.classList.contains("sky") && document.body.classList.contains("sky-fight") && placeBottomBar(el);
+      el.classList.toggle("at-bottom", bottom);
+      if (bottom) continue;
+      setPx(el, "top", top);
+      setPx(el, "width", null);
+    }
     let r = el.getBoundingClientRect();
     // 같은 높이에 있는 오른쪽 미니맵 · 아이콘 묶음 왼쪽까지만 (가운데 맞춤이라 양쪽을 똑같이 줄임)
     let right = w - 8;
@@ -439,4 +447,66 @@ function placeAdminButton() {
     if (best === null || Math.abs(top - r0.top) < Math.abs(best - r0.top)) best = top;
   }
   if (best !== null) setPx(btn, "top", best);
+}
+
+/**
+ * 67단계: 히든 보스 체력 줄을 화면 아래 가운데에 — 빠른 칸 · 설명 줄 · 명령 버튼판 · 부채꼴 버튼 · 조이스틱과 안 겹치게.
+ * 가운데를 막는 것이 있으면 그 위로, 옆의 것과 겹치면 양쪽을 똑같이 줄임 (240px 아래로 줄어야 하면 한 칸 위로).
+ * 화면 가운데(55%)보다 위로 올라가야 하면 포기 (false → 원래대로 위 정보창 아래)
+ */
+function placeBottomBar(el: HTMLElement): boolean {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const cx = w / 2;
+  const obs: DOMRect[] = [];
+  const ids = ["quickbar", "help", "cmd-card", "btn-emote", "btn-chat", "chat", "perk-row", "pet-badge", "potion-row", "dark-row", "tutorial", "btn-swap-class", "admin-btn", "party-list", ...FAN_IDS];
+  for (const id of ids) {
+    const o = $(id);
+    if (!shown(o)) continue;
+    const r = o.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    let x0 = r.left;
+    let x1 = r.right;
+    let y1 = r.bottom;
+    const lbl = o.querySelector(":scope > small");
+    if (lbl && lbl.textContent?.trim()) {
+      const q = lbl.getBoundingClientRect();
+      x0 = Math.min(x0, q.left);
+      x1 = Math.max(x1, q.right);
+      y1 = Math.max(y1, q.bottom);
+    }
+    obs.push(new DOMRect(x0, r.top, x1 - x0, y1 - r.top));
+  }
+  if (document.body.classList.contains("touch")) {
+    const k = parseFloat(getComputedStyle(document.body).getPropertyValue("--tap-k")) || 1;
+    const size = (22 + 2 * (50 + 46)) * k;
+    obs.push(new DOMRect(0, h - size, size, size));
+  }
+  const r0 = el.getBoundingClientRect();
+  const hgt = r0.height;
+  const want = r0.width;
+  let bottomY = h - 8;
+  for (let i = 0; i < 10; i++) {
+    const topY = bottomY - hgt;
+    if (topY < h * 0.55) return false;
+    const band = obs.filter((o) => o.top < bottomY + 4 && o.bottom > topY - 4);
+    const mid = band.filter((o) => o.left < cx + 120 && o.right > cx - 120);
+    if (mid.length) {
+      bottomY = Math.min(...mid.map((o) => o.top)) - 6;
+      continue;
+    }
+    let half = want / 2;
+    for (const o of band) half = Math.min(half, o.left >= cx ? o.left - cx - 8 : cx - o.right - 8);
+    if (half * 2 < 240) {
+      bottomY = Math.min(...band.map((o) => o.top)) - 6;
+      continue;
+    }
+    setPx(el, "top", topY);
+    if (half * 2 < want - 1) setPx(el, "width", half * 2);
+    // 처음 한 번 뜨는 안내(화면 아래)는 그 위로
+    const hint = $("sky-hint");
+    if (hint) hint.style.bottom = `${Math.round(h - topY + 8)}px`;
+    return true;
+  }
+  return false;
 }
