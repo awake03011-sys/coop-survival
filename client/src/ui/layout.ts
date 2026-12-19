@@ -18,7 +18,7 @@ function overlaps(a: DOMRect, b: DOMRect, pad = 4) {
   return a.left < b.right + pad && a.right + pad > b.left && a.top < b.bottom + pad && a.bottom + pad > b.top;
 }
 
-function setPx(el: HTMLElement, prop: "top" | "bottom" | "left", v: number | null) {
+function setPx(el: HTMLElement, prop: "top" | "bottom" | "left" | "right" | "width", v: number | null) {
   const want = v === null ? "" : `${Math.round(v)}px`;
   if (el.style[prop] !== want) el.style[prop] = want;
 }
@@ -127,6 +127,79 @@ export function layout() {
   }
   if (emote) setPx(emote, "bottom", y);
   if (chat) setPx(chat, "bottom", y);
+  topHud = hudR;
+  placeTopCenter(hudR.bottom);
+  placeAdminButton();
+}
+
+/**
+ * 67단계: 위쪽을 덮는 상자들(정보창 · 보스 줄 · 제단 알림)의 화면 속 상자 — 세상에 그리는 막대(제단 체력)가 그 밑에 숨지 않게
+ */
+let topHud: DOMRect | null = null;
+let topStack: DOMRect[] = [];
+export function topHudRects(): DOMRect[] {
+  return topHud ? [topHud, ...topStack] : topStack;
+}
+
+/**
+ * 67단계: 보스 체력 줄 → 보스 예고 → 제단 알림을 위 정보창 바로 아래 가운데에 차례로 쌓음 (서로 · 미니맵과 안 겹치게).
+ * 예전엔 셋 다 고정 자리(위에서 104 · 112px)라 보스와 제단 알림이 겹쳤고, 폰 가로에선 보스 줄이 왼쪽 버튼들을 덮었음.
+ * 돌려주는 값: 쌓은 것의 아래 끝 (보이는 게 없으면 시작 높이)
+ */
+function placeTopCenter(startBottom: number): number {
+  const w = window.innerWidth;
+  const mm = $("minimap");
+  const mmR = shown(mm) && !mm.classList.contains("big") ? mm.getBoundingClientRect() : null;
+  const corner = $("corner-icons");
+  const cr = shown(corner) ? corner.getBoundingClientRect() : null;
+  let top = startBottom + 6;
+  topStack = [];
+  for (const id of ["boss-bar", "boss-warning", "altar-alert"]) {
+    const el = $(id);
+    if (!el) continue;
+    setPx(el, "top", top);
+    setPx(el, "width", null);
+    const visible = shown(el) && (id !== "altar-alert" || el.classList.contains("show"));
+    if (!visible) continue;
+    // 67단계: 30일 히든 보스 체력 줄은 화면 아래 가운데 (위쪽은 용 얼굴 자리) — 자리가 없으면 원래대로 위
+    if (id === "boss-bar") {
+      const bottom = el.classList.contains("sky") && document.body.classList.contains("sky-fight") && placeBottomBar(el);
+      el.classList.toggle("at-bottom", bottom);
+      if (bottom) continue;
+      setPx(el, "top", top);
+      setPx(el, "width", null);
+    }
+    let r = el.getBoundingClientRect();
+    // 같은 높이에 있는 오른쪽 미니맵 · 아이콘 묶음 왼쪽까지만 (가운데 맞춤이라 양쪽을 똑같이 줄임)
+    let right = w - 8;
+    if (mmR && r.top < mmR.bottom + 4 && r.bottom > mmR.top - 4) right = Math.min(right, mmR.left - 10);
+    if (cr && r.top < cr.bottom + 4 && r.bottom > cr.top - 4) right = Math.min(right, cr.left - 10);
+    const half = Math.min(right - w / 2, w / 2 - 8);
+    if (r.width / 2 > half && half > 60) {
+      setPx(el, "width", 2 * half);
+      r = el.getBoundingClientRect();
+    }
+    topStack.push(r);
+    top = r.bottom + 6;
+  }
+  // "보스 등장" 같은 큰 알림(가운데 · 잠깐)이 쌓은 줄을 덮으면 그 아래로
+  for (const id of ["announce", "soft-notice", "toast"]) {
+    const ann = $(id);
+    if (!ann) continue;
+    setPx(ann, "top", null);
+    if (!shown(ann) || !topStack.length) continue;
+    const r = ann.getBoundingClientRect();
+    if (r.top >= top) continue;
+    // 위치 기준점(위 끝 · 가운데)에 따라 같은 만큼 내림
+    const base = parseFloat(getComputedStyle(ann).top) || 0;
+    setPx(ann, "top", base + (top - r.top));
+  }
+  // 잠깐 뜨는 알림도 제단 체력 막대가 피하도록 위쪽 상자에 넣음
+  for (const id of ["announce", "soft-notice"]) {
+    const ann = $(id);
+    if (shown(ann) && topStack.length) topStack.push(ann.getBoundingClientRect());
+  }
+  return top - 6;
 }
 
 /**
@@ -271,7 +344,12 @@ function phoneLayout() {
   // 오른쪽 위 아이콘 묶음과 같은 높이면 그 왼쪽까지만
   const cr = shown(corner) ? corner.getBoundingClientRect() : null;
 
-  let top = (shown(hp) ? hp.getBoundingClientRect().bottom : topBottom) + 4;
+  // 67단계: 보스 줄 · 제단 알림은 위쪽 묶음 바로 아래 가운데 → 왼쪽 작은 줄들은 그 아래부터
+  topHud = new DOMRect(0, 0, w, topBottom || 70);
+  const stackBottom = placeTopCenter(topBottom || 70);
+  placeSwapButton();
+  placeAdminButton();
+  let top = Math.max(shown(hp) ? hp.getBoundingClientRect().bottom : topBottom, stackBottom) + 4;
   for (const id of ["potion-row", "dark-row", "perk-row", "tutorial", "pet-badge"]) {
     const el = $(id);
     if (!el) continue;
@@ -296,4 +374,139 @@ function phoneLayout() {
     }
     top = r.bottom + 4;
   }
+}
+
+/**
+ * 67단계: 폰 · 아이패드 가로 — [직업 바꾸기] 가 부채꼴 버튼(특히 큰 궁극기)에 깔리면 궁극기 왼쪽으로 옮김.
+ * 아래 작은 글자("직업 바꾸기")까지 겹치지 않게 봄.
+ */
+function placeSwapButton() {
+  const swap = $("btn-swap-class");
+  if (!swap) return;
+  setPx(swap, "right", null);
+  setPx(swap, "bottom", null);
+  if (!shown(swap)) return;
+  const box = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const lbl = el.querySelector("small");
+    if (!lbl || !lbl.textContent?.trim()) return r;
+    const q = lbl.getBoundingClientRect();
+    const x0 = Math.min(r.left, q.left);
+    return new DOMRect(x0, r.top, Math.max(r.right, q.right) - x0, Math.max(r.bottom, q.bottom) - r.top);
+  };
+  const fans: DOMRect[] = [];
+  for (const id of FAN_IDS) {
+    const el = $(id);
+    if (!shown(el)) continue;
+    const r = box(el);
+    if (r.width > 1) fans.push(r);
+  }
+  const hit = (r: DOMRect) => fans.some((f) => overlaps(r, f, 2));
+  if (!hit(box(swap))) return;
+  const ult = $("btn-ult");
+  if (!shown(ult)) return;
+  const u = ult.getBoundingClientRect();
+  const sr = swap.getBoundingClientRect();
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  // 궁극기 왼쪽 같은 높이 → 안 되면 조금 위 · 아래로
+  for (const dy of [0, -sr.height * 0.6, sr.height * 0.6]) {
+    setPx(swap, "right", W - u.left + 12);
+    setPx(swap, "bottom", H - (u.top + u.height / 2 + sr.height / 2) - dy);
+    if (!hit(box(swap))) return;
+  }
+}
+
+/**
+ * 67단계: 🛠 운영자 버튼(왼쪽 가장자리 · 높이 44%)이 💬 · 😊 · 빠른 칸 · 왼쪽 작은 줄과 겹치면 빈 높이로 옮김.
+ * 위 → 아래로 8px 씩 내려 보며 처음 빈 곳 (없으면 원래 자리).
+ */
+function placeAdminButton() {
+  const btn = $("admin-btn");
+  if (!btn) return;
+  setPx(btn, "top", null);
+  if (!shown(btn)) return;
+  const others: DOMRect[] = [];
+  for (const id of ["btn-chat", "btn-emote", "quickbar", "hp", "hud", "hud-mini", "potion-row", "dark-row", "perk-row", "pet-badge", "tutorial", "chat"]) {
+    const el = $(id);
+    if (shown(el)) others.push(el.getBoundingClientRect());
+  }
+  // 폰 · 아이패드: 왼쪽 아래 조이스틱 자리 (그림이라 DOM 상자가 없음 · VirtualJoystick 의 잡는 반경 기준)
+  if (document.body.classList.contains("touch")) {
+    const k = parseFloat(getComputedStyle(document.body).getPropertyValue("--tap-k")) || 1;
+    const size = (22 + 2 * (50 + 46)) * k;
+    others.push(new DOMRect(0, window.innerHeight - size, size, size));
+  }
+  const r0 = btn.getBoundingClientRect();
+  const hit = (top: number) => others.some((o) => overlaps(new DOMRect(r0.left, top, r0.width, r0.height), o, 2));
+  if (!hit(r0.top)) return;
+  const h = window.innerHeight;
+  let best: number | null = null;
+  for (let top = 8; top + r0.height < h - 8; top += 8) {
+    if (hit(top)) continue;
+    if (best === null || Math.abs(top - r0.top) < Math.abs(best - r0.top)) best = top;
+  }
+  if (best !== null) setPx(btn, "top", best);
+}
+
+/**
+ * 67단계: 히든 보스 체력 줄을 화면 아래 가운데에 — 빠른 칸 · 설명 줄 · 명령 버튼판 · 부채꼴 버튼 · 조이스틱과 안 겹치게.
+ * 가운데를 막는 것이 있으면 그 위로, 옆의 것과 겹치면 양쪽을 똑같이 줄임 (240px 아래로 줄어야 하면 한 칸 위로).
+ * 화면 가운데(55%)보다 위로 올라가야 하면 포기 (false → 원래대로 위 정보창 아래)
+ */
+function placeBottomBar(el: HTMLElement): boolean {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const cx = w / 2;
+  const obs: DOMRect[] = [];
+  const ids = ["quickbar", "help", "cmd-card", "btn-emote", "btn-chat", "chat", "perk-row", "pet-badge", "potion-row", "dark-row", "tutorial", "btn-swap-class", "admin-btn", "party-list", ...FAN_IDS];
+  for (const id of ids) {
+    const o = $(id);
+    if (!shown(o)) continue;
+    const r = o.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    let x0 = r.left;
+    let x1 = r.right;
+    let y1 = r.bottom;
+    const lbl = o.querySelector(":scope > small");
+    if (lbl && lbl.textContent?.trim()) {
+      const q = lbl.getBoundingClientRect();
+      x0 = Math.min(x0, q.left);
+      x1 = Math.max(x1, q.right);
+      y1 = Math.max(y1, q.bottom);
+    }
+    obs.push(new DOMRect(x0, r.top, x1 - x0, y1 - r.top));
+  }
+  if (document.body.classList.contains("touch")) {
+    const k = parseFloat(getComputedStyle(document.body).getPropertyValue("--tap-k")) || 1;
+    const size = (22 + 2 * (50 + 46)) * k;
+    obs.push(new DOMRect(0, h - size, size, size));
+  }
+  const r0 = el.getBoundingClientRect();
+  const hgt = r0.height;
+  const want = r0.width;
+  let bottomY = h - 8;
+  for (let i = 0; i < 10; i++) {
+    const topY = bottomY - hgt;
+    if (topY < h * 0.55) return false;
+    const band = obs.filter((o) => o.top < bottomY + 4 && o.bottom > topY - 4);
+    const mid = band.filter((o) => o.left < cx + 120 && o.right > cx - 120);
+    if (mid.length) {
+      bottomY = Math.min(...mid.map((o) => o.top)) - 6;
+      continue;
+    }
+    let half = want / 2;
+    for (const o of band) half = Math.min(half, o.left >= cx ? o.left - cx - 8 : cx - o.right - 8);
+    if (half * 2 < 240) {
+      bottomY = Math.min(...band.map((o) => o.top)) - 6;
+      continue;
+    }
+    setPx(el, "top", topY);
+    if (half * 2 < want - 1) setPx(el, "width", half * 2);
+    // 처음 한 번 뜨는 안내(화면 아래)는 그 위로
+    const hint = $("sky-hint");
+    if (hint) hint.style.bottom = `${Math.round(h - topY + 8)}px`;
+    return true;
+  }
+  return false;
 }

@@ -5,6 +5,8 @@
  * - 명령은 모두 서버가 다시 확인한다. 판에 손대는 명령을 쓰면 그 판은 "운영자 사용" (환생 점수·업적·기록 없음).
  *   공지·방 목록·플레이어 목록·서버 상태는 판에 손대지 않음.
  */
+import { showRotateHintNow } from "./rotateHint";
+import { showOverlaps } from "./overlapCheck";
 import { getStateCallbacks, type Room } from "colyseus.js";
 import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
@@ -243,6 +245,11 @@ function paneHtml(): string {
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
       </div>
+      <p class="admin-hint">📐 67단계 화면 기준 (내 화면에서만 · 판에는 손대지 않음)</p>
+      <div class="admin-grid">
+        <button type="button" data-local="rotateHint">📱 세로 화면 안내 보기</button>
+        <button type="button" data-local="overlap">📐 화면 겹침 검사</button>
+      </div>
       <div class="admin-form">
         <label>직업<select id="admin-cls">${classes}</select></label>
         <button type="button" data-op="setClass">🔄 직업 바꾸기</button>
@@ -363,6 +370,23 @@ function ensurePanel(): HTMLElement {
     if (t) showTab(panel!, t.dataset.tab!);
   });
   const val = (id: string) => ($id(id) as HTMLInputElement | HTMLSelectElement).value;
+  // 67단계: 내 화면에서만 보는 시험 버튼 (서버로 안 보냄 · 판에 손대지 않아서 "운영자 사용" 아님)
+  panel.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-local]");
+    if (!b) return;
+    if (b.dataset.local === "rotateHint") {
+      panel!.hidden = true;
+      showRotateHintNow();
+    }
+    if (b.dataset.local === "overlap") {
+      panel!.hidden = true;
+      // 창이 닫힌 다음 화면으로 재기
+      window.setTimeout(() => {
+        const list = showOverlaps();
+        showToast(list.length ? `📐 겹침 ${list.length}곳: ${list.slice(0, 4).map((o) => `${o.a} ↔ ${o.b}`).join(" · ")}` : `📐 겹침 없음 (${window.innerWidth}×${window.innerHeight})`);
+      }, 120);
+    }
+  });
   panel.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-op]");
     if (!b || !room) return;

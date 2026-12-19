@@ -36,6 +36,7 @@ import { startUiScale } from "./ui/uiScale";
 import { resIconUrl } from "./ui/resIcons";
 import { setPhotoMode, setupPhotoMode } from "./ui/photoMode";
 import { showFoxTip } from "./ui/foxTips";
+import { setupRotateHint } from "./ui/rotateHint";
 
 /** 모바일(터치 위주) 기기인지: 조이스틱/액션 버튼 표시 여부 */
 const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
@@ -120,6 +121,7 @@ async function start() {
   // 21단계: 환생 꾸미기 상점에서 산 모자도 "가진 모자"
   setShopHatCheck((hat) => progression.owns(hat));
 
+  setupRotateHint(); // 67단계: 세로로 든 폰이면 "가로로 돌려 주세요" (?quick=1 을 지우기 전에)
   setupSettingsPanel();
   setupAdminField(); // 55-12단계
   setupTransferCode(); // 55-15단계: 이어받기 코드

@@ -1433,9 +1433,17 @@ body.touch #tutorial {
   color: #ffd84a;
   font-size: 17px;
   letter-spacing: 0.5px;
+  /* 67단계: 좁은 화면에서도 한 줄 (이름이 길면 … 으로) */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #boss-hp {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  white-space: nowrap;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   opacity: 0.9;
@@ -1445,15 +1453,16 @@ body.touch #tutorial {
   height: 16px;
   border: 2px solid rgba(0, 0, 0, 0.8);
   border-radius: 8px;
-  background: rgba(40, 0, 0, 0.75);
+  /* 67단계: 빨강 없이 (어두운 남색 바탕 · 금빛 테 · 주황-금 채움) */
+  background: rgba(20, 22, 44, 0.8);
   overflow: hidden;
-  box-shadow: 0 0 12px rgba(255, 60, 40, 0.5);
+  box-shadow: 0 0 12px rgba(255, 200, 90, 0.45);
 }
 
 #boss-fill {
   height: 100%;
   width: 100%;
-  background: linear-gradient(#ff6a50, #c0201a);
+  background: linear-gradient(#ffd27a, #e08a2a);
   transition: width 0.15s linear;
 }
 
@@ -1660,13 +1669,17 @@ body.touch #perk-row {
   max-width: calc(100vw - 130px);
 }
 
+/* 67단계: 폰 · 아이패드도 가운데 (높이 · 폭은 layout.ts 가 위쪽 묶음 아래로 맞춤) */
 body.touch #boss-bar,
 body.touch #boss-warning {
   top: calc(var(--hud-bottom, 100px) + 90px);
-  left: 10px;
-  transform: none;
-  width: calc(100vw - 130px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 260px));
   box-sizing: border-box;
+}
+body.touch #boss-bar.sky {
+  width: min(640px, calc(100vw - 220px));
 }
 
 body.touch #perk-reopen {
@@ -7721,3 +7734,54 @@ body.touch .ftaunt-bubble {
 #btn-swap-class.swapping { background: rgba(120, 170, 255, 0.35) !important; }
 body.touch #controls #btn-swap-class { position: absolute; right: calc(152px * var(--tap-k)); bottom: calc(130px * var(--tap-k)); width: max(36px, calc(46px * var(--tap-k))); height: max(36px, calc(46px * var(--tap-k))); font-size: calc(19px * var(--tap-k)); }
 body.touch #controls #btn-swap-class small { bottom: -12px; font-size: calc(9px * var(--tap-k)); }
+
+/* 67단계: 세로 화면 안내 (게임은 뒤에서 그대로 · 남색 · 금색 · 빨강 없음) */
+#rotate-hint { position: fixed; inset: 0; z-index: 900; display: flex; align-items: center; justify-content: center; background: rgba(10, 12, 38, 0.72); }
+#rotate-hint[hidden] { display: none; }
+#rotate-hint .rh-card { width: min(84vw, 340px); padding: 22px 20px 18px; border-radius: 18px; text-align: center; background: #1e1a40; border: 2px solid #d8cfff; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); color: #f3efff; }
+#rotate-hint .rh-phone { font-size: 54px; line-height: 1; display: inline-block; animation: rh-turn 2.8s ease-in-out infinite; }
+body.soft-screen #rotate-hint .rh-phone { animation: none; transform: rotate(90deg); }
+@keyframes rh-turn { 0%, 30% { transform: rotate(0deg); } 55%, 85% { transform: rotate(90deg); } 100% { transform: rotate(0deg); } }
+#rotate-hint .rh-title { display: block; margin: 12px 0 6px; font-size: 22px; color: #ffe9a0; }
+#rotate-hint .rh-sub { margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #d8cfff; }
+#rotate-hint .rh-go { min-width: 150px; min-height: 44px; padding: 0 18px; border-radius: 12px; border: 2px solid #ffe9a0; background: #3a3280; color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+
+/* 67단계: 30일 히든 보스 전투 중 — 위쪽 정보창 · 메뉴 아이콘 · 미니맵을 반투명하게 (용 얼굴 · 앞발이 비쳐 보이게).
+   마우스를 올리거나 누르는 동안은 또렷하게. 천천히 바뀜 (깜빡임 없음) */
+#hud,
+#hp,
+#hud-mini,
+#corner-icons,
+#minimap,
+#party-list {
+  transition: opacity 0.6s ease;
+}
+body.sky-fight #hud,
+body.sky-fight #hp,
+body.sky-fight #hud-mini,
+body.sky-fight #corner-icons,
+body.sky-fight #minimap,
+body.sky-fight #party-list {
+  opacity: 0.42;
+}
+body.sky-fight #hud:hover,
+body.sky-fight #hp:hover,
+body.sky-fight #hud-mini:hover,
+body.sky-fight #corner-icons:hover,
+body.sky-fight #minimap:hover,
+body.sky-fight #party-list:hover,
+body.sky-fight #corner-icons:focus-within {
+  opacity: 1;
+}
+/* 히든 보스 체력 줄은 화면 아래 가운데 (layout.ts 가 빠른 칸 위 · 버튼 사이로 맞춤) — 용 얼굴을 안 가림 */
+body.sky-fight #boss-bar.sky.at-bottom {
+  background: rgba(14, 16, 48, 0.55);
+  border-radius: 10px;
+  padding: 3px 10px 5px;
+  box-sizing: border-box;
+}
+/* 히든 보스 전투 중 짧은 알림은 용 얼굴 대신 화면 아래쪽 (보스 줄 위) */
+body.sky-fight #toast {
+  top: auto;
+  bottom: 28%;
+}
