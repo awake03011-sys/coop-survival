@@ -740,7 +740,7 @@ function renderList() {
     row.dataset.id = e.id;
     row.dataset.key = entryKey(e);
     // 71단계: 1번·2번… + 끌어서 순서 바꾸기
-    row.innerHTML = `<button type="button" class="drag-h" title="끌어서 순서 바꾸기 (↑↓ 키도 돼요)" aria-label="순서 바꾸기"><span class="drag-n">${n + 1}</span>⠿</button><b>${e.bp.mode === "adventure" ? "🗺️" : "🔥"} </b><span class="bpe-iname"><span class="bpe-nm"></span>${e.src ? `<small class="bpe-bought">🛒 구입함</small>` : ""}</span><small>${e.bp.parts.length}개</small>`;
+    row.innerHTML = `<button type="button" class="drag-h" title="끌어서 순서 바꾸기 (↑↓ 키도 돼요)" aria-label="순서 바꾸기"><span class="drag-n">${n + 1}</span><i class="drag-dots">⠿</i></button><b>${e.bp.mode === "adventure" ? "🗺️" : "🔥"} </b><span class="bpe-iname"><span class="bpe-nm"></span>${e.src ? `<small class="bpe-bought">🛒 구입함</small>` : ""}</span><small>${e.bp.parts.length}개</small>`;
     row.querySelector(".bpe-nm")!.textContent = e.bp.name;
     if (e.src) row.title = `🛒 장터에서 구입함 · 만든 사람 ${e.src.author}`;
     const open = document.createElement("button");

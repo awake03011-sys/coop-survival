@@ -38,8 +38,20 @@ export function reportNoteProblem(note: unknown, hasBad: (s: string) => boolean)
   return "";
 }
 
-export function isMarketPrice(v: unknown): v is (typeof MARKET_PRICES)[number] {
-  return typeof v === "number" && (MARKET_PRICES as readonly number[]).includes(v);
+/** 71단계: 직접 적는 가격도 같은 한도 안에서 (무료 0 ~ 가장 비싼 버튼 50, 정수) */
+export const MARKET_PRICE_MIN = 0;
+export const MARKET_PRICE_MAX = MARKET_PRICES[MARKET_PRICES.length - 1];
+
+export function isMarketPrice(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= MARKET_PRICE_MIN && v <= MARKET_PRICE_MAX;
+}
+
+/** 71단계: 직접 적은 가격 글 → 숫자 (틀리면 null) */
+export function parseMarketPrice(raw: string): number | null {
+  const t = raw.trim();
+  if (!/^\d{1,4}$/.test(t)) return null;
+  const n = Number(t);
+  return isMarketPrice(n) ? n : null;
 }
 
 /** 장터 카드 하나 (서버 → 화면) */

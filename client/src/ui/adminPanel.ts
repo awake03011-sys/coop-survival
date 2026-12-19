@@ -8,6 +8,7 @@
 import { showRotateHintNow } from "./rotateHint";
 import { openReportNote } from "./bpMarket";
 import { marketApi } from "../net/marketApi";
+import { MARKET_PRICE_MAX, parseMarketPrice } from "../../../shared/src/data/market";
 import { lastServerOrder, pullBpOrder, pushBpOrderNow } from "../net/bpOrderApi";
 import { loadMyBlueprints } from "./myBlueprints";
 import { cancelAllGhosts } from "./blueprintPanel";
@@ -304,6 +305,7 @@ function paneHtml(): string {
         <button type="button" data-local="bpOrder">↕️ 내 배치도 순서: 서버에 보내고 다시 받아 보기</button>
         <button type="button" data-op="bpGhosts">👻 내 위쪽에 배치도 1장 놓기 (🧹 배치도 취소 시험)</button>
         <button type="button" data-local="bpCancelAll">🧹 배치도 취소 (안 지은 유령 모두 · 지은 건물은 그대로)</button>
+        <button type="button" data-local="bpPrice">💲 배치도 가격 직접 적기 검사 (0~50 · 서버에 51 보내 거절 확인 · 올리지 않음)</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
@@ -457,6 +459,15 @@ function ensurePanel(): HTMLElement {
     if (b.dataset.local === "bpCancelAll" && room) {
       // 71단계: 📐 창의 [🧹 배치도 취소]와 같은 것 (서버가 다시 셈)
       cancelAllGhosts(room);
+    }
+    if (b.dataset.local === "bpPrice") {
+      // 71단계: 화면 검사(여러 값) + 서버 검사(한도 밖 51 → 거절) — 실제로 올리지 않음
+      const local = ["0", "7", "37", "50", "51", "-1", "2.5", "abc"].map((t) => `${t}→${parseMarketPrice(t) ?? "✕"}`).join(" ");
+      const parts = Array.from({ length: 5 }, (_, i) => ({ kind: "stone_wall" as const, dx: i - 2, dy: -9 }));
+      void marketApi.upload({ v: 1, name: "운영자 가격 시험", mode: "survival", parts }, MARKET_PRICE_MAX + 1, "운영자").then(
+        () => showToast(`💲 화면: ${local} · 서버: 받아들임 (확인 필요)`, 5000),
+        (err) => showToast(`💲 화면: ${local} · 서버(${MARKET_PRICE_MAX + 1}): ${err instanceof Error ? err.message : err}`, 5000),
+      );
     }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)

@@ -2,7 +2,7 @@
  * 31단계: 🛒 배치도 장터 (📐 배치도 만들기 안의 탭)
  * - 🛒 장터: 카드(미리보기·이름·만든 사람·생존/모험·건물 수·총 자원·가격·👍·판매 수), 정렬·모드, 20개씩 이어 불러오기
  * - 📈 내 장터: 판매 수·받은 포인트·👍·숨김 여부·내리기·받을 포인트
- * - ⬆️ 장터에 올리기 창 (가격 무료/10/20/30/50)
+ * - ⬆️ 장터에 올리기 창 (가격 무료/10/20/30/50 · 71단계: 0~50 직접 적기)
  * - 메뉴에 들어오면 판매 수익 받기: "💰 배치도가 팔렸어요! +14"
  */
 import { customCost, validateCustom, type CustomBlueprint } from "../../../shared/src/data/customBlueprints";
@@ -11,6 +11,9 @@ import {
   MARKET_MAX_PER_USER,
   MARKET_MIN_PARTS,
   MARKET_PRICES,
+  MARKET_PRICE_MAX,
+  MARKET_PRICE_MIN,
+  parseMarketPrice,
   MARKET_REASONS,
   MARKET_REPORT_NOTE_MAX,
   reportNoteProblem,
@@ -387,15 +390,46 @@ export async function openUploadDialog(bp: CustomBlueprint | null, bought: boole
      <p>가격을 골라 주세요 <small>(팔리면 다음에 메뉴에 들어올 때 환생 포인트로 받아요)</small></p>
      <p><small>한 사람당 ${MARKET_MAX_PER_USER}개까지 · 1분에 한 번 · 돌리거나 뒤집기만 한 똑같은 배치는 못 올려요</small></p>`,
     MARKET_PRICES.map((p) => ({ label: p > 0 ? `${p}` : "무료", value: String(p), icon: p > 0 })),
-    async (v) => {
-      try {
-        await marketApi.upload(bp, Number(v), getNickname());
-        ctx.say(`⬆️ "${bp.name}"을(를) 장터에 올렸어요 (${Number(v) > 0 ? `${v} 포인트` : "무료"})`);
-      } catch (e) {
-        ctx.say(`❌ ${errText(e)}`);
-      }
-    },
+    (v) => up(Number(v)),
   );
+  async function up(price: number) {
+    try {
+      await marketApi.upload(bp!, price, getNickname());
+      ctx.say(`⬆️ "${bp!.name}"을(를) 장터에 올렸어요 (${price > 0 ? `${price} 포인트` : "무료"})`);
+    } catch (e) {
+      ctx.say(`❌ ${errText(e)}`);
+    }
+  }
+  // 71단계: 가격 직접 적기 (같은 한도 0~50 · 서버가 다시 검사)
+  const box = document.querySelector<HTMLElement>(".mk-dialog .mk-box");
+  if (!box) return;
+  const row = document.createElement("div");
+  row.className = "mk-price-own";
+  row.innerHTML = `<label>✏️ 직접 적기 <input type="number" class="mk-price-in" min="${MARKET_PRICE_MIN}" max="${MARKET_PRICE_MAX}" step="1" inputmode="numeric" placeholder="${MARKET_PRICE_MIN}~${MARKET_PRICE_MAX}" /></label>
+    <button type="button" class="primary mk-price-go" disabled>⬆️ 이 가격으로 올리기</button><small class="mk-price-warn"></small>`;
+  box.querySelector(".mk-choices")!.after(row);
+  const inp = row.querySelector<HTMLInputElement>(".mk-price-in")!;
+  const go = row.querySelector<HTMLButtonElement>(".mk-price-go")!;
+  const warn = row.querySelector<HTMLElement>(".mk-price-warn")!;
+  const check = () => {
+    const n = parseMarketPrice(inp.value);
+    go.disabled = n === null;
+    warn.textContent = inp.value.trim() && n === null ? `${MARKET_PRICE_MIN}~${MARKET_PRICE_MAX} 사이 정수로 적어 주세요` : "";
+    if (n !== null) go.innerHTML = n > 0 ? `⬆️ ${butterflyHtml()} ${n} 으로 올리기` : "⬆️ 무료로 올리기";
+    return n;
+  };
+  inp.addEventListener("input", check);
+  inp.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") go.click();
+  });
+  go.addEventListener("click", async () => {
+    const n = check();
+    if (n === null) return;
+    box.querySelectorAll("button").forEach((x) => ((x as HTMLButtonElement).disabled = true));
+    await up(n);
+    box.closest(".mk-dialog")?.remove();
+  });
 }
 
 // ───────── 작은 창 ─────────

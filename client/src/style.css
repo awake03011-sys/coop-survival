@@ -8053,3 +8053,19 @@ body.touch #todo-line { font-size: 12px; }
 /* 71단계: 🧹 배치도 취소 */
 .bp-qbar { display: flex; justify-content: flex-end; margin: 0 0 6px; }
 .bp-cancel-all { min-height: 34px; padding: 4px 10px !important; font-weight: 800 !important; }
+
+/* 71단계: 장터 가격 직접 적기 */
+.mk-price-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.mk-price-own label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.mk-price-in { width: 72px; min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; }
+.mk-price-go { flex: 1 1 140px; min-height: 38px; font-weight: 800 !important; }
+.mk-price-warn { flex-basis: 100%; color: #ffd24a; }
+.bpe-item .drag-h { min-width: 0; min-height: 28px; padding: 2px 4px !important; gap: 1px; font-size: 12px; }
+.bpe-item { min-width: 0; }
+.bpe-item > button { flex: none; }
+.bpe-item { gap: 4px; }
+.bpe-item > button:not(.drag-h) { padding: 4px 6px !important; min-width: 0; }
+.bpe-item > small { white-space: nowrap; }
+.drag-dots { font-style: normal; }
+.bpe-item .drag-dots { display: none; }
+.bpe-item .bpe-iname { min-width: 2.5em; }

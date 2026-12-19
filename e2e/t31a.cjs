@@ -63,8 +63,8 @@ const shape = (i) => [...row(5, 'stone_wall', -6), { kind: 'farm', dx: -8 + (i %
     }
     let r = await S.post('/upload', { ...A, nick: '철수', bp: bp('작은집', row(4)), price: 10 });
     check('건물 5개 미만은 못 올림', r.status === 400 && r.error.includes('5개'), JSON.stringify(r));
-    r = await S.post('/upload', { ...A, nick: '철수', bp: bp('집', row(5)), price: 15 });
-    check('가격은 무료/10/20/30/50 만', r.status === 400, JSON.stringify(r));
+    r = await S.post('/upload', { ...A, nick: '철수', bp: bp('집', row(5)), price: 55 });
+    check('가격은 0~50 정수만 (71단계: 직접 적기)', r.status === 400 && r.error.includes('0~50'), JSON.stringify(r));
     r = await S.post('/upload', { ...A, nick: '철수', bp: bp('씨발성', row(5)), price: 10 });
     check('이름 나쁜 말 → 거절', r.status === 400 && r.error.includes('이름'), JSON.stringify(r));
     r = await S.post('/upload', { ...A, nick: 'fuck', bp: bp('성', row(5)), price: 10 });

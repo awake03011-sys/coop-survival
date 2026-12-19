@@ -27,6 +27,8 @@ import {
   reportNoteProblem,
   PRESET_HASHES,
   isMarketPrice,
+  MARKET_PRICE_MAX,
+  MARKET_PRICE_MIN,
   shapeHash,
   type MarketItem,
   type MarketMineItem,
@@ -191,7 +193,7 @@ export class Market {
     const bp = validateCustom(b.bp);
     if (!bp) throw new MarketError(400, "배치도가 올바르지 않아요 (건물 종류·좌표·개수·버전)");
     if (bp.parts.length < MARKET_MIN_PARTS) throw new MarketError(400, `건물이 ${MARKET_MIN_PARTS}개 이상이어야 올릴 수 있어요`);
-    if (!isMarketPrice(b.price)) throw new MarketError(400, "가격이 올바르지 않아요");
+    if (!isMarketPrice(b.price)) throw new MarketError(400, `가격은 ${MARKET_PRICE_MIN}~${MARKET_PRICE_MAX} 사이 정수로 정해 주세요`);
     const nick = sanitizeName(b.nick) || "이름 없음";
     if (hasBadWord(bp.name)) throw new MarketError(400, "배치도 이름에 쓸 수 없는 말이 있어요");
     if (hasBadWord(nick)) throw new MarketError(400, "닉네임에 쓸 수 없는 말이 있어요");
