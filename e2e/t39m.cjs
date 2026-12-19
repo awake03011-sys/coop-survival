@@ -60,7 +60,7 @@ const progress = (bots) => JSON.stringify({ version: 1, points: 0, levels: {}, t
     const card = await A.evaluate(() => { const c = document.querySelector('#class-cards .class-card:not(.locked)[data-cls="moonbunny"]'); return c ? c.textContent : ''; });
     check('해금 후: 직업 선택에 아기 달토끼 칸 · "유니콘의 모든 능력 + 달토끼 능력"', /아기 달토끼/.test(card) && /유니콘의 모든 능력 \+ 달토끼 능력/.test(card), card.replace(/\n/g, ' ').slice(0, 120));
     await A.screenshot({ path: OUT + 'picker_unlocked.png' });
-    await A.click('#class-cards .class-card[data-cls="moonbunny"]'); await sleep(700);
+    await A.click('#class-cards .class-card[data-cls="moonbunny"]'); await E2E.confirmPick(A); await sleep(700);
     const meA = () => A.evaluate(() => { const r = window.__game.room; const p = r.state.players.get(r.sessionId); return { id: r.sessionId, cls: p.cls, x: p.x, y: p.y, hp: p.hp, maxHp: p.maxHp, dark: p.dark, wood: r.state.wood }; });
     let a = await meA();
     check('아기 달토끼로 시작', a.cls === 'moonbunny', a.cls);

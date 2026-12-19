@@ -690,8 +690,12 @@ export class MonsterSystem {
     const m = this.monsters.get(id);
     if (!m) return;
     if (o.x !== undefined && o.y !== undefined) {
+      const ox = m.x;
+      const oy = m.y;
       m.x = o.x;
       m.y = o.y;
+      // 68단계: 근처 찾기 칸도 바로 옮김 (틱 사이에 옮긴 몸 — 30일 히든 보스 머리 — 도 바로 맞게)
+      this.grid.move(m, ox, oy);
       this.syncPosition(m);
     }
     if (o.phase !== undefined) m.schema.phase = o.phase;

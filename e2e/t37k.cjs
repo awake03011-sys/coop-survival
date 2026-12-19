@@ -51,7 +51,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
   check('단축키 목록: 같은 키가 두 가지 일에 안 쓰임', dupListed.length === 0, dupListed.join(','));
   check('단축키 목록: W A S D 는 움직이기에만', listed.filter(s => /:(W|A|S|D)$/.test(s) && !s.startsWith('움직이기:')).length === 0 && H.KEY_LIST[0].keys.slice(0, 4).map(([k]) => k[0]).join('') === 'WASD'); // 39단계: 방향마다 한 줄 (키 설정)
   const adv = H.KEY_LIST.find(g => g.group.startsWith('고급')).keys.map(([k]) => k);
-  check('고급 단축키: 서로 안 겹치고 W A S D · Q E K X · B V N · 숫자 없음', new Set(adv).size === adv.length && adv.every(k => /^[A-Z]$/.test(k) && !forbid.has(k)), adv.join(''));
+  check('고급 단축키: 서로 안 겹치고 W A S D · Q E K X · B V N · 숫자 없음', new Set(adv).size === adv.length && adv.every(k => /^([A-Z]|`)$/.test(k) && !forbid.has(k)) /* 68단계: 이모티콘은 ` */, adv.join(''));
 
   // ── 2) 게임 안 ──
   await E2E.startServer(E2E.port(3377), { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900' });

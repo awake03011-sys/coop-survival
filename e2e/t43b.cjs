@@ -87,8 +87,8 @@ const HK = require(D + '/data/hotkeys.js');
     return p.evaluate(() => window.__ev.hi);
   };
   const pick = async (p, cls, touch = false) => {
-    await p.locator(`#class-cards .class-card[data-cls="${cls}"]`).click(); await sleep(300);
-    if (touch) await p.locator('#class-detail .cd-go').click();
+    await p.locator(`#class-cards .class-card[data-cls="${cls}"]`).click(); await E2E.confirmPick(p); await sleep(300);
+    if (touch) await E2E.confirmPick(p);
     await sleep(900);
   };
   const btn3 = (p, id = 'btn-ult') => p.evaluate(([id]) => { const b = document.getElementById(id); const r = b.getBoundingClientRect(); return { hidden: b.hidden, vis: r.width > 0 && getComputedStyle(b).display !== 'none', icon: b.querySelector('.icon')?.textContent, text: b.querySelector('.cd-text')?.textContent, on: b.classList.contains('on') }; }, [id]);

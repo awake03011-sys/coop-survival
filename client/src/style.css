@@ -2206,7 +2206,7 @@ body.touch #chat.typing {
   vertical-align: middle;
 }
 .cost-amt.short {
-  color: #ff5a4d;
+  color: #ffa04a; /* 68단계: 빨강 대신 주황 (빨간색 금지) */
   text-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
 }
 #build-items button small {
@@ -2790,6 +2790,10 @@ body.touch .xp-bar {
 #build-tip .tip-help { margin: 3px 0 5px; color: #e8f0e0; }
 #build-tip .tip-row { color: #ffe9a8; }
 #build-tip .tip-lock { color: #ffb3a8; }
+/* 68단계: 수치 표 (체력 · 공격력 · 공격 속도 · 사거리 · 효과 · 건설 시간) */
+#build-tip .tip-stats { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 0 0 5px; padding: 4px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); }
+#build-tip .tip-stats dt { color: #b8d8ff; white-space: nowrap; }
+#build-tip .tip-stats dd { margin: 0; color: #fff; }
 #upgrade-info small.help { color: #d8e8d0; }
 
 /* ───────── 16단계: 모험 모드 ───────── */
@@ -7785,3 +7789,74 @@ body.sky-fight #toast {
   top: auto;
   bottom: 28%;
 }
+
+/* 68단계: 직업 고르기 순서 ① 주 직업 → ② 보조 직업 → ③ [▶ 시작] (빨강 없음) */
+.class-sub button.same, .class-sub button:disabled { opacity: 0.35; filter: grayscale(1); cursor: not-allowed; box-shadow: none; }
+.class-sub.step-on { border-radius: 10px; box-shadow: 0 0 0 2px rgba(255, 213, 106, 0.55); padding: 2px 4px; }
+#class-start-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 4px 0 2px; flex-wrap: wrap; }
+#class-start-row[hidden] { display: none; }
+#class-start-row .cs-summary { font-size: 13px; color: #ffe6a8; }
+#class-start { padding: 6px 18px; border-radius: 10px; border: 2px solid #ffd56a; background: rgba(255, 200, 90, 0.3); color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
+#class-start:disabled, #class-detail .cd-go:disabled { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; border-color: rgba(255, 255, 255, 0.3); }
+
+/* 68단계: 오른쪽 아래 버튼(스킬 Q·E·R · 상호작용 · 메뉴 …)의 키 글자 — 노란 글자 + 진한 테두리 + 어두운 동그라미 (빨강 없음) */
+#controls button > .key {
+  top: -7px;
+  left: -7px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  background: rgba(16, 14, 34, 0.92);
+  border: 1.5px solid rgba(255, 224, 102, 0.9);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  color: #ffe066;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  opacity: 1;
+  -webkit-text-stroke: 0.6px #2a1c00;
+  text-shadow: -1px -1px 0 #2a1c00, 1px -1px 0 #2a1c00, -1px 1px 0 #2a1c00, 1px 1px 0 #2a1c00;
+  pointer-events: none;
+  z-index: 2;
+}
+body.touch #controls button > .key { display: none; }
+/* 68단계: 키 글자가 버튼 밖으로 살짝 나오게 — 쿨타임 막은 둥근 그라데이션으로 (잘라내기 없이 같은 모습) */
+#btn-skill, #btn-skill2, #btn-ult { overflow: visible; }
+#btn-skill::after, #btn-skill2::after {
+  inset: 0;
+  height: auto;
+  border-radius: 50%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.6) calc(var(--cd, 0) * 100%), transparent 0);
+}
+
+/* 68단계: 같이 싸우는 보스 체력 줄 (2 · 3번째는 작게 · 가까운 순) — 빨강 없음 */
+#boss-more { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+#boss-more:empty { display: none; }
+.boss-row { background: rgba(14, 16, 40, 0.5); border-radius: 6px; padding: 1px 6px 3px; }
+.boss-row[hidden] { display: none; }
+.boss-row .br-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: #fff; text-shadow: 0 1px 2px #000; }
+.boss-row .br-name { color: #ffd84a; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.boss-row .br-hp { flex: none; opacity: 0.9; }
+.boss-row[data-kind="guardian"] .br-name { color: #ffb070; }
+.boss-row[data-kind="overlord"] .br-name { color: #ff9be8; }
+.boss-row[data-kind="sky"] .br-name, .boss-row[data-kind="moon"] .br-name { color: #cfe0ff; }
+.boss-row .br-track { height: 8px; border: 1.5px solid rgba(0, 0, 0, 0.8); border-radius: 5px; background: rgba(20, 22, 44, 0.8); overflow: hidden; }
+.boss-row .br-fill { height: 100%; background: linear-gradient(#ffd27a, #e08a2a); transition: width 0.15s linear; }
+.boss-row[data-kind="sky"] .br-fill, .boss-row[data-kind="moon"] .br-fill { background: linear-gradient(#cfe0ff, #8a9cff); }
+
+/* 68단계: 위쪽 정보 줄의 제단 체력 — 맞으면 잠깐 노랗게 (깜빡임 없이 천천히 돌아옴) */
+#altar-badge { padding: 0 6px; border-radius: 8px; border: 1px solid transparent; transition: background-color 0.9s ease-out, border-color 0.9s ease-out, color 0.9s ease-out; white-space: nowrap; }
+#altar-badge small { opacity: 0.75; margin-left: 1px; }
+#altar-badge.low b { color: #ffe066; }
+#altar-badge.hit { background-color: rgba(255, 214, 80, 0.4); border-color: #ffd84a; color: #fff6c8; transition-duration: 0.15s; }
+body.soft-screen #altar-badge.hit { transition-duration: 0.4s; }
+#hud-mini .hm-altar { padding: 0 4px; border-radius: 6px; transition: background-color 0.9s ease-out; }
+#hud-mini .hm-altar.hit { background-color: rgba(255, 214, 80, 0.45); transition-duration: 0.15s; }
+#hud-mini .hm-altar.low b, #hud-mini .hm-altar.low { color: #ffe066; }
+/* 68단계: 좁은 화면에선 최대 체력을 빼서 위 정보창이 넓어지지 않게 (마우스를 올리면 설명) */
+@media (max-width: 1599px) { #altar-badge small { display: none; } }

@@ -7,13 +7,14 @@
  */
 import { showRotateHintNow } from "./rotateHint";
 import { showOverlaps } from "./overlapCheck";
+import { setPhotoMode } from "./photoMode";
 import { getStateCallbacks, type Room } from "colyseus.js";
 import { collection } from "../progress/collection";
 import { showSoftNotice, showToast } from "./hud";
 import {
   ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
   ADMIN_GUARD_CASTS, type PartyRow,
-  CLASS_IDS, classOf, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
+  CLASS_IDS, classOf, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS, BUILDINGS, type BuildingKind,
 } from "../../../shared/src/constants";
 import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
 
@@ -139,7 +140,7 @@ const TABS = [
   ["rec", "🏅 기록"],
   ["server", "🖥️ 서버"],
 ] as const;
-const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code", "partyInfo"];
+const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code", "partyInfo", "elsewhere"];
 /** [나] 탭 켜기/끄기 버튼 (서버 결과로 표시) */
 const flags: Record<string, boolean> = {};
 
@@ -151,6 +152,8 @@ function paneHtml(): string {
   const mobs = ADMIN_MOBS.map((k) => opt(k, MONSTERS[k].name)).join("");
   const diffs = GAME_DIFFICULTY_IDS.map((d) => opt(d, `${GAME_DIFFICULTIES[d].icon} ${GAME_DIFFICULTIES[d].name}`)).join("");
   const classes = CLASS_IDS.map((c) => opt(c, `${classOf(c).icon} ${classOf(c).name}${hiddenKeyOf(c) ? " (숨은 친구)" : ""}`)).join("");
+  // 68단계: 짓기 설명 수치 시험용 건물 목록 (꾸미기 빼고)
+  const tipKinds = (Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => !k.startsWith("deco_")).map((k) => opt(k, `${BUILDINGS[k].icon} ${BUILDINGS[k].name}`)).join("");
   const pets = PET_KINDS.map((k) => opt(k, `${PETS[k].icon ?? "🐾"} ${PETS[k].name}`)).join("");
   const hidden = HIDDEN_ACH_ORDER.map((k) => opt(k, `${classOf(HIDDEN_OF[k]).icon} ${classOf(HIDDEN_OF[k]).name}`)).join("");
   return `
@@ -165,6 +168,7 @@ function paneHtml(): string {
         <button type="button" data-op="bossSpawn">👑 고른 보스 바로 부르기</button>
         <button type="button" data-op="bossHalf">💔 보스 체력 반으로</button>
         <button type="button" data-op="bossNext">⏭️ 보스 다음 페이즈로</button>
+        <button type="button" data-op="bossStack">📊 보스 3마리 같이 (체력 줄 쌓기 시험)</button>
         <button type="button" data-op="bossKill">💨 보스 모두 없애기</button>
         <button type="button" data-op="boss">👑 보스 부르기 (오늘 밤 보스)</button>
         <button type="button" data-op="winFinal">🏆 최종 보스 이기기</button>
@@ -191,6 +195,7 @@ function paneHtml(): string {
       <div class="admin-grid">
         <button type="button" data-op="skyDust">✨ 별가루 놓기</button>
         <button type="button" data-op="skyBallista">🌠 노포 바로 짓기</button>
+        <button type="button" data-op="skyPaw">🐾 앞발 하나 내 옆 땅으로 (맞히기 시험)</button>
       </div>
       <p class="admin-hint">🌌 30일 히든 보스 무대 (위에서 [30일 히든 보스]를 불러 무대로 간 뒤)</p>
       <div class="admin-grid">
@@ -243,18 +248,23 @@ function paneHtml(): string {
         <button type="button" data-op="noCd" data-flag="noCd">⚡ 쿨타임 없음 (궁극기 포함)</button>
         <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
+        <button type="button" data-op="hungerZero">🍙 배고픔 0으로 (난이도별 피해 시험)</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
       </div>
       <p class="admin-hint">📐 67단계 화면 기준 (내 화면에서만 · 판에는 손대지 않음)</p>
       <div class="admin-grid">
         <button type="button" data-local="rotateHint">📱 세로 화면 안내 보기</button>
         <button type="button" data-local="overlap">📐 화면 겹침 검사</button>
+        <button type="button" data-local="photo">📷 UI 숨기기 시험 (3초 뒤 다시 보임)</button>
       </div>
       <div class="admin-form">
         <label>직업<select id="admin-cls">${classes}</select></label>
         <button type="button" data-op="setClass">🔄 직업 바꾸기</button>
         <label>보조 직업<select id="admin-cls2"><option value="">없음</option>${classes}</select></label>
         <button type="button" data-op="setSub">🎒 보조 직업 정하기</button>
+        <button type="button" data-op="repick">🎓 직업 고르기 다시 열기 (순서 시험)</button>
+        <button type="button" data-op="elsewhere">📵 내 사람 id 로 접속한 곳 수</button>
+        <button type="button" data-op="elsewhere" data-go="1">📵 "다른 곳에서 접속" 시험 (나를 끊음 · 판은 이어하기로 남음)</button>
         <button type="button" data-op="swapNow">🔁 주↔보조 바로 바꾸기</button>
         <button type="button" data-op="swapCd">⏱️ 직업 바꾸기 쿨타임 0</button>
         <label>펫<select id="admin-pet">${pets}</select></label>
@@ -266,12 +276,14 @@ function paneHtml(): string {
       <div class="admin-grid">
         <button type="button" data-op="fillRes">📦 자원 가득</button>
         <button type="button" data-op="resZero">📭 자원 0</button>
+        <button type="button" data-op="ghostWall">👻 발밑에 짓는 중인 벽 (지나가기 시험)</button>
         <button type="button" data-op="finishAll">🏗️ 모든 건물 바로 완성</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
+        <button type="button" data-op="altar" data-to="hit">🔮 제단 조금 맞히기 (위쪽 제단 체력 강조 시험)</button>
       </div>
       <div class="admin-form">
         <label>상자 결과<select id="admin-mystery">${opt("mobs", "몹")}${opt("res", "자원")}${opt("jackpot", "전체 자원")}</select></label>
@@ -279,6 +291,8 @@ function paneHtml(): string {
         <label>봇<input id="admin-bots" type="number" min="1" max="${ADMIN_BOT_MAX}" value="1" inputmode="numeric" /></label>
         <button type="button" data-op="bots">🤖 봇 n대 추가</button>
         <button type="button" data-op="rivalFront">🏰 나와 싸움 봇을 AI 마을 앞으로</button>
+        <label>건물<select id="admin-tip-kind">${tipKinds}</select></label>
+        <button type="button" data-local="buildTip">📋 건물 수치 설명 보기 (짓기 목록과 같은 설명 · 5초)</button>
       </div>
     </section>
     <section data-pane="rec" hidden>
@@ -378,6 +392,16 @@ function ensurePanel(): HTMLElement {
       panel!.hidden = true;
       showRotateHintNow();
     }
+    if (b.dataset.local === "buildTip") {
+      panel!.hidden = true;
+      window.dispatchEvent(new CustomEvent("admin-build-tip", { detail: val("admin-tip-kind") }));
+    }
+    if (b.dataset.local === "photo") {
+      // 68단계: F9 와 같은 UI 숨기기 → 3초 뒤 저절로 다시 보임
+      panel!.hidden = true;
+      setPhotoMode(true);
+      window.setTimeout(() => setPhotoMode(false), 3000);
+    }
     if (b.dataset.local === "overlap") {
       panel!.hidden = true;
       // 창이 닫힌 다음 화면으로 재기
@@ -412,6 +436,7 @@ function ensurePanel(): HTMLElement {
     if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");
     if (op === "altar") msg.to = b.dataset.to;
+    if (op === "elsewhere" && b.dataset.go) msg.go = true;
     if (op === "mystery") msg.roll = val("admin-mystery");
     if (op === "bots") msg.n = Number(val("admin-bots"));
     if (op === "setDiff") msg.d = val("admin-diff");

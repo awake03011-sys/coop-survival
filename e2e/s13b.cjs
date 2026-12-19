@@ -103,6 +103,12 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   const ub = await me(B);
   for (const dx of [80, 160, 240]) await dbg(B, { action: 'spawn', kind: 'zombie', dx, dy: 0 });
   await sleep(150);
+  /* 68단계: 바쁠 때 세 번째 좀비가 아직 화면에 안 왔는데 재면 "2마리만 맞음"으로 셈 → 3마리 다 올 때까지 기다림 */
+  for (let i = 0; i < 20; i++) {
+    const n = await B.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); let c = 0; r.state.monsters.forEach((m) => { if (Math.hypot(m.x - q.x, m.y - q.y) < 300) c++; }); return c; });
+    if (n >= 3) break;
+    await sleep(100);
+  }
   const before = await mons(B);
   await clearEv(B);
   /* 65단계: 불러온 좀비가 몇 px 밀려나 일직선에서 벗어나면 빔이 1~2마리만 맞음 → 지금 위치의 가운데를 겨눔 */

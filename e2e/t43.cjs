@@ -175,7 +175,7 @@ function watchReveal() {
     check('연출 뒤 직업 칸에 여우신사 · 구석 여우 다시 보임', await A.evaluate(() => !!document.querySelector('#class-cards .class-card[data-cls="gentfox"]') && !document.getElementById('hidden-reveal') && !document.getElementById('class-fox').classList.contains('away')));
     await A.screenshot({ path: `${OUT}t43_reveal_after.png` });
 
-    await A.click('#class-cards .class-card[data-cls="gentfox"]'); await sleep(700);
+    await A.click('#class-cards .class-card[data-cls="gentfox"]'); await E2E.confirmPick(A); await sleep(700);
     check('해금 뒤 여우신사로 시작', (await me(A)).cls === 'gentfox');
     await A.context().close();
 
@@ -202,8 +202,8 @@ function watchReveal() {
         await p.screenshot({ path: `${OUT}t43_loading_tip.png` });
         await p.evaluate(() => (document.getElementById('overlay').hidden = true));
       }
-      await p.locator('#class-cards .class-card[data-cls="warrior"]').click(); await sleep(300);
-      if (name !== 'PC') { await p.locator('#class-detail .cd-go').click(); }
+      await p.locator('#class-cards .class-card[data-cls="warrior"]').click(); await E2E.confirmPick(p); await sleep(300);
+      if (name !== 'PC') { await E2E.confirmPick(p); }
       await sleep(1200);
       const tt = await p.evaluate(() => { const t = document.getElementById('tutorial'); const img = t.querySelector('.tut-fox'); return { hidden: t.hidden, step: document.getElementById('tutorial-step').textContent, text: document.getElementById('tutorial-text').textContent, img: img?.getAttribute('src'), loaded: img?.naturalWidth, iw: img?.getBoundingClientRect().width }; });
       check(`${name}: 튜토리얼은 여우신사 말풍선 (큰 그림 + 신사 말투)`, !tt.hidden && /gentfox_reveal_x2/.test(tt.img) && tt.loaded === 256 && tt.iw >= 40 && /1\/9/.test(tt.step) && /게나|라네|흠~/.test(tt.text) && (name === 'PC' ? /WASD/.test(tt.text) : /왼쪽 아래/.test(tt.text)), JSON.stringify(tt));
@@ -223,7 +223,7 @@ function watchReveal() {
     const P = await open();
     const room = await P.evaluate(() => window.__game.room.roomId);
     await dbg(P, { action: 'hiddenOpen', k: 'fox' }); await sleep(800);
-    await P.click('#class-cards .class-card[data-cls="gentfox"]'); await sleep(800);
+    await P.click('#class-cards .class-card[data-cls="gentfox"]'); await E2E.confirmPick(P); await sleep(800);
     const m0 = await me(P);
     const look = await P.evaluate(() => {
       const g = window.__game.game.scene.getScene('game'); const v = g.localView;
@@ -238,7 +238,7 @@ function watchReveal() {
 
     // 동료 (전사) 와 도우미 봇
     const Q = await open({}, room);
-    await Q.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
+    await Q.click('#class-cards .class-card[data-cls="warrior"]'); await E2E.confirmPick(Q); await sleep(700);
     const qid = await Q.evaluate(() => window.__game.room.sessionId);
     // 43-2단계: 트롤 6마리가 동료를 쓰러뜨리지 않게 지목 확인 동안은 멀리 (품격 확인 전에 다시 옆으로)
     { const qp = await me(Q); await dbg(Q, { action: 'tp', x: qp.x + 1800, y: qp.y }); }

@@ -182,12 +182,6 @@ const view = (p) => S(p, () => {
     const hid = await S(A, () => window.__game.game.scene.getScene('game').localView.starGiftShown);
     check('⑤ 펫 숨기기 → 아기 용도 숨김 (망토는 그대로)', hid === 1, String(hid));
     await send(A, 'petHide', { on: false }); await A.evaluate(() => localStorage.removeItem('coop-survival.petHidden'));
-    // 다시 들어와도
-    const A2 = await open(browser, '별사냥', URL, await keep(A)); await sleep(1800);
-    check('⑤ 다른 방에 들어와도 꾸미기 (서버 기록)', (await S(A2, () => window.__game.room.state.players.get(window.__game.room.sessionId).starGift)) === 3);
-    await A2.context().close();
-    const best = await (await fetch(`http://localhost:${PORT}/api/endless/best?pid=${pidA}`)).json();
-    check('⑤ 서버 기록', best.sky?.wins === 1, JSON.stringify(best.sky));
 
     // ⑧ 운영자 [보스] 탭
     await send(A, 'adminLogin', { key: KEY }); await sleep(500);
@@ -251,6 +245,13 @@ const view = (p) => S(p, () => {
     const n = pre.day - (await S(A, () => window.__game.room.state.endlessFrom));
     check('⑦ 결과 화면 "…에게 쓰러짐 · 무한 n일"', title.includes(SKY_DIM.lostText) && title.includes(`무한 ${n}일`), title);
     await A.screenshot({ path: OUT + 'lost.png' });
+
+    // ⑤ 다시 들어와도 — 68단계: 같은 사람은 한 곳에서만이라 A 를 다 쓴 뒤 맨 끝에서 (A 는 "다른 곳에서 접속" 으로 끊김)
+    const A2 = await open(browser, '별사냥', URL, await keep(A)); await sleep(1800);
+    check('⑤ 다른 방에 들어와도 꾸미기 (서버 기록)', (await S(A2, () => window.__game.room.state.players.get(window.__game.room.sessionId).starGift)) === 3);
+    await A2.context().close();
+    const best = await (await fetch(`http://localhost:${PORT}/api/endless/best?pid=${pidA}`)).json();
+    check('⑤ 서버 기록', best.sky?.wins === 1, JSON.stringify(best.sky));
 
     // 부드러운 화면: 소용돌이 나선 없이 짧게
     check('부드러운 화면 소용돌이 시간', SKY_DIM.softSwirlMs < SKY_DIM.swirlInMs);

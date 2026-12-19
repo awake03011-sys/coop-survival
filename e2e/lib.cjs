@@ -50,9 +50,19 @@ async function startServer(port, env = {}, opts = {}) {
 }
 
 // 41단계: 터치 기기에서 직업 카드를 누르면 설명만 펼쳐짐 → "▶ 이 친구로 시작" 을 눌러 고름 (PC 는 이미 골라져 있어 그냥 지나감)
-async function confirmPick(p) {
+/** 68단계: 직업 고르기는 ① 주 직업 카드 → ② 보조 직업 → ③ [▶ 시작]. 카드를 누른 뒤 부르면 나머지를 해 줌
+ *  (보조 직업을 아직 안 골랐으면 "없음" · 게임 중 숨은 친구로 바꾸기 화면이면 아무것도 안 함) */
+async function confirmPick(p, sub) {
   await new Promise((r) => setTimeout(r, 150));
-  if (await p.isVisible('#class-detail .cd-go').catch(() => false)) await p.click('#class-detail .cd-go').catch(() => {});
+  const st = await p.evaluate(() => {
+    const m = document.getElementById('class-modal');
+    const b = document.getElementById('class-start');
+    return { open: !!m && !m.hidden && !m.classList.contains('swap'), start: !!b && !b.closest('[hidden]'), sel: !!document.querySelector('#class-cards .class-card.selected') };
+  }).catch(() => ({ open: false }));
+  if (!st.open || !st.start || !st.sel) return;
+  if (sub !== undefined) await p.click(`#class-sub button[data-sub="${sub}"]`).catch(() => {});
+  else if (await p.$eval('#class-start', (b) => b.disabled).catch(() => false)) await p.click('#class-sub button[data-sub=""]').catch(() => {});
+  await p.click('#class-start').catch(() => {});
 }
 
 module.exports = { ROOT, OUT, outDir, startServer, confirmPick, port, PORT_OFFSET };

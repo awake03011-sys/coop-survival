@@ -12,10 +12,11 @@ export const HUNGER = {
   max: 100,
   /** 이 값 이하면 알림 · 🍙 아이콘 · 배고픔 바 색이 조금 진해짐 */
   alertAt: 20,
-  /** 배고픔 0일 때 체력이 닳는 간격 (ms) · 양 · 최소 체력 */
+  /** 배고픔 0일 때 체력이 닳는 간격 (ms) · 최소 체력 */
   starveEveryMs: 3000,
-  starveDamage: 1,
   starveMinHp: 1,
+  /** 68단계: 배고픔 0일 때 starveEveryMs 마다 닳는 체력 (난이도별 · 소수는 모아서 깎음) */
+  starveDamage: { easy: 0.5, normal: 1, hard: 1.5, nightmare: 2, hell: 3 } as Record<GameDifficulty, number>,
   /**
    * 37단계: 보통 난이도에서 100 → 20(경고) 까지 걸리는 시간 = 게임 날짜 (낮 + 밤 = 하루).
    * 하루 길이(DAY_MS + NIGHT_MS, 테스트에서는 DAY_SECONDS·NIGHT_SECONDS)가 바뀌어도 자동으로 맞음.
@@ -42,4 +43,9 @@ export function hungerPerMs(difficulty: string, dayLenMs: number): number {
 /** 회복식 하나로 차는 양 (대략 하루치: 쉬움 32 · 보통 40 · 어려움 52 · 악몽 64) */
 export function hungerMealFill(difficulty: string): number {
   return Math.round(Math.max(HUNGER.mealFillMin, Math.min(HUNGER.mealFillMax, hungerPerDay(difficulty))));
+}
+
+/** 68단계: 배고픔 0일 때 starveEveryMs 마다 닳는 체력 (난이도별) */
+export function starveDamage(difficulty: string): number {
+  return HUNGER.starveDamage[difficulty as GameDifficulty] ?? HUNGER.starveDamage.normal;
 }

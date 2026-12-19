@@ -68,9 +68,13 @@ async function build(p, kind, tx, ty) { await clearEv(p); await send(p, 'build',
   const wall = await bAt(A, tx0, ty0);
   check('몸이 걸치기만 하면 지을 수 있음', e1 === '' && !!wall, `err="${e1}" x=${a.x | 0}`);
   await sleep(300);
+  // 68단계: 짓는 중(유령)에는 그대로 · 다 지어지는 순간 밖으로 밀려남
+  const a1 = await me(A);
+  check('짓는 중에는 밀려나지 않음 (유령 건물은 지나갈 수 있음)', Math.abs(a1.x - a.x) < 1, `x ${a.x | 0}→${a1.x | 0}`);
+  await dbg(A, { action: 'finishBuilds' }); await sleep(500);
   const a2 = await me(A);
   const dx = a2.x - (tx0 + 1) * T;
-  check('지은 뒤 플레이어는 건물 밖으로 밀려남', dx >= 12.5, `x ${a.x | 0}→${a2.x | 0}`);
+  check('다 지어지면 플레이어는 건물 밖으로 밀려남', dx >= 12.5, `x ${a.x | 0}→${a2.x | 0}`);
   // 사거리
   await dbg(A, { action: 'tp', x: 1520, y: 1700 }); await sleep(300);
   a = await me(A);
@@ -91,7 +95,7 @@ async function build(p, kind, tx, ty) { await clearEv(p); await send(p, 'build',
   check('건설 바 재료 숫자·아이콘이 큼', bar.info && bar.info.fs >= 16 && bar.info.icon >= 22 && bar.btn.fs >= 14 && bar.btn.icon >= 18, JSON.stringify(bar));
   await dbg(A, { action: 'give', res: { wood: -9999, stone: -9999 } }); await sleep(500);
   const red = await A.evaluate(() => { const els = [...document.querySelectorAll('#build-items button .cost-amt.short')]; return { n: els.length, color: els[0] ? getComputedStyle(els[0]).color : '' }; });
-  check('모자란 재료는 빨간색', red.n > 0 && red.color === 'rgb(255, 90, 77)', JSON.stringify(red));
+  check('모자란 재료는 주황색 (68단계: 빨강 금지)', red.n > 0 && red.color === 'rgb(255, 160, 74)', JSON.stringify(red));
   await A.screenshot({ path: OUT + 'buildbar.png' });
   await dbg(A, { action: 'give', res: { wood: 300, stone: 300 } });
   await A.keyboard.press('b'); await sleep(300);

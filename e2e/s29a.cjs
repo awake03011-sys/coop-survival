@@ -52,7 +52,8 @@ const waitRoles = async (p, want, ms = 4000) => { const t = Date.now(); let r; w
     const views = await A.evaluate(() => { const g = window.__game.game.scene.getScene('game'); return [...g.botViews.values()].map(v => ({ sx: v.body?.scaleX ?? v.sprite?.scaleX, cls: v.clsText?.text ?? v.classIcon?.text ?? '', vis: v.container.visible })); });
     check('화면에 봇 3', views.length === 3, JSON.stringify(views));
     // 두 번째 사람 (전사)
-    const B = await ctx.newPage();
+    // 68단계: 같은 창 묶음(context)은 사람 id 가 같아 먼저 사람을 밀어냄 → 두 번째 사람은 새 묶음
+    const B = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
     B.on('pageerror', e => errors.push(e.message));
     await B.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
     const code = await A.evaluate(() => window.__game.room.roomId);

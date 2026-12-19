@@ -115,7 +115,7 @@ async function open(browser, name, pid, room = '', pick = false) {
     check('몬스터 10,000 → 달토끼 해금 연출 ("업적 달성")', !!u3 && rv.root && /업적 달성/.test(rv.txt), JSON.stringify(rv).slice(0, 200));
     await P3.screenshot({ path: `${OUT}t55e_reveal.png` });
     await sleep(5000);
-    await P3.click('#class-cards .class-card[data-cls="moonbunny"]'); await sleep(600);
+    await P3.click('#class-cards .class-card[data-cls="moonbunny"]'); await E2E.confirmPick(P3); await sleep(600);
     check('해금 뒤 달토끼로 시작', (await cls(P3)) === 'moonbunny');
     await P3.context().close();
 

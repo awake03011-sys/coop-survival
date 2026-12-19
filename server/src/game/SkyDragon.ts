@@ -247,6 +247,18 @@ export class SkyDragon {
     this.ctx.broadcast("skyArrive", { cycle: this.cycle, introMs: intro, max: Math.round(this.max), quick: !!opts.quick });
   }
 
+  /** 68단계: 머리 그림은 사람마다 자기 화면 위쪽 가운데에 보임 → 그 사람의 공격 · 스킬은 "그 사람 머리 위 headUp" 에
+   *  머리가 있는 것으로 판정 (여럿이 떨어져 있어도 보이는 대로 맞음). 약해져 내려온 머리 · 등장 중은 그대로 */
+  withViewOf<T>(x: number, y: number, fn: () => T): T {
+    if (this.stage !== 2 || !this.head || this.weakUntil > 0 || !this.ctx.monsters.has(this.head)) return fn();
+    this.ctx.monsters.setExternal(this.head, { x, y: y - SKY.headUp });
+    try {
+      return fn();
+    } finally {
+      if (this.head && this.ctx.monsters.has(this.head)) this.ctx.monsters.setExternal(this.head, { x: this.hx, y: this.hy });
+    }
+  }
+
   /** 조용히 없앰 (새 판 · 진 판) */
   reset() {
     if (this.head) this.ctx.monsters.removeOne(this.head);

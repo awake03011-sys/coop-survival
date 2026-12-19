@@ -225,6 +225,8 @@ import type { FoxTauntKind } from "../../../shared/src/data/skyDragon";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type Tile = { tx: number; ty: number };
+/** 68단계: 짓기 미리보기에서 커서를 이만큼 멈추면 수치 설명 */
+const PREVIEW_TIP_MS = 600;
 /** 20단계: 확대·축소 범위 */
 const ZOOM_MIN = 0.7;
 const ZOOM_MAX = 1.5;
@@ -326,6 +328,8 @@ export class GameScene extends Phaser.Scene {
   private effects!: Effects;
   /** 56단계: 히든 보스 화면 */
   private skyView?: SkyDragonView;
+  /** 68단계: 마지막 조준이 하늘의 용 머리 · 하늘 앞발 위였나 */
+  private skyAimPart?: "head" | "air";
   /** 62단계: 30일 히든 보스 무대 (소용돌이 · 별과 성운 무대) */
   private dimView?: SkyDimView;
   private painterFx!: PainterFx;
@@ -399,7 +403,11 @@ export class GameScene extends Phaser.Scene {
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
       const b = this.tileBuildings.get(`${tx},${ty}`);
-      if (b) return blocksMover(b.kind, mover);
+      if (b) {
+        // 68단계: 짓기 전·짓는 중인 유령 건물은 지나감 (서버와 같은 규칙)
+        if (mover === "player" && ((this.room.state.buildings as Map<string, { progress: number }> | undefined)?.get(b.id)?.progress ?? 100) < 100) return false;
+        return blocksMover(b.kind, mover);
+      }
       // 22단계: AI 마을 벽·건물 (문은 플레이어만 막음)
       const door = this.rivalTiles.get(`${tx},${ty}`);
       return door !== undefined && (mover === "player" || !door);
@@ -514,6 +522,10 @@ export class GameScene extends Phaser.Scene {
     const onTp = () => this.minimap.pickPoint((x, y) => this.room.send("admin", { op: "tp", x: Math.round(x), y: Math.round(y) }));
     window.addEventListener("admin-tp-arm", onTp);
     this.events.once("shutdown", () => window.removeEventListener("admin-tp-arm", onTp));
+    // 68단계: 운영자 [마을] 건물 수치 설명 보기 — 짓기 목록과 같은 설명을 화면 가운데에 5초
+    const onTip = (e: Event) => this.controls.showTipFor((e as CustomEvent<BuildingKind>).detail, 5000);
+    window.addEventListener("admin-build-tip", onTip);
+    this.events.once("shutdown", () => window.removeEventListener("admin-build-tip", onTip));
     this.effects = new Effects(this);
     // 42단계: 숨은 화가 효과 (액자 테두리 · 물감 · 붓 자국 · 오늘의 영감)
     this.painterFx = new PainterFx(this, this.effects);
@@ -1601,8 +1613,15 @@ export class GameScene extends Phaser.Scene {
   private aimAtPointer(p: Phaser.Input.Pointer): Vec2 | undefined {
     if (!this.localView) return;
     p.updateWorldPoint(this.cameras.main);
-    const dx = p.worldX - this.localView.container.x;
-    const dy = p.worldY - this.localView.container.y;
+    // 68단계: 30일 히든 보스 — 머리는 화면 위쪽(카메라 기준)에 그려지고 서버 판정 자리는 모두의 가운데 위.
+    // 그려진 머리를 누르면 판정 자리 쪽으로 조준 (여럿이 떨어져 있거나 브레스로 머리가 옆으로 가도 맞게)
+    const sky = this.skyView?.aimAt(p.worldX, p.worldY);
+    this.skyAimPart = sky?.part;
+    const head = sky?.part === "head" ? this.skyView?.headFor(this.localView.container) : undefined;
+    const tx = head ? head.x : p.worldX;
+    const ty = head ? head.y : p.worldY;
+    const dx = tx - this.localView.container.x;
+    const dy = ty - this.localView.container.y;
     const d = Math.hypot(dx, dy);
     return d > 1 ? { x: dx / d, y: dy / d } : undefined;
   }
@@ -2441,6 +2460,18 @@ export class GameScene extends Phaser.Scene {
       ev.stopPropagation();
       this.room.send("swapClass", {});
     });
+    // 68단계: 버튼에 단축키 글자 (키 설정을 바꾸면 따라감)
+    if (swapBtn && !swapBtn.querySelector(".key")) {
+      const k = document.createElement("span");
+      k.className = "key";
+      swapBtn.append(k);
+    }
+    const swapKey = () => {
+      const k = swapBtn?.querySelector(".key");
+      if (k) k.textContent = keyLabel("swapClass");
+    };
+    swapKey();
+    onKeysChange(swapKey);
     this.room.onMessage("swapError", (e: { reason: string }) => {
       this.swapEndAt = 0;
       showToast(e.reason);
@@ -3184,6 +3215,9 @@ export class GameScene extends Phaser.Scene {
       harvestRes = res;
     }
 
+    // 68단계: 근접만 있는 직업이 하늘 머리를 겨눔 → 안 닿는다고 알려 줌 (별가루 · 노포로)
+    if (this.skyAimPart === "head" && !this.rangedClass()) this.skyView?.headHint("근접은 안 닿아요 · ✨ 별가루를 던져요");
+    this.skyAimPart = undefined;
     this.localView.swing(aim.x, aim.y);
     // 42단계 숨은 화가: 붓 휘두르기 — 붓끝에서 물감 반짝 (피해 없음)
     if (classOf(this.localPlayer?.cls).noAttack) this.brushSparkle(me.x, me.y, aim);
@@ -3554,6 +3588,15 @@ export class GameScene extends Phaser.Scene {
     return slot === 1 ? this.skillReadyAt : slot === 2 ? this.skill2ReadyAt : this.skill3ReadyAt;
   }
 
+  /** 68단계: [직업 바꾸기] 단축키 (기본 T) — 버튼이 보일 때만 */
+  private trySwapClass() {
+    const me = this.localPlayer;
+    if (!me || me.picking) return;
+    if (!me.cls2) return showToast("보조 직업이 없어요 (다음 판에 직업 고르기에서 정할 수 있어요)");
+    if (this.room.state.players.size !== 1) return showToast("직업 바꾸기는 혼자 할 때만 돼요");
+    this.room.send("swapClass", {});
+  }
+
   /** 64단계: [직업 바꾸기] 버튼 — 보조 직업이 있고 사람이 혼자인 판에서만 보임 */
   private updateSwapButton() {
     const btn = document.getElementById("btn-swap-class");
@@ -3796,6 +3839,11 @@ export class GameScene extends Phaser.Scene {
     const pointer = this.input.activePointer;
     if (this.mouseActive && !pointer.wasTouch) {
       pointer.updateWorldPoint(this.cameras.main);
+      // 68단계: 하늘 용 머리를 누르면 판정 자리(내 머리 위)까지의 거리
+      if (this.skyView?.aimAt(pointer.worldX, pointer.worldY)?.part === "head") {
+        const h = this.skyView.headFor(me);
+        if (h) return Math.hypot(h.x - me.x, h.y - me.y);
+      }
       return Math.hypot(pointer.worldX - me.x, pointer.worldY - me.y);
     }
     const t = this.findMonsterTarget(400);
@@ -3817,22 +3865,30 @@ export class GameScene extends Phaser.Scene {
     return aim ?? { x: 0, y: 1 };
   }
 
-  private findMonsterTarget(maxRange?: number): MonsterView | undefined {
+  /** 68단계: 기본 공격이 멀리 닿는 직업 (활 · 빔 · 떡 · 지목) */
+  private rangedClass(): boolean {
+    const lc = classOf(this.localPlayer?.cls);
+    return !!(lc.bow || lc.beam || lc.tteok || lc.foxPoint);
+  }
+
+  /** 가까운 몬스터 자리 (68단계: 하늘 용 머리는 "내 머리 위" — 서버도 공격한 사람 기준으로 판정) */
+  private findMonsterTarget(maxRange?: number): { x: number; y: number } | undefined {
     if (!this.prediction) return;
     // 42단계 숨은 화가: 공격을 못 하니 몬스터를 노리지 않음 (붓은 나무·돌 쪽으로)
     if (classOf(this.localPlayer?.cls).noAttack) return;
     const me = this.prediction.position;
-    let best: MonsterView | undefined;
+    let best: { x: number; y: number } | undefined;
     let bestDist = Infinity;
-    this.monsters.forEach((m) => {
+    this.monsters.forEach((m, mid) => {
       if (m.isAlly) return; // 우리 편 그림
-      const d = Math.hypot(m.x - me.x, m.y - me.y);
+      const at = this.skyView?.headFor(me, mid) ?? m;
+      const d = Math.hypot(at.x - me.x, at.y - me.y);
       const lc = classOf(this.localPlayer?.cls);
       const far = lc.bow?.range ?? lc.tteok?.range ?? (lc.foxPoint ? FOX_POINT.range : undefined); // 39단계: 떡 던지기도 원거리 · 43단계 지목
       const range = maxRange ?? (far ? far : PLAYER_RADIUS + MONSTERS[m.kind].radius + ATTACK_REACH);
       if (d <= range && d < bestDist) {
         bestDist = d;
-        best = m;
+        best = { x: at.x, y: at.y };
       }
     });
     return best;
@@ -4240,6 +4296,7 @@ export class GameScene extends Phaser.Scene {
       case "ult": return this.trySlot(3);
       case "interact": return this.doInteract();
       case "duelChallenge": return this.tryDuel();
+      case "swapClass": return this.trySwapClass();
       case "bots":
         if (isBlueprintsOpen()) {
           if (isMenuOpen()) closeMenu();
@@ -4616,6 +4673,25 @@ export class GameScene extends Phaser.Scene {
   private updateBuildPreview() {
     this.updateBuildPreviewInner();
     placeHint(this.preview.visible ? this.previewText.text : "");
+    this.updatePreviewTip();
+  }
+
+  /** 68단계: 짓기 미리보기 위에 커서를 잠깐 멈추면 그 건물 수치 설명 (움직이면 숨김 · 마우스만) */
+  private previewStill = { x: -1, y: -1, at: 0 };
+  private updatePreviewTip() {
+    const p = this.input.activePointer;
+    const on = this.buildMode && this.mouseActive && !this.moving && this.previewGhost.visible && !!this.selectedKind && !this.controls.hotkeyMenu;
+    if (!on) return this.controls.hideTipAt();
+    const now = performance.now();
+    if (Math.hypot(p.x - this.previewStill.x, p.y - this.previewStill.y) > 4) {
+      this.previewStill = { x: p.x, y: p.y, at: now };
+      return this.controls.hideTipAt();
+    }
+    if (now - this.previewStill.at < PREVIEW_TIP_MS) return;
+    const r = this.game.canvas.getBoundingClientRect();
+    const sx = r.left + (p.x / this.scale.width) * r.width;
+    const sy = r.top + (p.y / this.scale.height) * r.height;
+    this.controls.showTipAt(this.selectedKind, sx, sy - 30);
   }
 
   private updateBuildPreviewInner() {
@@ -5969,7 +6045,7 @@ const PIN_KEEP_DIST = TILE_SIZE * 6;
 /** 39단계: 키 설정 동작 묶음 */
 const MOVE_ACTIONS = ["up", "down", "left", "right"];
 const QUICK_ACTIONS = ["quick1", "quick2", "quick3", "quick4"];
-const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "menu", ...QUICK_ACTIONS,
+const ACTION_ORDER = [...MOVE_ACTIONS, "dash", "dash2", "skill", "skill2", "ult", "interact", "duelChallenge", "bots", "swapClass", "menu", ...QUICK_ACTIONS,
   "advCook", "advReady", "advForge", "advUpgrade", "advWarp", "advGive", "advEmote", "advTame", "advShop", "advBag", "advPotion", "advPet"];
 const PREVENT_DEFAULT = new Set(["dash", "dash2", "menu", "skill", "skill2", "ult"]);
 /** 61단계: 칸 번호 → 서버에 보내는 이름 */

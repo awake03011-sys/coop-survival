@@ -35,7 +35,7 @@ const cardShown = (p) => p.evaluate(() => { const e = document.getElementById('c
     const toastTxt = () => P.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : ''; });
     const t0 = await toastTxt();
     check('직업 고르는 동안 "무적" 알림이 직업 칸·로고를 안 가림', !/무적/.test(t0), t0);
-    await P.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(500);
+    await P.click('#class-cards .class-card[data-cls="warrior"]'); await E2E.confirmPick(P); await sleep(500);
     const t1 = await toastTxt();
     check('직업을 고르면 "무적" 알림', /무적/.test(t1), t1);
     await sleep(200);

@@ -26,7 +26,8 @@ const dbg = (p, m) => send(p, 'debug', m);
     await A.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
     const code = await A.evaluate(() => window.__game.room.roomId);
     await send(A, 'chooseClass', { cls: 'unicorn' }); await sleep(500);
-    const B = await ctx.newPage();
+    // 68단계: 같은 창 묶음(context)은 사람 id 가 같아 먼저 사람을 밀어냄 → 두 번째 사람은 새 묶음
+    const B = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
     B.on('pageerror', e => errors.push(e.message));
     await B.addInitScript(() => localStorage.setItem("coop-survival.tutorialDone", "1"));
     await B.goto(`http://localhost:${PORT}/?room=${code}&debug=1&quick=1`);

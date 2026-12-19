@@ -158,7 +158,7 @@ const angry = (p) => p.evaluate(() => { const g = window.__game.game.scene.getSc
     const s0 = await me(A);
     await sleep(HUNGER.starveEveryMs * 2 + 600);
     const s1 = await me(A);
-    check('배고픔 0: 체력이 천천히 닳음 (3초에 1)', s0.hp - s1.hp >= 1 && s0.hp - s1.hp <= 3, `${s0.hp} → ${s1.hp}`);
+    check('배고픔 0: 체력이 천천히 닳음 (보통: 3초에 1)', s0.hp - s1.hp >= 1 && s0.hp - s1.hp <= 3, `${s0.hp} → ${s1.hp}`);
     await dbg(A, { action: 'hurt', amount: s1.hp - 2 }); await sleep(HUNGER.starveEveryMs * 2 + 600);
     const s2 = await me(A);
     check('배고픔으로는 체력 1 까지만 (죽지 않음)', s2.hp === 1 && !s2.dead, JSON.stringify(s2));

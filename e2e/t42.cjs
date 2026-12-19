@@ -170,7 +170,7 @@ function watchReveal() {
     const P = await open();
     const room = await P.evaluate(() => window.__game.room.roomId);
     await dbg(P, { action: 'hiddenOpen', k: 'admin' }); await sleep(800);
-    await P.click('#class-cards .class-card[data-cls="painter"]'); await sleep(800);
+    await P.click('#class-cards .class-card[data-cls="painter"]'); await E2E.confirmPick(P); await sleep(800);
     const m0 = await me(P);
     const look = await P.evaluate(() => {
       const g = window.__game.game.scene.getScene('game'); const v = g.localView;
@@ -228,7 +228,7 @@ function watchReveal() {
 
     // 다른 플레이어 (전사) 가 그림을 때려도 안 다침
     const Q = await open({}, room);
-    await Q.click('#class-cards .class-card[data-cls="warrior"]'); await sleep(700);
+    await Q.click('#class-cards .class-card[data-cls="warrior"]'); await E2E.confirmPick(Q); await sleep(700);
     const ap = await monHp(P, a1.id);
     await dbg(Q, { action: 'tp', x: ap.x - 30, y: ap.y });
     await sleep(300);
