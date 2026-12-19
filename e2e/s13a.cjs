@@ -95,7 +95,7 @@ async function build(p, kind, tx, ty) { await clearEv(p); await send(p, 'build',
   check('건설 바 재료 숫자·아이콘이 큼', bar.info && bar.info.fs >= 16 && bar.info.icon >= 22 && bar.btn.fs >= 14 && bar.btn.icon >= 18, JSON.stringify(bar));
   await dbg(A, { action: 'give', res: { wood: -9999, stone: -9999 } }); await sleep(500);
   const red = await A.evaluate(() => { const els = [...document.querySelectorAll('#build-items button .cost-amt.short')]; return { n: els.length, color: els[0] ? getComputedStyle(els[0]).color : '' }; });
-  check('모자란 재료는 빨간색', red.n > 0 && red.color === 'rgb(255, 90, 77)', JSON.stringify(red));
+  check('모자란 재료는 주황색 (68단계: 빨강 금지)', red.n > 0 && red.color === 'rgb(255, 160, 74)', JSON.stringify(red));
   await A.screenshot({ path: OUT + 'buildbar.png' });
   await dbg(A, { action: 'give', res: { wood: 300, stone: 300 } });
   await A.keyboard.press('b'); await sleep(300);

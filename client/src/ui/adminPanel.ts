@@ -14,7 +14,7 @@ import { showSoftNotice, showToast } from "./hud";
 import {
   ADMIN_BOSSES, ADMIN_BOSS_HP, ADMIN_BOSS_MULS, ADMIN_BOT_MAX, ADMIN_DUEL_KINDS, ADMIN_MOBS, ADMIN_MOB_MAX, ADMIN_SKY_CASTS, ADMIN_SKY_CAST_NAMES,
   ADMIN_GUARD_CASTS, type PartyRow,
-  CLASS_IDS, classOf, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS,
+  CLASS_IDS, classOf, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, HIDDEN_OF, hiddenKeyOf, MONSTERS, PET_KINDS, PETS, BUILDINGS, type BuildingKind,
 } from "../../../shared/src/constants";
 import { HIDDEN_ACH_ORDER } from "../../../shared/src/data/achievements";
 
@@ -152,6 +152,8 @@ function paneHtml(): string {
   const mobs = ADMIN_MOBS.map((k) => opt(k, MONSTERS[k].name)).join("");
   const diffs = GAME_DIFFICULTY_IDS.map((d) => opt(d, `${GAME_DIFFICULTIES[d].icon} ${GAME_DIFFICULTIES[d].name}`)).join("");
   const classes = CLASS_IDS.map((c) => opt(c, `${classOf(c).icon} ${classOf(c).name}${hiddenKeyOf(c) ? " (숨은 친구)" : ""}`)).join("");
+  // 68단계: 짓기 설명 수치 시험용 건물 목록 (꾸미기 빼고)
+  const tipKinds = (Object.keys(BUILDINGS) as BuildingKind[]).filter((k) => !k.startsWith("deco_")).map((k) => opt(k, `${BUILDINGS[k].icon} ${BUILDINGS[k].name}`)).join("");
   const pets = PET_KINDS.map((k) => opt(k, `${PETS[k].icon ?? "🐾"} ${PETS[k].name}`)).join("");
   const hidden = HIDDEN_ACH_ORDER.map((k) => opt(k, `${classOf(HIDDEN_OF[k]).icon} ${classOf(HIDDEN_OF[k]).name}`)).join("");
   return `
@@ -287,6 +289,8 @@ function paneHtml(): string {
         <label>봇<input id="admin-bots" type="number" min="1" max="${ADMIN_BOT_MAX}" value="1" inputmode="numeric" /></label>
         <button type="button" data-op="bots">🤖 봇 n대 추가</button>
         <button type="button" data-op="rivalFront">🏰 나와 싸움 봇을 AI 마을 앞으로</button>
+        <label>건물<select id="admin-tip-kind">${tipKinds}</select></label>
+        <button type="button" data-local="buildTip">📋 건물 수치 설명 보기 (짓기 목록과 같은 설명 · 5초)</button>
       </div>
     </section>
     <section data-pane="rec" hidden>
@@ -385,6 +389,10 @@ function ensurePanel(): HTMLElement {
     if (b.dataset.local === "rotateHint") {
       panel!.hidden = true;
       showRotateHintNow();
+    }
+    if (b.dataset.local === "buildTip") {
+      panel!.hidden = true;
+      window.dispatchEvent(new CustomEvent("admin-build-tip", { detail: val("admin-tip-kind") }));
     }
     if (b.dataset.local === "photo") {
       // 68단계: F9 와 같은 UI 숨기기 → 3초 뒤 저절로 다시 보임

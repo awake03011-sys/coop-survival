@@ -225,6 +225,8 @@ import type { FoxTauntKind } from "../../../shared/src/data/skyDragon";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
 type Tile = { tx: number; ty: number };
+/** 68단계: 짓기 미리보기에서 커서를 이만큼 멈추면 수치 설명 */
+const PREVIEW_TIP_MS = 600;
 /** 20단계: 확대·축소 범위 */
 const ZOOM_MIN = 0.7;
 const ZOOM_MAX = 1.5;
@@ -520,6 +522,10 @@ export class GameScene extends Phaser.Scene {
     const onTp = () => this.minimap.pickPoint((x, y) => this.room.send("admin", { op: "tp", x: Math.round(x), y: Math.round(y) }));
     window.addEventListener("admin-tp-arm", onTp);
     this.events.once("shutdown", () => window.removeEventListener("admin-tp-arm", onTp));
+    // 68단계: 운영자 [마을] 건물 수치 설명 보기 — 짓기 목록과 같은 설명을 화면 가운데에 5초
+    const onTip = (e: Event) => this.controls.showTipFor((e as CustomEvent<BuildingKind>).detail, 5000);
+    window.addEventListener("admin-build-tip", onTip);
+    this.events.once("shutdown", () => window.removeEventListener("admin-build-tip", onTip));
     this.effects = new Effects(this);
     // 42단계: 숨은 화가 효과 (액자 테두리 · 물감 · 붓 자국 · 오늘의 영감)
     this.painterFx = new PainterFx(this, this.effects);
@@ -4667,6 +4673,25 @@ export class GameScene extends Phaser.Scene {
   private updateBuildPreview() {
     this.updateBuildPreviewInner();
     placeHint(this.preview.visible ? this.previewText.text : "");
+    this.updatePreviewTip();
+  }
+
+  /** 68단계: 짓기 미리보기 위에 커서를 잠깐 멈추면 그 건물 수치 설명 (움직이면 숨김 · 마우스만) */
+  private previewStill = { x: -1, y: -1, at: 0 };
+  private updatePreviewTip() {
+    const p = this.input.activePointer;
+    const on = this.buildMode && this.mouseActive && !this.moving && this.previewGhost.visible && !!this.selectedKind && !this.controls.hotkeyMenu;
+    if (!on) return this.controls.hideTipAt();
+    const now = performance.now();
+    if (Math.hypot(p.x - this.previewStill.x, p.y - this.previewStill.y) > 4) {
+      this.previewStill = { x: p.x, y: p.y, at: now };
+      return this.controls.hideTipAt();
+    }
+    if (now - this.previewStill.at < PREVIEW_TIP_MS) return;
+    const r = this.game.canvas.getBoundingClientRect();
+    const sx = r.left + (p.x / this.scale.width) * r.width;
+    const sy = r.top + (p.y / this.scale.height) * r.height;
+    this.controls.showTipAt(this.selectedKind, sx, sy - 30);
   }
 
   private updateBuildPreviewInner() {

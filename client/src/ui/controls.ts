@@ -20,6 +20,7 @@ import { canAfford, lockReason } from "../../../shared/src/placement";
 import { resIcon, setRich } from "./resIcons";
 import { RESOURCE_TYPE_IDS } from "../../../shared/src/constants";
 import { buildCost } from "../../../shared/src/rebirth";
+import { buildingStats } from "../../../shared/src/data/buildingStats";
 
 /** 13-A: 재료 아이콘 + 숫자를 크게, 모자란 재료는 빨간색 */
 function renderCost(el: Element, cost: Partial<Stock>, stock: Stock) {
@@ -384,7 +385,9 @@ export class Controls {
   /** 17단계: 건물 설명 툴팁. PC = 마우스 올리면, 터치 = 길게 누르면 */
   private attachTip(btn: HTMLElement, kind: BuildingKind) {
     btn.addEventListener("pointerenter", (e) => {
-      if (e.pointerType === "mouse") this.showTip(kind, btn);
+      if (e.pointerType !== "mouse") return;
+      this.tipAt = null;
+      this.showTip(kind, btn);
     });
     btn.addEventListener("pointerleave", (e) => {
       if (e.pointerType === "mouse") this.hideTip();
@@ -404,6 +407,27 @@ export class Controls {
     btn.addEventListener("pointercancel", cancel);
   }
 
+  /** 68단계: 짓기 미리보기 — 커서 옆에 같은 설명 (멈춰 있을 때) */
+  showTipAt(kind: BuildingKind, x: number, y: number) {
+    if (this.tipAt === kind && this.tipEl && !this.tipEl.hidden) return; // 매 프레임 불러도 한 번만 그림
+    this.tipAt = kind;
+    this.showTip(kind, { getBoundingClientRect: () => new DOMRect(x - 1, y - 24, 2, 2) } as unknown as HTMLElement);
+  }
+  /** 68단계: 운영자 시험 — 화면 가운데에 ms 동안 */
+  showTipFor(kind: BuildingKind, ms: number) {
+    if (!BUILDINGS[kind]) return;
+    this.tipAt = null;
+    this.showTip(kind, { getBoundingClientRect: () => new DOMRect(window.innerWidth / 2, window.innerHeight * 0.6, 0, 0) } as unknown as HTMLElement);
+    window.clearTimeout(this.tipHide);
+    this.tipHide = window.setTimeout(() => this.hideTip(), ms);
+  }
+  hideTipAt() {
+    if (!this.tipAt) return;
+    this.tipAt = null;
+    this.hideTip();
+  }
+  private tipAt: BuildingKind | null = null;
+
   private showTip(kind: BuildingKind, anchor: HTMLElement) {
     let tip = this.tipEl;
     if (!tip) {
@@ -420,6 +444,19 @@ export class Controls {
     help.textContent = BUILDING_HELP[kind];
     tip.append(title, help);
     const info = this.lastInfo;
+    // 68단계: 체력 · 공격력 · 공격 속도 · 사거리 · 효과 · 건설 시간 (shared 데이터에서 자동)
+    const stats = document.createElement("dl");
+    stats.className = "tip-stats";
+    for (const r of buildingStats(kind, info?.difficulty)) {
+      const dt = document.createElement("dt");
+      dt.textContent = r.label;
+      const dd = document.createElement("dd");
+      dd.dataset.stat = r.key;
+      // 건설 시간은 직업 건설 속도까지 (실제로 걸리는 시간)
+      dd.textContent = r.key === "time" ? `${(Math.round((buildTimeOf(kind, info?.difficulty) / Math.max(0.1, info?.buildSpeedMul ?? 1)) * 10) / 10).toLocaleString()}초` : r.value;
+      stats.append(dt, dd);
+    }
+    tip.append(stats);
     const costRow = document.createElement("div");
     costRow.className = "tip-row";
     costRow.append("비용: ");
@@ -438,7 +475,14 @@ export class Controls {
     tip.style.width = `${w}px`;
     const left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
     tip.style.left = `${left}px`;
+    tip.style.top = "";
     tip.style.bottom = `${window.innerHeight - r.top + 8}px`;
+    // 68단계: 수치가 늘어 위쪽 버튼(B·V·N 메뉴)에선 화면 위로 넘칠 수 있음 → 버튼 아래로
+    const h = tip.getBoundingClientRect().height;
+    if (r.top - 8 - h < 6) {
+      tip.style.bottom = "";
+      tip.style.top = `${Math.max(6, Math.min(window.innerHeight - h - 6, r.bottom + 8))}px`;
+    }
   }
 
   private hideTip() {
@@ -492,6 +536,7 @@ export class Controls {
       b.querySelector(".b-icon")!.textContent = def.icon;
       b.querySelector(".b-name")!.textContent = def.name;
       press(b, () => this.handlers.onSelectKind(kind, true));
+      this.attachTip(b, kind); // 68단계: B·V·N 메뉴에서도 커서를 올리면 수치 설명
       grid.append(b);
     }
     el.append(grid);
@@ -499,6 +544,7 @@ export class Controls {
   }
 
   closeHotkeyMenu() {
+    if (this.hotkeyMenu) this.hideTip();
     this.hotkeyMenu = null;
     this.hkMenu.hidden = true;
   }

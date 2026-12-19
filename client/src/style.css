@@ -2206,7 +2206,7 @@ body.touch #chat.typing {
   vertical-align: middle;
 }
 .cost-amt.short {
-  color: #ff5a4d;
+  color: #ffa04a; /* 68단계: 빨강 대신 주황 (빨간색 금지) */
   text-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
 }
 #build-items button small {
@@ -2790,6 +2790,10 @@ body.touch .xp-bar {
 #build-tip .tip-help { margin: 3px 0 5px; color: #e8f0e0; }
 #build-tip .tip-row { color: #ffe9a8; }
 #build-tip .tip-lock { color: #ffb3a8; }
+/* 68단계: 수치 표 (체력 · 공격력 · 공격 속도 · 사거리 · 효과 · 건설 시간) */
+#build-tip .tip-stats { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 0 0 5px; padding: 4px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); }
+#build-tip .tip-stats dt { color: #b8d8ff; white-space: nowrap; }
+#build-tip .tip-stats dd { margin: 0; color: #fff; }
 #upgrade-info small.help { color: #d8e8d0; }
 
 /* ───────── 16단계: 모험 모드 ───────── */
