@@ -244,6 +244,7 @@ function paneHtml(): string {
         <button type="button" data-op="noCd" data-flag="noCd">⚡ 쿨타임 없음 (궁극기 포함)</button>
         <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
+        <button type="button" data-op="hungerZero">🍙 배고픔 0으로 (난이도별 피해 시험)</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
       </div>
       <p class="admin-hint">📐 67단계 화면 기준 (내 화면에서만 · 판에는 손대지 않음)</p>

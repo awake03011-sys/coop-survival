@@ -236,7 +236,7 @@ import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
 import { MASTER_DROP, PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, masterDropShort, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
-import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill } from "../../../shared/src/constants";
+import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill, starveDamage } from "../../../shared/src/constants";
 import { emptyTotals, GEAR, GEAR_BASES, GEAR_DROP, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -280,6 +280,8 @@ type PlayerRuntime = {
   /** 36단계: 배고픔 소수점 누적 · 굶주림 피해 타이머 */
   hungerFrac?: number;
   starveMs?: number;
+  /** 68단계: 배고픔 피해 소수 부분 (쉬움 0.5 등) */
+  starveFrac?: number;
   queue: QueuedInput[];
   lastQueuedSeq: number;
   lastAttackAt: number;
@@ -4312,7 +4314,11 @@ export class GameRoom extends Room<GameState> {
       rt.starveMs = (rt.starveMs ?? 0) + dtMs;
       if (rt.starveMs < HUNGER.starveEveryMs) return;
       rt.starveMs -= HUNGER.starveEveryMs;
-      if (p.hp > HUNGER.starveMinHp) p.hp = Math.max(HUNGER.starveMinHp, p.hp - HUNGER.starveDamage);
+      // 68단계: 난이도별 (쉬움 0.5 · 보통 1 · 어려움 1.5 · 악몽 2 · 헬 3) — 체력은 정수라 소수는 모아서 깎음
+      rt.starveFrac = (rt.starveFrac ?? 0) + starveDamage(this.state.difficulty);
+      const n = Math.floor(rt.starveFrac);
+      rt.starveFrac -= n;
+      if (n > 0 && p.hp > HUNGER.starveMinHp) p.hp = Math.max(HUNGER.starveMinHp, p.hp - n);
     });
   }
 
@@ -6505,6 +6511,19 @@ export class GameRoom extends Room<GameState> {
       // ───────── [나] ─────────
       case "oneHit":
       case "noCd":
+      case "hungerZero": {
+        // 68단계: 내 배고픔을 0으로 (배고픔 끄기도 풀음) — 이 판 난이도의 3초마다 피해 확인
+        const p = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!p || !rt || !playing) return fail("판이 진행 중일 때만 돼요");
+        this.adminTouch();
+        rt.noHunger = false;
+        p.hunger = 0;
+        rt.starveMs = 0;
+        rt.starveFrac = 0;
+        const g = difficultyOf(this.state.difficulty);
+        return done(`배고픔 0 — ${g.icon} ${g.name}: ${Math.round(HUNGER.starveEveryMs / 1000)}초마다 체력 ${starveDamage(this.state.difficulty)} (1까지만)`, { flag: "noHunger", on: false });
+      }
       case "noHunger":
       case "fast": {
         const rt = this.runtime.get(client.sessionId);
