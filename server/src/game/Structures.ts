@@ -316,6 +316,8 @@ export class Structures {
   /**
    * 주인마다 동시에 지을 수 있는 곳만 진행 (보통 1곳 · 건축가 5곳).
    * 건축가는 자기와 가까운 곳부터, 나머지는 먼저 놓은 곳부터. 봇·떠난 사람 건물은 제한 없음.
+   * 70단계: 작업 칸은 주인(사람 sessionId / "bot")마다 따로 — 건설 봇이 짓는 곳은 내 차례를 차지하지 않고,
+   * 내가 짓는 곳도 봇을 기다리게 하지 않음 (서로 기다리지 않음).
    */
   private refreshQueue() {
     const byOwner = new Map<string, Structure[]>();

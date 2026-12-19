@@ -6139,7 +6139,7 @@ export class GameRoom extends Room<GameState> {
   }
 
   /** 운영자 시험용: (x, y) 둘레 가장 가까운 빈칸에 다 지은 건물 바로 놓기 → 건물 id (빈칸 없으면 null) */
-  private adminPutBuilding(kind: BuildingKind, x: number, y: number, owner: string, rt: PlayerRuntime): string | null {
+  private adminPutBuilding(kind: BuildingKind, x: number, y: number, owner: string, rt: PlayerRuntime, instant = true): string | null {
     const cx = Math.floor(x / TILE_SIZE);
     const cy = Math.floor(y / TILE_SIZE);
     let spot: { tx: number; ty: number } | null = null;
@@ -6170,7 +6170,7 @@ export class GameRoom extends Room<GameState> {
     building.hp = building.maxHp;
     building.owner = owner;
     const id = `b${this.nextBuildingId++}`;
-    this.structures.add(id, building, 1, true);
+    this.structures.add(id, building, 1, instant);
     this.state.buildings.set(id, building);
     this.occupancy.set(`${spot.tx},${spot.ty}`, { id, kind });
     this.monsters.markDirty();
@@ -6544,6 +6544,23 @@ export class GameRoom extends Room<GameState> {
         const who = g === "brazierOff" ? "불꽃 불새" : g === "shellBreak" ? "얼음 거북 대장" : "가시덩굴 여왕";
         if (!id) return fail(`${who}${subjectParticle(who)} 없어요 — 먼저 불러 주세요`);
         return done(g === "brazierOff" ? "🔥 화로를 모두 껐어요" : g === "shellBreak" ? "❄️ 등껍질 얼음을 깼어요" : "🌿 분신 셋을 불렀어요", { id });
+      }
+      // 70단계: 내 건설 · 건설 봇 건설이 따로 진행되는지 — 내 옆에 내 짓기 자리 2곳 + 봇 짓기 자리 2곳 (화살 포탑, 짓는 중)
+      case "buildLanes": {
+        if (!playing) return fail("지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        const rt = this.runtime.get(client.sessionId);
+        if (!me || !rt || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        this.adminTouch();
+        const mine: string[] = [], bot: string[] = [];
+        for (let i = 0; i < 2; i++) {
+          const a = this.adminPutBuilding("arrow_turret", me.x - 120, me.y, client.sessionId, rt, false);
+          if (a) mine.push(a);
+          const b = this.adminPutBuilding("arrow_turret", me.x + 120, me.y, "bot", rt, false);
+          if (b) bot.push(b);
+        }
+        if (mine.length < 2 || bot.length < 2) return fail("옆에 빈칸이 모자라요");
+        return done("🔨 내 짓기 자리 2곳(왼쪽) + 건설 봇 자리 2곳(오른쪽) — 내 것은 1곳씩(건축가 5곳), 봇 것은 내 차례와 상관없이 따로 지어져요", { mine, bot });
       }
       case "guardLight": {
         // 62단계: 내 옆에 다 지은 조명탑 (그림자 마법사는 빛 안에서만 맞음)

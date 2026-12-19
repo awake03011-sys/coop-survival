@@ -5203,7 +5203,7 @@ export class GameScene extends Phaser.Scene {
     const hpFrac = Math.max(0, Math.min(1, (b.hp || 0) / Math.max(1, b.maxHp || 1)));
     const hpCol = hpFrac > 0.6 ? "#6fd36a" : hpFrac > 0.3 ? "#f2c94c" : "#f08a5d";
     lines.push(`<span class="bhp" data-hp="${b.hp}" data-max="${b.maxHp}">❤️ 체력 ${b.hp}/${b.maxHp}<span class="bhp-bar"><span style="width:${Math.round(hpFrac * 100)}%;background:${hpCol}"></span></span></span>`);
-    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%${(b.fx ?? 0) & 1 ? " (⏳ 차례 기다림 — 한 사람이 동시에 1곳, 건축가는 5곳)" : ""}` : ""}${(b.fx ?? 0) & 2 ? " · 🔰 보호막" : ""}${(b.fx ?? 0) & 4 ? " · 🏅 장인의 손길" : ""}</small>`);
+    lines.push(`<small class="bstat">🛡️ 방어력 ${buildingArmor(level)} · ⭐ 레벨 ${level}/${upgradable ? UPGRADE_MAX_LEVEL : 1}${b.progress < 100 ? ` · 🔨 짓는 중 ${b.progress}%${(b.fx ?? 0) & 1 ? " (⏳ 차례 기다림 — 내가 짓는 곳은 동시에 1곳, 건축가는 5곳 · 건설 봇이 짓는 곳은 따로)" : ""}` : ""}${(b.fx ?? 0) & 2 ? " · 🔰 보호막" : ""}${(b.fx ?? 0) & 4 ? " · 🏅 장인의 손길" : ""}</small>`);
     if (!upgradable) {
       lines.push(`<small>방어 건물(벽·문·함정·포탑)만 업그레이드할 수 있어요</small>`);
     } else if (cost) {

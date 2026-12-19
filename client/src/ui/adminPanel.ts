@@ -287,6 +287,7 @@ function paneHtml(): string {
         <button type="button" data-op="resZero">📭 자원 0</button>
         <button type="button" data-op="ghostWall">👻 발밑에 짓는 중인 벽 (지나가기 시험)</button>
         <button type="button" data-op="finishAll">🏗️ 모든 건물 바로 완성</button>
+        <button type="button" data-op="buildLanes">🔨 내 건설 · 봇 건설 따로 시험 (짓는 중 2곳씩)</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
