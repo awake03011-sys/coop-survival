@@ -103,6 +103,7 @@ import {
   isBuildingKind,
   isClassId,
   CLASS_SWAP,
+  GUARDIAN_DIFF,
   MAP_SIZE,
   MAP_TILES,
   OLD_MAP_TILES,
@@ -528,7 +529,7 @@ export class GameRoom extends Room<GameState> {
     forEachBuilding: (cb) => this.state.buildings.forEach((b, id) => cb(id, b.tx, b.ty)),
     anyBuildingIdAt: (tx, ty) => this.occupancy.get(`${tx},${ty}`)?.id,
     damageBuilding: (id, amount, by) => this.damageBuilding(id, amount, by),
-    damagePlayer: (id, amount) => this.damagePlayer(id, amount),
+    damagePlayer: (id, amount, opts) => this.damagePlayer(id, amount, opts),
     // 29단계: 도우미 봇도 몬스터가 노림
     extraTargets: () => this.bots.targets(),
     // 55단계: 생존 모드 제단 (살아 있을 때)
@@ -2700,7 +2701,7 @@ export class GameRoom extends Room<GameState> {
     });
   }
 
-  private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean } = {}) {
+  private damagePlayer(sessionId: string, amount: number, opts: { debug?: boolean; raw?: boolean; dot?: boolean } = {}) {
     // 55단계: 제단
     if (sessionId === ALTAR_TARGET_ID) return this.damageAltar(amount);
     // 29단계: 도우미 봇
@@ -2727,7 +2728,8 @@ export class GameRoom extends Room<GameState> {
     const plain = dbgKill || !!opts.raw;
     // 능력 "강철 피부" + 환생 "단단한 몸": 받는 피해 감소 (자살 디버그 255 는 그대로)
     const reduce = (rt?.perk.armor ?? 0) + (rt?.levels.tough ?? 0) * SPECIAL.toughPerLv + (rt?.gear.def ?? 0) / 100;
-    if (!plain && reduce > 0) amount = Math.max(1, Math.round(amount * (1 - Math.min(0.8, reduce))));
+    // 70단계: 수호자 지속 피해(dot)는 고정값이라 방어력(%)·레벨 방어력(고정)에 줄지 않음
+    if (!plain && !opts.dot && reduce > 0) amount = Math.max(1, Math.round(amount * (1 - Math.min(0.8, reduce))));
     // 13-B 무지개 유니콘: 받는 피해 50% 감소
     const classMul = classOf(p.cls).damageTakenMul;
     if (!plain && classMul !== undefined) amount = Math.max(1, Math.round(amount * classMul));
@@ -2741,7 +2743,7 @@ export class GameRoom extends Room<GameState> {
       this.floatAt(p.x, p.y - 30, "🍃 피함!", "#b8ffb0", sessionId);
       return;
     }
-    if (!plain && rt && rt.lvBonus.flatArmor > 0) amount = Math.max(1, amount - rt.lvBonus.flatArmor);
+    if (!plain && !opts.dot && rt && rt.lvBonus.flatArmor > 0) amount = Math.max(1, amount - rt.lvBonus.flatArmor);
     // 70단계 전사 "거인의 분노": 쓰는 동안 어떤 공격이든 한 번에 받는 피해 최대 hitCap (위험 지형 포함 · 디버그 자살 제외)
     if (!dbgKill && rt?.giantUntil !== undefined && this.gameTime < rt.giantUntil) {
       const cap = (skillById(p.cls, "giant_rage") ?? CLASSES.warrior.ult)?.hitCap;
@@ -6651,6 +6653,18 @@ export class GameRoom extends Room<GameState> {
         if (op === "noHunger" && on) p.hunger = HUNGER.max;
         const label = { oneHit: "한 방에 쓰러뜨리기", noCd: "쿨타임 없음 (궁극기 포함)", noHunger: "배고픔 끄기", fast: "빠른 이동" }[op];
         return done(`${label} ${on ? "켜짐" : "꺼짐"}`, { flag: op, on });
+      }
+      // 70단계: 수호자 세기 — 지금 맵 난이도의 피해 배율 · 지속 피해, 내 발밑에 수호자 독 웅덩이 (4초)
+      case "guardDot": {
+        const p = this.state.players.get(client.sessionId);
+        if (!p || p.dead) return fail("나를 찾을 수 없어요");
+        this.adminTouch();
+        const rt = this.runtime.get(client.sessionId);
+        if (rt) rt.safeUntil = 0;
+        const tick = this.monsters.debugGuardianPuddle(p.x, p.y);
+        const d = this.state.difficulty;
+        const mul = difficultyOf(d).damageMul * (GUARDIAN_DIFF[d]?.damageMul ?? 1);
+        return done(`수호자 독 웅덩이 (4초) — ${difficultyOf(d).name}: 0.5초마다 ${tick} · 수호자 피해 ×${mul.toFixed(2)} (맵 ×${difficultyOf(d).damageMul} × 수호자 ×${GUARDIAN_DIFF[d]?.damageMul ?? 1})`, { tick, mul });
       }
       case "bigHit": {
         // 70단계: 큰 피해 한 번 (거인의 분노 동안은 최대 10)
