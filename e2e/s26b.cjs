@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3175, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s26');
+const PORT = E2E.port(3175), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s26');
 (async () => {
   const server = spawn('node', ['server/dist/server/src/index.js'], { cwd: E2E.ROOT, env: { ...process.env, DEBUG_COMMANDS: '1', DAY_SECONDS: '900', NIGHT_SECONDS: '600', PORT: String(PORT), SAVE_DIR: OUT + 'saves_b' }, stdio: ['ignore', 'ignore', 'inherit'] });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE + 'health'); break; } catch { await sleep(200); } }

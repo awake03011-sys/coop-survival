@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3459, OUT = E2E.outDir('t55e');
+const PORT = E2E.port(3459), OUT = E2E.outDir('t55e');
 const A = require(E2E.ROOT + '/server/dist/shared/src/data/achievements.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);

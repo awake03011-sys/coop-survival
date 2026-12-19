@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3384, OUT = E2E.outDir('s38');
+const PORT = E2E.port(3384), OUT = E2E.outDir('s38');
 const H = require(E2E.ROOT + '/server/dist/shared/src/data/hotkeys.js');
 const KEY = 'coop-survival.progress.v1';
 const progress = (bots) => JSON.stringify({ version: 1, points: 0, levels: {}, totalEarned: 0, claimed: [], cosmetics: [], nameColor: '', petDeco: '', bots });

@@ -3,7 +3,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const BASE = 'http://localhost:3100/';
+const BASE = `http://localhost:${E2E.port(3100)}/`;
 const SHOT = E2E.outDir();
 
 const me = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { id: r.sessionId, x: q.x, y: q.y, hp: q.hp, name: q.name, dead: q.dead }; });
@@ -40,7 +40,7 @@ const hookSfx = (p) => p.evaluate(() => {
 const popSfx = (p) => p.evaluate(() => { const a = window.__sfx.slice(); window.__sfx.length = 0; return a; });
 
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(E2E.port(3100), { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60' }); // 옛 테스트: 서버를 직접 띄움
   const browser = await chromium.launch();
   const errors = [];
   const page = async (opts) => { const p = await (await browser.newContext(opts)).newPage(); await p.addInitScript(() => { try { const k = 'coop-survival.settings'; const s = JSON.parse(localStorage.getItem(k) || '{}'); if (s.advancedKeys === undefined) { s.advancedKeys = true; localStorage.setItem(k, JSON.stringify(s)); } } catch {} }); /* 35단계: 옛 테스트는 R·F 등 고급 단축키를 씀 */ p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); }); return p; };

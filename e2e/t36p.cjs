@@ -145,8 +145,8 @@ async function run(browser, screen, port) {
   const browser = await chromium.launch();
   const rows = [];
   try {
-    rows.push(await run(browser, 'pc', 3366));
-    rows.push(await run(browser, 'phone', 3367));
+    rows.push(await run(browser, 'pc', E2E.port(3366)));
+    rows.push(await run(browser, 'phone', E2E.port(3367)));
     for (const r of rows) console.log('ROW', JSON.stringify(r));
     fs.writeFileSync(OUT + `perf_${TAG}.json`, JSON.stringify(rows, null, 1));
     for (const r of rows) {

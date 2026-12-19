@@ -114,8 +114,8 @@ async function run(browser, screen, port) {
   const browser = await chromium.launch();
   const rows = [];
   try {
-    rows.push(await run(browser, 'pc', 3471));
-    rows.push(await run(browser, 'phone', 3472));
+    rows.push(await run(browser, 'pc', E2E.port(3471)));
+    rows.push(await run(browser, 'phone', E2E.port(3472)));
   } finally {
     await browser.close();
   }

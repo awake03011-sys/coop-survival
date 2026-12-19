@@ -6,7 +6,7 @@ const fs = require('fs');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3391, BASE = `http://localhost:${PORT}/`;
+const PORT = E2E.port(3391), BASE = `http://localhost:${PORT}/`;
 const SAVES = E2E.outDir('s33') + 'saves_a';
 fs.rmSync(SAVES, { recursive: true, force: true });
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);

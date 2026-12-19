@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3415, OUT = E2E.outDir('s43');
+const PORT = E2E.port(3415), OUT = E2E.outDir('s43');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const PLAYER_SCALE = Number(/PLAYER_SCALE = ([\d.]+)/.exec(fs.readFileSync(path.join(E2E.ROOT, 'client/src/assets/sprites.ts'), 'utf8'))[1]);
 const { CLASSES } = require(D + '/data/classes.js');

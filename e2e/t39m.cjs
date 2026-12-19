@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3393, OUT = E2E.outDir('s39');
+const PORT = E2E.port(3393), OUT = E2E.outDir('s39');
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/classes.js');
 const Q = require(E2E.ROOT + '/server/dist/shared/src/data/equipment.js');
 const P = require(E2E.ROOT + '/server/dist/shared/src/data/perks.js');

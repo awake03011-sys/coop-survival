@@ -7,7 +7,7 @@ const path = require('path');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const BASE = 'http://localhost:3100/';
+const BASE = `http://localhost:${E2E.port(3100)}/`;
 const SHOT = E2E.outDir();
 const LOG = SHOT + 'server.log';
 const REPO = E2E.ROOT;
@@ -37,7 +37,7 @@ function scanSources() {
 }
 
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '0' }, { log: LOG }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(E2E.port(3100), { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '0' }, { log: LOG }); // 옛 테스트: 서버를 직접 띄움
   const walk = async (p, tx, ty, stopDist = 30, timeout = 20000) => { const t0 = Date.now(); const held = new Set();
     const set = async (k, on) => { if (on && !held.has(k)) { held.add(k); await p.keyboard.down(k); } if (!on && held.has(k)) { held.delete(k); await p.keyboard.up(k); } };
     while (Date.now() - t0 < timeout) { const m = await me(p); const dx = tx - m.x, dy = ty - m.y; if (Math.hypot(dx, dy) < stopDist) break;
@@ -234,7 +234,8 @@ function scanSources() {
   const hpA = (await me(A)).hp;
   await dbg(A, { action: 'spawn', kind: 'zombie', dx: 30, dy: 0 });
   const dropped = await waitFor(async () => { const h = (await me(A)).hp; return h < hpA ? hpA - h : null; }, 4000, 30);
-  check('5일차 좀비 한 대 ≈ 18 (12 × 1.54, 레벨업 방어력만큼 덜)', dropped >= 12 && dropped <= 18, `${dropped}`); /* 35단계: 레벨업 보너스 '방어력'(고정 감소)이 붙을 수 있음 */
+  const z5 = Math.round(12 * 1.54 * PB2); /* 66단계: 63단계 인원 배율도 곱함 (예전 기준 18 은 인원 배율 전) */
+  check(`5일차 좀비 한 대 ≈ ${z5} (12 × 1.54 × 인원 ${PB2}, 레벨업 방어력만큼 덜)`, dropped >= 12 && dropped <= z5, `${dropped}`); /* 35단계: 레벨업 보너스 '방어력'(고정 감소)이 붙을 수 있음 */
   await dbg(A, { action: 'god' });
   await dbg(A, { action: 'nuke' });
 

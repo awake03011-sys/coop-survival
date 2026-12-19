@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3192, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
+const PORT = E2E.port(3192), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
 const KEY = 'coop-survival.blueprints.v1';
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/customBlueprints.js');
 const B = require(E2E.ROOT + '/server/dist/shared/src/data/blueprints.js');

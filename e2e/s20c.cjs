@@ -6,7 +6,7 @@ const fs = require('fs');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3122, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s20');
+const PORT = E2E.port(3122), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s20');
 const T = 32;
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(OUT + 'saves_c', { recursive: true, force: true });
@@ -69,9 +69,12 @@ const use = (p, item, extra = {}) => send(p, 'useItem', { item, ...extra });
   const start = { x: village.x + 40, y: village.y + 120 };
   const walk = async () => {
     await dbg(A, { action: 'tp', x: start.x, y: start.y }); await sleep(500);
+    // 66단계: 키를 누른 뒤 0.3초(입력·첫 틱 지연)는 빼고, 걷는 중간 0.8초만 잼 — 지연이 섞이면 비율이 ×1.2 쯤으로 흐려짐
+    await A.keyboard.down('d'); await sleep(300);
     const a = await st(A);
-    await A.keyboard.down('d'); await sleep(700); await A.keyboard.up('d'); await sleep(400);
+    await sleep(800);
     const b = await st(A);
+    await A.keyboard.up('d'); await sleep(400);
     return b.x - a.x;
   };
   await A.keyboard.press('Escape'); await sleep(200); // 가방 닫기
@@ -217,7 +220,8 @@ const use = (p, item, extra = {}) => send(p, 'useItem', { item, ...extra });
   await send(Bp, 'cook', {}); await sleep(400);
   s = await st(A);
   // 19단계 후속: 채집가는 농작물 1개로 회복식 2개
-  check('요리 (채집가): 식량 없으면 농작물 1개 → 회복식 2개', s.meal === m0 + 2 && s.carrot === 1 && s.food === 0, JSON.stringify({ meal: s.meal, carrot: s.carrot, food: s.food }));
+  // 66단계: 식량 0 은 보지 않음 (요리 뒤 0.4초 사이 농장이 식량 1을 만들 때가 있음 · 농작물이 1개 줄었으면 식량 대신 썼다는 뜻)
+  check('요리 (채집가): 식량 없으면 농작물 1개 → 회복식 2개', s.meal === m0 + 2 && s.carrot === 1, JSON.stringify({ meal: s.meal, carrot: s.carrot, food: s.food }));
   await ctxB.close();
 
   // ── 저장 → 이어하기 (가방 · 펫 경험치 · 농장) ──

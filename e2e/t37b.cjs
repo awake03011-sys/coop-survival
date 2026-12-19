@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3373, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s37');
+const PORT = E2E.port(3373), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s37');
 const KEY = 'coop-survival.progress.v1';
 const progress = (bots, points = 0) => JSON.stringify({ version: 1, points, levels: {}, totalEarned: points, claimed: [], cosmetics: [], nameColor: '', petDeco: '', bots });
 const bots = (p) => p.evaluate(() => { const o = []; window.__game.room.state.bots.list.forEach((b) => o.push(b.role)); return o; });

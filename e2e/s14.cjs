@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3108, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s14');
+const PORT = E2E.port(3108), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s14');
 const T = 32;
 const BOSS_WAIT = 9000; // 일반 보스는 밤 시작 BOSS_DELAY_MS 뒤 → 그보다 오래 기다려도 안 나와야 함
 require('fs').mkdirSync(OUT, { recursive: true });

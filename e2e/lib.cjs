@@ -15,6 +15,14 @@ function outDir(sub = '') {
   return d.endsWith(path.sep) ? d : d + path.sep;
 }
 
+/**
+ * 66단계: 테스트를 여러 개 동시에 돌릴 때 서로 포트가 겹치지 않게.
+ * 테스트 파일에는 원래 포트(예: 3100)를 적고 늘 E2E.port(3100) 으로 씀.
+ * run.sh -j 3 이면 칸마다 E2E_PORT_OFFSET 이 0 · 10000 · 20000 이라 실제 포트는 3100 · 13100 · 23100.
+ */
+const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET || 0);
+function port(n) { return n + PORT_OFFSET; }
+
 const children = new Set();
 process.on('exit', () => children.forEach((c) => c.kill()));
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(130));
@@ -47,4 +55,4 @@ async function confirmPick(p) {
   if (await p.isVisible('#class-detail .cd-go').catch(() => false)) await p.click('#class-detail .cd-go').catch(() => {});
 }
 
-module.exports = { ROOT, OUT, outDir, startServer, confirmPick };
+module.exports = { ROOT, OUT, outDir, startServer, confirmPick, port, PORT_OFFSET };

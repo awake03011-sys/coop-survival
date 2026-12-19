@@ -7,7 +7,7 @@ const zlib = require('zlib');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3193, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
+const PORT = E2E.port(3193), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s30');
 const SAVES = OUT + 'saves_d';
 fs.rmSync(SAVES, { recursive: true, force: true });
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/customBlueprints.js');

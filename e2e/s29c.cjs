@@ -6,7 +6,7 @@ const fs = require('fs');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3183, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s29');
+const PORT = E2E.port(3183), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s29');
 const SAVES = OUT + 'saves_c';
 fs.rmSync(SAVES, { recursive: true, force: true });
 const BP = require(E2E.ROOT + '/server/dist/shared/src/data/blueprints.js');

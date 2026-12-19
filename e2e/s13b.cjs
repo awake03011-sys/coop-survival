@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3107, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s13b');
+const PORT = E2E.port(3107), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s13b');
 require('fs').mkdirSync(OUT, { recursive: true });
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);
@@ -122,12 +122,14 @@ const mviews = (p) => p.evaluate(() => { const sc = window.__game.game.scene.get
   await dbg(A, { action: 'tp', x: (await me(B)).x + 60, y: (await me(B)).y }); await sleep(300);
   await dbg(A, { action: 'hurt', amount: 60 }); await dbg(B, { action: 'hurt', amount: 60 }); await sleep(200);
   // god 은 켜기/끄기라서, 처음 켤 때 아직 준비 전이었으면 여기서 켜져 있음 → 한 번 더 끄고 다시 다치게
-  if ((await me(A)).hp >= (await me(A)).maxHp) { await dbg(A, { action: 'god' }); await dbg(A, { action: 'hurt', amount: 60 }); await sleep(200); }
+  // 66단계: 체력이 가득에서 1만 빠진 채(159/160)로 남는 때도 있어서 "거의 안 다쳤으면" 으로 봄
+  // (B 는 유니콘 오라로 받는 피해가 반이라 다치는 양이 적음 → A 만 봄)
+  { const m = await me(A); if (m.hp > m.maxHp - 20) { await dbg(A, { action: 'god' }); await dbg(A, { action: 'hurt', amount: 60 }); await sleep(200); } }
   const h0A = (await me(A)).hp, h0B = (await me(B)).hp;
   await sleep(3200);
   const h1A = (await me(A)).hp, h1B = (await me(B)).hp;
   const gA = h1A - h0A, gB = h1B - h0B;
-  if (gA < 9) console.log('   diag', JSON.stringify({ h0A, h1A, a: await A.evaluate(() => { const r = window.__game.room; const p = r.state.players.get(r.sessionId); return { hp: p.hp, maxHp: p.maxHp, dead: p.dead, hunger: p.hunger, x: p.x, y: p.y }; }), b: await me(B) }));
+  if (gA < 9) console.log('   diag', JSON.stringify({ h0A, h1A, a: await A.evaluate(() => { const r = window.__game.room; const p = r.state.players.get(r.sessionId); return { hp: p.hp, maxHp: p.maxHp, dead: p.dead, hunger: p.hunger, x: p.x, y: p.y, shield: p.shield, picking: p.picking }; }), b: await me(B) }));
   check('반짝이 오라: 동료·본인 3초에 9~25 회복 (초당 3~5)', gA >= 9 && gA <= 25 && gB >= 9 && gB <= 25, `동료 +${gA}, 본인 +${gB}`);
   // 피해 50%
   await dbg(B, { action: 'hurt', amount: 40 }); await sleep(100);

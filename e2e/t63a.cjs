@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3631, BASE = `http://localhost:${PORT}/`;
+const PORT = E2E.port(3631), BASE = `http://localhost:${PORT}/`;
 const KEY = 'k' + crypto.randomBytes(12).toString('hex');
 const OUT = E2E.outDir('t63a') + '/';
 const D = require(E2E.ROOT + '/server/dist/shared/src/data/difficulty.js');

@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3391, OUT = E2E.outDir('s39');
+const PORT = E2E.port(3391), OUT = E2E.outDir('s39');
 const H = require(E2E.ROOT + '/server/dist/shared/src/data/hotkeys.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const dbg = (p, m) => send(p, 'debug', m);

@@ -13,7 +13,7 @@ const path = require('path');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3554, OUT = E2E.outDir('s54');
+const PORT = E2E.port(3554), OUT = E2E.outDir('s54');
 const SAVES = E2E.outDir(`saves_${PORT}`);
 const EN = require(E2E.ROOT + '/server/dist/shared/src/data/endless.js');
 const P = (n) => EN.endlessPoints(n, 1); // 보통 난이도

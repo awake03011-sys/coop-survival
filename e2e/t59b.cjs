@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PK = 3593, OUT = E2E.outDir('t59b');
+const PK = E2E.port(3593), OUT = E2E.outDir('t59b');
 const KEY = 'k' + crypto.randomBytes(12).toString('hex');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);
 const S = (p, fn, a) => p.evaluate(fn, a);

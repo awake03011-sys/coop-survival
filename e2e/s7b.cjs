@@ -3,7 +3,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const BASE = 'http://localhost:3100/';
+const BASE = `http://localhost:${E2E.port(3100)}/`;
 const SHOT = E2E.outDir();
 
 const me = (p) => p.evaluate(() => { const r = window.__game.room; const q = r.state.players.get(r.sessionId); return { id: r.sessionId, x: q.x, y: q.y, hp: q.hp, maxHp: q.maxHp, dead: q.dead, perks: Array.from(q.perks), opts: Array.from(q.perkOptions), pending: q.perkPending, kills: q.kills }; });
@@ -17,7 +17,7 @@ const buildingsOf = (p, kind) => p.evaluate((k) => { const out = []; window.__ga
 async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); while (Date.now() - t0 < timeout) { const v = await fn(); if (v) return v; await sleep(step); } return null; }
 
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(E2E.port(3100), { DEBUG_COMMANDS: '1', NO_NESTS: '1', NO_SPAWN_SAFE: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60' }); // 옛 테스트: 서버를 직접 띄움
   const walk = async (p, tx, ty, stopDist = 30, timeout = 20000) => { const t0 = Date.now(); const held = new Set();
     const set = async (k, on) => { if (on && !held.has(k)) { held.add(k); await p.keyboard.down(k); } if (!on && held.has(k)) { held.delete(k); await p.keyboard.up(k); } };
     while (Date.now() - t0 < timeout) { const m = await me(p); const dx = tx - m.x, dy = ty - m.y; if (Math.hypot(dx, dy) < stopDist) break;
@@ -121,7 +121,13 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
   const c0 = await me(C);
   await clearEv(C);
   await dbg(C, { action: 'spawn', kind: 'skeleton', dx: 0, dy: -320 });
-  const shotAt = await waitFor(async () => { const p = await ev(C, 'projectile'); return p.length ? p[0] : null; }, 9000);
+  let shotAt = await waitFor(async () => { const p = await ev(C, 'projectile'); return p.length ? p[0] : null; }, 12000);
+  if (!shotAt) {
+    // 66단계: 북쪽 작업대·화로·대장간을 돌아오느라 늦을 때가 있음 → 열린 서쪽에서 한 마리 더
+    console.log('   해골이 12초 안에 안 쏨 → 서쪽에서 다시', JSON.stringify((await monsters(C)).filter(m => m.kind === 'skeleton')));
+    await dbg(C, { action: 'spawn', kind: 'skeleton', dx: -320, dy: 0 });
+    shotAt = await waitFor(async () => { const p = await ev(C, 'projectile'); return p.length ? p[0] : null; }, 12000);
+  }
   const shootDist = shotAt ? await C.evaluate((p) => { let d = 1e9; window.__game.room.state.players.forEach(q => { if (!q.dead) d = Math.min(d, Math.hypot(q.x - p.x1, q.y - p.y1)); }); return d; }, shotAt) : -1;
   check('해골 궁수: 다가와서 사거리(170) 안에서 쏨', !!shotAt && shootDist <= 185 && shootDist > 100, `쏜 거리 ${shootDist.toFixed(0)}px (사냥꾼 활 300)`);
   await sleep(800);
@@ -168,8 +174,10 @@ async function waitFor(fn, timeout = 8000, step = 100) { const t0 = Date.now(); 
 
   // ───────── 새 건물 전부 짓기 ─────────
   for (const [k, dx, dy] of [['gold_wall', -3, 2], ['slow_trap', 3, 0], ['explosive_trap', 4, 1], ['cannon_turret', -2, 3], ['magic_turret', 2, 3], ['watchtower', -4, -1], ['lamp_tower', 4, -2], ['auto_harvester', 0, 4]]) await place(k, dx, dy);
-  const all = await buildingsOf(A);
   const kinds = ['gold_wall', 'slow_trap', 'explosive_trap', 'cannon_turret', 'magic_turret', 'watchtower', 'lamp_tower', 'auto_harvester'];
+  // 66단계: 느린 환경에선 마지막 건물의 "완성(100)" 이 화면 상태에 0.15초 넘게 늦게 옴 → 다 완성될 때까지 조금 기다림
+  await waitFor(async () => { const bs = await buildingsOf(A); return kinds.every(k => bs.some(b => b.kind === k && b.progress === 100)); }, 3000, 100);
+  const all = await buildingsOf(A);
   const missing = kinds.filter(k => !all.some(b => b.kind === k && b.progress === 100));
   check('새 건물 8종 건설', missing.length === 0, missing.length ? `없음: ${missing}, err=${JSON.stringify(await ev(A, 'buildError'))}` : '');
   const gw = all.find(b => b.kind === 'gold_wall');

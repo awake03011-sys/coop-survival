@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3361, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s36');
+const PORT = E2E.port(3361), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s36');
 const D = E2E.ROOT + '/server/dist/shared/src/data/';
 const BP = require(D + 'blueprints.js');
 const BL = require(D + 'buildings.js');

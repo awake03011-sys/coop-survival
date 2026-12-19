@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PK = 3466, PR = 3467, PN = 3468, OUT = E2E.outDir('t55i');
+const PK = E2E.port(3466), PR = E2E.port(3467), PN = E2E.port(3468), OUT = E2E.outDir('t55i');
 const LOG = OUT + 'server_t55i.log';
 // 테스트마다 새로 만든 암호 (저장소에 남지 않음)
 const KEY = 'k' + crypto.randomBytes(12).toString('hex');

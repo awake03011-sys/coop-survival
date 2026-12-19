@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3361, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s32');
+const PORT = E2E.port(3361), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s32');
 const C = require(E2E.ROOT + '/server/dist/shared/src/data/customBlueprints.js');
 const M = require(E2E.ROOT + '/server/dist/shared/src/data/market.js');
 const send = (p, t, m) => p.evaluate(([t, m]) => window.__game.room.send(t, m), [t, m]);

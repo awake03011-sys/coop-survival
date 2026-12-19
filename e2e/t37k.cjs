@@ -54,7 +54,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
   check('고급 단축키: 서로 안 겹치고 W A S D · Q E K X · B V N · 숫자 없음', new Set(adv).size === adv.length && adv.every(k => /^[A-Z]$/.test(k) && !forbid.has(k)), adv.join(''));
 
   // ── 2) 게임 안 ──
-  await E2E.startServer(3377, { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900' });
+  await E2E.startServer(E2E.port(3377), { DEBUG_COMMANDS: '1', NO_NESTS: '1', DAY_SECONDS: '900' });
   const browser = await chromium.launch();
   const errors = [];
   try {
@@ -62,7 +62,7 @@ const pos = (p) => p.evaluate(() => ({ ...window.__game.game.scene.getScene('gam
     const A = await ctx.newPage();
     A.on('pageerror', e => errors.push(e.message));
     await A.addInitScript(() => localStorage.setItem('coop-survival.tutorialDone', '1'));
-    await A.goto('http://localhost:3377/?debug=1&quick=1');
+    await A.goto(`http://localhost:${E2E.port(3377)}/?debug=1&quick=1`);
     await A.waitForFunction(() => window.__game?.game.scene.getScene('game')?.localView, null, { timeout: 30000 });
     await send(A, 'chooseClass', { cls: 'builder' }); await sleep(600);
     await A.evaluate(() => { const e = document.getElementById('bot-roles'); if (e) e.hidden = true; });

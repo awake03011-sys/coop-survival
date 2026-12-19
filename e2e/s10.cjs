@@ -8,7 +8,7 @@ const path = require('path');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3100;
+const PORT = E2E.port(3100);
 const BASE = `http://localhost:${PORT}/`;
 const SHOT = E2E.outDir();
 const REPO = E2E.ROOT;
@@ -220,8 +220,8 @@ const resourcesSig = (p) => p.evaluate(() => { let n = 0, alive = 0, sum = 0; wi
   check('타이틀 목록에서도 빠짐', !(await A.isVisible('#title-saves')) || !(await A.textContent('#title-save-list')).includes(code));
 
   // ───────── 5. Upstash Redis (가짜 REST 서버) ─────────
-  await new Promise((r) => fake.listen(3199, r));
-  const UP = { UPSTASH_REDIS_REST_URL: 'http://localhost:3199', UPSTASH_REDIS_REST_TOKEN: 'test-token', SAVE_DIR: SHOT + 'should_not_be_used' };
+  await new Promise((r) => fake.listen(E2E.port(3199), r));
+  const UP = { UPSTASH_REDIS_REST_URL: `http://localhost:${E2E.port(3199)}`, UPSTASH_REDIS_REST_TOKEN: 'test-token', SAVE_DIR: SHOT + 'should_not_be_used' };
   await startServer(UP);
   check('Upstash 설정이 있으면 Upstash 사용', server.log.includes('Upstash'), server.log.split('\n').find((l) => l.includes('판 저장')));
   await A.goto(BASE + '?debug=1&quick=1'); await inGame(A); await hookEvents(A); await pickClass(A, 'builder');

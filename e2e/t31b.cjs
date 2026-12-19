@@ -31,7 +31,7 @@ const cards = (p) => p.$$eval('.bpe-market .mk-card', cs => cs.length);
 const pts = (p, k) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}').points, k);
 
 (async () => {
-  const S = await start(3331, { MARKET_STORE: 'memory', MARKET_UPLOAD_MS: '1500' });
+  const S = await start(E2E.port(3331), { MARKET_STORE: 'memory', MARKET_UPLOAD_MS: '1500' });
   // 장터 채우기: 25개 (만든 사람 25명), 0번은 "판매왕"의 20포인트 배치도
   const sellers = Array.from({ length: 25 }, (_, i) => user(i));
   const ids = [];
@@ -208,7 +208,7 @@ const pts = (p, k) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{
     check('폰: 아래로 내리면 더 불러옴', await cards(P) === 25, String(await cards(P)));
 
     // ── 꺼짐 (Redis 없음)
-    const Off = await start(3332, {});
+    const Off = await start(E2E.port(3332), {});
     const octx = await browser.newContext({ viewport: { width: 1000, height: 700 } });
     const O = await octx.newPage();
     await openMarket(O, Off.base, () => localStorage.setItem('coop-survival.tutorialDone', '1'));

@@ -7,7 +7,7 @@ const zlib = require('zlib');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3145, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s24');
+const PORT = E2E.port(3145), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s24');
 const SAVES = OUT + 'saves_e';
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(SAVES, { recursive: true, force: true });

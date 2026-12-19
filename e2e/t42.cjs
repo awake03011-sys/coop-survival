@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3414, OUT = E2E.outDir('s42');
+const PORT = E2E.port(3414), OUT = E2E.outDir('s42');
 const D = E2E.ROOT + '/server/dist/shared/src';
 const { CLASSES } = require(D + '/data/classes.js');
 const PT = require(D + '/data/painter.js');

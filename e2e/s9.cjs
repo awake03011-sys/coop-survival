@@ -7,7 +7,7 @@ const path = require('path');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const BASE = 'http://localhost:3100/';
+const BASE = `http://localhost:${E2E.port(3100)}/`;
 const SHOT = E2E.outDir();
 const REPO = E2E.ROOT;
 const T = 32;
@@ -49,7 +49,7 @@ const sceneOf = 'window.__game.game.scene.getScene("game")';
 const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game.game.scene.getScene('game').cameras.main; const r = window.__game.game.canvas.getBoundingClientRect(); const sx = r.width / window.__game.game.scale.width; return { x: r.left + ((x - cam.worldView.x) * cam.zoom) * sx, y: r.top + ((y - cam.worldView.y) * cam.zoom) * sx }; }, [x, y]);
 
 (async () => {
-  await E2E.startServer(3100, { DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60', PAUSE_SECONDS: '8', NO_SPAWN_SAFE: '1' }); // 옛 테스트: 서버를 직접 띄움
+  await E2E.startServer(E2E.port(3100), { DEBUG_COMMANDS: '1', DAY_SECONDS: '300', NIGHT_SECONDS: '120', START_RESOURCES: '60', PAUSE_SECONDS: '8', NO_SPAWN_SAFE: '1' }); // 옛 테스트: 서버를 직접 띄움
   let A, B;
   const collapsePerks = async () => { await sleep(300); for (const p of [A, B]) if (p && !p.isClosed() && await p.isVisible('#perk-later')) { await p.click('#perk-later'); await sleep(200); } };
   const bad = scanSources();
@@ -92,9 +92,9 @@ const toScreen = (p, x, y) => p.evaluate(([x, y]) => { const cam = window.__game
     check('수호자 체력: 밤 보스(골렘 1200대)보다 훨씬 셈', g0.maxHp >= 14000, `${g0.maxHp}`);
     const s = await S(A);
     check('낮: 둥지 몹은 남은 몬스터 수에서 빠짐 (hostiles 0, HUD 숨김)', s.hostiles === 0 && s.monsters >= 24 && !(await vis(A, '#monster-count')), `hostiles ${s.hostiles}, monsters ${s.monsters}`);
-    // 희귀 자원
+    // 희귀 자원 → 65단계: 보스 구역은 처음엔 비어 있고, 수호자를 잡아야 고급 자원이 생김 (자세한 건 t65a)
     const rare = await A.evaluate((nests) => { const out = nests.map(() => ({ gold: 0, crystal: 0 })); window.__game.room.state.resources.forEach((n) => { nests.forEach((ne, i) => { const d = Math.hypot(n.x - ne.x, n.y - ne.y); if (d < 400) { if (n.kind === 'gold_vein') out[i].gold++; if (n.kind === 'crystal_node') out[i].crystal++; } }); }); return out; }, NESTS);
-    check('둥지 주변 희귀 자원 (금·수정)', rare.every(r => r.gold >= 3 && r.crystal >= 3), JSON.stringify(rare));
+    check('둥지 주변: 처음엔 금·수정 없음 (65단계 보스 구역 비움)', rare.every(r => r.gold === 0 && r.crystal === 0), JSON.stringify(rare));
   }
 
   // ───────── 건물 업그레이드 ─────────

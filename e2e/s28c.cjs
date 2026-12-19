@@ -7,7 +7,7 @@ const zlib = require('zlib');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
-const PORT = 3172, BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s28');
+const PORT = E2E.port(3172), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s28');
 const SAVES = OUT + 'saves_c';
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(SAVES, { recursive: true, force: true });
@@ -104,8 +104,10 @@ const waitAlive = async (p) => { for (let i = 0; i < 40; i++) { const m = await 
       if (tryN === 0) await A.screenshot({ path: OUT + 'moon_p1_zzz_warn.png' });
       // 54단계: 방울 3개가 다 맞으면 1레벨은 쓰러질 수 있어서 — 첫 방울에 맞은 순간을 봄
       after = null;
-      for (let t = 0; t < 40 && !after; t++) { const m = await me(A); if (m.hp < before.hp) after = m; else await sleep(40); }
-      after = after ?? await me(A);
+      // 66단계: 다른 공격(쿠션 등)이 먼저 닿으면 그 순간엔 아직 안 느려짐 → 느려진(방울에 맞은) 순간까지 조금 더 봄
+      let firstHit = null;
+      for (let t = 0; t < 60 && !after; t++) { const m = await me(A); if (m.hp < before.hp && m.chilled) after = m; else { if (m.hp < before.hp && !firstHit) firstHit = m; await sleep(40); } }
+      after = after ?? firstHit ?? await me(A);
       console.log('zzz', before.hp, '->', after.hp, 'chilled', after.chilled, 'maxHp', after.maxHp);
       if (after.chilled && before.hp - after.hp >= after.maxHp * 0.2 && !after.dead) break;
     }

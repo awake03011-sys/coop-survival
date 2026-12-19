@@ -8,7 +8,7 @@ let fails = 0;
 const check = (name, ok, extra = '') => { if (!ok) fails++; console.log(`${ok ? '✅' : '❌'} ${name} ${extra}`); };
 const ROOT = process.env.ROOT || E2E.ROOT;
 const ONLY = process.env.ONLY || 'exit,revive';
-const PORT = Number(process.env.PORT || 3162), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s26');
+const PORT = (Number(process.env.PORT) || E2E.port(3162)), BASE = `http://localhost:${PORT}/`, OUT = E2E.outDir('s26');
 const SAVES = OUT + 'saves_a_' + PORT;
 fs.mkdirSync(OUT, { recursive: true });
 fs.rmSync(SAVES, { recursive: true, force: true });
