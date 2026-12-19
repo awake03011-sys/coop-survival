@@ -494,7 +494,11 @@ export class GameRoom extends Room<GameState> {
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
       const b = this.occupancy.get(`${tx},${ty}`);
-      if (b) return blocksMover(b.kind, mover);
+      if (b) {
+        // 68단계: 짓기 전·짓는 중인 유령 건물은 사람·봇이 지나감 (다 지어진 순간부터 막음 · 몬스터는 그대로 막힘)
+        if (mover === "player" && (this.state.buildings.get(b.id)?.progress ?? 100) < 100) return false;
+        return blocksMover(b.kind, mover);
+      }
       // 22단계: AI 마을 벽·건물 (플레이어는 문도 막힘)
       return !!this.rivals && this.rivals.solidAt(tx, ty, mover === "player" ? "player" : "monster");
     },
@@ -638,6 +642,8 @@ export class GameRoom extends Room<GameState> {
     },
     onCompleted: (_kind, id) => {
       this.builtAt.set(id, this.gameTime);
+      // 68단계: 다 지어진 순간 그 자리에 있던 사람·봇은 바깥으로 살짝 밀어냄 (바로 지어지는 건물은 등록이 끝난 뒤)
+      this.clock.setTimeout(() => this.pushOutOfBuilding(id), 0);
       this.mergeDirty = true;
       this.updateStorageCap();
       this.monsters.markDirty();
@@ -1575,6 +1581,30 @@ export class GameRoom extends Room<GameState> {
    * (보통 이동 중 충돌 처리로 겹치지 않지만, 유령 상태로 벽 안에 있다가 부활하는 등의 경우 대비.
    *  좁은 틈에서 살짝 눌리는 정도(6px 이하)는 무시)
    */
+  /** 68단계: 막 완성된 건물 칸에 몸이 걸친 사람 · 도우미 봇을 가장 가까운 빈자리로 */
+  private pushOutOfBuilding(id: string) {
+    const b = this.state.buildings.get(id);
+    if (!b || !blocksMover(b.kind, "player")) return;
+    const tiles = buildingTiles(b.kind as BuildingKind, b.tx, b.ty);
+    const hit = (x: number, y: number) => tiles.some((t) => circleIntersectsTile(x, y, PLAYER_RADIUS, t.tx, t.ty));
+    this.state.players.forEach((p) => {
+      if (p.dead || !hit(p.x, p.y)) return;
+      const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
+      p.x = spot.x;
+      p.y = spot.y;
+      this.pushedOut++;
+    });
+    this.state.bots.list.forEach((o) => {
+      if (o.dead || !hit(o.x, o.y)) return;
+      const spot = findFreeSpot(o.x, o.y, PLAYER_RADIUS, this.world, "player");
+      o.x = Math.round(spot.x);
+      o.y = Math.round(spot.y);
+      this.pushedOut++;
+    });
+  }
+  /** 테스트용: 완성될 때 밀어낸 수 */
+  private pushedOut = 0;
+
   private unstick(p: Player) {
     if (p.dead || !isStuck(p.x, p.y, PLAYER_RADIUS, this.world, "player", 6)) return;
     const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
@@ -2574,7 +2604,8 @@ export class GameRoom extends Room<GameState> {
     this.state.buildings.set(id, building);
     for (const t of tiles) this.occupancy.set(`${t.tx},${t.ty}`, { id, kind });
     this.monsters.markDirty();
-    this.state.players.forEach((p) => {
+    // 68단계: 짓는 중이면 지나갈 수 있으니 다 지어질 때 밀어냄
+    if (building.progress >= 100) this.state.players.forEach((p) => {
       if (p.dead || !tiles.some((t) => circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, t.tx, t.ty))) return;
       const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
       p.x = spot.x;
@@ -6565,6 +6596,33 @@ export class GameRoom extends Room<GameState> {
         this.adminTouch();
         for (const id of RESOURCE_TYPE_IDS) this.state[id] = 0;
         return done("자원을 모두 0으로");
+      case "ghostWall": {
+        // 68단계: 내 발밑 + 오른쪽 칸에 짓는 중인 나무 벽 (유령 건물 통과 · 완성되면 밀려나는지 시험)
+        const p = this.state.players.get(client.sessionId);
+        if (!p || !playing || this.state.mode === "adventure") return fail("생존 판에서만 돼요");
+        this.adminTouch();
+        const tx0 = Math.floor(p.x / TILE_SIZE);
+        const ty0 = Math.floor(p.y / TILE_SIZE);
+        let n = 0;
+        for (const tx of [tx0, tx0 + 1]) {
+          if (this.occupancy.has(`${tx},${ty0}`)) continue;
+          const def = BUILDINGS.wood_wall;
+          const building = new Building();
+          building.kind = "wood_wall";
+          building.tx = tx;
+          building.ty = ty0;
+          building.maxHp = def.maxHp;
+          building.hp = building.maxHp;
+          building.owner = client.sessionId;
+          const id = `b${this.nextBuildingId++}`;
+          this.structures.add(id, building, 0.05);
+          this.state.buildings.set(id, building);
+          this.occupancy.set(`${tx},${ty0}`, { id, kind: "wood_wall" });
+          n++;
+        }
+        this.monsters.markDirty();
+        return n ? done(`짓는 중인 나무 벽 ${n}개 (지나가 보고 [🏗️ 모든 건물 바로 완성] 으로 밀려나는지 보세요)`) : fail("빈칸이 없어요");
+      }
       case "finishAll":
         if (!playing) return fail("지금은 할 수 없어요");
         this.adminTouch();
@@ -6790,7 +6848,8 @@ export class GameRoom extends Room<GameState> {
       this.floatAt((tx + 0.5) * TILE_SIZE, ty * TILE_SIZE - 6, "다시 지어서 경험치 없음", "#bbbbbb", client.sessionId);
     }
     // 13-A: 몸이 살짝 걸쳐 있던 플레이어는 새 건물 밖으로 밀어냄 (중심이 그 칸 위면 애초에 못 지음)
-    this.state.players.forEach((p) => {
+    // 68단계: 짓는 중인 유령 건물은 지나갈 수 있으니 밀지 않음 (다 지어질 때 밀어냄)
+    if (building.progress >= 100) this.state.players.forEach((p) => {
       if (p.dead || !tiles.some((t) => circleIntersectsTile(p.x, p.y, PLAYER_RADIUS, t.tx, t.ty))) return;
       const spot = findFreeSpot(p.x, p.y, PLAYER_RADIUS, this.world, "player");
       p.x = spot.x;

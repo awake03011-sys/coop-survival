@@ -399,7 +399,11 @@ export class GameScene extends Phaser.Scene {
   private world: CollisionWorld = {
     isSolidTile: (tx, ty, mover) => {
       const b = this.tileBuildings.get(`${tx},${ty}`);
-      if (b) return blocksMover(b.kind, mover);
+      if (b) {
+        // 68단계: 짓기 전·짓는 중인 유령 건물은 지나감 (서버와 같은 규칙)
+        if (mover === "player" && ((this.room.state.buildings as Map<string, { progress: number }> | undefined)?.get(b.id)?.progress ?? 100) < 100) return false;
+        return blocksMover(b.kind, mover);
+      }
       // 22단계: AI 마을 벽·건물 (문은 플레이어만 막음)
       const door = this.rivalTiles.get(`${tx},${ty}`);
       return door !== undefined && (mover === "player" || !door);

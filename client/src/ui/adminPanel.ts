@@ -266,6 +266,7 @@ function paneHtml(): string {
       <div class="admin-grid">
         <button type="button" data-op="fillRes">📦 자원 가득</button>
         <button type="button" data-op="resZero">📭 자원 0</button>
+        <button type="button" data-op="ghostWall">👻 발밑에 짓는 중인 벽 (지나가기 시험)</button>
         <button type="button" data-op="finishAll">🏗️ 모든 건물 바로 완성</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
