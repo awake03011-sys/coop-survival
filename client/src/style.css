@@ -7794,5 +7794,38 @@ body.sky-fight #toast {
 #class-start-row .cs-summary { font-size: 13px; color: #ffe6a8; }
 #class-start { padding: 6px 18px; border-radius: 10px; border: 2px solid #ffd56a; background: rgba(255, 200, 90, 0.3); color: #fff; font-size: 16px; font-weight: bold; cursor: pointer; }
 #class-start:disabled, #class-detail .cd-go:disabled { opacity: 0.4; filter: grayscale(1); cursor: not-allowed; border-color: rgba(255, 255, 255, 0.3); }
-#btn-swap-class .key { position: absolute; top: -6px; right: -6px; font-size: 10px; padding: 0 4px; border-radius: 6px; background: rgba(20, 24, 40, 0.85); color: #ffe27a; }
-body.touch #btn-swap-class .key { display: none; }
+
+/* 68단계: 오른쪽 아래 버튼(스킬 Q·E·R · 상호작용 · 메뉴 …)의 키 글자 — 노란 글자 + 진한 테두리 + 어두운 동그라미 (빨강 없음) */
+#controls button > .key {
+  top: -7px;
+  left: -7px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  background: rgba(16, 14, 34, 0.92);
+  border: 1.5px solid rgba(255, 224, 102, 0.9);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  color: #ffe066;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  opacity: 1;
+  -webkit-text-stroke: 0.6px #2a1c00;
+  text-shadow: -1px -1px 0 #2a1c00, 1px -1px 0 #2a1c00, -1px 1px 0 #2a1c00, 1px 1px 0 #2a1c00;
+  pointer-events: none;
+  z-index: 2;
+}
+body.touch #controls button > .key { display: none; }
+/* 68단계: 키 글자가 버튼 밖으로 살짝 나오게 — 쿨타임 막은 둥근 그라데이션으로 (잘라내기 없이 같은 모습) */
+#btn-skill, #btn-skill2, #btn-ult { overflow: visible; }
+#btn-skill::after, #btn-skill2::after {
+  inset: 0;
+  height: auto;
+  border-radius: 50%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.6) calc(var(--cd, 0) * 100%), transparent 0);
+}
