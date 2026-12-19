@@ -3753,6 +3753,7 @@ export class MonsterSystem {
           const c = this.monsters.get(id)!;
           c.gimOf = m.id;
           c.zone = m.zone;
+          c.persistent = m.persistent;
           c.schema.hp = m.schema.hp;
           c.schema.maxHp = m.schema.maxHp;
           c.schema.nest = m.schema.nest;
@@ -4028,6 +4029,8 @@ export class MonsterSystem {
       const b = this.monsters.get(id)!;
       b.gimOf = m.id;
       b.zone = m.zone;
+      // 70단계: 보스가 살아 있는 동안 화로는 낮·밤과 상관없이 남음 (아침에 사라지던 문제)
+      b.persistent = m.persistent;
       b.schema.nest = m.schema.nest;
       g.braziers.add(id);
     }

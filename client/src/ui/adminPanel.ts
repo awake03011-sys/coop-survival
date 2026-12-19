@@ -298,6 +298,7 @@ function paneHtml(): string {
         <label>봇<input id="admin-bots" type="number" min="1" max="${ADMIN_BOT_MAX}" value="1" inputmode="numeric" /></label>
         <button type="button" data-op="bots">🤖 봇 n대 추가</button>
         <button type="button" data-op="rivalFront">🏰 나와 싸움 봇을 AI 마을 앞으로</button>
+        <button type="button" data-op="rivalSpots">🚩 AI 전초기지 자리 시험 (보스 구역에 안 짓는지 · 하나 짓기)</button>
         <label>건물<select id="admin-tip-kind">${tipKinds}</select></label>
         <button type="button" data-local="buildTip">📋 건물 수치 설명 보기 (짓기 목록과 같은 설명 · 5초)</button>
       </div>

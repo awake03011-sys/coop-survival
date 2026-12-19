@@ -34,6 +34,7 @@ import {
   isGuardianKind,
   NEST,
   NESTS,
+  inBossZone,
   UPGRADE_MAX_LEVEL,
   upgradeCost,
   levelStats,
@@ -6948,6 +6949,26 @@ export class GameRoom extends Room<GameState> {
         const n = this.bots.warpFighters(p.x, p.y + 50);
         return done(`🏰 AI 마을 앞으로 왔어요 (싸움 봇 ${n}대 같이) — 몹·보스가 없으면 봇이 AI 마을을 쳐요`);
       }
+      // 70단계: 12시 AI 전초기지 자리 200번 골라 보기 — 수호자 보스 구역(11·1·5·7시)에 닿는 자리가 없는지 + 하나 바로 짓기
+      case "rivalSpots": {
+        const v = this.rivals?.villages[0];
+        if (this.adv || !v || !this.rivals) return fail("생존 악몽(12시 AI 마을이 있을 때)에서만 돼요");
+        if (v.surrendered) return fail("AI 마을이 항복해서 쉬는 중이에요");
+        this.adminTouch();
+        const T = TILE_SIZE;
+        const pad = (OUTPOST.survival.territory + 1) * T;
+        let picked = 0, inZone = 0;
+        for (let i = 0; i < 200; i++) {
+          const s = this.rivals.pickOutpostSpot(v);
+          if (!s) continue;
+          picked++;
+          if (inBossZone((s.tx + 0.5) * T, (s.ty + 0.5) * T, pad)) inZone++;
+        }
+        const village = inBossZone(v.cx, v.cy, v.fort.clear * T);
+        const op = this.rivals.buildOutpostNow(v);
+        const built = op ? inBossZone(op.x, op.y, pad) : false;
+        return done(`🏰 전초기지 자리 ${picked}번 골라 보기: 보스 구역에 닿는 자리 ${inZone}번 · 본진 ${village ? "닿음" : "안 닿음"}${op ? ` · 하나 지음 (${built ? "보스 구역!" : "보스 구역 밖"})` : " · 더 지을 수 없음"}`, { picked, inZone, village, built: !!op, builtInZone: built });
+      }
       // ───────── [기록] ─────────
       case "hidden": {
         // 숨은 친구 해금/잠금 시험: 이 방의 내 캐릭터에만 (서버 기록에는 저장 안 함)
@@ -8166,6 +8187,8 @@ export class GameRoom extends Room<GameState> {
     }
     // 생존: 우리 기지 (맵 가운데) 와 건물에서 떨어짐
     const c = mapPx / 2;
+    // 70단계: 수호자 보스 구역(11시·1시·5시·7시) 안에는 짓지 않음 (전초기지 영토까지 구역에 닿지 않게)
+    if (inBossZone(x, y, (Math.max(rTiles, OUTPOST.survival.territory) + 2) * T)) return false;
     if (Math.hypot(x - c, y - c) < OUTPOST.survival.baseClearTiles * T) return false;
     let near = false;
     this.state.buildings.forEach((b) => {
