@@ -18,7 +18,7 @@ function overlaps(a: DOMRect, b: DOMRect, pad = 4) {
   return a.left < b.right + pad && a.right + pad > b.left && a.top < b.bottom + pad && a.bottom + pad > b.top;
 }
 
-function setPx(el: HTMLElement, prop: "top" | "bottom" | "left", v: number | null) {
+function setPx(el: HTMLElement, prop: "top" | "bottom" | "left" | "right" | "width", v: number | null) {
   const want = v === null ? "" : `${Math.round(v)}px`;
   if (el.style[prop] !== want) el.style[prop] = want;
 }
@@ -127,6 +127,71 @@ export function layout() {
   }
   if (emote) setPx(emote, "bottom", y);
   if (chat) setPx(chat, "bottom", y);
+  topHud = hudR;
+  placeTopCenter(hudR.bottom);
+  placeAdminButton();
+}
+
+/**
+ * 67단계: 위쪽을 덮는 상자들(정보창 · 보스 줄 · 제단 알림)의 화면 속 상자 — 세상에 그리는 막대(제단 체력)가 그 밑에 숨지 않게
+ */
+let topHud: DOMRect | null = null;
+let topStack: DOMRect[] = [];
+export function topHudRects(): DOMRect[] {
+  return topHud ? [topHud, ...topStack] : topStack;
+}
+
+/**
+ * 67단계: 보스 체력 줄 → 보스 예고 → 제단 알림을 위 정보창 바로 아래 가운데에 차례로 쌓음 (서로 · 미니맵과 안 겹치게).
+ * 예전엔 셋 다 고정 자리(위에서 104 · 112px)라 보스와 제단 알림이 겹쳤고, 폰 가로에선 보스 줄이 왼쪽 버튼들을 덮었음.
+ * 돌려주는 값: 쌓은 것의 아래 끝 (보이는 게 없으면 시작 높이)
+ */
+function placeTopCenter(startBottom: number): number {
+  const w = window.innerWidth;
+  const mm = $("minimap");
+  const mmR = shown(mm) && !mm.classList.contains("big") ? mm.getBoundingClientRect() : null;
+  const corner = $("corner-icons");
+  const cr = shown(corner) ? corner.getBoundingClientRect() : null;
+  let top = startBottom + 6;
+  topStack = [];
+  for (const id of ["boss-bar", "boss-warning", "altar-alert"]) {
+    const el = $(id);
+    if (!el) continue;
+    setPx(el, "top", top);
+    setPx(el, "width", null);
+    const visible = shown(el) && (id !== "altar-alert" || el.classList.contains("show"));
+    if (!visible) continue;
+    let r = el.getBoundingClientRect();
+    // 같은 높이에 있는 오른쪽 미니맵 · 아이콘 묶음 왼쪽까지만 (가운데 맞춤이라 양쪽을 똑같이 줄임)
+    let right = w - 8;
+    if (mmR && r.top < mmR.bottom + 4 && r.bottom > mmR.top - 4) right = Math.min(right, mmR.left - 10);
+    if (cr && r.top < cr.bottom + 4 && r.bottom > cr.top - 4) right = Math.min(right, cr.left - 10);
+    const half = Math.min(right - w / 2, w / 2 - 8);
+    if (r.width / 2 > half && half > 60) {
+      setPx(el, "width", 2 * half);
+      r = el.getBoundingClientRect();
+    }
+    topStack.push(r);
+    top = r.bottom + 6;
+  }
+  // "보스 등장" 같은 큰 알림(가운데 · 잠깐)이 쌓은 줄을 덮으면 그 아래로
+  for (const id of ["announce", "soft-notice", "toast"]) {
+    const ann = $(id);
+    if (!ann) continue;
+    setPx(ann, "top", null);
+    if (!shown(ann) || !topStack.length) continue;
+    const r = ann.getBoundingClientRect();
+    if (r.top >= top) continue;
+    // 위치 기준점(위 끝 · 가운데)에 따라 같은 만큼 내림
+    const base = parseFloat(getComputedStyle(ann).top) || 0;
+    setPx(ann, "top", base + (top - r.top));
+  }
+  // 잠깐 뜨는 알림도 제단 체력 막대가 피하도록 위쪽 상자에 넣음
+  for (const id of ["announce", "soft-notice"]) {
+    const ann = $(id);
+    if (shown(ann) && topStack.length) topStack.push(ann.getBoundingClientRect());
+  }
+  return top - 6;
 }
 
 /**
@@ -271,7 +336,12 @@ function phoneLayout() {
   // 오른쪽 위 아이콘 묶음과 같은 높이면 그 왼쪽까지만
   const cr = shown(corner) ? corner.getBoundingClientRect() : null;
 
-  let top = (shown(hp) ? hp.getBoundingClientRect().bottom : topBottom) + 4;
+  // 67단계: 보스 줄 · 제단 알림은 위쪽 묶음 바로 아래 가운데 → 왼쪽 작은 줄들은 그 아래부터
+  topHud = new DOMRect(0, 0, w, topBottom || 70);
+  const stackBottom = placeTopCenter(topBottom || 70);
+  placeSwapButton();
+  placeAdminButton();
+  let top = Math.max(shown(hp) ? hp.getBoundingClientRect().bottom : topBottom, stackBottom) + 4;
   for (const id of ["potion-row", "dark-row", "perk-row", "tutorial", "pet-badge"]) {
     const el = $(id);
     if (!el) continue;
@@ -296,4 +366,77 @@ function phoneLayout() {
     }
     top = r.bottom + 4;
   }
+}
+
+/**
+ * 67단계: 폰 · 아이패드 가로 — [직업 바꾸기] 가 부채꼴 버튼(특히 큰 궁극기)에 깔리면 궁극기 왼쪽으로 옮김.
+ * 아래 작은 글자("직업 바꾸기")까지 겹치지 않게 봄.
+ */
+function placeSwapButton() {
+  const swap = $("btn-swap-class");
+  if (!swap) return;
+  setPx(swap, "right", null);
+  setPx(swap, "bottom", null);
+  if (!shown(swap)) return;
+  const box = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const lbl = el.querySelector("small");
+    if (!lbl || !lbl.textContent?.trim()) return r;
+    const q = lbl.getBoundingClientRect();
+    const x0 = Math.min(r.left, q.left);
+    return new DOMRect(x0, r.top, Math.max(r.right, q.right) - x0, Math.max(r.bottom, q.bottom) - r.top);
+  };
+  const fans: DOMRect[] = [];
+  for (const id of FAN_IDS) {
+    const el = $(id);
+    if (!shown(el)) continue;
+    const r = box(el);
+    if (r.width > 1) fans.push(r);
+  }
+  const hit = (r: DOMRect) => fans.some((f) => overlaps(r, f, 2));
+  if (!hit(box(swap))) return;
+  const ult = $("btn-ult");
+  if (!shown(ult)) return;
+  const u = ult.getBoundingClientRect();
+  const sr = swap.getBoundingClientRect();
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  // 궁극기 왼쪽 같은 높이 → 안 되면 조금 위 · 아래로
+  for (const dy of [0, -sr.height * 0.6, sr.height * 0.6]) {
+    setPx(swap, "right", W - u.left + 12);
+    setPx(swap, "bottom", H - (u.top + u.height / 2 + sr.height / 2) - dy);
+    if (!hit(box(swap))) return;
+  }
+}
+
+/**
+ * 67단계: 🛠 운영자 버튼(왼쪽 가장자리 · 높이 44%)이 💬 · 😊 · 빠른 칸 · 왼쪽 작은 줄과 겹치면 빈 높이로 옮김.
+ * 위 → 아래로 8px 씩 내려 보며 처음 빈 곳 (없으면 원래 자리).
+ */
+function placeAdminButton() {
+  const btn = $("admin-btn");
+  if (!btn) return;
+  setPx(btn, "top", null);
+  if (!shown(btn)) return;
+  const others: DOMRect[] = [];
+  for (const id of ["btn-chat", "btn-emote", "quickbar", "hp", "hud", "hud-mini", "potion-row", "dark-row", "perk-row", "pet-badge", "tutorial", "chat"]) {
+    const el = $(id);
+    if (shown(el)) others.push(el.getBoundingClientRect());
+  }
+  // 폰 · 아이패드: 왼쪽 아래 조이스틱 자리 (그림이라 DOM 상자가 없음 · VirtualJoystick 의 잡는 반경 기준)
+  if (document.body.classList.contains("touch")) {
+    const k = parseFloat(getComputedStyle(document.body).getPropertyValue("--tap-k")) || 1;
+    const size = (22 + 2 * (50 + 46)) * k;
+    others.push(new DOMRect(0, window.innerHeight - size, size, size));
+  }
+  const r0 = btn.getBoundingClientRect();
+  const hit = (top: number) => others.some((o) => overlaps(new DOMRect(r0.left, top, r0.width, r0.height), o, 2));
+  if (!hit(r0.top)) return;
+  const h = window.innerHeight;
+  let best: number | null = null;
+  for (let top = 8; top + r0.height < h - 8; top += 8) {
+    if (hit(top)) continue;
+    if (best === null || Math.abs(top - r0.top) < Math.abs(best - r0.top)) best = top;
+  }
+  if (best !== null) setPx(btn, "top", best);
 }

@@ -190,7 +190,7 @@ import { closePetPanel, isPetPanelOpen, openPetPanel } from "../ui/petPanel";
 import { closeFurnace, openFurnace, openFurnaceId } from "../ui/furnacePanel";
 import { closeMenu, isMenuOpen, openMenu, setupMainMenu, toggleMenu, updateMainMenu } from "../ui/mainMenu";
 import { setQuickbarVisible, setupQuickbar, updateQuickbar, useQuick } from "../ui/quickbar";
-import { startLayout } from "../ui/layout";
+import { startLayout, topHudRects } from "../ui/layout";
 import { setupPhoneHud } from "../ui/phoneHud";
 import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
@@ -675,6 +675,7 @@ export class GameScene extends Phaser.Scene {
     this.updateUpgradeHold(time);
     this.updateCursor(time);
     this.updateAltarAlert(time);
+    this.placeAltarBar();
     // 48단계: 명화 낙하 (자리 고르기 · 표적 원 · 물감 바닥)
     this.drawMasterAim(delta);
     if (this.mdViews.size || this.mdFloors.length) this.updateMasterDrops();
@@ -4823,10 +4824,43 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(12);
     this.altarBarText.setVisible(true).setText(`제단 ${Math.ceil(run.altarHp)} / ${run.altarMax}`);
+    this.altarBarText.setY(y - 3 + (this.altarBar?.y ?? 0));
     this.altarBarRatio = r;
   }
   /** 테스트용: 막대 비율 */
   altarBarRatio = 1;
+  /** 67단계: 제단 체력 막대가 위 정보창 밑에 숨으면 제단 아래쪽으로 내림 (테스트용: true = 아래) */
+  altarBarBelow = false;
+  private placeAltarBar() {
+    const g = this.altarBar;
+    const t = this.altarBarText;
+    if (!g || !t || !g.visible) return;
+    const tops = topHudRects();
+    let dy = 0;
+    if (tops.length) {
+      const cam = this.cameras.main;
+      const v = cam.worldView;
+      const cr = this.game.canvas.getBoundingClientRect();
+      const sx = cr.width / this.scale.width;
+      const sy = cr.height / this.scale.height;
+      const toX = (wx: number) => cr.left + (cam.x + (wx - v.x) * cam.zoom) * sx;
+      const toY = (wy: number) => cr.top + (cam.y + (wy - v.y) * cam.zoom) * sy;
+      const left = toX(ALTAR.x - 50);
+      const right = toX(ALTAR.x + 50);
+      // 글자(위로 약 16) ~ 막대 아래 끝이 위쪽 상자들과 겹치는지
+      const blocked = (d: number) => {
+        const top = toY(ALTAR.y - 66 - 16 + d);
+        const bot = toY(ALTAR.y - 66 + 10 + d);
+        return tops.some((hud) => top < hud.bottom + 2 && bot > hud.top && right > hud.left && left < hud.right);
+      };
+      // 위: 제단 머리 위 → 제단 발밑 → 그보다 조금 더 아래 (위쪽 알림이 길게 내려와 있을 때)
+      dy = [0, 136, 176, 216, 256].find((d) => !blocked(d)) ?? 136;
+    }
+    this.altarBarBelow = dy > 0;
+    if (g.y === dy) return;
+    g.setY(dy);
+    t.setY(ALTAR.y - 66 - 3 + dy);
+  }
 
   /** 55단계: 제단이 맞는 동안 화면 위쪽 노란 알림 + 제단 쪽 화살표 (깜빡이지 않고 천천히 흐려짐) */
   private altarAlertUntil = 0;

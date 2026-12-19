@@ -1433,9 +1433,17 @@ body.touch #tutorial {
   color: #ffd84a;
   font-size: 17px;
   letter-spacing: 0.5px;
+  /* 67단계: 좁은 화면에서도 한 줄 (이름이 길면 … 으로) */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #boss-hp {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  white-space: nowrap;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   opacity: 0.9;
@@ -1445,15 +1453,16 @@ body.touch #tutorial {
   height: 16px;
   border: 2px solid rgba(0, 0, 0, 0.8);
   border-radius: 8px;
-  background: rgba(40, 0, 0, 0.75);
+  /* 67단계: 빨강 없이 (어두운 남색 바탕 · 금빛 테 · 주황-금 채움) */
+  background: rgba(20, 22, 44, 0.8);
   overflow: hidden;
-  box-shadow: 0 0 12px rgba(255, 60, 40, 0.5);
+  box-shadow: 0 0 12px rgba(255, 200, 90, 0.45);
 }
 
 #boss-fill {
   height: 100%;
   width: 100%;
-  background: linear-gradient(#ff6a50, #c0201a);
+  background: linear-gradient(#ffd27a, #e08a2a);
   transition: width 0.15s linear;
 }
 
@@ -1660,13 +1669,17 @@ body.touch #perk-row {
   max-width: calc(100vw - 130px);
 }
 
+/* 67단계: 폰 · 아이패드도 가운데 (높이 · 폭은 layout.ts 가 위쪽 묶음 아래로 맞춤) */
 body.touch #boss-bar,
 body.touch #boss-warning {
   top: calc(var(--hud-bottom, 100px) + 90px);
-  left: 10px;
-  transform: none;
-  width: calc(100vw - 130px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 260px));
   box-sizing: border-box;
+}
+body.touch #boss-bar.sky {
+  width: min(640px, calc(100vw - 220px));
 }
 
 body.touch #perk-reopen {
