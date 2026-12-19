@@ -44,6 +44,8 @@ export class Player extends Schema {
   @type("string") cls2 = "";
   /** 64단계: 지금 보조 직업으로 바꿔 쓰는 중 (cls 가 원래 보조 직업) */
   @type("boolean") onSub = false;
+  /** 70단계: 혼자 시작해서 보조 직업을 골랐음 → 나중에 사람이 들어와도 계속 바꿀 수 있음 */
+  @type("boolean") subKeep = false;
   /** 64단계: 직업 바꾸는 동작 중 (싸우는 중이면 3초) */
   @type("boolean") swapping = false;
   /** 45단계: 결투에 져서 어질어질 (5초 기절, 💫) */
@@ -391,6 +393,8 @@ export class RunInfo extends Schema {
   @type("string") lost = "";
   /** 55단계: 방장 (세션 id) — 끝난 뒤 [다시 시작]/[타이틀로] 고르기 · 강퇴. 방장이 나가면 다음 사람 */
   @type("string") host = "";
+  /** 70단계: 게임 속도 (1 · 2 · 3) — 여럿이면 방장만 바꿈 */
+  @type("uint8") speed = 1;
   /** 56단계: 무한 생존 히든 보스 */
   @type(SkyState) sky = new SkyState();
 }

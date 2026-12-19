@@ -304,6 +304,15 @@ export const sfx = {
       tone({ type: "triangle", freq: 1318.5, dur: 1.0, vol: 0.12, delay: 0.5 }, v);
     });
   },
+  /** 70단계: 궁극기 — 크게 "휘잉~ 짠!" (낮은 울림 + 올라가는 화음) */
+  ultBurst(vol = 1) {
+    play("ultBurst", 600, vol, (v) => {
+      noise({ dur: 0.45, freq: 700, q: 0.8, vol: 0.4 }, v);
+      tone({ type: "sine", freq: 70, to: 45, dur: 0.6, vol: 0.55 }, v);
+      [392, 523.25, 659.25, 783.99].forEach((f, i) => tone({ type: "triangle", freq: f, dur: 0.55, vol: 0.22, delay: 0.08 + i * 0.07 }, v));
+      tone({ type: "triangle", freq: 1046.5, dur: 0.9, vol: 0.16, delay: 0.38 }, v);
+    });
+  },
   /** 능력 고름 / 무기 강화 */
   powerUp() {
     play("powerUp", 150, 1, (v) => {

@@ -36,12 +36,14 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     check('펫 카테고리 탭 추가', RB.STAT_CATEGORIES.some((c) => c.id === 'pet'));
     const base = allBase();
     check('다 찍으면 별빛 등급 1', RB.starTier(RB.emptyLevels()) === 0 && RB.starTier(base) === 1);
-    check('별빛 1: 체력 최대 10→12 · 불굴은 그대로 1', RB.maxLevelAt('hp', 1) === 12 && RB.maxLevelAt('second_life', 3) === 1);
-    const costOf = (lvl, star) => Math.round(RB.STATS.hp.baseCost * (lvl + 1) * RB.PRICE.mul * (1 + RB.PRICE.stepUp * lvl) * (star ? 3 : 1));
-    check('별빛 레벨은 비용이 크게 (×3)', RB.nextCost('hp', 10, 1) === costOf(10, true) && RB.nextCost('hp', 9, 1) === costOf(9, false) && RB.nextCost('hp', 10, 0) === null, `${RB.nextCost('hp', 10, 1)} ${RB.nextCost('hp', 9, 1)}`);
-    const cheat = { ...RB.emptyLevels(), hp: 11 };
+    // 70단계: 체력 등 6가지는 별빛과 상관없이 90레벨까지 → 별빛 예시는 이동속도 (최대 5 → 별빛 1에 6)
+    check('별빛 1: 이동속도 최대 5→6 · 불굴은 그대로 1 · 체력은 언제나 90', RB.maxLevelAt('speed', 1) === 6 && RB.maxLevelAt('second_life', 3) === 1 && RB.maxLevelAt('hp', 0) === 90 && RB.maxLevelAt('hp', 3) === 90);
+    const costOf = (lvl, star) => Math.round(RB.STATS.speed.baseCost * (lvl + 1) * RB.PRICE.mul * (1 + RB.PRICE.stepUp * lvl) * (star ? 3 : 1));
+    check('별빛 레벨은 비용이 크게 (×3)', RB.nextCost('speed', 5, 1) === costOf(5, true) && RB.nextCost('speed', 4, 1) === costOf(4, false) && RB.nextCost('speed', 5, 0) === null, `${RB.nextCost('speed', 5, 1)} ${RB.nextCost('speed', 4, 1)}`);
+    const cheat = { ...RB.emptyLevels(), speed: 6 };
     check('별빛 등급이 안 열렸는데 최대치를 넘으면 거부', !RB.validateLevels(cheat).ok);
-    check('다 찍었으면 별빛 레벨 허용', RB.validateLevels({ ...base, hp: 12 }).ok && !RB.validateLevels({ ...base, hp: 13 }).ok);
+    check('다 찍었으면 별빛 레벨 허용', RB.validateLevels({ ...base, speed: 6 }).ok && !RB.validateLevels({ ...base, speed: 7 }).ok);
+    check('90레벨 능력치: 별빛 없이 90 허용 · 91 거부', RB.validateLevels({ ...RB.emptyLevels(), hp: 90 }).ok && !RB.validateLevels({ ...RB.emptyLevels(), hp: 91 }).ok);
     const t2 = {}; for (const id of RB.STAT_IDS) t2[id] = RB.maxLevelAt(id, 1);
     check('별빛 1까지 다 찍으면 별빛 2', RB.starTier(t2) === 2 && RB.allMaxed(base) === false && RB.allMaxed(RB.emptyLevels()) === false);
 
@@ -85,16 +87,18 @@ const progressWith = (levels, points, extra = {}) => JSON.stringify({ version: 1
     check('환생 화면: 별빛 1 표시 + 안내', /별빛 1/.test(head.star || '') && /꾸미기/.test(head.info || ''), JSON.stringify(head));
     check('탭: 전투·생존·건설·경제·펫·꾸미기·도우미 봇', head.tabs.join() === 'combat,survival,build,economy,pet,shop,bots', head.tabs.join());
     await A.click('#modal-rebirth .stat-tabs button[data-cat="survival"]'); await sleep(150);
-    const hpRow = await A.evaluate(() => { const r = document.querySelector('#modal-rebirth .stat-row[data-stat="hp"]'); return { lv: r.querySelector('small').textContent, btn: r.querySelector('.stat-buy').textContent, star: r.querySelectorAll('.star-slot').length }; });
-    const starCost = RB.nextCost('hp', 10, 1);
-    check(`체력: Lv.10/12 · 별빛 칸 2개 · 비용 ⭐${starCost}`, hpRow.lv === 'Lv.10/12' && hpRow.star === 2 && hpRow.btn.includes(String(starCost)), JSON.stringify(hpRow));
-    await A.click('#modal-rebirth .stat-row[data-stat="hp"] .stat-buy'); await sleep(400);
-    const pl = await A.evaluate(() => JSON.parse(localStorage.getItem('coop-survival.progress.v1')).levels.hp);
-    check('별빛 레벨 구매: 체력 Lv.11 (판 도중엔 다음 판부터 적용)', pl === 11, `${pl}`);
+    const hpRow = await A.evaluate(() => { const r = document.querySelector('#modal-rebirth .stat-row[data-stat="speed"]'); return { lv: r.querySelector('small').textContent, btn: r.querySelector('.stat-buy').textContent, star: r.querySelectorAll('.star-slot').length }; });
+    const starCost = RB.nextCost('speed', 5, 1);
+    check(`이동속도: Lv.5/6 · 별빛 칸 1개 · 비용 ⭐${starCost}`, hpRow.lv === 'Lv.5/6' && hpRow.star === 1 && hpRow.btn.includes(String(starCost)), JSON.stringify(hpRow));
+    const deepRow = await A.evaluate(() => { const r = document.querySelector('#modal-rebirth .stat-row[data-stat="hp"]'); return { lv: r.querySelector('small').textContent, bar: !!r.querySelector('.stat-pips.deep b'), pips: r.querySelectorAll('.stat-pips i').length }; });
+    check('체력: Lv.10/90 · 칸 대신 막대', deepRow.lv === 'Lv.10/90' && deepRow.bar && deepRow.pips === 0, JSON.stringify(deepRow));
+    await A.click('#modal-rebirth .stat-row[data-stat="speed"] .stat-buy'); await sleep(400);
+    const pl = await A.evaluate(() => JSON.parse(localStorage.getItem('coop-survival.progress.v1')).levels.speed);
+    check('별빛 레벨 구매: 이동속도 Lv.6 (판 도중엔 다음 판부터 적용)', pl === 6, `${pl}`);
     await dbg(A, { action: 'suicide' }); await sleep(800);
     await A.click('#btn-ready').catch(() => {}); await sleep(1500);
     a = await me(A);
-    check('새 판: 서버도 체력 Lv.11 (별빛 검증 통과)', a.levels[0] === 11, JSON.stringify(a.levels.slice(0, 3)));
+    check('새 판: 서버도 이동속도 Lv.6 (별빛 검증 통과)', a.levels[1] === 6, JSON.stringify(a.levels.slice(0, 3)));
     await A.click('#btn-rebirth').catch(() => {}); await sleep(300);
     const pts = await A.evaluate(() => document.getElementById('rebirth-points').textContent);
     check(`포인트 500 - ${starCost} + 판 보상 1 = ${501 - starCost}`, pts === String(501 - starCost), pts);

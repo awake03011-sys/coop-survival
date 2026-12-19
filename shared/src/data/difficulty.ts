@@ -595,10 +595,17 @@ export const GUARDIAN_GIMMICK = {
 export const GUARDIAN_DIFF: Record<string, { hpMul: number; damageMul: number; everyMul: number; tempoMul: number; mix: number }> = {
   easy: { hpMul: 0.85, damageMul: 0.85, everyMul: 1.2, tempoMul: 1.15, mix: 0 },
   normal: { hpMul: 1, damageMul: 1, everyMul: 1, tempoMul: 1, mix: 0 },
-  hard: { hpMul: 1.25, damageMul: 1.15, everyMul: 0.85, tempoMul: 0.9, mix: 0.3 },
-  nightmare: { hpMul: 1.6, damageMul: 1.35, everyMul: 0.7, tempoMul: 0.8, mix: 0.5 },
-  hell: { hpMul: 2, damageMul: 1.6, everyMul: 0.6, tempoMul: 0.72, mix: 0.65 },
+  // 70단계: 어려움 이상에서 수호자 피해를 더 크게 (헬에서 너무 약했음) — 1.15/1.35/1.6 → 1.4/1.9/2.6
+  hard: { hpMul: 1.25, damageMul: 1.4, everyMul: 0.85, tempoMul: 0.9, mix: 0.3 },
+  nightmare: { hpMul: 1.6, damageMul: 1.9, everyMul: 0.7, tempoMul: 0.8, mix: 0.5 },
+  hell: { hpMul: 2, damageMul: 2.6, everyMul: 0.6, tempoMul: 0.72, mix: 0.65 },
 };
+
+/**
+ * 70단계: 수호자 지속 피해(불 고리 · 독 웅덩이) — 0.5초마다 한 번에 받는 피해 (맵 난이도별 고정값).
+ * 예전에는 dps × 0.5초 에서 방어력(%)·레벨 방어력(고정)이 빠져 1 로 보이던 문제 → 방어력에 줄지 않는 고정값으로.
+ */
+export const GUARDIAN_DOT: Record<GameDifficulty, number> = { easy: 2, normal: 4, hard: 7, nightmare: 11, hell: 15 };
 
 /** 55단계 소환형 보스 보호막: 부른 졸개가 살아 있는 동안 받는 피해 배율 (0 = 전혀 안 들어감) */
 export const GUARDIAN_SHIELD = { takeMul: 0.1 };

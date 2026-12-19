@@ -96,3 +96,4 @@ export * from "./data/endless";
 export * from "./data/altar";
 export * from "./data/skyDragon";
 export * from "./data/admin";
+export * from "./data/gameSpeed";

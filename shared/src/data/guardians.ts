@@ -85,7 +85,8 @@ export const BOSS_ZONE = {
  * - bloom: 솟아나는 연출 길이 (ms) · stagger: 하나씩 차례로 솟아나는 간격 (ms)
  */
 export const ZONE_LOOT = {
-  counts: { gold_vein: 9, crystal_node: 7, copper_vein: 9, tree: 3, rock: 3 } as Partial<Record<"tree" | "rock" | "ore_vein" | "copper_vein" | "gold_vein" | "crystal_node", number>>,
+  // 70단계: 고급 자원 위주로 더 많이 (금 9→14 · 수정 7→12 · 구리 9→12 · 나무 3→2 · 돌 3→2)
+  counts: { gold_vein: 14, crystal_node: 12, copper_vein: 12, tree: 2, rock: 2 } as Partial<Record<"tree" | "rock" | "ore_vein" | "copper_vein" | "gold_vein" | "crystal_node", number>>,
   /** 가운데 비워 두는 반경 · 바깥 경계에서 안쪽으로 띄우는 거리 (px) */
   innerR: 130,
   edgePad: 40,
@@ -166,4 +167,9 @@ export function nearestNest(x: number, y: number): { index: number; nest: NestDe
     }
   });
   return { index: best, nest: NESTS[best], dist: bestDist };
+}
+
+/** 70단계: 수호자 보스 구역(11시·1시·5시·7시) 안이거나 pad(px) 만큼 가까운가 — 12시 AI 는 여기에 짓지 않음 */
+export function inBossZone(x: number, y: number, pad = 0): boolean {
+  return NESTS.some((n) => Math.hypot(x - n.x, y - n.y) < BOSS_ZONE.nestRadius + pad);
 }

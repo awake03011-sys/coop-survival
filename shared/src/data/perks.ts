@@ -106,7 +106,7 @@ export const PERKS: Record<PerkId, PerkDef> = {
   light_feet:     { name: "가벼운 발",   icon: "👟", description: "이동 속도 +7%",           maxStacks: 3, effect: { moveSpeed: 0.07 } },
   lucky_hands:    { name: "풍족한 손",   icon: "🍀", description: "채집량 +30%",             maxStacks: 3, effect: { gather: 0.3 } },
   second_wind:    { name: "끈기",       icon: "💗", description: "밤에도 초당 체력 +1 회복",  maxStacks: 3, effect: { regen: 1 } },
-  focus:          { name: "집중",       icon: "🌀", description: "스킬 쿨타임 -15%",         maxStacks: 3, effect: { skillCooldown: 0.15 } },
+  focus:          { name: "집중",       icon: "🌀", description: "스킬 쿨타임 -15% (궁극기 포함)",         maxStacks: 3, effect: { skillCooldown: 0.15 } },
   critical_eye:   { name: "급소 찌르기", icon: "🎯", description: "15% 확률로 피해 2배",       maxStacks: 3, effect: { crit: 0.15 } },
   iron_skin:      { name: "강철 피부",   icon: "🛡️", description: "받는 피해 -10%",          maxStacks: 4, effect: { armor: 0.1 } },
   quick_learner:  { name: "빠른 배움",   icon: "📚", description: "경험치 +20%",             maxStacks: 3, effect: { xpGain: 0.2 } },

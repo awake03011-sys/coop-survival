@@ -6,6 +6,7 @@
  *   공지·방 목록·플레이어 목록·서버 상태는 판에 손대지 않음.
  */
 import { showRotateHintNow } from "./rotateHint";
+import { getSettings, updateSettings } from "../settings";
 import { showOverlaps } from "./overlapCheck";
 import { setPhotoMode } from "./photoMode";
 import { getStateCallbacks, type Room } from "colyseus.js";
@@ -240,6 +241,9 @@ function paneHtml(): string {
         <button type="button" data-op="timeScale" data-x="2">⏩ ×2</button>
         <button type="button" data-op="timeScale" data-x="5">⏩ ×5</button>
         <button type="button" data-op="timeScale" data-x="0">⏸️ 시간 멈추기</button>
+        <button type="button" data-op="gameSpeed" data-x="1">🎮 게임 속도 ×1</button>
+        <button type="button" data-op="gameSpeed" data-x="2">🎮 게임 속도 ×2</button>
+        <button type="button" data-op="gameSpeed" data-x="3">🎮 게임 속도 ×3 (서버 틱 재기)</button>
       </div>
     </section>
     <section data-pane="me" hidden>
@@ -249,6 +253,12 @@ function paneHtml(): string {
         <button type="button" data-op="fast" data-flag="fast">👟 빠른 이동</button>
         <button type="button" data-op="noCd" data-flag="noCd">⚡ 쿨타임 없음 (궁극기 포함)</button>
         <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
+        <button type="button" data-op="deepLv" data-n="30">📈 환생 90레벨 능력치 Lv30 (이 판만)</button>
+        <button type="button" data-op="deepLv" data-n="90">📈 환생 90레벨 능력치 Lv90 (이 판만)</button>
+        <button type="button" data-op="guardDot">☠️ 수호자 독 웅덩이 밟기 (난이도별 지속 피해 · 피해 배율 보기)</button>
+        <button type="button" data-op="bigHit">💢 큰 피해 1번 맞기 (100 · 거인의 분노 최대 10 시험)</button>
+        <button type="button" data-local="ultFx">✨ 궁극기 연출 보기 (내 화면만 · 6초)</button>
+        <button type="button" data-local="rangeRing">🎯 공격 사거리 원 켜기/끄기 (내 화면 설정)</button>
         <button type="button" data-op="noHunger" data-flag="noHunger">🍙 배고픔 끄기</button>
         <button type="button" data-op="hungerZero">🍙 배고픔 0으로 (난이도별 피해 시험)</button>
         <button type="button" data-op="tpArm">📍 순간이동 (지도에서 누르기)</button>
@@ -270,6 +280,7 @@ function paneHtml(): string {
         <button type="button" data-op="elsewhere" data-go="1">📵 "다른 곳에서 접속" 시험 (나를 끊음 · 판은 이어하기로 남음)</button>
         <button type="button" data-op="swapNow">🔁 주↔보조 바로 바꾸기</button>
         <button type="button" data-op="swapCd">⏱️ 직업 바꾸기 쿨타임 0</button>
+        <button type="button" data-op="subKeep">👥 여럿이어도 계속 직업 바꾸기 (켜기/끄기)</button>
         <label>펫<select id="admin-pet">${pets}</select></label>
         <button type="button" data-op="pet">🐾 펫 받기</button>
       </div>
@@ -281,6 +292,7 @@ function paneHtml(): string {
         <button type="button" data-op="resZero">📭 자원 0</button>
         <button type="button" data-op="ghostWall">👻 발밑에 짓는 중인 벽 (지나가기 시험)</button>
         <button type="button" data-op="finishAll">🏗️ 모든 건물 바로 완성</button>
+        <button type="button" data-op="buildLanes">🔨 내 건설 · 봇 건설 따로 시험 (짓는 중 2곳씩)</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
@@ -294,6 +306,7 @@ function paneHtml(): string {
         <label>봇<input id="admin-bots" type="number" min="1" max="${ADMIN_BOT_MAX}" value="1" inputmode="numeric" /></label>
         <button type="button" data-op="bots">🤖 봇 n대 추가</button>
         <button type="button" data-op="rivalFront">🏰 나와 싸움 봇을 AI 마을 앞으로</button>
+        <button type="button" data-op="rivalSpots">🚩 AI 전초기지 자리 시험 (보스 구역에 안 짓는지 · 하나 짓기)</button>
         <label>건물<select id="admin-tip-kind">${tipKinds}</select></label>
         <button type="button" data-local="buildTip">📋 건물 수치 설명 보기 (짓기 목록과 같은 설명 · 5초)</button>
       </div>
@@ -399,6 +412,17 @@ function ensurePanel(): HTMLElement {
       panel!.hidden = true;
       window.dispatchEvent(new CustomEvent("admin-build-tip", { detail: val("admin-tip-kind") }));
     }
+    if (b.dataset.local === "ultFx") {
+      // 70단계: 궁극기 연출 (금빛 테두리 · 소리 · 몸 빛 · 발밑 고리 · 끝 글자) — 내 화면만
+      panel!.hidden = true;
+      window.dispatchEvent(new CustomEvent("admin-ult-fx", { detail: 6000 }));
+    }
+    if (b.dataset.local === "rangeRing") {
+      // 70단계: 공격 사거리 원 (설정과 같은 값)
+      const on = !getSettings().showRange;
+      updateSettings({ showRange: on });
+      showToast(on ? "🎯 공격 사거리 원 켬" : "🎯 공격 사거리 원 끔", 1500);
+    }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)
       panel!.hidden = true;
@@ -437,9 +461,11 @@ function ensurePanel(): HTMLElement {
     if (op === "bossSpawn") Object.assign(msg, { which: val("admin-boss"), kind: val("admin-duel-kind"), mul: Number(val("admin-boss-mul")), hp: Number(val("admin-boss-hp")) });
     if (op === "mobs") Object.assign(msg, { kind: val("admin-mob"), n: Number(val("admin-mob-n")), at: val("admin-mob-at") });
     if (op === "timeScale") msg.x = Number(b.dataset.x);
+    if (op === "gameSpeed") msg.x = Number(b.dataset.x);
     if (op === "skyCast") msg.p = b.dataset.p;
     if (op === "guardCast") msg.p = val("admin-guard-cast");
     if (op === "guardGim") msg.g = b.dataset.g;
+    if (op === "deepLv") msg.n = Number(b.dataset.n);
     if (op === "setClass") msg.cls = val("admin-cls");
     if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");

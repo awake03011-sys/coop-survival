@@ -43,6 +43,7 @@ import {
   ALTAR_TARGET_ID,
   finalSpawnAt,
   GUARDIAN_DIFF,
+  GUARDIAN_DOT,
   GUARDIAN_SHIELD,
   GUARDIAN_GIMMICK,
   scaleBossTempo,
@@ -96,7 +97,7 @@ export interface MonsterContext {
   anyBuildingIdAt(tx: number, ty: number): string | undefined;
   /** by: 때린 몬스터 id (33단계: 포탑이 그 몬스터를 먼저 노림) */
   damageBuilding(id: string, amount: number, by?: string): void;
-  damagePlayer(sessionId: string, amount: number): void;
+  damagePlayer(sessionId: string, amount: number, opts?: { dot?: boolean }): void;
   /** 29단계: 플레이어 말고도 노릴 대상 (도우미 봇 — id 는 "bot:…") */
   extraTargets?(): { id: string; p: { x: number; y: number } }[];
   /** 회복 토템 범위 안: 독에 걸리지 않음 */
@@ -379,6 +380,8 @@ interface Puddle {
   until: number;
   /** 62단계: 불 고리 · 얼음 바닥 (얼음은 피해 없이 미끄러짐) */
   kind?: "venom" | "fire" | "ice";
+  /** 70단계: 수호자 지속 피해 — 0.5초마다 이 값 그대로 (방어력에 줄지 않음 · GUARDIAN_DOT) */
+  tick?: number;
 }
 
 /** 방패병이 도는 속도 (라디안/초) */
@@ -1645,6 +1648,21 @@ export class MonsterSystem {
 
   /** 15단계: 이 방의 난이도 */
   /** 21단계: 지금 난이도 배율 (모험 모드 들판·진지) */
+  /** 70단계 운영자: 내 발밑에 수호자 독 웅덩이 (지금 맵 난이도의 고정 지속 피해) · 돌려줌 = 0.5초마다 피해 */
+  debugGuardianPuddle(x: number, y: number): number {
+    const now = this.ctx.now();
+    const tick = GUARDIAN_DOT[this.difficulty as GameDifficulty] ?? GUARDIAN_DOT.normal;
+    this.puddles.push({ x, y, radius: 70, dps: tick * 2, at: now, until: now + 4000, kind: "venom", tick });
+    const e: PoisonEvent = { x1: Math.round(x), y1: Math.round(y), x: Math.round(x), y: Math.round(y), radius: 70, delayMs: 0, durationMs: 4000 };
+    this.ctx.broadcast("poison", e);
+    return tick;
+  }
+
+  /** 70단계: 수호자가 남긴 지속 피해면 맵 난이도별 고정 피해 (아니면 undefined → 예전처럼 dps) */
+  guardianTick(m: MonsterRuntime): number | undefined {
+    return isGuardianKind(m.kind) ? GUARDIAN_DOT[this.difficulty as GameDifficulty] ?? GUARDIAN_DOT.normal : undefined;
+  }
+
   get difficultyDef() {
     return difficultyOf(this.difficulty);
   }
@@ -2996,7 +3014,8 @@ export class MonsterSystem {
         if (Math.hypot(p.x - pd.x, p.y - pd.y) > pd.radius + PLAYER_RADIUS * 0.5) return;
         if (this.ctx.poisonImmune(id)) return;
         poisoned.add(id);
-        this.ctx.damagePlayer(id, Math.max(1, Math.round((pd.dps * PUDDLE_TICK_MS) / 1000)));
+        if (pd.tick) this.ctx.damagePlayer(id, pd.tick, { dot: true });
+        else this.ctx.damagePlayer(id, Math.max(1, Math.round((pd.dps * PUDDLE_TICK_MS) / 1000)));
       });
     }
     this.ctx.state.players.forEach((p, id) => (p.poisoned = poisoned.has(id)));
@@ -3636,7 +3655,7 @@ export class MonsterSystem {
         }
         const at = now + p.delayMs;
         for (const sp of spots) {
-          this.puddles.push({ x: sp.x, y: sp.y, radius: p.radius, dps: p.dps, at, until: at + p.durationMs });
+          this.puddles.push({ x: sp.x, y: sp.y, radius: p.radius, dps: p.dps, at, until: at + p.durationMs, tick: this.guardianTick(m) });
           const e: PoisonEvent = { x1: Math.round(m.x), y1: Math.round(m.y), x: sp.x, y: sp.y, radius: p.radius, delayMs: p.delayMs, durationMs: p.durationMs };
           this.ctx.broadcast("poison", e);
         }
@@ -3734,6 +3753,7 @@ export class MonsterSystem {
           const c = this.monsters.get(id)!;
           c.gimOf = m.id;
           c.zone = m.zone;
+          c.persistent = m.persistent;
           c.schema.hp = m.schema.hp;
           c.schema.maxHp = m.schema.maxHp;
           c.schema.nest = m.schema.nest;
@@ -3788,7 +3808,7 @@ export class MonsterSystem {
           const ang = (i / a.p.ringCount) * Math.PI * 2;
           const x = Math.round(a.x + Math.cos(ang) * a.p.ringRadius);
           const y = Math.round(a.y + Math.sin(ang) * a.p.ringRadius);
-          this.puddles.push({ x, y, radius: a.p.ringPuddle, dps: a.p.ringDps, at: now, until, kind: "fire" });
+          this.puddles.push({ x, y, radius: a.p.ringPuddle, dps: a.p.ringDps, at: now, until, kind: "fire", tick: this.guardianTick(m) });
           const e: PoisonEvent = { x1: Math.round(a.x), y1: Math.round(a.y), x, y, radius: a.p.ringPuddle, delayMs: 0, durationMs: a.p.ringMs, kind: "fire" };
           this.ctx.broadcast("poison", e);
         }
@@ -3823,7 +3843,7 @@ export class MonsterSystem {
           const t = targets[Math.floor(Math.random() * targets.length)];
           if (Math.hypot(t.p.x - src.x, t.p.y - src.y) <= 600) {
             const r = Math.round(a.p.puddleRadius * 0.8);
-            this.puddles.push({ x: t.p.x, y: t.p.y, radius: r, dps: a.p.puddleDps, at: now + 800, until: now + 800 + a.p.puddleMs, kind: "venom" });
+            this.puddles.push({ x: t.p.x, y: t.p.y, radius: r, dps: a.p.puddleDps, at: now + 800, until: now + 800 + a.p.puddleMs, kind: "venom", tick: this.guardianTick(m) });
             const e: PoisonEvent = { x1: Math.round(src.x), y1: Math.round(src.y), x: Math.round(t.p.x), y: Math.round(t.p.y), radius: r, delayMs: 800, durationMs: a.p.puddleMs };
             this.ctx.broadcast("poison", e);
           }
@@ -4009,6 +4029,8 @@ export class MonsterSystem {
       const b = this.monsters.get(id)!;
       b.gimOf = m.id;
       b.zone = m.zone;
+      // 70단계: 보스가 살아 있는 동안 화로는 낮·밤과 상관없이 남음 (아침에 사라지던 문제)
+      b.persistent = m.persistent;
       b.schema.nest = m.schema.nest;
       g.braziers.add(id);
     }
@@ -4085,7 +4107,7 @@ export class MonsterSystem {
       const owner = m.gimOf ? this.monsters.get(m.gimOf) : undefined;
       const a = owner?.boss?.action?.type === "clones" ? owner.boss.action.p : undefined;
       if (a) {
-        this.puddles.push({ x: m.x, y: m.y, radius: a.puddleRadius, dps: a.puddleDps, at: now + 300, until: now + 300 + a.puddleMs, kind: "venom" });
+        this.puddles.push({ x: m.x, y: m.y, radius: a.puddleRadius, dps: a.puddleDps, at: now + 300, until: now + 300 + a.puddleMs, kind: "venom", tick: owner ? this.guardianTick(owner) : undefined });
         const e: PoisonEvent = { x1: Math.round(m.x), y1: Math.round(m.y), x: Math.round(m.x), y: Math.round(m.y), radius: a.puddleRadius, delayMs: 300, durationMs: a.puddleMs };
         this.ctx.broadcast("poison", e);
       }

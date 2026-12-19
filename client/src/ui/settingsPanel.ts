@@ -20,6 +20,7 @@ export function setupSettingsPanel() {
   const perfBox = $id("set-perf") as HTMLInputElement;
   const floatBox = $id("set-floatstick") as HTMLInputElement;
   const hidePetsBox = $id("set-hidepets") as HTMLInputElement;
+  const rangeBox = $id("set-range") as HTMLInputElement;
   const autoMergeBox = $id("set-automerge") as HTMLInputElement;
   const cursorSel = $id("set-cursor") as HTMLSelectElement;
   const sfxVal = $id("set-sfx-val");
@@ -45,6 +46,7 @@ export function setupSettingsPanel() {
     perfBox.checked = s.perfHud;
     floatBox.checked = s.floatStick;
     hidePetsBox.checked = s.hideOtherPets;
+    rangeBox.checked = s.showRange;
     cursorSel.value = String(s.cursorSize);
     document.body.classList.toggle("soft-screen", s.softScreen);
     advBox.checked = s.advancedKeys;
@@ -74,10 +76,24 @@ export function setupSettingsPanel() {
   perfBox.addEventListener("change", () => updateSettings({ perfHud: perfBox.checked }));
   floatBox.addEventListener("change", () => updateSettings({ floatStick: floatBox.checked }));
   hidePetsBox.addEventListener("change", () => updateSettings({ hideOtherPets: hidePetsBox.checked }));
+  rangeBox.addEventListener("change", () => updateSettings({ showRange: rangeBox.checked }));
   cursorSel.addEventListener("change", () => updateSettings({ cursorSize: Number(cursorSel.value) }));
   // 50단계: 자동 합치기는 팀 설정 (게임 화면이 서버로 보내고, 서버 값이 바뀌면 다시 표시)
   autoMergeBox.addEventListener("change", () => window.dispatchEvent(new CustomEvent("automerge:set", { detail: autoMergeBox.checked })));
   window.addEventListener("automerge:state", (e) => (autoMergeBox.checked = (e as CustomEvent<boolean>).detail !== false));
+  // 70단계: 게임 속도 (팀 설정 · 여럿이면 방장만) — 게임 화면이 서버로 보내고, 서버 값이 바뀌면 다시 표시
+  const speedSel = $id("set-gamespeed") as HTMLSelectElement;
+  speedSel.addEventListener("change", () => window.dispatchEvent(new CustomEvent("gamespeed:set", { detail: Number(speedSel.value) })));
+  window.addEventListener("gamespeed:state", (e) => {
+    const d = (e as CustomEvent<{ x: number; can: boolean; max: number }>).detail;
+    speedSel.value = String(d.x);
+    speedSel.disabled = !d.can;
+    speedSel.title = d.can ? "" : "여럿이 할 때는 방장만 바꿀 수 있어요";
+    for (const o of [...speedSel.options]) o.disabled = Number(o.value) > d.max;
+  });
+  const speedKey = () => ($id("set-gamespeed-key").textContent = keyLabel("gameSpeed"));
+  speedKey();
+  onKeysChange(speedKey);
   advBox.addEventListener("change", () => updateSettings({ advancedKeys: advBox.checked }));
   spaceBox.addEventListener("change", () => updateSettings({ spaceAttack: spaceBox.checked }));
   // 20단계: 조작법 그림
