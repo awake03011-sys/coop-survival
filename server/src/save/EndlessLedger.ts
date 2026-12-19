@@ -3,6 +3,7 @@ import path from "node:path";
 import { endlessPoints } from "../../../shared/src/data/endless";
 import { ACH_GATHER, type AchGatherRes, type AchStats, achProgress, emptyAchStats } from "../../../shared/src/data/achievements";
 import { HIDDEN_KEYS, type HiddenKey } from "../../../shared/src/data/classes";
+import { NAME_RANK_MAX } from "../../../shared/src/data/nameRank";
 
 /**
  * 54단계: 무한 생존 점수 장부 (서버에서만 읽고 씀).
@@ -48,6 +49,8 @@ export interface EndlessProfile {
   sky?: SkyRecord;
   /** 56단계: 히든 보스 보상을 받은 "판:몇 번째" (같은 판 같은 등장은 한 번만) */
   skyPaid?: string[];
+  /** 71단계: 이름 색 칭호 (1 헬 15일 · 2 무한 들어감 · 3 무한 10일 · 4 무한 100일 · 5 무한 200일) — 가장 높은 것 */
+  rank?: number;
 }
 
 export interface SkyRecord {
@@ -74,7 +77,8 @@ export interface JsonKv {
 }
 
 const RUN_TTL_DAYS = 90;
-const PROFILE_TTL_DAYS = 365;
+// 71단계: 이름 색 칭호도 여기 있어서 "영구"로 (10년 · 쓸 때마다 다시 늘어남)
+const PROFILE_TTL_DAYS = 3650;
 /** 업적은 영구 — 오래 안 들어와도 2년은 남김 (들어올 때마다 다시 늘어남) */
 const ACH_TTL_DAYS = 730;
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -149,6 +153,9 @@ function cleanProfile(raw: unknown): EndlessProfile {
   };
   if (r.sky && typeof r.sky === "object" && num(r.sky.wins) > 0) out.sky = { wins: num(r.sky.wins), firstAt: num(r.sky.firstAt), firstDay: num(r.sky.firstDay) };
   if (Array.isArray(r.skyPaid)) out.skyPaid = r.skyPaid.filter((x): x is string => typeof x === "string" && x.length <= 80).slice(-40);
+  // 71단계: 이름 색 칭호 (가장 높은 것)
+  const rank = Math.floor(num(r.rank));
+  if (rank > 0) out.rank = Math.min(NAME_RANK_MAX, rank);
   return out;
 }
 
@@ -353,6 +360,25 @@ export class EndlessLedger {
       }
     });
     return out;
+  }
+
+  /** 71단계: 이름 색 칭호 (없으면 0) */
+  getRank(pid: string): Promise<number> {
+    if (!KEY_RE.test(pid)) return Promise.resolve(0);
+    return this.serial(async () => (await this.profile(pid)).rank ?? 0);
+  }
+
+  /** 71단계: 칭호 올리기 (지금보다 높을 때만 저장). 바뀐 뒤의 칭호 */
+  raiseRank(pid: string, rank: number): Promise<{ rank: number; up: boolean }> {
+    if (!KEY_RE.test(pid) || !(rank >= 1 && rank <= NAME_RANK_MAX)) return Promise.resolve({ rank: 0, up: false });
+    return this.serial(async () => {
+      const prof = await this.profile(pid);
+      const cur = prof.rank ?? 0;
+      if (rank <= cur) return { rank: cur, up: false };
+      prof.rank = Math.floor(rank);
+      await this.kv.set(`pid:${pid}`, prof, PROFILE_TTL_DAYS);
+      return { rank: prof.rank, up: true };
+    });
   }
 
   /** 56단계: 히든 보스 기록 (없으면 null) */

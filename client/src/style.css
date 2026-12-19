@@ -8034,3 +8034,46 @@ body.touch #todo-line { font-size: 12px; }
   font-weight: 700;
   font-size: 0.9em;
 }
+
+/* 71단계: 신고 "기타" 사유 칸 */
+.mk-note-text { width: 100%; box-sizing: border-box; resize: vertical; min-height: 64px; padding: 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; font-size: 14px; }
+.mk-note-info { display: flex; justify-content: space-between; gap: 8px; margin: 2px 0 !important; }
+.mk-note-warn { color: #ffd24a; }
+.mk-note-count { opacity: 0.7; }
+.mk-notes { display: block; opacity: 0.8; font-size: 12px; overflow-wrap: anywhere; }
+
+/* 71단계: 내 배치도 1번·2번… 끌어서 순서 바꾸기 */
+.drag-h { display: inline-flex; align-items: center; gap: 3px; flex: none; min-width: 40px; min-height: 32px; padding: 2px 6px !important; cursor: grab; touch-action: none; user-select: none; font-size: 14px; line-height: 1; opacity: 0.9; }
+.drag-h .drag-n { font-weight: 800; color: #ffd24a; min-width: 1.2em; text-align: right; }
+.drag-h:active { cursor: grabbing; }
+.dragging { opacity: 0.75; outline: 2px dashed #bfe6ff; outline-offset: 1px; }
+.bp-card.mine { position: relative; }
+.bp-card.mine > .drag-h { align-self: flex-start; }
+
+/* 71단계: 🧹 배치도 취소 */
+.bp-qbar { display: flex; justify-content: flex-end; margin: 0 0 6px; }
+.bp-cancel-all { min-height: 34px; padding: 4px 10px !important; font-weight: 800 !important; }
+
+/* 71단계: 장터 가격 직접 적기 */
+.mk-price-own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.mk-price-own label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.mk-price-in { width: 72px; min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; }
+.mk-price-go { flex: 1 1 140px; min-height: 38px; font-weight: 800 !important; }
+.mk-price-warn { flex-basis: 100%; color: #ffd24a; }
+.bpe-item .drag-h { min-width: 0; min-height: 28px; padding: 2px 4px !important; gap: 1px; font-size: 12px; }
+.bpe-item { min-width: 0; }
+.bpe-item > button { flex: none; }
+.bpe-item { gap: 4px; }
+.bpe-item > button:not(.drag-h) { padding: 4px 6px !important; min-width: 0; }
+.bpe-item > small { white-space: nowrap; }
+.drag-dots { font-style: normal; }
+.bpe-item .drag-dots { display: none; }
+.bpe-item .bpe-iname { min-width: 2.5em; }
+
+/* 71단계: 플레이 시간 (왼쪽 위 체력 칸 안 · 체력 숫자 아래 작게) */
+/* 시간 글씨는 칸 너비를 늘리지 않게 체력 숫자 바로 아래에 띄워 둔다 (옆 칸과 겹침 방지) */
+#hp .hp-num { position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+#play-time { position: absolute; top: calc(100% - 3px); left: 50%; transform: translateX(-50%); line-height: 1; pointer-events: none; color: #e8e0ff; opacity: 0.85; font-size: 9px; letter-spacing: -0.03em; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+body.touch #play-time { font-size: calc(8px * var(--hud-k)); }
+#play-time[hidden] { display: none; }
+#gameover-playtime { margin: 2px 0 6px; font-size: 15px; opacity: 0.9; font-variant-numeric: tabular-nums; }

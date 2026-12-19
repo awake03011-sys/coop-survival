@@ -1,3 +1,4 @@
+import { NAME_RAINBOW, NAME_SHIMMER, isNameRank, nameColorWith } from "../../../shared/src/data/nameRank";
 import Phaser from "phaser";
 import { PLAYER_MAX_HP, PLAYER_RADIUS } from "../../../shared/src/constants";
 import { PLAYER_COLORS } from "../config";
@@ -147,7 +148,58 @@ export class PlayerView {
   }
 
   setNameColor(color: string) {
-    this.label.setColor(color || "#ffffff");
+    this.shopColor = color || "";
+    this.applyNameStyle();
+  }
+
+  // ── 71단계: 기록 이름 색 칭호 (상점 이름표 색보다 위) ──
+  private shopColor = "";
+  nameRank = 0;
+  private nameFxAt = 0;
+  setNameRank(rank: number) {
+    const r = isNameRank(rank) ? rank : 0;
+    if (r === this.nameRank) return;
+    this.nameRank = r;
+    this.nameFxAt = 0;
+    this.applyNameStyle();
+  }
+  /** 지금 이름 글자 색 (시험용 — 무지개는 "rainbow") */
+  nameShown = "#ffffff";
+  private applyNameStyle(now = 0) {
+    if (this.isBot) return;
+    if (this.nameRank === 5) return this.paintRainbow(now);
+    let color = nameColorWith(this.nameRank, this.shopColor) || "#ffffff";
+    if (this.nameRank === 4 && now > 0) color = mixHex(NAME_SHIMMER.from, NAME_SHIMMER.to, (1 - Math.cos(((now % NAME_SHIMMER.periodMs) / NAME_SHIMMER.periodMs) * Math.PI * 2)) / 2);
+    this.label.setFill(color);
+    this.nameShown = color;
+  }
+  /** 무지개빛: 노랑→연두→민트→하늘→보라 (빨강 없음)가 글자 위로 천천히 흐름 */
+  private paintRainbow(now: number) {
+    const w = Math.max(20, this.label.width);
+    const t = now > 0 ? (now % NAME_RAINBOW.periodMs) / NAME_RAINBOW.periodMs : 0;
+    const x0 = -t * w;
+    const g = this.label.context.createLinearGradient(x0, 0, x0 + 2 * w, 0);
+    const cs = NAME_RAINBOW.colors;
+    const seg = cs.length - 1;
+    for (let j = 0; j <= seg * 2; j++) g.addColorStop(j / (seg * 2), cs[j % seg]);
+    this.label.setFill(g);
+    this.nameShown = "rainbow";
+    this.nameW = this.label.width;
+  }
+  private nameW = 0;
+  /** 매 프레임 불러도 됨: 반짝이·무지개만 0.1초마다 다시 칠함 (부드러운 화면이면 멈춤) */
+  tickName(now: number, soft: boolean) {
+    if (this.nameRank < 4 || this.ghost) return;
+    if (soft) {
+      if (this.nameFxAt !== -1 || (this.nameRank === 5 && this.label.width !== this.nameW)) {
+        this.nameFxAt = -1;
+        this.applyNameStyle(0);
+      }
+      return;
+    }
+    if (now - this.nameFxAt < 100) return;
+    this.nameFxAt = now;
+    this.applyNameStyle(now);
   }
 
   /** 56단계: 칭호 (이름 위 한 줄, "" = 없음) */
@@ -712,4 +764,12 @@ export class PlayerView {
   private updateDepth() {
     this.container.setDepth(this.ghost ? 800 : 10 + this.container.y / 10000 + 0.00001);
   }
+}
+
+/** 71단계: 두 색 섞기 (#rrggbb) */
+function mixHex(a: string, b: string, t: number): string {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (sh: number) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }

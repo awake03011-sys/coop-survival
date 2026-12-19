@@ -1,5 +1,5 @@
 import { NAME_MAX_LENGTH, sanitizeName } from "../../../shared/src/names";
-import { endlessBestText, fetchEndlessBest, skyRecordText } from "../progress/endlessBest";
+import { endlessBestText, fetchEndlessBest, nameRankText, skyRecordText } from "../progress/endlessBest";
 import { getServerUrl } from "../config";
 import { getPlayerId } from "../settings";
 import { ADV, GAME_DIFFICULTIES, GAME_DIFFICULTY_IDS, GAME_MODES, GameDifficulty, GameMode, isGameDifficulty, isGameMode, sanitizeVillageName } from "../../../shared/src/constants";
@@ -168,7 +168,7 @@ export function showTitle(opts: { inviteCode?: string; error?: string }): Promis
     renderDiff();
     // 53단계: 무한 생존 최고 기록 (혼자 / 함께)
     const bestEl = $id("title-endless-best");
-    const bestText = () => [endlessBestText(), skyRecordText()].filter(Boolean).join("\n");
+    const bestText = () => [endlessBestText(), skyRecordText(), nameRankText()].filter(Boolean).join("\n");
     bestEl.textContent = bestText();
     bestEl.hidden = !bestEl.textContent;
     // 54단계: 서버(사람 id)에 저장된 최고 기록도 받아 와서 합침

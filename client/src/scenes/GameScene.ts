@@ -181,6 +181,8 @@ import { PortalView } from "../adventure/PortalView";
 import { MoonView } from "../adventure/MoonView";
 import { gameEvents } from "../gameEvents";
 import { Prediction } from "../net/Prediction";
+import { NAME_RANKS } from "../../../shared/src/data/nameRank";
+import { formatPlayTime } from "../../../shared/src/data/playTime";
 import { getSettings, isSoftScreen, onSettingsChange, spaceIsAttack, updateSettings } from "../settings";
 import { savedMyPetHidden, sendSavedPetHidden } from "../petHide";
 import { createTextures, GRASS_VARIANTS, HD_FIELD_SCALE, preloadAssets } from "../assets";
@@ -199,7 +201,7 @@ import { fogStore } from "../adventure/fogStore";
 import { PLAYER_COLORS } from "../config";
 import { Controls, type SkillSlotView } from "../ui/controls";
 import { PORTRAIT_CLASSES, portraitUrl } from "../assets/sprites";
-import { showAnnounce, showWarnAnnounce, showLevelUp, showToast, showCelebrate } from "../ui/hud";
+import { showAnnounce, showWarnAnnounce, showLevelUp, showToast, showCelebrate, showSoftNotice } from "../ui/hud";
 import { isPerkPickerOpen, pickPerkByIndex } from "../ui/perkPicker";
 import { VirtualJoystick } from "../ui/VirtualJoystick";
 import { BuildingView, FLAT_BUILDINGS } from "./BuildingView";
@@ -223,7 +225,7 @@ import { placeHint } from "../ui/placeHint";
 import { SkyDimView } from "./SkyDimView";
 import { SkyDragonView } from "./SkyDragonView";
 import { showFoxTaunt } from "../ui/foxTaunt";
-import { saveSkyRecord } from "../progress/endlessBest";
+import { saveNameRank, saveSkyRecord } from "../progress/endlessBest";
 import type { FoxTauntKind } from "../../../shared/src/data/skyDragon";
 import { closeEmotePicker, isEmotePickerOpen, setupEmotePicker, toggleEmotePicker } from "../ui/emotePicker";
 
@@ -716,8 +718,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     const nowMs = performance.now();
+    const softName = isSoftScreen();
     this.players.forEach((view, sid) => {
       if (!view.isLocal) view.updateRemote();
+      // 71단계: 반짝이·무지개 이름 (느리게 · 부드러운 화면이면 멈춤)
+      view.tickName(nowMs, softName);
       // 36단계: 가시 함성 중인 전사 머리 위 💢
       const until = this.roarUntil.get(sid);
       view.setTaunt(until !== undefined && nowMs < until);
@@ -1744,6 +1749,8 @@ export class GameScene extends Phaser.Scene {
       // 15단계: 꾸미기 모자 (모두에게 보임)
       // 21단계: 이름표 색 · 펫 장식
       $(player).listen("nameColor", (c: string) => view.setNameColor(isNameColorId(c) ? NAME_COLORS[c].color : ""));
+      // 71단계: 기록 이름 색 칭호 (상점 이름표 색보다 위)
+      $(player).listen("nameRank", (r: number) => view.setNameRank(r ?? 0));
       // 27단계: 장비 (이름 옆 아이콘)
       $(player).listen("gear", (g: string) => view.setGear(g, (r) => `frame_${RARITY_KEYS[r] ?? "common"}`, (b) => GEAR_BASE_DEFS[b as GearBase]?.icon ?? "weapon_sword"));
       $(player).listen("petDeco", (d: string) => {
@@ -1847,6 +1854,15 @@ export class GameScene extends Phaser.Scene {
     // 70단계: 게임 속도 (팀 설정 · 여럿이면 방장만)
     const speedState = () => window.dispatchEvent(new CustomEvent("gamespeed:state", { detail: { x: this.gameSpeed(), can: this.canSetSpeed(), max: GAME_SPEED.max } }));
     $(state.run).listen("speed", () => { speedState(); this.updateSpeedBadge(); });
+    // 71단계: 플레이 시간 (화면 왼쪽 위 구석 · 설정에서 끄기)
+    $(state.run).listen("playSec", () => this.updatePlayTime());
+    const offPlay = onSettingsChange(() => this.updatePlayTime());
+    this.events.once("shutdown", () => {
+      offPlay?.();
+      const pt = document.getElementById("play-time");
+      if (pt) pt.hidden = true;
+    });
+    this.updatePlayTime();
     $(state.run).listen("host", speedState);
     $(state).players.onAdd(() => this.time.delayedCall(0, speedState));
     $(state).players.onRemove(() => this.time.delayedCall(0, speedState));
@@ -2407,6 +2423,14 @@ export class GameScene extends Phaser.Scene {
     this.room.onMessage("skyRecord", (e: { wins: number; firstAt: number; firstDay: number; first: boolean; title: string; points?: number }) => {
       saveSkyRecord(e);
       if (e.points !== undefined) showToast(`${e.first ? "🎉 칭호를 얻었어요: " : ""}${e.title}${e.first ? "" : ` · ${e.wins}번째 승리`}`);
+    });
+    // 71단계: 새 이름 색 칭호
+    this.room.onMessage("nameRankUp", (e: { rank: number; why: string }) => {
+      const def = NAME_RANKS[e?.rank as 1];
+      if (!def) return;
+      saveNameRank(e.rank);
+      showSoftNotice(`🏷️ 새 이름 색: ${def.name}!`, `${e.why || def.how} — 다음 판에도 그대로`, 4500);
+      sfx.ding();
     });
     // 55단계: 돌진형 보스가 벽에 부딪혀 기절 · 소환형 보스 보호막
     this.room.onMessage("bossStun", (e: { id: string; ms: number; x: number; y: number }) => {
@@ -3631,6 +3655,19 @@ export class GameScene extends Phaser.Scene {
     if (!(x >= 1 && x <= GAME_SPEED.max)) return;
     if (!this.canSetSpeed()) return showToast("⏩ 여럿이 할 때는 방장만 게임 속도를 바꿀 수 있어요", 2200);
     this.room.send("gameSpeed", { x });
+  }
+
+  /** 71단계: 화면 구석 플레이 시간 (이 판을 한 시간 · 1:23:45) */
+  private updatePlayTime() {
+    // 왼쪽 위 체력 칸 안 (구석 · 다른 칸과 겹치지 않게 그 칸과 함께 움직임)
+    const el = document.getElementById("play-time");
+    if (!el) return;
+    if (!getSettings().showPlayTime) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.textContent = `⏱️ ${formatPlayTime(this.room.state.run?.playSec ?? 0)}`;
   }
 
   /** 70단계: 게임 속도가 ×1 이 아니면 화면 위에 작은 표시 */

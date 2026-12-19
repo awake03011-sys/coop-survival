@@ -4,6 +4,7 @@
  * 31단계: 장터에서 산 배치도는 src(장터 id·만든 사람)를 달고 영구로 들어간다. 10개 제한에 세지 않는다.
  *        고쳐 쓸 수는 있지만(src 유지) 장터에 다시 올리거나 공유 코드를 만들 수는 없다.
  */
+import { applyBpOrder } from "../../../shared/src/data/bpOrder";
 import { CUSTOM_BP_MAX, validateCustom, type CustomBlueprint } from "../../../shared/src/data/customBlueprints";
 
 export const MY_BP_KEY = "coop-survival.blueprints.v1";
@@ -99,6 +100,20 @@ export function addBoughtBlueprint(bp: CustomBlueprint, src: BoughtFrom): MyBlue
 
 export function hasBought(mid: string) {
   return loadMyBlueprints().some((e) => e.src?.mid === mid);
+}
+
+/** 71단계: 순서 열쇠 — 만든 것은 저장 id, 산 것은 "m:" + 장터 id (다른 기기에서도 같음) */
+export function entryKey(e: MyBlueprint): string {
+  return e.src ? `m:${e.src.mid}`.slice(0, 48) : e.id;
+}
+
+/** 71단계: 순서대로 다시 저장 (열쇠 목록 차례로, 빠진 것은 뒤에). 바뀌었으면 true */
+export function setMyBlueprintOrder(order: readonly string[]): boolean {
+  const list = loadMyBlueprints();
+  const next = applyBpOrder(list, order, entryKey);
+  if (next.every((e, i) => e === list[i])) return false;
+  write(next);
+  return true;
 }
 
 export function deleteMyBlueprint(id: string) {

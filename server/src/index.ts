@@ -8,7 +8,8 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { GameRoom } from "./rooms/GameRoom";
 import { saves } from "./save/SaveStore";
 import { createMarket, marketRoutes } from "./market/routes";
-import { endlessLedger } from "./save/EndlessLedger";
+import { createJsonKv, endlessLedger } from "./save/EndlessLedger";
+import { cleanBpOrder } from "../../shared/src/data/bpOrder";
 import { isPlayerId } from "../../shared/src/save";
 import { progressCloud, transferCodes, xferTries } from "./save/IdLink";
 import { formatXferCode, normalizeXferCode, XFER } from "../../shared/src/data/transfer";
@@ -79,7 +80,7 @@ const cors = (res: express.Response) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 };
-for (const p of ["/api/xfer/code", "/api/xfer/check", "/api/xfer/redeem", "/api/progress"]) {
+for (const p of ["/api/xfer/code", "/api/xfer/check", "/api/xfer/redeem", "/api/progress", "/api/bporder"]) {
   app.options(p, (_req, res) => {
     cors(res);
     res.sendStatus(204);
@@ -179,6 +180,30 @@ app.post("/api/progress", express.json({ limit: "80kb" }), async (req, res) => {
   }
 });
 
+// 71단계: 내 배치도 순서 (1번·2번…) — 배치도는 브라우저에, 순서(열쇠 목록)만 사람 id 별로 서버에
+const bpOrderKv = createJsonKv("bporder");
+app.get("/api/bporder", async (req, res) => {
+  cors(res);
+  const pid = String(req.query.pid ?? "");
+  if (!isPlayerId(pid)) return void res.status(400).json({ error: "잘못된 플레이어 id" });
+  const v = (await bpOrderKv.get(`o:${pid}`).catch(() => null)) as { order?: unknown; at?: number } | null;
+  res.json({ order: cleanBpOrder(v?.order) ?? [], at: v?.at ?? 0 });
+});
+app.post("/api/bporder", express.json({ limit: "24kb" }), async (req, res) => {
+  cors(res);
+  const { pid, order } = (req.body ?? {}) as { pid?: unknown; order?: unknown };
+  if (!isPlayerId(pid)) return void res.status(400).json({ error: "잘못된 플레이어 id" });
+  const clean = cleanBpOrder(order);
+  if (!clean) return void res.status(400).json({ error: "순서가 올바르지 않아요" });
+  try {
+    await bpOrderKv.set(`o:${pid}`, { order: clean, at: Date.now() }, 365);
+    res.json({ ok: true, n: clean.length });
+  } catch (err) {
+    console.error("bporder save failed", err);
+    res.status(503).json({ error: "저장소에 연결할 수 없어요" });
+  }
+});
+
 // 54단계: 무한 생존 최고 기록 (사람 id 로 서버에 저장 — 타이틀에서 보여 줌)
 app.get("/api/endless/best", async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -187,7 +212,9 @@ app.get("/api/endless/best", async (req, res) => {
   const best = await endlessLedger.getBest(pid).catch(() => ({ solo: 0, team: 0 }));
   // 56단계: 히든 보스 기록 (타이틀에 보여 줌)
   const sky = await endlessLedger.getSky(pid).catch(() => null);
-  res.json({ ...best, sky });
+  // 71단계: 이름 색 칭호
+  const rank = await endlessLedger.getRank(pid).catch(() => 0);
+  res.json({ ...best, sky, rank });
 });
 
 // 프로덕션: 빌드된 클라이언트(client/dist)를 같은 서버에서 서빙

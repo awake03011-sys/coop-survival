@@ -45,7 +45,8 @@
         <div class="hunger-row" id="hunger-row" title="🍙 배고픔 — 회복식을 먹으면 차요"><span class="hunger-ico">🍙</span><div class="hunger-bar"><div id="hunger-fill"></div></div></div>
         <div class="xp-bar" title="경험치: 하루 생존 · 몬스터 처치 · 채집 · 건설"><div id="xp-fill"></div></div>
       </div>
-      <b id="hp-text">100</b>
+      <!-- 71단계: 체력 숫자 아래에 플레이 시간 (칸이 거의 넓어지지 않게 두 줄로) -->
+      <span class="hp-num"><b id="hp-text">100</b><span id="play-time" hidden title="이 판을 한 시간 (설정에서 끌 수 있어요)"></span></span>
       <b id="hunger-icon" hidden title="배가 고파요">🍙</b>
       <button id="btn-rebirth" type="button" title="환생 (영구 능력치) · 환생 포인트"><img class="bfly" src="assets/ui/rebirth_butterfly24.png" alt="환생 포인트" draggable="false"> <b id="rebirth-points">0</b></button>
       <button id="btn-pause" class="icon-btn" type="button" title="일시정지 (Esc)" aria-label="일시정지">⏸️</button>
@@ -90,6 +91,7 @@
       <h1 id="gameover-title">전멸했어요</h1>
       <p id="gameover-day"></p>
       <p class="big" id="gameover-big">생존한 날 <b id="gameover-survived">0</b>일</p>
+      <p id="gameover-playtime"></p>
       <div id="clear-stats" hidden></div>
       <div id="reward" hidden></div>
       <p id="admin-used-note" hidden>🛠 운영자 사용 — 이 판은 환생 점수·업적·기록이 없어요</p>
@@ -342,6 +344,10 @@
         <label class="set-row check">
           <span>🙈 다른 사람 펫도 숨기기 <small>(내 화면에서만 · 내 펫은 펫 창에서)</small></span>
           <input id="set-hidepets" type="checkbox" />
+        </label>
+        <label class="set-row check">
+          <span>⏱️ 플레이 시간 <small>(화면 왼쪽 위 체력 칸 안에 작게 · 이 판을 한 시간)</small></span>
+          <input id="set-playtime" type="checkbox" checked />
         </label>
         <label class="set-row check">
           <span>🎯 내 공격 사거리 원 <small>(내 캐릭터 둘레에 연한 원 · 공격이 닿는 거리)</small></span>

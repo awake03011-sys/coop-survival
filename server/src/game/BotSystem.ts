@@ -736,6 +736,29 @@ export class BotSystem {
     return j;
   }
 
+  /**
+   * 71단계: [배치도 취소] — 아직 안 지은 칸(유령)이 있는 배치도를 대기열에서 모두 뺌.
+   * 이미 지은 건물은 그대로 (배치도 표시만 없어짐). 다 지은 배치도(유령 없음)는 남김.
+   * 화면 유령과 같은 기준: 안 지은 칸이 있고, "다 짓고 계속 키우기 끔"이 아닌 것.
+   */
+  cancelGhosts(): { removed: number; ghosts: number; kept: number } {
+    let removed = 0;
+    let ghosts = 0;
+    const keep: BlueprintJob[] = [];
+    for (const j of this.queue) {
+      const pr = this.jobProgress(j);
+      const left = [...pr.bits].filter((b) => b !== "1").length;
+      if (left > 0 && !(j.f && j.g === false)) {
+        removed++;
+        ghosts += left;
+        for (const k of [...this.retryAt.keys()]) if (k.startsWith(`${j.u}:`)) this.retryAt.delete(k);
+      } else keep.push(j);
+    }
+    this.queue = keep;
+    this.publishQueue();
+    return { removed, ghosts, kept: keep.length };
+  }
+
   control(op: unknown, u: unknown, dir?: unknown, at?: BlueprintAt): void {
     const i = this.queue.findIndex((j) => j.u === u);
     if (i < 0) return;

@@ -19,7 +19,9 @@ import { sfx } from "../audio/sfx";
 import { stockHtml } from "./resIcons";
 import { customCost, decodeCustom } from "../../../shared/src/data/customBlueprints";
 import type { BlueprintPart } from "../../../shared/src/data/blueprints";
-import { loadMyBlueprints, type MyBlueprint } from "./myBlueprints";
+import { entryKey, loadMyBlueprints, type MyBlueprint } from "./myBlueprints";
+import { isDragSorting, makeDragSortable } from "./dragSort";
+import { pullBpOrder, saveBpOrder } from "../net/bpOrderApi";
 import { showToast } from "./hud";
 
 /**
@@ -124,6 +126,25 @@ export function parseQueue(raw: string | undefined): QueueEntry[] {
   } catch {
     return [];
   }
+}
+
+/** 71단계: 화면에 보이는 배치도 유령 칸 수 (GameScene 유령 그리기와 같은 기준) */
+export function ghostCount(q: QueueEntry[]): number {
+  let n = 0;
+  for (const e of q) {
+    if (e.f && e.g === 0) continue;
+    for (const c of e.d) if (c !== "1") n++;
+  }
+  return n;
+}
+
+/** 71단계: [배치도 취소] — 안 지은 유령을 한꺼번에 지움 (지은 건물은 그대로) */
+export function cancelAllGhosts(r: Room) {
+  const n = ghostCount(parseQueue(r.state.bots?.queue));
+  if (!n) return showToast("👻 지울 배치도 유령이 없어요", 1500);
+  if (!confirm(`아직 안 지은 배치도 유령 ${n}칸을 모두 지울까요?\n이미 지은 건물은 그대로 남아요.`)) return;
+  sfx.click();
+  r.send("bpCtl", { op: "cancelAll" });
 }
 
 const PREF_OPTS: { id: string; label: string }[] = [
@@ -276,6 +297,13 @@ export function openBlueprints(r: Room, which?: "shop" | "mine") {
   if (!panel) build();
   if (which) tab = which;
   mine = loadMyBlueprints();
+  // 71단계: 서버에 맡긴 순서로 맞춤
+  void pullBpOrder().then((changed) => {
+    if (!changed) return;
+    mine = loadMyBlueprints();
+    key = "";
+    render();
+  });
   if (!heard.has(r)) {
     heard.add(r);
     r.onMessage("bpQueued", (e: { name?: string }) => showToast(`📁 "${e?.name ?? ""}" 배치도를 대기열에 넣었어요 (무료)`));
@@ -349,14 +377,14 @@ function build() {
 }
 
 function render() {
-  if (!panel || panel.hidden || !room) return;
+  if (!panel || panel.hidden || !room || isDragSorting()) return;
   const s = room.state;
   const bots: string[] = [];
   s.bots?.list?.forEach((b: any) => bots.push(`${b.role}|${b.lv}|${b.dead}|${b.task}`));
   const players: string[] = [];
   s.players.forEach((p: any) => players.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   const t = s.bots;
-  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.autoMerge, t?.rebuildN, t?.reserve, tab, mine.length, s.mode, bots.join(";"), players.join(";")].join("#");
+  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.autoMerge, t?.rebuildN, t?.reserve, tab, mine.map(entryKey).join(","), s.mode, bots.join(";"), players.join(";")].join("#");
   if (k === key) return;
   key = k;
   const coins = panel.querySelector(".bp-coins")!;
@@ -400,12 +428,20 @@ function renderMine(list: HTMLElement, r: Room) {
     list.append(p);
     return;
   }
-  for (const e of mine) {
+  mine.forEach((e, n) => {
     const bp = e.bp;
     const card = document.createElement("div");
     card.className = "bp-card mine";
     card.dataset.my = e.id;
-    card.append(partsPreview(`my:${e.id}:${e.at}`, bp.parts, 120, bp.name));
+    card.dataset.key = entryKey(e);
+    // 71단계: 1번·2번… + 끌어서 순서 바꾸기 (타이틀의 배치도 만들기와 같은 순서 · 서버에 저장)
+    const h = document.createElement("button");
+    h.type = "button";
+    h.className = "drag-h";
+    h.title = "끌어서 순서 바꾸기 (↑↓ 키도 돼요)";
+    h.setAttribute("aria-label", "순서 바꾸기");
+    h.innerHTML = `<span class="drag-n">${n + 1}</span>⠿`;
+    card.append(h, partsPreview(`my:${e.id}:${e.at}`, bp.parts, 120, bp.name));
     const info = document.createElement("div");
     info.className = "bp-info";
     const counts = new Map<string, number>();
@@ -433,7 +469,15 @@ function renderMine(list: HTMLElement, r: Room) {
     info.append(add);
     card.append(info);
     list.append(card);
-  }
+  });
+  makeDragSortable(list, {
+    row: ".bp-card.mine",
+    done: (keys) => {
+      saveBpOrder(keys);
+      mine = loadMyBlueprints();
+      showToast("↕️ 내 배치도 순서를 바꿨어요", 1200);
+    },
+  });
 }
 
 function renderQueue(el: HTMLElement, r: Room) {
@@ -442,6 +486,20 @@ function renderQueue(el: HTMLElement, r: Room) {
   if (!q.length) {
     el.innerHTML = `<p class="bp-empty">비어 있어요. 아래에서 배치도를 사면 건축봇이 지어요 (최대 ${BLUEPRINT_QUEUE_MAX}장)</p>`;
     return;
+  }
+  // 71단계: 🧹 배치도 취소 (안 지은 유령 모두)
+  const ghosts = ghostCount(q);
+  if (ghosts > 0) {
+    const bar = document.createElement("div");
+    bar.className = "bp-qbar";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "bp-cancel-all";
+    b.textContent = `🧹 배치도 취소 (안 지은 유령 ${ghosts}칸)`;
+    b.title = "아직 안 지은 배치도 유령을 모두 지워요. 이미 지은 건물은 그대로예요";
+    b.addEventListener("click", () => cancelAllGhosts(r));
+    bar.append(b);
+    el.append(bar);
   }
   q.forEach((e, i) => {
     const done = [...e.d].filter((c) => c === "1").length;
@@ -578,10 +636,19 @@ export function openKickConfirm(r: Room, id: string, name: string) {
 // ───────── 오른쪽 위 파티 목록 (늘 보임) ─────────
 
 let party: HTMLDivElement | undefined;
+const heardCancel = new WeakSet<Room>();
 let partyKey = "";
 
 export function setupPartyList(r: Room) {
   room = r;
+  if (!heardCancel.has(r)) {
+    heardCancel.add(r);
+    // 71단계: 누가 배치도를 취소했는지 모두에게
+    r.onMessage("bpCancelled", (e: { removed?: number; ghosts?: number; by?: string }) => {
+      if (!e?.removed) return showToast("👻 지울 배치도 유령이 없었어요", 1500);
+      showToast(`🧹 ${e.by ? `${e.by} 님이 ` : ""}배치도 ${e.removed}장의 유령 ${e.ghosts ?? 0}칸을 지웠어요 (지은 건물은 그대로)`, 3000);
+    });
+  }
   if (!party) {
     party = document.createElement("div");
     party.id = "party-list";

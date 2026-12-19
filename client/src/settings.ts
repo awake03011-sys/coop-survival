@@ -29,13 +29,15 @@ export interface Settings {
   hideOtherPets: boolean;
   /** 70단계: 내 공격 사거리 원 (연한 반투명 · 기본 켜짐) */
   showRange: boolean;
+  /** 71단계: 화면 구석 플레이 시간 (기본 켜짐) */
+  showPlayTime: boolean;
 }
 
 const SETTINGS_KEY = "coop-survival.settings";
 const NAME_KEY = "coop-survival.name";
 const TUTORIAL_KEY = "coop-survival.tutorialDone";
 
-const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, cursorSize: 32, photoHideNames: true, photoHideBars: true, perfHud: false, floatStick: false, hideOtherPets: false, showRange: true };
+const DEFAULTS: Settings = { sfxVolume: 0.7, musicVolume: 0.4, shake: true, advancedKeys: false, spaceAttack: false, uiScale: 0, softScreen: true, cursorSize: 32, photoHideNames: true, photoHideBars: true, perfHud: false, floatStick: false, hideOtherPets: false, showRange: true, showPlayTime: true };
 
 type Listener = (s: Settings) => void;
 const listeners = new Set<Listener>();
@@ -64,6 +66,7 @@ function load(): Settings {
       floatStick: typeof raw.floatStick === "boolean" ? raw.floatStick : DEFAULTS.floatStick,
       hideOtherPets: typeof raw.hideOtherPets === "boolean" ? raw.hideOtherPets : DEFAULTS.hideOtherPets,
       showRange: typeof raw.showRange === "boolean" ? raw.showRange : DEFAULTS.showRange,
+      showPlayTime: typeof raw.showPlayTime === "boolean" ? raw.showPlayTime : DEFAULTS.showPlayTime,
     };
   } catch {
     return { ...DEFAULTS };

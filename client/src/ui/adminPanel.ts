@@ -6,6 +6,13 @@
  *   공지·방 목록·플레이어 목록·서버 상태는 판에 손대지 않음.
  */
 import { showRotateHintNow } from "./rotateHint";
+import { openReportNote } from "./bpMarket";
+import { marketApi } from "../net/marketApi";
+import { MARKET_PRICE_MAX, parseMarketPrice } from "../../../shared/src/data/market";
+import { NAME_RANKS } from "../../../shared/src/data/nameRank";
+import { lastServerOrder, pullBpOrder, pushBpOrderNow } from "../net/bpOrderApi";
+import { loadMyBlueprints } from "./myBlueprints";
+import { cancelAllGhosts } from "./blueprintPanel";
 import { getSettings, updateSettings } from "../settings";
 import { showOverlaps } from "./overlapCheck";
 import { setPhotoMode } from "./photoMode";
@@ -241,6 +248,8 @@ function paneHtml(): string {
         <button type="button" data-op="timeScale" data-x="2">⏩ ×2</button>
         <button type="button" data-op="timeScale" data-x="5">⏩ ×5</button>
         <button type="button" data-op="timeScale" data-x="0">⏸️ 시간 멈추기</button>
+        <button type="button" data-op="playTime" data-min="60">⏱️ 플레이 시간 +60분 (시간 표시 · 결과 화면 시험)</button>
+        <button type="button" data-local="playTimeToggle">⏱️ 플레이 시간 보이기 켜기/끄기 (내 화면 설정)</button>
         <button type="button" data-op="gameSpeed" data-x="1">🎮 게임 속도 ×1</button>
         <button type="button" data-op="gameSpeed" data-x="2">🎮 게임 속도 ×2</button>
         <button type="button" data-op="gameSpeed" data-x="3">🎮 게임 속도 ×3 (서버 틱 재기)</button>
@@ -255,6 +264,8 @@ function paneHtml(): string {
         <button type="button" data-op="ultCharge">🌟 궁극기 바로 충전</button>
         <button type="button" data-op="deepLv" data-n="30">📈 환생 90레벨 능력치 Lv30 (이 판만)</button>
         <button type="button" data-op="deepLv" data-n="90">📈 환생 90레벨 능력치 Lv90 (이 판만)</button>
+        ${NAME_RANKS.map((r) => `<button type="button" data-op="nameRank" data-n="${r.id}">🏷️ 이름 색 ${r.id ? `${r.name} (${r.how})` : "칭호 없음"} · 이 판만</button>`).join("")}
+        <button type="button" data-op="nameRankInfo">🏷️ 서버에 저장된 내 이름 색 보기</button>
         <button type="button" data-op="guardDot">☠️ 수호자 독 웅덩이 밟기 (난이도별 지속 피해 · 피해 배율 보기)</button>
         <button type="button" data-op="bigHit">💢 큰 피해 1번 맞기 (100 · 거인의 분노 최대 10 시험)</button>
         <button type="button" data-local="ultFx">✨ 궁극기 연출 보기 (내 화면만 · 6초)</button>
@@ -295,6 +306,11 @@ function paneHtml(): string {
         <button type="button" data-op="buildLanes">🔨 내 건설 · 봇 건설 따로 시험 (짓는 중 2곳씩)</button>
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
+        <button type="button" data-local="bpReportNote">🚩 배치도 신고 "기타" 사유 창 (서버 검사 결과 보기)</button>
+        <button type="button" data-local="bpOrder">↕️ 내 배치도 순서: 서버에 보내고 다시 받아 보기</button>
+        <button type="button" data-op="bpGhosts">👻 내 위쪽에 배치도 1장 놓기 (🧹 배치도 취소 시험)</button>
+        <button type="button" data-local="bpCancelAll">🧹 배치도 취소 (안 지은 유령 모두 · 지은 건물은 그대로)</button>
+        <button type="button" data-local="bpPrice">💲 배치도 가격 직접 적기 검사 (0~50 · 서버에 51 보내 거절 확인 · 올리지 않음)</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
@@ -423,6 +439,47 @@ function ensurePanel(): HTMLElement {
       updateSettings({ showRange: on });
       showToast(on ? "🎯 공격 사거리 원 켬" : "🎯 공격 사거리 원 끔", 1500);
     }
+    if (b.dataset.local === "bpReportNote") {
+      // 71단계: "기타" 신고 사유 창 → 없는 배치도로 보내서 서버 검사(100자 · 나쁜 말)만 확인 (아무것도 바뀌지 않음)
+      panel!.hidden = true;
+      openReportNote("운영자 시험", async (note) => {
+        try {
+          await marketApi.report("admintest00", "etc", note);
+          showToast("🚩 서버: 신고됨", 2500);
+        } catch (err) {
+          const m = err instanceof Error ? err.message : String(err);
+          showToast(m === "없는 배치도예요" ? `🚩 서버 검사 통과 (${[...note].length}자) — 시험용이라 실제 신고는 안 돼요` : `🚩 서버: ${m}`, 3500);
+        }
+      });
+    }
+    if (b.dataset.local === "bpOrder") {
+      // 71단계: 지금 순서를 서버에 보내고 다시 받아서 같은지 확인 (내 배치도만 · 판에 손대지 않음)
+      void (async () => {
+        const ok = await pushBpOrderNow();
+        await pullBpOrder();
+        const names = loadMyBlueprints().map((e, i) => `${i + 1}번 ${e.bp.name}`);
+        showToast(ok ? `↕️ 서버 순서 ${lastServerOrder?.length ?? 0}개 · ${names.slice(0, 5).join(" · ") || "내 배치도 없음"}` : "↕️ 서버에 저장하지 못했어요", 4000);
+      })();
+    }
+    if (b.dataset.local === "bpCancelAll" && room) {
+      // 71단계: 📐 창의 [🧹 배치도 취소]와 같은 것 (서버가 다시 셈)
+      cancelAllGhosts(room);
+    }
+    if (b.dataset.local === "bpPrice") {
+      // 71단계: 화면 검사(여러 값) + 서버 검사(한도 밖 51 → 거절) — 실제로 올리지 않음
+      const local = ["0", "7", "37", "50", "51", "-1", "2.5", "abc"].map((t) => `${t}→${parseMarketPrice(t) ?? "✕"}`).join(" ");
+      const parts = Array.from({ length: 5 }, (_, i) => ({ kind: "stone_wall" as const, dx: i - 2, dy: -9 }));
+      void marketApi.upload({ v: 1, name: "운영자 가격 시험", mode: "survival", parts }, MARKET_PRICE_MAX + 1, "운영자").then(
+        () => showToast(`💲 화면: ${local} · 서버: 받아들임 (확인 필요)`, 5000),
+        (err) => showToast(`💲 화면: ${local} · 서버(${MARKET_PRICE_MAX + 1}): ${err instanceof Error ? err.message : err}`, 5000),
+      );
+    }
+    if (b.dataset.local === "playTimeToggle") {
+      // 71단계: 플레이 시간 (설정과 같은 값)
+      const on = !getSettings().showPlayTime;
+      updateSettings({ showPlayTime: on });
+      showToast(on ? "⏱️ 플레이 시간 켬" : "⏱️ 플레이 시간 끔", 1500);
+    }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)
       panel!.hidden = true;
@@ -465,7 +522,8 @@ function ensurePanel(): HTMLElement {
     if (op === "skyCast") msg.p = b.dataset.p;
     if (op === "guardCast") msg.p = val("admin-guard-cast");
     if (op === "guardGim") msg.g = b.dataset.g;
-    if (op === "deepLv") msg.n = Number(b.dataset.n);
+    if (op === "deepLv" || op === "nameRank") msg.n = Number(b.dataset.n);
+    if (op === "playTime") msg.min = Number(b.dataset.min);
     if (op === "setClass") msg.cls = val("admin-cls");
     if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");

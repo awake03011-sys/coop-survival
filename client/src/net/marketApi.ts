@@ -74,7 +74,7 @@ export const marketApi = {
   upload: (bp: CustomBlueprint, price: number, nick: string) => call<{ id: string }>("/upload", { bp, price, nick }),
   buy: (id: string, have: number) => call<{ charged: number; already: boolean; item: MarketItem }>("/buy", { id, have }),
   like: (id: string) => call<{ likes: number }>("/like", { id }),
-  report: (id: string, reason: MarketReason) => call<{ hidden: boolean }>("/report", { id, reason }),
+  report: (id: string, reason: MarketReason, note?: string) => call<{ hidden: boolean }>("/report", { id, reason, ...(note !== undefined ? { note } : {}) }),
   mine: () => call<{ items: MarketMineItem[]; pending: number }>("/mine", {}),
   unlist: (id: string) => call<{ ok: true }>("/unlist", { id }),
   claim: () => call<{ points: number }>("/claim", {}),

@@ -247,7 +247,7 @@ import { MonsterSystem, type Taunt } from "../game/MonsterSystem";
 import { FieldEvents, FieldEventContext } from "../game/FieldEvents";
 import { GearSystem } from "../game/GearSystem";
 import { MASTER_DROP, PAINT_BIT, PAINT_FRAME, PAINT_SUMMON, INSPIRE_BY_ID, LOTTERY, masterDropShort, paintSpeedMul, rollInspire, rollLottery, type InspireId } from "../../../shared/src/data/painter";
-import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill, starveDamage } from "../../../shared/src/constants";
+import { type SkillDef, CLASSES, DARKNESS, altarFlameRadius, UNICORN_LIGHT, hasUnicornPowers, HIDDEN_OF, HIDDEN_BIT, hiddenKeyOf, type HiddenKey, SPAWN_SAFE, BLUEPRINTS, BLUEPRINT_IDS, BOTS, SURVIVAL_COINS, isBlueprintId, buildingArmor, HUNGER, hungerPerMs, hungerMealFill, starveDamage } from "../../../shared/src/constants";
 import { emptyTotals, ENHANCE, GEAR, GEAR_BASES, GEAR_CARRY_BETWEEN_RUNS, GEAR_DROP, GUARDIAN_GEAR, sanitizeGear, GEAR_SLOTS, gearName, LEGEND, LEGEND_FX, makeGear, REBUILD, rebuiltMult, rollRarity, sellPrice } from "../../../shared/src/constants";
 import type { GearBase, GearItem, GearSlot, GearTotals, LegendFx, Rarity } from "../../../shared/src/constants";
 import { PetSystem } from "../game/PetSystem";
@@ -266,6 +266,8 @@ import { BOX_DEFLECT, SURPRISE_BOX, TTEOK_PARTY, hiddenBonusOf, nightOnceReady }
 import type { BossKind } from "../../../shared/src/data/difficulty";
 import { GUARDIAN_GIMMICK } from "../../../shared/src/data/difficulty";
 import { endlessDay, endlessPoints } from "../../../shared/src/data/endless";
+import { NAME_RANK_MAX, NAME_RANK_RULE, NAME_RANKS, endlessRankFor, isNameRank } from "../../../shared/src/data/nameRank";
+import { formatPlayTime } from "../../../shared/src/data/playTime";
 import { ALTAR_HP, ALTAR_TARGET_ID, altarMaxHp } from "../../../shared/src/data/altar";
 import { transferCodes } from "../save/IdLink";
 import { endlessLedger, type AchDelta, type EndlessPayout } from "../save/EndlessLedger";
@@ -488,6 +490,8 @@ export class GameRoom extends Room<GameState> {
   }
   /** 틱 처리 시간 기록 (디버그 perf 명령용) */
   private tickTimes: number[] = [];
+  /** 71단계: 이 판을 한 시간 (ms) */
+  private playMs = 0;
   /** 게임 시각 (ms). 일시정지 동안 멈춤 → 보스 패턴·쿨타임이 멈춘 동안 흘러가지 않음 */
   private gameTime = 0;
   /** 10단계: 지금 접속해 있지 않은 팀원 (불러온 판 / 나간 사람). 다시 들어오면 이어서 */
@@ -885,6 +889,12 @@ export class GameRoom extends Room<GameState> {
       // 70단계: 게임 속도 ×N — 한 틱에 게임을 N 번 돌림 (몹 · 낮밤 · 건설 · 쿨타임 모두 N 배)
       const n = gameSpeedOk(this.state.run.speed) ? this.state.run.speed : 1;
       for (let i = 0; i < n; i++) this.update();
+      // 71단계: 플레이 시간 (실제 시간 — 게임 속도와 상관없이 한 틱 = TICK_MS · 멈춤·끝난 뒤·아무도 없을 때는 안 셈)
+      if (!this.state.paused && !this.state.gameOver && this.state.players.size > 0) {
+        this.playMs += TICK_MS;
+        const sec = Math.floor(this.playMs / 1000);
+        if (sec !== this.state.run.playSec) this.state.run.playSec = sec;
+      }
       const ms = performance.now() - t0;
       this.tickTimes.push(ms);
       if (this.tickTimes.length > 200) this.tickTimes.shift();
@@ -1020,7 +1030,14 @@ export class GameRoom extends Room<GameState> {
     this.onMessage("bpBuy", (client, msg: unknown) => this.handleBlueprintBuy(client, msg));
     this.onMessage("bpCtl", (client, msg: unknown) => {
       const m = (msg ?? {}) as { op?: unknown; u?: unknown; dir?: unknown; at?: unknown };
-      if (this.state.players.has(client.sessionId)) this.bots.control(m.op, m.u, m.dir, parseBlueprintAt(m.at, this.mapTiles));
+      if (!this.state.players.has(client.sessionId)) return;
+      // 71단계: [배치도 취소] 안 지은 유령 모두 지우기 (지은 건물은 그대로)
+      if (m.op === "cancelAll") {
+        const r = this.bots.cancelGhosts();
+        this.broadcast("bpCancelled", { ...r, by: this.state.players.get(client.sessionId)?.name ?? "" });
+        return;
+      }
+      this.bots.control(m.op, m.u, m.dir, parseBlueprintAt(m.at, this.mapTiles));
     });
     this.onMessage("botPref", (client, msg: unknown) => {
       if (this.state.players.has(client.sessionId)) this.bots.setPref((msg as { res?: unknown } | null)?.res);
@@ -1166,6 +1183,7 @@ export class GameRoom extends Room<GameState> {
     // 54단계: 지난 판에서 못 받은 무한 점수 (창을 닫았거나 끊겼던 판) + 지금 판의 쌓인 점수 표시
     void this.endlessOnJoin(client, rt.pid);
     void this.skyTitleOnJoin(client, rt.pid);
+    void this.nameRankOnJoin(client, rt.pid);
     if (ach) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("achInfo", { stats: ach }), 600);
     // 60단계: 30일 히든 보스가 와 있으면 지금 별가루 자리
     if (this.sky.active) this.clock.setTimeout(() => this.clients.some((c) => c === client) && client.send("skyDust", { list: this.sky.dustList() }), 800);
@@ -1495,6 +1513,13 @@ export class GameRoom extends Room<GameState> {
       }
       // 54단계: 무한 생존 — 아침마다 지금 있는 사람마다 "쌓인 점수" 하루 더 (서버 장부에 저장)
       if (this.state.endlessFrom > 0) void this.bankEndlessDay();
+      // 71단계: 이름 색 칭호 — 헬 15일 버티기 (15번째 밤을 넘긴 아침) · 무한 10/100/200일 넘기기
+      if (!this.adv) {
+        if (this.state.difficulty === "hell" && day - 1 >= NAME_RANK_RULE.hellDays) this.awardNameRank(1, `헬 ${NAME_RANK_RULE.hellDays}일 버티기`);
+        const en = endlessDay(day, this.state.endlessFrom);
+        const er = endlessRankFor(en);
+        if (er > 0) this.awardNameRank(er, `무한 ${en}일 넘기기`);
+      }
       // 10단계: 아침마다 자동 저장
       void this.saveGame("dawn").catch(() => undefined);
     }
@@ -1503,6 +1528,8 @@ export class GameRoom extends Room<GameState> {
   /** 새 판: 맵/건물/자원/몬스터 초기화 */
   private newGame() {
     this.state.adminUsed = false; // 55-12단계: 새 판은 깨끗하게
+    this.playMs = 0; // 71단계: 플레이 시간도 새로
+    this.state.run.playSec = 0;
     this.sky.reset();
     if (this.dim) this.dimRestore(this.dim, false);
     this.skyDone = 0;
@@ -1919,6 +1946,8 @@ export class GameRoom extends Room<GameState> {
     }
     // 계속하기: 날짜가 이어지고 (무한 1일째부터), 쓰러진 사람은 일어남
     this.state.endlessFrom = this.state.day;
+    // 71단계: 무한 모드 들어가기 → 하늘색 이름
+    this.awardNameRank(2, "무한 모드 들어가기");
     this.state.gameOver = false;
     this.state.victory = false;
     this.state.run.restartIn = 0;
@@ -2379,6 +2408,35 @@ export class GameRoom extends Room<GameState> {
         client.send("skyRecord", { ...got.record, first: got.first, title: SKY.title, points: r.total });
       }
     })();
+  }
+
+  /** 71단계: 들어올 때 이름 색 칭호 (서버 장부) */
+  private async nameRankOnJoin(client: Client, pid: string) {
+    if (!isPlayerId(pid)) return;
+    const rank = await endlessLedger.getRank(pid).catch(() => 0);
+    const p = this.state.players.get(client.sessionId);
+    if (p && rank > p.nameRank) p.nameRank = rank;
+  }
+
+  /**
+   * 71단계: 이름 색 칭호 주기 — 지금 판에 있는 사람 모두 (사람 id 로 서버에 영구 저장, 더 높을 때만).
+   * 운영자 사용 판·모험 모드는 기록하지 않음.
+   */
+  private awardNameRank(rank: number, why: string) {
+    if (this.state.adminUsed || this.adv || !(rank >= 1 && rank <= NAME_RANK_MAX)) return;
+    for (const client of this.clients) {
+      const rt = this.runtime.get(client.sessionId);
+      if (!rt || !isPlayerId(rt.pid)) continue;
+      void endlessLedger.raiseRank(rt.pid, rank).then(
+        (r) => {
+          const p = this.state.players.get(client.sessionId);
+          if (!p || r.rank <= p.nameRank) return;
+          p.nameRank = r.rank;
+          if (r.up) client.send("nameRankUp", { rank: r.rank, why });
+        },
+        (err) => console.error(`[room ${this.roomId}] name rank save failed`, err),
+      );
+    }
   }
 
   /** 들어올 때: 히든 보스를 이긴 적이 있으면 칭호 */
@@ -6582,6 +6640,43 @@ export class GameRoom extends Room<GameState> {
         if (mine.length < 2 || bot.length < 2) return fail("옆에 빈칸이 모자라요");
         return done("🔨 내 짓기 자리 2곳(왼쪽) + 건설 봇 자리 2곳(오른쪽) — 내 것은 1곳씩(건축가 5곳), 봇 것은 내 차례와 상관없이 따로 지어져요", { mine, bot });
       }
+      case "playTime": {
+        // 71단계: 플레이 시간 +n분 (시간 표시 · 결과 화면 시험)
+        const add = Math.floor(Number(m.min));
+        if (!(add >= 1 && add <= 600)) return fail("1~600분까지 돼요");
+        this.adminTouch();
+        this.playMs += add * 60_000;
+        this.state.run.playSec = Math.floor(this.playMs / 1000);
+        return done(`⏱️ 플레이 시간 +${add}분 (지금 ${formatPlayTime(this.state.run.playSec)})`, { sec: this.state.run.playSec });
+      }
+      case "nameRank": {
+        // 71단계: 이름 색 칭호 미리 보기 (이 판에서 내 이름만 · 서버 기록은 바꾸지 않음)
+        const me = this.state.players.get(client.sessionId);
+        const n = Number(m.n);
+        if (!me || !isNameRank(n)) return fail("0~5 중에서 골라 주세요");
+        this.adminTouch();
+        me.nameRank = n;
+        return done(n ? `🏷️ 이름 색: ${NAME_RANKS[n].name} (${NAME_RANKS[n].how}) — 이 판에서만 · 기록은 그대로` : "🏷️ 이름 색 칭호 없음으로 (이 판에서만)", { rank: n });
+      }
+      case "nameRankInfo": {
+        // 71단계: 서버에 저장된 내 칭호 (읽기만 — 판에 손대지 않음)
+        const pid = this.runtime.get(client.sessionId)?.pid ?? "";
+        void endlessLedger.getRank(pid).then((r) =>
+          client.send("adminResult", { op: "nameRankInfo", ok: true, rank: r, text: `🏷️ 저장된 칭호: ${r ? `${NAME_RANKS[r as 1].name} (${NAME_RANKS[r as 1].how})` : "없음"} · 지금 이름 ${NAME_RANKS[this.state.players.get(client.sessionId)?.nameRank as 0]?.name || "칭호 없음"}` }),
+        );
+        return;
+      }
+      case "bpGhosts": {
+        // 71단계: 내 발밑에 추천 배치도 1장을 바로 놓기 (잠금·코인 없이) → [배치도 취소] 시험
+        if (!playing) return fail("지금은 할 수 없어요");
+        const me = this.state.players.get(client.sessionId);
+        if (!me || me.dead) return fail("살아 있을 때만 할 수 있어요");
+        this.adminTouch();
+        const id = BLUEPRINT_IDS[0];
+        const err = this.bots.buy(id, { tx: Math.floor(me.x / TILE_SIZE), ty: Math.floor(me.y / TILE_SIZE) - 6, r: 0 });
+        if (err) return fail(err);
+        return done(`👻 "${BLUEPRINTS[id].name}" 배치도를 내 위쪽에 놓았어요 (유령 ${BLUEPRINTS[id].parts.length}칸) — 📐 창의 🧹 배치도 취소로 지워 보세요`, { parts: BLUEPRINTS[id].parts.length });
+      }
       case "guardLight": {
         // 62단계: 내 옆에 다 지은 조명탑 (그림자 마법사는 빛 안에서만 맞음)
         if (!playing) return fail("지금은 할 수 없어요");
@@ -8947,6 +9042,7 @@ export class GameRoom extends Room<GameState> {
       endless: this.state.endlessFrom > 0 ? { from: this.state.endlessFrom, pts: Object.fromEntries(this.clearPts), sky: this.skyDone || undefined, skyNow: this.skyNowSave() } : undefined,
       adminUsed: this.state.adminUsed || undefined,
       runId: this.runId,
+      playMs: Math.round(this.playMs),
       nextBuildingId: this.nextBuildingId,
       nextResourceId: this.nextResourceId,
       score: { helper: this.scoreHelper, bosses: this.scoreBosses },
@@ -9128,6 +9224,9 @@ export class GameRoom extends Room<GameState> {
     const ef = Math.floor(Number(data.endless?.from) || 0);
     this.state.endlessFrom = !this.adv && ef > 0 && ef <= data.day ? ef : 0;
     this.state.adminUsed = data.adminUsed === true;
+    // 71단계: 플레이 시간 이어서
+    this.playMs = Number.isFinite(data.playMs) && (data.playMs ?? 0) > 0 ? Math.min(data.playMs!, 4e9) : 0;
+    this.state.run.playSec = Math.floor(this.playMs / 1000);
     this.endlessAsk = false;
     this.endlessHost = "";
     this.clearPts.clear();
