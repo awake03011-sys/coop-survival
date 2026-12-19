@@ -19,7 +19,9 @@ import { sfx } from "../audio/sfx";
 import { stockHtml } from "./resIcons";
 import { customCost, decodeCustom } from "../../../shared/src/data/customBlueprints";
 import type { BlueprintPart } from "../../../shared/src/data/blueprints";
-import { loadMyBlueprints, type MyBlueprint } from "./myBlueprints";
+import { entryKey, loadMyBlueprints, type MyBlueprint } from "./myBlueprints";
+import { isDragSorting, makeDragSortable } from "./dragSort";
+import { pullBpOrder, saveBpOrder } from "../net/bpOrderApi";
 import { showToast } from "./hud";
 
 /**
@@ -276,6 +278,13 @@ export function openBlueprints(r: Room, which?: "shop" | "mine") {
   if (!panel) build();
   if (which) tab = which;
   mine = loadMyBlueprints();
+  // 71단계: 서버에 맡긴 순서로 맞춤
+  void pullBpOrder().then((changed) => {
+    if (!changed) return;
+    mine = loadMyBlueprints();
+    key = "";
+    render();
+  });
   if (!heard.has(r)) {
     heard.add(r);
     r.onMessage("bpQueued", (e: { name?: string }) => showToast(`📁 "${e?.name ?? ""}" 배치도를 대기열에 넣었어요 (무료)`));
@@ -349,14 +358,14 @@ function build() {
 }
 
 function render() {
-  if (!panel || panel.hidden || !room) return;
+  if (!panel || panel.hidden || !room || isDragSorting()) return;
   const s = room.state;
   const bots: string[] = [];
   s.bots?.list?.forEach((b: any) => bots.push(`${b.role}|${b.lv}|${b.dead}|${b.task}`));
   const players: string[] = [];
   s.players.forEach((p: any) => players.push(`${p.name}|${p.cls}|${p.lv}|${p.dead}`));
   const t = s.bots;
-  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.autoMerge, t?.rebuildN, t?.reserve, tab, mine.length, s.mode, bots.join(";"), players.join(";")].join("#");
+  const k = [s.coins, t?.queue, t?.pref, t?.unlocked, t?.owned, t?.allowUp, t?.allowMerge, t?.allowClear, t?.autoMerge, t?.rebuildN, t?.reserve, tab, mine.map(entryKey).join(","), s.mode, bots.join(";"), players.join(";")].join("#");
   if (k === key) return;
   key = k;
   const coins = panel.querySelector(".bp-coins")!;
@@ -400,12 +409,20 @@ function renderMine(list: HTMLElement, r: Room) {
     list.append(p);
     return;
   }
-  for (const e of mine) {
+  mine.forEach((e, n) => {
     const bp = e.bp;
     const card = document.createElement("div");
     card.className = "bp-card mine";
     card.dataset.my = e.id;
-    card.append(partsPreview(`my:${e.id}:${e.at}`, bp.parts, 120, bp.name));
+    card.dataset.key = entryKey(e);
+    // 71단계: 1번·2번… + 끌어서 순서 바꾸기 (타이틀의 배치도 만들기와 같은 순서 · 서버에 저장)
+    const h = document.createElement("button");
+    h.type = "button";
+    h.className = "drag-h";
+    h.title = "끌어서 순서 바꾸기 (↑↓ 키도 돼요)";
+    h.setAttribute("aria-label", "순서 바꾸기");
+    h.innerHTML = `<span class="drag-n">${n + 1}</span>⠿`;
+    card.append(h, partsPreview(`my:${e.id}:${e.at}`, bp.parts, 120, bp.name));
     const info = document.createElement("div");
     info.className = "bp-info";
     const counts = new Map<string, number>();
@@ -433,7 +450,15 @@ function renderMine(list: HTMLElement, r: Room) {
     info.append(add);
     card.append(info);
     list.append(card);
-  }
+  });
+  makeDragSortable(list, {
+    row: ".bp-card.mine",
+    done: (keys) => {
+      saveBpOrder(keys);
+      mine = loadMyBlueprints();
+      showToast("↕️ 내 배치도 순서를 바꿨어요", 1200);
+    },
+  });
 }
 
 function renderQueue(el: HTMLElement, r: Room) {

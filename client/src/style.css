@@ -8041,3 +8041,11 @@ body.touch #todo-line { font-size: 12px; }
 .mk-note-warn { color: #ffd24a; }
 .mk-note-count { opacity: 0.7; }
 .mk-notes { display: block; opacity: 0.8; font-size: 12px; overflow-wrap: anywhere; }
+
+/* 71단계: 내 배치도 1번·2번… 끌어서 순서 바꾸기 */
+.drag-h { display: inline-flex; align-items: center; gap: 3px; flex: none; min-width: 40px; min-height: 32px; padding: 2px 6px !important; cursor: grab; touch-action: none; user-select: none; font-size: 14px; line-height: 1; opacity: 0.9; }
+.drag-h .drag-n { font-weight: 800; color: #ffd24a; min-width: 1.2em; text-align: right; }
+.drag-h:active { cursor: grabbing; }
+.dragging { opacity: 0.75; outline: 2px dashed #bfe6ff; outline-offset: 1px; }
+.bp-card.mine { position: relative; }
+.bp-card.mine > .drag-h { align-self: flex-start; }

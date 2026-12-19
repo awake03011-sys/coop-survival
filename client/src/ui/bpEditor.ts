@@ -34,7 +34,9 @@ import {
 } from "../../../shared/src/data/customBlueprints";
 import { stockHtml } from "./resIcons";
 import { blueprintPreview, partsPreview } from "./blueprintPanel";
-import { deleteMyBlueprint, loadMyBlueprints, ownCount, saveMyBlueprint, type BoughtFrom, type MyBlueprint } from "./myBlueprints";
+import { deleteMyBlueprint, entryKey, loadMyBlueprints, ownCount, saveMyBlueprint, type BoughtFrom, type MyBlueprint } from "./myBlueprints";
+import { makeDragSortable } from "./dragSort";
+import { pullBpOrder, saveBpOrder } from "../net/bpOrderApi";
 import { claimMarketEarnings, openUploadDialog, renderMarket, renderMarketMine, setMarketProgression, type MarketCtx } from "./bpMarket";
 import type { Progression } from "../progress/Progression";
 
@@ -95,6 +97,10 @@ export function openBpEditor() {
   if (!root!.dataset.tab) setTab("make");
   if (!parts.length && !editId) newBlueprint(false);
   renderAll();
+  // 71단계: 서버에 맡긴 순서로 맞춤
+  void pullBpOrder().then((changed) => {
+    if (changed && isBpEditorOpen()) renderList();
+  });
   requestAnimationFrame(() => {
     fit();
     draw();
@@ -728,11 +734,13 @@ function renderList() {
   const el = $(".bpe-mine");
   el.textContent = "";
   if (!mine.length) el.innerHTML = `<p class="bpe-empty">아직 없어요. 만들고 💾 저장하세요</p>`;
-  for (const e of mine) {
+  mine.forEach((e, n) => {
     const row = document.createElement("div");
     row.className = "bpe-item" + (e.id === editId ? " on" : "") + (e.src ? " bought" : "");
     row.dataset.id = e.id;
-    row.innerHTML = `<b>${e.bp.mode === "adventure" ? "🗺️" : "🔥"} </b><span class="bpe-iname"><span class="bpe-nm"></span>${e.src ? `<small class="bpe-bought">🛒 구입함</small>` : ""}</span><small>${e.bp.parts.length}개</small>`;
+    row.dataset.key = entryKey(e);
+    // 71단계: 1번·2번… + 끌어서 순서 바꾸기
+    row.innerHTML = `<button type="button" class="drag-h" title="끌어서 순서 바꾸기 (↑↓ 키도 돼요)" aria-label="순서 바꾸기"><span class="drag-n">${n + 1}</span>⠿</button><b>${e.bp.mode === "adventure" ? "🗺️" : "🔥"} </b><span class="bpe-iname"><span class="bpe-nm"></span>${e.src ? `<small class="bpe-bought">🛒 구입함</small>` : ""}</span><small>${e.bp.parts.length}개</small>`;
     row.querySelector(".bpe-nm")!.textContent = e.bp.name;
     if (e.src) row.title = `🛒 장터에서 구입함 · 만든 사람 ${e.src.author}`;
     const open = document.createElement("button");
@@ -764,7 +772,14 @@ function renderList() {
     });
     row.append(open, up, del);
     el.appendChild(row);
-  }
+  });
+  makeDragSortable(el, {
+    row: ".bpe-item",
+    done: (keys) => {
+      saveBpOrder(keys);
+      say("↕️ 순서를 바꿨어요");
+    },
+  });
   const pr = $(".bpe-presets");
   if (!pr.childElementCount) {
     for (const id of BLUEPRINT_IDS) {

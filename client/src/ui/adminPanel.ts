@@ -8,6 +8,8 @@
 import { showRotateHintNow } from "./rotateHint";
 import { openReportNote } from "./bpMarket";
 import { marketApi } from "../net/marketApi";
+import { lastServerOrder, pullBpOrder, pushBpOrderNow } from "../net/bpOrderApi";
+import { loadMyBlueprints } from "./myBlueprints";
 import { getSettings, updateSettings } from "../settings";
 import { showOverlaps } from "./overlapCheck";
 import { setPhotoMode } from "./photoMode";
@@ -298,6 +300,7 @@ function paneHtml(): string {
         <button type="button" data-op="maxLevel">⬆️ 모든 건물 최고 레벨</button>
         <button type="button" data-op="bldHalf">🏚️ 건물 체력 반으로</button>
         <button type="button" data-local="bpReportNote">🚩 배치도 신고 "기타" 사유 창 (서버 검사 결과 보기)</button>
+        <button type="button" data-local="bpOrder">↕️ 내 배치도 순서: 서버에 보내고 다시 받아 보기</button>
         <button type="button" data-op="goldClear">🔨 금빛 포탑 모두 빼기 (장인의 손길 다시 시험)</button>
         <button type="button" data-op="altar" data-to="full">🕯️ 재단 체력 회복</button>
         <button type="button" data-op="altar" data-to="half">🕯️ 재단 체력 반으로</button>
@@ -438,6 +441,15 @@ function ensurePanel(): HTMLElement {
           showToast(m === "없는 배치도예요" ? `🚩 서버 검사 통과 (${[...note].length}자) — 시험용이라 실제 신고는 안 돼요` : `🚩 서버: ${m}`, 3500);
         }
       });
+    }
+    if (b.dataset.local === "bpOrder") {
+      // 71단계: 지금 순서를 서버에 보내고 다시 받아서 같은지 확인 (내 배치도만 · 판에 손대지 않음)
+      void (async () => {
+        const ok = await pushBpOrderNow();
+        await pullBpOrder();
+        const names = loadMyBlueprints().map((e, i) => `${i + 1}번 ${e.bp.name}`);
+        showToast(ok ? `↕️ 서버 순서 ${lastServerOrder?.length ?? 0}개 · ${names.slice(0, 5).join(" · ") || "내 배치도 없음"}` : "↕️ 서버에 저장하지 못했어요", 4000);
+      })();
     }
     if (b.dataset.local === "tutorial") {
       // 69단계: 초보자 안내를 처음부터 (내 화면만)
