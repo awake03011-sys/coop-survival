@@ -394,6 +394,9 @@ type PlayerRuntime = {
 type ResourceEntry = { id: string; node: ResourceNode; x: number; y: number; r: number };
 
 
+/** 68단계: 같은 사람이 다른 곳에서 들어오면 먼저 쪽이 나갈 때까지 이만큼 기다림 */
+const ELSEWHERE_WAIT_MS = 3000;
+
 export class GameRoom extends Room<GameState> {
   maxClients = MAX_PLAYERS;
   state = new GameState();
@@ -1045,6 +1048,9 @@ export class GameRoom extends Room<GameState> {
   /** 55단계: 강퇴된 사람은 들어오기 전에 막음 */
   async onAuth(_client: Client, options?: { pid?: unknown }, context?: { ip?: unknown }) {
     if (isPlayerId(options?.pid) && this.kicked.has(options.pid)) throw new ServerError(4403, "강퇴되어 이 판에는 다시 들어갈 수 없어요");
+    // 68단계: 같은 사람 id 는 한 번에 한 곳에서만 — 먼저 들어온 쪽(다른 방 · 같은 방 모두)을 내보내고, 나갈 때까지 잠깐 기다림
+    //         (먼저 쪽이 나가며 남긴 진행을 새로 들어온 쪽이 이어받음)
+    if (isPlayerId(options?.pid) && !(await GameRoom.takeOver(options.pid))) throw new ServerError(4409, "이미 다른 곳에서 접속 중이에요. 잠시 뒤 다시 해 주세요");
     // 55-8단계: 업적(숨은 친구 해금) 기록을 미리 읽어 둠 — 들어오자마자 직업을 고를 수 있게
     const ach = isPlayerId(options?.pid) ? await endlessLedger.getAch(options.pid).catch(() => emptyAchStats()) : emptyAchStats();
     return { ach, ip: typeof context?.ip === "string" ? context.ip : "" };
@@ -1091,6 +1097,8 @@ export class GameRoom extends Room<GameState> {
     this.applyLevels(player, rt, levels);
     player.hp = player.maxHp;
     player.secondLife = levels.second_life > 0;
+    // 68단계: 거의 동시에 두 곳에서 들어온 경우 — 먼저 들어온 쪽을 내보냄 (같은 방에 같은 사람 둘 없음)
+    if (isPlayerId(rt.pid)) for (const o of GameRoom.sessionsOf(rt.pid)) o.room.kickElsewhere(o.sid);
     // 이어하기: 저장된 팀원이면 직업·능력·위치·처치 수를 되살림 (같은 id 가 이미 접속 중이면 새 사람으로)
     const back = this.state.gameOver || [...this.runtime.values()].some((r) => r.pid === rt.pid) ? undefined : this.absent.get(rt.pid);
     if (back) {
@@ -1152,6 +1160,7 @@ export class GameRoom extends Room<GameState> {
 
   onLeave(client: Client) {
     this.adminSids.delete(client.sessionId);
+    this.elsewhereSids.delete(client.sessionId);
     // 나간 사람의 진행은 기억해 두고 (다시 들어오면 이어서), 건물 주인도 플레이어 id 로
     const leaving = this.state.players.get(client.sessionId);
     const lrt = this.runtime.get(client.sessionId);
@@ -6011,6 +6020,44 @@ export class GameRoom extends Room<GameState> {
     this.kickPlayer(id, this.state.players.get(client.sessionId)?.name ?? "", "host");
   }
 
+  // ───────────────────────── 68단계: 한 사람은 한 곳에서만 ─────────────────────────
+
+  /** 이 사람 id 로 접속해 있는 곳 (모든 방) */
+  static sessionsOf(pid: string): { room: GameRoom; sid: string }[] {
+    const out: { room: GameRoom; sid: string }[] = [];
+    for (const room of GameRoom.live) for (const [sid, rt] of room.runtime) if (rt.pid === pid) out.push({ room, sid });
+    return out;
+  }
+
+  /** 먼저 접속한 쪽을 "다른 곳에서 접속" 으로 내보내고 다 나갈 때까지 기다림 (못 내보내면 false) */
+  static async takeOver(pid: string): Promise<boolean> {
+    const old = GameRoom.sessionsOf(pid);
+    if (!old.length) return true;
+    for (const { room, sid } of old) room.kickElsewhere(sid);
+    for (let waited = 0; waited < ELSEWHERE_WAIT_MS; waited += 50) {
+      await new Promise((r) => setTimeout(r, 50));
+      if (!GameRoom.sessionsOf(pid).length) return true;
+    }
+    return false;
+  }
+
+  /** 다른 곳에서 같은 사람이 들어와서 끊음 (판은 이어하기로 남음: onLeave 가 진행을 기억) */
+  kickElsewhere(sid: string) {
+    const target = this.clients.find((c) => c.sessionId === sid);
+    if (!target) {
+      // 연결은 이미 없는데 남아 있으면 정리 (이어하기 기억은 onLeave 그대로)
+      if (this.runtime.has(sid)) this.onLeave({ sessionId: sid } as Client);
+      return;
+    }
+    if (this.elsewhereSids.has(sid)) return;
+    this.elsewhereSids.add(sid);
+    target.send("elsewhere", {});
+    console.log(`[room ${this.roomId}] ${sid} replaced (same player joined elsewhere)`);
+    // 알림을 받을 틈을 조금 두고 끊음
+    setTimeout(() => target.leave(4409), 150);
+  }
+  private elsewhereSids = new Set<string>();
+
   /** 강퇴 (방장 · 55-12단계 운영자) — 같은 사람 id 는 이 판에 다시 못 들어옴 */
   private kickPlayer(id: string, by: string, who: "host" | "admin"): boolean {
     const target = this.clients.find((c) => c.sessionId === id);
@@ -6138,6 +6185,14 @@ export class GameRoom extends Room<GameState> {
             rooms: GameRoom.live.size, people: [...GameRoom.live].reduce((a, r) => a + r.clients.length, 0), mem: Math.round(process.memoryUsage().heapUsed / 1048576),
           },
         });
+      }
+      case "elsewhere": {
+        // 68단계 [나]: 한 사람 한 곳 시험 — 내 사람 id 로 접속해 있는 곳 수를 보여 주고, 나를 "다른 곳에서 접속" 으로 끊어 봄
+        //   (판에는 손대지 않음 · 진행은 이어하기로 남음 → 다시 들어오면 그대로)
+        const pid = this.runtime.get(client.sessionId)?.pid ?? "";
+        const n = isPlayerId(pid) ? GameRoom.sessionsOf(pid).length : 1;
+        if (m.go === true) setTimeout(() => this.kickElsewhere(client.sessionId), 600);
+        return done(`내 사람 id 로 접속한 곳: ${n}곳`, { n });
       }
       case "partyInfo": {
         // 63단계 [몹]: 인원별 세기 표 (읽기만) — 지금 인원 · 난이도도 같이

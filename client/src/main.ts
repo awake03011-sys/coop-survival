@@ -50,6 +50,9 @@ const overlayTip = document.getElementById("overlay-tip");
 showFoxTip(overlayTip);
 
 /** 게임 중 연결이 끊겼을 때 (타이틀로 돌아가는 링크) */
+/** 68단계: 다른 곳에서 같은 사람으로 접속해서 끊겼을 때 */
+const ELSEWHERE_TEXT = "다른 곳에서 접속해서 연결이 끊겼어요. (판은 이어하기로 남아 있어요)";
+
 function showError(message: string) {
   overlay.hidden = false;
   overlayText.textContent = message;
@@ -72,7 +75,7 @@ async function connect(progression: Progression, choice: TitleChoice): Promise<R
       return await client.joinById(code, options);
     } catch (err) {
       // 55단계: 강퇴된 판에는 다시 못 들어감
-      if (err instanceof Error && err.message.includes("강퇴")) throw new Error(err.message);
+      if (err instanceof Error && (err.message.includes("강퇴") || err.message.includes("다른 곳에서 접속 중"))) throw new Error(err.message);
       // 열린 방이 없으면: 저장된 판이면 그 코드로 다시 연다 (서버가 재시작되었거나 모두 나갔던 방)
       try {
         return await client.create("game", { ...options, resume: code });
@@ -187,8 +190,15 @@ async function start() {
   setupSaveUi(room);
   setupEndlessScore(room); // 54단계
 
+  // 68단계: 같은 사람 id 로 다른 곳(다른 기기 · 다른 탭)에서 들어와서 이쪽은 끊김 — 자동으로 다시 들어가지 않음 (서로 밀어내지 않게)
+  let elsewhere = false;
+  room.onMessage("elsewhere", () => {
+    elsewhere = true;
+    showError(ELSEWHERE_TEXT);
+  });
   room.onLeave((code) => {
     if (code === 4403) return; // 55단계: 강퇴 — "kicked" 알림에서 타이틀로
+    if (code === 4409 || elsewhere) return showError(ELSEWHERE_TEXT);
     if (code !== 1000) showError("서버와 연결이 끊겼어요.");
   });
 

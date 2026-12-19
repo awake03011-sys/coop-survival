@@ -140,7 +140,7 @@ const TABS = [
   ["rec", "🏅 기록"],
   ["server", "🖥️ 서버"],
 ] as const;
-const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code", "partyInfo"];
+const READ_ONLY = ["players", "rooms", "stats", "notice", "ach", "code", "partyInfo", "elsewhere"];
 /** [나] 탭 켜기/끄기 버튼 (서버 결과로 표시) */
 const flags: Record<string, boolean> = {};
 
@@ -263,6 +263,8 @@ function paneHtml(): string {
         <label>보조 직업<select id="admin-cls2"><option value="">없음</option>${classes}</select></label>
         <button type="button" data-op="setSub">🎒 보조 직업 정하기</button>
         <button type="button" data-op="repick">🎓 직업 고르기 다시 열기 (순서 시험)</button>
+        <button type="button" data-op="elsewhere">📵 내 사람 id 로 접속한 곳 수</button>
+        <button type="button" data-op="elsewhere" data-go="1">📵 "다른 곳에서 접속" 시험 (나를 끊음 · 판은 이어하기로 남음)</button>
         <button type="button" data-op="swapNow">🔁 주↔보조 바로 바꾸기</button>
         <button type="button" data-op="swapCd">⏱️ 직업 바꾸기 쿨타임 0</button>
         <label>펫<select id="admin-pet">${pets}</select></label>
@@ -434,6 +436,7 @@ function ensurePanel(): HTMLElement {
     if (op === "setSub") msg.cls = val("admin-cls2");
     if (op === "pet") msg.kind = val("admin-pet");
     if (op === "altar") msg.to = b.dataset.to;
+    if (op === "elsewhere" && b.dataset.go) msg.go = true;
     if (op === "mystery") msg.roll = val("admin-mystery");
     if (op === "bots") msg.n = Number(val("admin-bots"));
     if (op === "setDiff") msg.d = val("admin-diff");
